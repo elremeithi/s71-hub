@@ -34,6 +34,7 @@
   <Config Name="Syncking: synced folders" Target="/data/sync" Default="/mnt/user/sync" Mode="rw" Description="Where Syncking keeps synced folders." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/sync</Config>
   <Config Name="FastDAV: files" Target="/data/dav" Default="/mnt/user/webdav" Mode="rw" Description="The folder served over WebDAV." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/webdav</Config>
   <Config Name="Unraid templates (for backups)" Target="/unraid-templates" Default="/boot/config/plugins/dockerMan/templates-user" Mode="ro" Description="Read only. Lets backups include this container's exact Unraid template, so a restore on a new server starts with the same settings." Type="Path" Display="advanced" Required="false" Mask="false">/boot/config/plugins/dockerMan/templates-user</Config>
+  <Config Name="Server process list (for What's happening)" Target="/host/proc" Default="/proc" Mode="ro" Description="Lets Home show what keeps the server busy: mover, file transfers by computer, containers, VMs. Read only. For full detail also add --cap-add=SYS_PTRACE to Extra Parameters." Type="Path" Display="always" Required="false" Mask="false">/proc</Config>
 
   <!-- Hub -->
   <Config Name="Username" Target="HUB_USER" Default="admin" Description="Sign-in name for the hub (and DialDeck / FastDAV)." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>

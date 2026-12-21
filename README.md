@@ -70,6 +70,22 @@ The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck
 
 On the ArrDeck page, add your Radarr, Sonarr and Prowlarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
 
+## What's happening (Home)
+
+The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
+
+It also warns when one computer keeps reading and rewriting files for over a minute, with no parity check or mover running. Ransomware that is encrypting files looks like that, but so can a big sync or backup.
+
+**Where the data comes from:**
+- **Parity, mover, network and disk numbers:** the Unraid API.
+- **Who is doing the reading and writing:** the server's process list, because the Unraid API has none. The template maps `/proc` to `/host/proc` read-only for this.
+
+**Seeing every transfer:** by default the hub can't read every program's disk activity, and can't see which computer an SMB transfer comes from. For both, add `--cap-add=SYS_PTRACE` to **Extra Parameters**.
+
+> **Trade-off:** `SYS_PTRACE` lets the container inspect other programs on the server. The hub only reads activity counters and connection addresses.
+
+Without the mapping, the parity, mover and disk lines still work.
+
 ## Shelf Android app and casting
 
 The Shelf app works through the hub, including casting photos and videos to Chromecast, DLNA and Roku TVs.

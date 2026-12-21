@@ -270,6 +270,34 @@ route('GET', '/api/s/:sid/overview', async (req, res, p) => {
   return out;
 });
 
+// ---------------- activity ----------------
+// From the Unraid API: parity check, mover, network and per-disk request rates. The per-process
+// view comes from S71 Hub (it reads the process table of the server it runs on).
+const diskPrev = new Map(); // sid -> { at, disks: { name: [reads, writes] } }
+route('GET', '/api/s/:sid/activity', async (req, res, p) => {
+  const [a, v] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true })]);
+  if (a.status === 'rejected') throw a.reason;
+  const arr = a.value.array || {}, now = Date.now();
+  const prev = diskPrev.get(p.sid), cur = {};
+  const disks = [...(arr.parities || []), ...(arr.disks || []), ...(arr.caches || [])].map((d) => {
+    const r = Number(d.numReads || 0), w = Number(d.numWrites || 0);
+    cur[d.name] = [r, w];
+    const was = prev?.disks[d.name], secs = prev ? (now - prev.at) / 1000 : 0;
+    const ok = was && secs > 0 && r >= was[0] && w >= was[1];
+    return { name: d.name, device: d.device, spinning: d.isSpinning, readOps: ok ? (r - was[0]) / secs : null, writeOps: ok ? (w - was[1]) / secs : null };
+  });
+  diskPrev.set(p.sid, { at: now, disks: cur });
+  const vars = v.status === 'fulfilled' ? v.value.vars || {} : {};
+  return {
+    parity: arr.parityCheckStatus || null,
+    mover: vars.shareMoverActive ?? null,
+    resync: vars.mdResyncAction || null,
+    progress: vars.fsProgress || null,
+    metrics: a.value.metrics || null,
+    disks,
+  };
+});
+
 // ---------------- docker ----------------
 route('GET', '/api/s/:sid/docker', async (req, res, p) => (await gql(p.sid, 'Containers')).docker.containers);
 route('GET', '/api/s/:sid/docker/stats', async (req, res, p) => {

@@ -215,6 +215,7 @@ type Hub struct {
 	dialdeck *DialDeck
 	arrdeck  *ArrDeck
 	backups  *Backups
+	sampler  *Sampler
 }
 
 func main() {
@@ -243,6 +244,7 @@ func main() {
 		log.Fatalf("reading hub state: %v", err)
 	}
 	h := &Hub{cfg: cfg, store: store}
+	h.sampler = newSampler()
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
 		log.Fatal(err)
 	}

@@ -627,9 +627,141 @@ async function jobsList() {
   openSheet(`<h2>Recent jobs</h2><div class="list" style="margin-top:10px">${jobs.length ? jobs.map((j) => `<div class="item" data-act="job" data-id="${j.id}"><div class="grow"><div class="title">${esc(j.title)}</div><div class="muted small">${new Date(j.started).toLocaleString()}</div></div><span class="pill ${j.done ? (j.ok ? 'ok' : 'bad') : 'info'}">${j.done ? (j.ok ? 'done' : 'errors') : 'running'}</span></div>`).join('') : '<div class="empty">No jobs yet.</div>'}</div>`);
 }
 
+// ---------------------------------------------------------------- what's happening
+// Names what keeps the server busy: parity check, mover, file transfers (which computer), containers,
+// VMs, anything else. Parity, mover, network and disks come from the Unraid API; who is doing the
+// reading and writing comes from S71 Hub, which reads the process list of the server it runs on.
+const AI = {
+  parity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+  mover: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>',
+  pc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.01"/></svg>',
+  cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  net: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>',
+};
+const MB = 1e6;
+const act = { hist: [] }; // recent samples, for patterns that only count when they last
+
+VIEWS.activity = {
+  async load() {
+    const [a, h] = await Promise.allSettled([
+      sapi('/activity'),
+      HUB() ? fetch('/api/activity', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null),
+    ]);
+    if (a.status === 'rejected' && !(h.value && h.value.available)) throw a.reason;
+    S.data.activity = { api: a.status === 'fulfilled' ? a.value : null, hub: h.status === 'fulfilled' ? h.value : null, at: Date.now() };
+  },
+  paint() {
+    const el = V('activity');
+    if (!el || !S.data.activity) return;
+    const rows = activityRows(S.data.activity);
+    const warn = rows.filter((r) => r.level === 'bad');
+    const busy = rows.filter((r) => r.level !== 'bad');
+    const disks = activityDisks(S.data.activity);
+    const h = S.data.activity.hub;
+    const note = HUB() && h && !h.available ? `<div class="act-note">${esc(h.reason || '')} <a href="#" data-act="nav" data-to="more/servers"></a></div>`
+      : HUB() && h && h.available && !h.fullIO ? '<div class="act-note">Some programs could not be measured. Add <code>--cap-add=SYS_PTRACE</code> to Extra Parameters in the container settings to see every transfer and which computer it comes from.</div>' : '';
+    el.innerHTML = `${warn.map(actRow).join('')}
+      <div class="list">${busy.length ? busy.map(actRow).join('') : `<div class="item act-idle"><div class="ico" style="color:var(--ok)">${sv(I.check, 20)}</div><div class="grow"><div class="title">Quiet</div><div class="muted small">No parity check, mover or big transfer running right now.</div></div></div>`}</div>
+      ${disks}${note}`;
+  },
+};
+
+function activityRows({ api, hub }) {
+  const out = [];
+  const p = api?.parity;
+  if (p && (p.running || p.paused)) {
+    out.push({ icon: AI.parity, level: 'warn', title: p.paused ? 'Parity check paused' : (p.correcting ? 'Parity check running (correcting)' : 'Parity check running'),
+      sub: `${p.progress ?? 0}% done${p.speed ? ' · ' + p.speed : ''}${p.errors ? ` · ${p.errors} errors` : ''}`, pct: p.progress });
+  }
+  const groups = hub?.available ? hub.groups || [] : [];
+  const g = (k) => groups.filter((x) => x.kind === k);
+  const sum = (list, f) => list.reduce((n, x) => n + (x[f] || 0), 0);
+  // The mover: from the Unraid API, or seen in the process list.
+  const mover = g('mover');
+  if (api?.mover || mover.length) {
+    const r = sum(mover, 'read'), w = sum(mover, 'write'), shares = g('shares');
+    const speed = Math.max(r, w, sum(shares, 'write'));
+    out.push({ icon: AI.mover, level: 'info', title: 'Mover running', sub: `Moving files between cache and array${speed > MB ? ' · ' + rate(speed) : ''}` });
+  }
+  // File sharing: one row per computer. Disk I/O of user shares lands on shfs, so its direction
+  // tells copying to or from the server when SMB is the main thing going on.
+  const sharesIO = g('shares')[0];
+  const smb = [...g('smb'), ...g('nfs')].filter((x) => x.calls >= MB || x.read + x.write >= MB).sort((a, b) => b.calls - a.calls);
+  for (const x of smb) {
+    const who = x.ref ? `Computer at ${x.ref}` : 'A computer';
+    const speed = Math.max(x.read + x.write, x.calls / 2);
+    let dir = 'transferring files';
+    const r = (sharesIO?.read || 0) + x.read, w = (sharesIO?.write || 0) + x.write;
+    if (w > 2 * r && w > MB) dir = 'copying files to the server';
+    else if (r > 2 * w && r > MB) dir = 'copying files from the server';
+    else if (r > MB && w > MB) dir = 'reading and writing files';
+    out.push({ icon: AI.pc, level: 'info', title: 'File transfer', sub: `${who} ${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, rewrite: dir === 'reading and writing files', who: x.ref || '' });
+  }
+  for (const x of g('container')) {
+    const c = (S.data.containers || []).find((c) => String(c.id).split(':').pop().startsWith(x.ref.slice(0, 12)));
+    const name = c ? c.names?.[0]?.replace(/^\//, '') : x.name;
+    out.push({ icon: I.docker, level: '', title: `Container: ${name}`, sub: activitySub(x) });
+  }
+  for (const x of g('vm')) out.push({ icon: I.vm, level: '', title: `VM: ${x.ref || 'virtual machine'}`, sub: activitySub(x) });
+  for (const x of g('array')) if (!p?.running && x.read + x.write > 5 * MB) out.push({ icon: I.disk, level: '', title: 'Array busy', sub: `Unraid's array driver: ${activitySub(x)}` });
+  const other = groups.filter((x) => ['other', 'kernel'].includes(x.kind) && (x.read + x.write >= 2 * MB || x.cpu >= 10));
+  for (const x of other.slice(0, 3)) out.push({ icon: AI.cog, level: '', title: `Other: ${x.kind === 'kernel' ? 'Unraid system' : x.name}`, sub: activitySub(x) + (x.count > 1 ? ` · ${x.count} processes` : '') });
+  // Without the hub's view, say what the network shows.
+  if (!hub?.available && api?.metrics?.network) {
+    const n = api.metrics.network.filter((i) => /^(eth|bond|br)\d/.test(i.name)).sort((a, b) => b.rxSec + b.txSec - a.rxSec - a.txSec)[0];
+    if (n && n.rxSec + n.txSec > 5 * MB) out.push({ icon: AI.net, level: 'info', title: 'Network transfer', sub: `${rate(n.rxSec)} in · ${rate(n.txSec)} out on ${n.name}` });
+  }
+  // Ransomware encrypting files reads each file and writes it back: lasting heavy reading and
+  // writing together over file sharing, with no parity check or mover to explain it.
+  const rw = out.filter((r) => r.rewrite);
+  const shareR = (sharesIO?.read || 0), shareW = (sharesIO?.write || 0);
+  const pattern = rw.length && !p?.running && !api?.mover && !mover.length && shareR > 10 * MB && shareW > 10 * MB && shareR / shareW > 0.4 && shareR / shareW < 2.5;
+  const now = Date.now();
+  act.hist = act.hist.filter((h) => now - h.t < 180e3);
+  if (!act.hist.length || now - act.hist[act.hist.length - 1].t > 2000) act.hist.push({ t: now, hit: !!pattern });
+  const run = (() => { let start = null; for (let i = act.hist.length - 1; i >= 0 && act.hist[i].hit; i--) start = act.hist[i].t; return start ? (now - start) / 1000 : 0; })();
+  if (pattern && run >= 60) {
+    const who = rw.map((r) => r.who).filter(Boolean);
+    out.unshift({ icon: AI.alert, level: 'bad', title: 'Files are being read and rewritten' + (who.length ? ` by ${who.join(', ')}` : ''),
+      sub: `For ${dur(run)}, at ${rate(shareR)} read and ${rate(shareW)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.` });
+  }
+  return out;
+}
+
+function activitySub(x) {
+  const bits = [];
+  if (x.read >= MB) bits.push(`reading ${rate(x.read)}`);
+  if (x.write >= MB) bits.push(`writing ${rate(x.write)}`);
+  if (!bits.length && x.calls >= 4 * MB) bits.push(`transferring about ${rate(x.calls / 2)}`);
+  if (x.cpu >= 1) bits.push(`${x.cpu.toFixed(0)}% CPU`);
+  return bits.join(' · ') || 'active';
+}
+
+function actRow(r) {
+  const tone = { bad: 'var(--bad)', warn: 'var(--warn)', info: 'var(--info)' }[r.level] || 'var(--muted)';
+  return `<div class="item act-row ${r.level === 'bad' ? 'act-bad' : ''}"><div class="ico" style="color:${tone}">${sv(r.icon, 20)}</div>
+    <div class="grow"><div class="title">${esc(r.title)}</div><div class="muted small">${esc(r.sub)}</div>
+    ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}</div></div>`;
+}
+
+// The busiest disks, named as in Unraid.
+function activityDisks({ api, hub }) {
+  const names = {};
+  for (const d of api?.disks || []) if (d.device) names[d.device] = d.name;
+  let list;
+  if (hub?.available) {
+    list = (hub.disks || []).filter((d) => names[d.dev] && d.read + d.write >= MB).map((d) => ({ name: names[d.dev], txt: [d.read >= MB ? 'R ' + rate(d.read) : '', d.write >= MB ? 'W ' + rate(d.write) : ''].filter(Boolean).join(' · ') }));
+  } else {
+    list = (api?.disks || []).filter((d) => (d.readOps || 0) + (d.writeOps || 0) >= 5).map((d) => ({ name: d.name, txt: `${Math.round((d.readOps || 0) + (d.writeOps || 0))} ops/s` }));
+  }
+  if (!list.length) return '';
+  return `<div class="act-disks"><span class="muted small">Busy disks</span>${list.map((d) => `<span class="pill">${esc(d.name)} <b>${esc(d.txt)}</b></span>`).join('')}</div>`;
+}
+
 // ---------------------------------------------------------------- home (S71 Hub: everything on one page)
 const HOME_PARTS = [
-  ['dashboard', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000], ['notifications', 30000],
+  ['dashboard', 0], ['activity', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000], ['notifications', 30000],
 ];
 const homeView = (k) => (k === 'notifications' ? VIEWS['more/notifications'] : VIEWS[k]);
 VIEWS.home = {
@@ -640,7 +772,8 @@ VIEWS.home = {
     const tool = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
     const dockerShell = VIEWS.docker.shell().replace('<div id="v" style="margin-top:12px"></div>', '<div id="v-docker" style="margin-top:12px"></div>');
     const notifShell = VIEWS['more/notifications'].shell().replace('<div id="v"></div>', '<div id="v-notifications"></div>');
-    return `<div id="v-dashboard"></div>
+    return `${sec('activity', "What's happening", '<div id="v-activity"></div>')}
+      <div id="v-dashboard"></div>
       <div class="home-grid">
         <div class="home-col">
           ${sec('docker', 'Docker', dockerShell)}
@@ -669,7 +802,7 @@ VIEWS.home = {
   },
   paint() {
     for (const [k] of HOME_PARTS) {
-      const data = { dashboard: 'overview', docker: 'containers', vms: 'vms', storage: 'array', notifications: 'notifs' }[k];
+      const data = { dashboard: 'overview', activity: 'activity', docker: 'containers', vms: 'vms', storage: 'array', notifications: 'notifs' }[k];
       if (k !== 'dashboard' && !S.data[data]) continue;
       try { homeView(k).paint(); } catch (e) { const el = $('#v-' + k); if (el) el.innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
     }

@@ -43,6 +43,7 @@ const disk = (idx, name, device, type, temp, sizeKB, usedKB, fsType, rot = true)
   fsSize: usedKB == null ? null : sizeKB, fsUsed: usedKB, fsFree: usedKB == null ? null : sizeKB - usedKB,
   type, fsType, color: temp == null ? 'GREEN_BLINK' : 'GREEN_ON', isSpinning: temp != null, warning: 45, critical: 55, transport: rot ? 'ata' : 'nvme',
 });
+const mockStart = Date.now();
 const arrayDisks = {
   parities: [disk(0, 'parity', 'sdb', 'PARITY', 36, 18 * TB, null, null)],
   disks: [
@@ -86,6 +87,20 @@ const handlers = {
   ] } } }),
   ArraySummary: () => ({ array: { state: arrayState, capacity: { kilobytes: { total: String(46 * TB), used: String(25.95 * TB), free: String(20.05 * TB) } }, parityCheckStatus: paritySnapshot() } }),
   ArrayDetail: () => ({ array: { state: arrayState, capacity: { kilobytes: { total: String(46 * TB), used: String(25.95 * TB), free: String(20.05 * TB) }, disks: { total: '4', used: '4', free: '24' } }, parityCheckStatus: paritySnapshot(), ...arrayDisks } }),
+  Activity: () => {
+    const t = (Date.now() - mockStart) / 1000, busy = parity.running && !parity.paused;
+    const io = (d, r, w) => ({ name: d.name, device: d.device, isSpinning: true, numReads: String(Math.floor(t * (busy ? 1400 : r))), numWrites: String(Math.floor(t * w)) });
+    return {
+      array: {
+        parityCheckStatus: paritySnapshot(),
+        parities: arrayDisks.parities.map((d) => io(d, 2, 9)),
+        disks: arrayDisks.disks.map((d, i) => io(d, [40, 3, 0][i], [12, 0, 0][i])),
+        caches: arrayDisks.caches.map((d) => io(d, 260, 410)),
+      },
+      metrics: handlers.Metrics().metrics,
+    };
+  },
+  ActivityVars: () => ({ vars: { shareMoverActive: false, mdResyncAction: parity.running ? 'check P' : 'check P', fsProgress: '' } }),
   Counts: () => ({ docker: { containers: containers.map(({ id, names, state, isUpdateAvailable }) => ({ id, names, state, isUpdateAvailable })) } }),
   Alerts: () => ({ notifications: { warningsAndAlerts: notifications.filter((n) => n.importance !== 'INFO') } }),
   VmCounts: () => ({ vms: { domains: vms.map(({ id, state }) => ({ id, state })) } }),

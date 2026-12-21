@@ -24,6 +24,17 @@ const OPS = {
       parityCheckStatus { status progress speed errors running paused correcting date duration }
     }
   }`,
+  // ---------- activity (what is keeping the server busy) ----------
+  Activity: `query Activity {
+    array {
+      parityCheckStatus { status progress speed running paused correcting }
+      parities { ...IO } disks { ...IO } caches { ...IO }
+    }
+    metrics { cpu { percentTotal } memory { used total percentTotal } network { name rxSec txSec } }
+  }
+  fragment IO on ArrayDisk { name device numReads numWrites isSpinning }`,
+  // Separate, so an older Unraid API without these fields does not break the query above.
+  ActivityVars: `query ActivityVars { vars { shareMoverActive mdResyncAction fsProgress } }`,
   Counts: `query Counts { docker { containers { id names state isUpdateAvailable } } }`,
   Alerts: `query Alerts { notifications { warningsAndAlerts { id title subject description importance timestamp formattedTimestamp } } }`,
   VmCounts: `query VmCounts { vms { domains { id state } } }`,
