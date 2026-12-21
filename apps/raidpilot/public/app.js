@@ -13,6 +13,15 @@ function bytes(n, dp = 1) {
   while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
   return `${n.toFixed(i === 0 ? 0 : dp)} ${u[i]}`;
 }
+// Memory is sold and shown by Unraid in binary units (64 GB of RAM is 64 × 1024³ bytes).
+function mem(n, dp = 1) {
+  n = Number(n);
+  if (!Number.isFinite(n)) return '–';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (Math.abs(n) >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i === 0 ? 0 : dp)} ${u[i]}`;
+}
 const rate = (n) => (Number.isFinite(Number(n)) ? bytes(n) + '/s' : '–');
 function dur(sec) {
   sec = Math.max(0, Math.floor(Number(sec) || 0));
@@ -272,7 +281,7 @@ VIEWS.dashboard = {
     const conts = o.Counts?.docker?.containers || [];
     const doms = o.VmCounts?.vms?.domains || [];
     const unread = o.NotifyCounts?.notifications?.overview?.unread;
-    const cpu = m?.cpu?.percentTotal, mem = m?.memory;
+    const cpu = m?.cpu?.percentTotal, memInfo = m?.memory;
     const capK = arr?.capacity?.kilobytes;
     const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
     const capPct = capTotal ? (100 * capUsed) / capTotal : null;
@@ -300,10 +309,10 @@ VIEWS.dashboard = {
           <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>
         </div>
         <div class="card">
-          <h3>Memory <span>${pct(mem?.percentTotal)}</span></h3>
-          <div class="bar ${lvl(mem?.percentTotal)}"><i style="width:${mem?.percentTotal || 0}%"></i></div>
-          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${bytes(mem?.used)} of ${bytes(mem?.total)}</dd><dt>Available</dt><dd>${bytes(mem?.available)}</dd>
-          ${Number(mem?.swapTotal) ? `<dt>Swap</dt><dd>${bytes(mem.swapUsed)} / ${bytes(mem.swapTotal)}</dd>` : ''}</dl>
+          <h3>Memory <span>${pct(memInfo?.percentTotal)}</span></h3>
+          <div class="bar ${lvl(memInfo?.percentTotal)}"><i style="width:${memInfo?.percentTotal || 0}%"></i></div>
+          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(memInfo?.used)} of ${mem(memInfo?.total)}</dd><dt>Available</dt><dd>${mem(memInfo?.available)}</dd>
+          ${Number(memInfo?.swapTotal) ? `<dt>Swap</dt><dd>${mem(memInfo.swapUsed)} / ${mem(memInfo.swapTotal)}</dd>` : ''}</dl>
         </div>
         <div class="card" data-act="nav" data-to="storage" style="cursor:pointer">
           <h3>Array <span>${capPct != null ? pct(capPct) : ''}</span></h3>

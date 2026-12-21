@@ -186,6 +186,6 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 **Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only works for the hub's own API, never for the apps behind the hub.
 
-**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Shelf, or the Clipboard tile in Quick Settings. Receiving, and codes from notifications, work in the background.
+**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Shelf app, ⋮ → Clipboard sync). Receiving, and codes from notifications, work in the background.
 
 The Windows app's source is in `desktop/`.

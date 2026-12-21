@@ -411,6 +411,9 @@ func (d *DialDeck) stats(folder string) ddStats {
 func (d *DialDeck) apiGet(w http.ResponseWriter, r *http.Request, _ *Session) {
 	st := d.h.store.Get().DialDeck
 	devs := st.Devices
+	if devs == nil {
+		devs = []DeviceToken{} // the page counts them
+	}
 	for i := range devs {
 		devs[i].Hash = ""
 	}
@@ -425,7 +428,7 @@ func (d *DialDeck) apiGet(w http.ResponseWriter, r *http.Request, _ *Session) {
 		"enabled": d.Enabled(), "storage": st.Storage, "davUrl": st.DavURL, "davUser": st.DavUser, "davPassSet": st.DavPass != "",
 		"folder": st.Folder, "hubDavUrl": d.origin(r) + davPrefix, "user": d.h.cfg.User,
 		"passphraseSet": st.Passphrase != "", "shotsMode": st.ShotsMode, "shotsUrl": st.ShotsURL, "shotsTokenSet": st.ShotsToken != "",
-		"devices": devs, "stats": d.stats("DialDeck"), "worker": map[string]any{"running": running, "status": ws, "log": tail(d.logs.all(), 12)},
+		"devices": devs, "stats": d.stats("DialDeck"), "worker": map[string]any{"running": running, "status": ws, "log": append([]string{}, tail(d.logs.all(), 12)...)},
 	})
 }
 

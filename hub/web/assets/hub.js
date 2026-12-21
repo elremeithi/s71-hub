@@ -462,7 +462,7 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
         <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes pop up with a Copy button. Double-click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: Settings → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent when you allow notification access. To send something you copied, or a screenshot, use Share → Shelf, or the Clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
         <div class="setting"><div class="txt"><b>Signed-in apps</b><span>Each app has its own sign-in, listed and signed out under Settings.</span></div><a class="btn" href="#/settings">Open Settings</a></div>
       </div>
 
@@ -805,6 +805,21 @@ async function showLogs(id) {
 (async () => {
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
   $('#menuBtn').onclick = () => document.body.classList.toggle('menu-open');
+  // Phones: tap outside the menu, or swipe it left, to close it.
+  const scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.appendChild(scrim);
+  scrim.onclick = () => document.body.classList.remove('menu-open');
+  let sx = null;
+  $('#side').addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  $('#side').addEventListener('touchend', (e) => { if (sx !== null && sx - e.changedTouches[0].clientX > 60) document.body.classList.remove('menu-open'); sx = null; }, { passive: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('menu-open'); });
+  // Tables turn into cards on phones; each cell gets its column's name as a label.
+  new MutationObserver(() => {
+    for (const t of document.querySelectorAll('table.t:not([data-labelled])')) {
+      const head = [...t.querySelectorAll('tr:first-child th')].map((th) => th.textContent.trim());
+      if (head.length) for (const tr of t.querySelectorAll('tr')) [...tr.children].forEach((td, i) => { if (td.tagName === 'TD' && head[i]) td.dataset.l = head[i]; });
+      t.dataset.labelled = '1';
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   window.onhashchange = route;
   route();
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
