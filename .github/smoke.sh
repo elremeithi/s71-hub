@@ -30,4 +30,10 @@ done
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
 echo "Windows app download ok ($(stat -c %s win.exe) bytes)"
+n=$(curl -fs -b jar "$B/api/logs?src=hub" | jq '.entries | length')
+[ "$n" -gt 0 ] || { echo "::error::the Logs page has no hub entries"; exit 1; }
+curl -fs -b jar -o bundle.zip $B/api/logs/bundle && [ "$(head -c2 bundle.zip)" = PK ] || { echo "::error::troubleshooting bundle failed"; exit 1; }
+unzip -l bundle.zip | tail -n +4 | head -20
+! unzip -p bundle.zip | grep -q "$PASS" || { echo "::error::the bundle shows the hub password"; exit 1; }
+echo "Logs ok ($n hub entries, bundle $(stat -c %s bundle.zip) bytes, no password in it)"
 echo "SMOKE TEST PASSED"
