@@ -170,6 +170,30 @@ func (h *Hub) routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.sampler.apiActivity(w, h.guard) }))
+	// Desktop and phone apps sign in here and get a bearer token (listed under Settings → Signed-in
+	// devices, where it can be signed out). With two-step sign-in on, the app asks for the code.
+	mux.HandleFunc("POST /api/app/login", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ User, Password, Code, Device string }
+		if readJSON(r, &in) != nil {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
+			if h.auth.totpKey != nil && strings.TrimSpace(in.Code) == "" && !strings.HasPrefix(err.Error(), "too many") {
+				writeJSON(w, 401, map[string]any{"error": "Enter the code from your authenticator app", "needCode": true})
+				return
+			}
+			jsonErr(w, 401, err)
+			return
+		}
+		tok, s := h.auth.NewAppSession(r, in.Device)
+		log.Printf("app signed in: %s from %s", s.Device, s.IP)
+		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
+	})
+	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.auth.Revoke(s.ID)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		list := h.auth.List()
 		slices.SortFunc(list, func(a, b Session) int { return b.Seen.Compare(a.Seen) })
@@ -184,6 +208,7 @@ func (h *Hub) routes() http.Handler {
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
+	h.clipRoutes(mux)
 	h.statusRoutes(mux, func(w http.ResponseWriter) { serveFile(w, static, "status.html") })
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)

@@ -56,6 +56,9 @@ const IC = {
   flowchat: '<path d="M4 5h16v11H9l-5 4z"/>',
   dialdeck: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   arrdeck: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5zM8 21h8"/>',
+  clip: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5A1.5 1.5 0 0 1 10.5 2h3A1.5 1.5 0 0 1 15 3.5v1M9 10h6M9 14h6M9 18h3"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>',
   backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
@@ -87,6 +90,7 @@ function route() {
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => window.ArrDeck.mount(el));
   if (kind === 'backup') return showPage('backup', pageBackup);
+  if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
@@ -121,7 +125,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', public: 'Public page', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -141,6 +145,7 @@ function renderNav() {
     <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>S71 Hub</b><span class="srv">${esc(S.me.user)}</span></div>
     <label class="search">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
+    <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
       <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
@@ -415,6 +420,119 @@ async function pageBackup(el, pg) {
   draw();
   every(pg, 1500, () => { if (b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'))) refresh(); });
   every(pg, 20000, refresh);
+}
+
+// ---------------------------------------------------------------- Clipboard
+async function pageClipboard(el, pg) {
+  let d = await api('GET', '/api/clip');
+  let edit = null; // unsaved rule changes
+  let es = null, live = false, typed = '';
+  const timeLeft = (t) => { const m = Math.round((new Date(t) - Date.now()) / 60000); return m <= 0 ? 'expiring' : m < 60 ? `${m} min left` : `${Math.round(m / 60)} h left`; };
+  const devices = () => d.devices || [];
+  const draw = () => {
+    const r = edit || d.rules;
+    const keepFocus = document.activeElement?.id, selStart = document.activeElement?.selectionStart;
+    const items = d.items || [];
+    const others = devices().filter((x) => x.id !== d.you);
+    el.innerHTML = `
+      <div class="pb-head"><h1>Clipboard</h1><span class="pill ${live ? 'ok' : 'warn'}">${live ? 'Live' : 'Connecting…'}</span></div>
+      <p class="sub">Copy on one device, paste on another. One-time codes from your phone show up on the PC with a Copy button, and the other way round. Items are kept only in the hub's memory, never on disk or in backups, and are dropped after ${r.keep === 10 ? '10 minutes' : r.keep === 1440 ? 'a day' : 'an hour'} (codes after 10 minutes).</p>
+      ${d.rules.off ? '<div class="note" style="border-color:#fce10055">Clipboard sync is turned off below. Devices can\'t send or receive.</div>' : ''}
+      <div class="clip-send card">
+        <textarea class="inp" id="cbText" rows="2" placeholder="Type or paste text to send to your other devices">${esc(typed)}</textarea>
+        <div class="row"><span class="muted small">${others.length ? 'Goes to ' + others.map((x) => esc(x.device)).join(', ') : 'No other device is connected right now; it will be in the list for them.'}</span><div style="flex:1"></div>
+          <button class="btn" id="cbPaste">Paste from this PC</button><button class="btn primary" id="cbSend">Send</button></div>
+      </div>
+
+      <h2>Recent <span class="dim small" style="font-weight:400">newest first</span>${items.length ? '<button class="btn link sm" id="cbClear" style="margin-left:auto">Clear all</button>' : ''}</h2>
+      <div class="clip-list">${items.length ? items.map((it) => `
+        <div class="clip-item ${it.kind}">
+          <span class="ico">${icon(it.kind === 'otp' ? 'key' : it.kind === 'link' ? 'link' : 'clip', 16)}</span>
+          <div class="body">${it.kind === 'otp' ? `<div class="otp">${esc(it.code)}</div><div class="txt small">${esc(it.text)}</div>` : it.kind === 'link' ? `<a href="${esc(it.text)}" target="_blank" rel="noopener noreferrer" class="txt">${esc(it.text)}</a>` : `<div class="txt">${esc(it.text)}</div>`}
+            <div class="meta">${esc(it.from)} · ${ago(it.at)} · ${timeLeft(it.expires)}${it.source === 'notification' ? ' · from a notification' : it.source === 'share' ? ' · shared' : ''}</div></div>
+          <button class="btn sm ${it.kind === 'otp' ? 'primary' : ''}" data-copy="${it.id}">Copy${it.kind === 'otp' ? ' code' : ''}</button>
+          <button class="btn icon" data-del="${it.id}" aria-label="Delete">×</button>
+        </div>`).join('') : '<p class="empty">Nothing yet. Copy something on a connected device, or send text from here.</p>'}</div>
+
+      <h2>Devices</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
+        <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends what you copy and puts what you copy elsewhere on this PC's clipboard. Codes pop up with a Copy button. Text copied from password managers is never sent.</span></div>
+          ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: Settings → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent when you allow notification access. To send something you copied, use Share → Shelf, or the Clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Signed-in apps</b><span>Each app has its own sign-in, listed and signed out under Settings.</span></div><a class="btn" href="#/settings">Open Settings</a></div>
+      </div>
+
+      <h2>Rules</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Clipboard sync</b><span>Off: devices can't send or receive, and the list is cleared.</span></div><label class="switch"><input type="checkbox" id="cbOn" ${r.off ? '' : 'checked'}></label></div>
+        <div class="setting"><div class="txt"><b>Keep items for</b><span>One-time codes are always dropped after 10 minutes.</span></div>
+          <select class="inp" id="cbKeep" style="width:160px">${[[10, '10 minutes'], [60, '1 hour'], [1440, '1 day']].map(([v, t]) => `<option value="${v}" ${r.keep === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="setting"><div class="txt"><b>Spot one-time codes</b><span>A message with a word like “code”, “OTP”, “verification” or “رمز” and a 4–8 digit number is shown as a code, with a Copy button. Amounts, phone numbers and years are skipped.</span></div><label class="switch"><input type="checkbox" id="cbOtp" ${r.otpOff ? '' : 'checked'}></label></div>
+        <div class="setting" style="align-items:flex-start"><div class="txt"><b>More code words</b><span>Extra words that mark a code message, one per line. For example your bank's wording.</span></div>
+          <textarea class="inp" id="cbKw" rows="3" style="width:280px;max-width:100%;height:auto;padding:8px 11px" placeholder="kod&#10;Your bank login">${esc((r.keywords || []).join('\n'))}</textarea></div>
+        <div class="setting" style="align-items:flex-start"><div class="txt"><b>Never sync</b><span>Text containing any of these is never sent, one per line. Use /…/ for a pattern, for example /\\bAE\\d{21}\\b/ for an IBAN.</span></div>
+          <textarea class="inp mono" id="cbBlock" rows="3" style="width:280px;max-width:100%;height:auto;padding:8px 11px" placeholder="password&#10;/\\b\\d{16}\\b/">${esc((r.block || []).join('\n'))}</textarea></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;align-items:center"><button class="btn primary" id="cbSave" ${edit ? '' : 'disabled'}>Save rules</button>${edit ? '<button class="btn" id="cbUndo">Undo changes</button><span class="muted small">Not saved yet</span>' : ''}</div>`;
+    if (keepFocus && $('#' + keepFocus, el)) { const f = $('#' + keepFocus, el); f.focus(); if (f.tagName === 'TEXTAREA' && selStart != null) try { f.setSelectionRange(selStart, selStart); } catch {} }
+
+    const change = (fn, redraw = true) => { edit = JSON.parse(JSON.stringify(edit || d.rules)); fn(edit); if (redraw) draw(); else $('#cbSave', el).disabled = false; };
+    $('#cbText', el).oninput = (e) => { typed = e.target.value; };
+    $('#cbText', el).onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#cbSend', el).click(); };
+    $('#cbSend', el).onclick = () => send(typed, 'typed');
+    $('#cbPaste', el).onclick = async () => {
+      try { const t = await navigator.clipboard.readText(); if (!t) { toast('The clipboard is empty or holds no text'); return; } send(t, 'copy'); }
+      catch { toast('The browser did not allow reading the clipboard. Paste into the box instead.', 'bad'); }
+    };
+    $$('[data-copy]', el).forEach((b) => { b.onclick = async () => {
+      const it = (d.items || []).find((x) => x.id === b.dataset.copy); if (!it) return;
+      try { await navigator.clipboard.writeText(it.kind === 'otp' ? it.code : it.text); toast(it.kind === 'otp' ? 'Code copied' : 'Copied'); } catch { toast('The browser did not allow copying', 'bad'); }
+    }; });
+    $$('[data-del]', el).forEach((b) => { b.onclick = async () => { try { await api('DELETE', '/api/clip/' + b.dataset.del); d.items = d.items.filter((x) => x.id !== b.dataset.del); draw(); } catch (e) { toast(e.message, 'bad'); } }; });
+    $('#cbClear', el) && ($('#cbClear', el).onclick = async () => { if (await confirmBox('Clear the clipboard list?', 'Removes every item from the hub, for all devices.', 'Clear')) { await api('DELETE', '/api/clip'); d.items = []; draw(); } });
+    $('#cbOn', el).onchange = (e) => change((s) => { s.off = !e.target.checked; });
+    $('#cbOtp', el).onchange = (e) => change((s) => { s.otpOff = !e.target.checked; });
+    $('#cbKeep', el).onchange = (e) => change((s) => { s.keep = +e.target.value; });
+    $('#cbKw', el).oninput = (e) => change((s) => { s.keywords = e.target.value.split('\n'); }, false);
+    $('#cbBlock', el).oninput = (e) => change((s) => { s.block = e.target.value.split('\n'); }, false);
+    $('#cbUndo', el) && ($('#cbUndo', el).onclick = () => { edit = null; draw(); });
+    $('#cbSave', el).onclick = async () => {
+      try { const out = await api('PUT', '/api/clip/settings', edit || d.rules); Object.assign(d, out); edit = null; toast('Saved'); connect(); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+
+  async function send(text, source) {
+    if (!text.trim()) return;
+    try {
+      const out = await api('POST', '/api/clip', { text, source });
+      if (out.skipped && out.skipped !== 'already sent') { toast('Not sent: ' + out.skipped, 'bad'); return; }
+      if (source === 'typed') typed = '';
+      if (out.item && !(d.items || []).some((x) => x.id === out.item.id)) d.items = [out.item, ...(d.items || [])];
+      toast(out.item?.kind === 'otp' ? 'Code sent' : 'Sent'); draw();
+    } catch (e) { toast(e.message, 'bad'); }
+  }
+
+  function connect() {
+    es?.close();
+    if (d.rules.off) { live = false; return; }
+    es = new EventSource('/api/clip/stream');
+    es.addEventListener('hello', (e) => { Object.assign(d, JSON.parse(e.data)); live = true; draw(); });
+    es.addEventListener('clip', (e) => {
+      const it = JSON.parse(e.data);
+      if (!(d.items || []).some((x) => x.id === it.id)) d.items = [it, ...(d.items || [])];
+      if (it.kind === 'otp') toast(`Code ${it.code} from ${it.from}`);
+      draw();
+    });
+    es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); d.items = id ? d.items.filter((x) => x.id !== id) : []; draw(); });
+    es.addEventListener('devices', (e) => { d.devices = JSON.parse(e.data); draw(); });
+    es.addEventListener('rules', (e) => { d.rules = JSON.parse(e.data); draw(); });
+    es.onerror = () => { if (live) { live = false; draw(); } };
+  }
+  pg.onLeave = () => { es?.close(); if (edit) toast('Clipboard rules: changes not saved', 'bad'); };
+  draw();
+  connect();
+  every(pg, 30000, () => { if (!el.contains(document.activeElement) || !document.activeElement.matches('input,textarea,select')) draw(); }); // keeps "x min ago" fresh
 }
 
 // ---------------------------------------------------------------- Public status page

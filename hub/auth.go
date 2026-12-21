@@ -23,7 +23,15 @@ import (
 const (
 	cookieName = "s71_session"
 	sessionTTL = 30 * 24 * time.Hour
+	appTTL     = 180 * 24 * time.Hour // apps stay signed in while used at least every 6 months
 )
+
+func (s *Session) ttl() time.Duration {
+	if s.App {
+		return appTTL
+	}
+	return sessionTTL
+}
 
 type Session struct {
 	ID      string    `json:"id"` // public id, used for device lists and app sessions
@@ -31,6 +39,8 @@ type Session struct {
 	IP      string    `json:"ip"`
 	Created time.Time `json:"created"`
 	Seen    time.Time `json:"seen"`
+	// App is set for a desktop or phone app's sign-in (a bearer token, not a cookie).
+	App bool `json:"app,omitempty"`
 }
 
 type Auth struct {
@@ -73,7 +83,7 @@ func (a *Auth) saver() {
 		}
 		now := time.Now()
 		for k, s := range a.sessions {
-			if now.Sub(s.Seen) > sessionTTL {
+			if now.Sub(s.Seen) > s.ttl() {
 				delete(a.sessions, k)
 			}
 		}
@@ -231,20 +241,47 @@ func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) {
 		Secure: a.cfg.CookieSecure || isHTTPS(r), MaxAge: int(sessionTTL.Seconds())})
 }
 
-// Session returns the signed-in session for the request, or nil.
+// NewAppSession signs in a desktop or phone app and returns its bearer token.
+func (a *Auth) NewAppSession(r *http.Request, device string) (string, *Session) {
+	tok := randHex(32)
+	now := time.Now()
+	device = strings.TrimSpace(device)
+	if len(device) > 60 {
+		device = device[:60]
+	}
+	if device == "" {
+		device = "App"
+	}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true}
+	a.mu.Lock()
+	a.sessions[hashToken(tok)] = s
+	a.dirty = true
+	a.mu.Unlock()
+	cp := *s
+	return tok, &cp
+}
+
+// Session returns the signed-in session for the request, or nil. Browsers use the cookie;
+// apps send "Authorization: Bearer <token>", accepted only for the hub's own /api/ (never
+// passed on to the apps behind the hub). Each kind of token works only its own way.
 func (a *Auth) Session(r *http.Request) *Session {
-	c, err := r.Cookie(cookieName)
-	if err != nil || len(c.Value) != 64 {
+	tok, app := "", false
+	if c, err := r.Cookie(cookieName); err == nil {
+		tok = c.Value
+	} else if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(r.URL.Path, "/api/") {
+		tok, app = strings.TrimSpace(b), true
+	}
+	if len(tok) != 64 {
 		return nil
 	}
-	k := hashToken(c.Value)
+	k := hashToken(tok)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.sessions[k]
-	if s == nil {
+	if s == nil || s.App != app {
 		return nil
 	}
-	if time.Since(s.Seen) > sessionTTL {
+	if time.Since(s.Seen) > s.ttl() {
 		delete(a.sessions, k)
 		a.dirty = true
 		return nil
@@ -252,6 +289,9 @@ func (a *Auth) Session(r *http.Request) *Session {
 	if time.Since(s.Seen) > 10*time.Minute {
 		s.Seen = time.Now()
 		a.dirty = true
+	}
+	if app {
+		s.IP = clientIP(r)
 	}
 	cp := *s
 	return &cp

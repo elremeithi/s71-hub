@@ -146,3 +146,16 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .pb-svc label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .pb-svc input { accent-color: var(--accent); }
 @media (max-width: 700px) { .pb-list .opts { padding-left: 0; } .pb-move { display: none; } }
+
+/* Clipboard */
+.clip-send { padding: 12px; display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.clip-send textarea { width: 100%; height: auto; padding: 9px 11px; resize: vertical; }
+.clip-send .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.clip-list { display: grid; gap: 4px; }
+.clip-item { display: flex; gap: 12px; align-items: center; background: var(--card); border-radius: 6px; padding: 10px 14px; }
+.clip-item .ico { width: 30px; height: 30px; border-radius: 7px; background: #ffffff10; display: grid; place-items: center; color: var(--muted); flex: none; }
+.clip-item.otp .ico { background: #60cdff22; color: var(--accent); }
+.clip-item .body { flex: 1; min-width: 0; }
+.clip-item .txt { white-space: pre-wrap; word-break: break-word; max-height: 4.4em; overflow: hidden; display: block; }
+.clip-item .otp { font: 600 24px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 3px; }
+.clip-item .meta { color: var(--dim); font-size: 12px; margin-top: 2px; }

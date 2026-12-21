@@ -145,6 +145,7 @@ type State struct {
 	DialDeck  DialDeckState `json:"dialdeck"`
 	Firewall  FirewallState `json:"firewall"`
 	Public    PublicState   `json:"public"`
+	Clip      ClipState     `json:"clip"`
 }
 
 type Store struct {
@@ -222,6 +223,7 @@ type Hub struct {
 	guard    *Guard
 	firewall *Firewall
 	status   *StatusPage
+	clip     *Clipboard
 }
 
 func main() {
@@ -260,6 +262,7 @@ func main() {
 	h.dialdeck = newDialDeck(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
+	h.clip = newClipboard(h)
 	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.csv"))
 
 	h.apps.StartAll()
