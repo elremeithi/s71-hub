@@ -83,6 +83,7 @@ type clipClient struct {
 	app    bool
 	since  time.Time
 	ch     chan clipEvent
+	kick   chan struct{} // closed when the device is signed out
 }
 
 type clipEvent struct {
@@ -294,6 +295,19 @@ func (c *Clipboard) broadcast(ev clipEvent, except string) {
 	}
 }
 
+// Kick ends the live connections of a session that was signed out.
+func (c *Clipboard) Kick(sessionID string) {
+	c.mu.Lock()
+	for cl := range c.clients {
+		if cl.sess == sessionID {
+			delete(c.clients, cl)
+			close(cl.kick)
+		}
+	}
+	c.mu.Unlock()
+	c.broadcast(clipEvent{"devices", c.Devices()}, "")
+}
+
 type clipDevice struct {
 	ID     string    `json:"id"`
 	Device string    `json:"device"`
@@ -327,7 +341,7 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 		jsonErr(w, 403, errClipOff)
 		return
 	}
-	cl := &clipClient{sess: s.ID, device: s.Device, app: s.App, since: time.Now(), ch: make(chan clipEvent, 32)}
+	cl := &clipClient{sess: s.ID, device: s.Device, app: s.App, since: time.Now(), ch: make(chan clipEvent, 32), kick: make(chan struct{})}
 	c.mu.Lock()
 	c.clients[cl] = true
 	c.mu.Unlock()
@@ -359,6 +373,8 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-cl.kick:
+			return // signed out: it gets "not signed in" when it reconnects
 		case ev := <-cl.ch:
 			if !send(ev) {
 				return
@@ -381,7 +397,7 @@ func (c *Clipboard) snapshot(s *Session) map[string]any {
 // ---------- routes ----------
 
 // desktopDir holds the S71 Hub app for Windows, built into the container image.
-func desktopDir() string { return env("HUB_DESKTOP_DIR", "/opt/s71hub/desktop") }
+func desktopDir() string { return env("HUB_DESKTOP_DIR", "/opt/s71/desktop") }
 
 func (h *Hub) clipRoutes(mux *http.ServeMux) {
 	c := h.clip

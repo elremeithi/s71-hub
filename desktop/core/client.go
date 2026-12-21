@@ -1,0 +1,232 @@
+package core
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ErrSignedOut means the hub no longer accepts this PC's sign-in (signed out under Settings).
+var ErrSignedOut = errors.New("signed out by the hub")
+
+// Item is a clipboard item, as the hub sends it.
+type Item struct {
+	ID      string    `json:"id"`
+	Text    string    `json:"text"`
+	Kind    string    `json:"kind"` // text | otp | link
+	Code    string    `json:"code"`
+	From    string    `json:"from"`
+	FromID  string    `json:"fromId"`
+	Source  string    `json:"source"`
+	At      time.Time `json:"at"`
+	Expires time.Time `json:"expires"`
+}
+
+// Rules are the hub's clipboard rules.
+type Rules struct {
+	Off      bool     `json:"off"`
+	Keep     int      `json:"keep"`
+	OTPOff   bool     `json:"otpOff"`
+	Keywords []string `json:"keywords"`
+	Block    []string `json:"block"`
+}
+
+type Device struct {
+	ID     string `json:"id"`
+	Device string `json:"device"`
+	App    bool   `json:"app"`
+}
+
+type Hello struct {
+	Items   []Item   `json:"items"`
+	Rules   Rules    `json:"rules"`
+	Devices []Device `json:"devices"`
+	You     string   `json:"you"`
+}
+
+type Client struct {
+	Server string
+	Token  string
+	HTTP   *http.Client
+}
+
+func NewClient(server, token string) *Client {
+	return &Client{Server: server, Token: token, HTTP: &http.Client{Timeout: 20 * time.Second}}
+}
+
+type hubError struct {
+	Error    string `json:"error"`
+	NeedCode bool   `json:"needCode"`
+}
+
+// ErrNeedCode means two-step sign-in is on and the authenticator code is needed.
+var ErrNeedCode = errors.New("enter the code from your authenticator app")
+
+// SignIn asks the hub for this PC's own sign-in token.
+func SignIn(server, user, password, code, device string) (string, error) {
+	body, _ := json.Marshal(map[string]string{"user": user, "password": password, "code": code, "device": device})
+	c := &http.Client{Timeout: 20 * time.Second}
+	res, err := c.Post(server+"/api/app/login", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("cannot reach the hub at %s", server)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+	if res.StatusCode != 200 {
+		var e hubError
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			if e.NeedCode {
+				return "", ErrNeedCode
+			}
+			return "", errors.New(e.Error)
+		}
+		if res.StatusCode == 404 {
+			return "", errors.New("this address is not an S71 Hub, or the hub is too old for the app")
+		}
+		return "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+	}
+	var out struct{ Token string }
+	if err := json.Unmarshal(b, &out); err != nil || len(out.Token) != 64 {
+		return "", errors.New("this address is not an S71 Hub")
+	}
+	return out.Token, nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("X-S71", "1")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("cannot reach the hub")
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == 401 {
+		return ErrSignedOut
+	}
+	if res.StatusCode != 200 {
+		var e hubError
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+	}
+	if out != nil {
+		return json.Unmarshal(b, out)
+	}
+	return nil
+}
+
+// Send sends text to the other devices. skipped says why the hub didn't send it, if it didn't.
+func (c *Client) Send(ctx context.Context, text, source string) (item *Item, skipped string, err error) {
+	var out struct {
+		Item    *Item  `json:"item"`
+		Skipped string `json:"skipped"`
+	}
+	err = c.do(ctx, "POST", "/api/clip", map[string]string{"text": text, "source": source}, &out)
+	return out.Item, out.Skipped, err
+}
+
+func (c *Client) SignOut(ctx context.Context) error {
+	return c.do(ctx, "POST", "/api/app/logout", nil, nil)
+}
+
+// Event is one message from the hub's live stream.
+type Event struct {
+	Name string
+	Data []byte
+}
+
+// Stream listens to the hub until ctx ends or the connection drops, calling fn for each event.
+func (c *Client) Stream(ctx context.Context, fn func(Event)) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Server+"/api/clip/stream", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Accept", "text/event-stream")
+	hc := &http.Client{Transport: c.HTTP.Transport} // no overall timeout: the stream stays open
+	res, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("cannot reach the hub")
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case 200:
+	case 401:
+		return ErrSignedOut
+	default:
+		var e hubError
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+	}
+	// The hub pings every 25 seconds; no data for 70 seconds means the connection is dead
+	// (e.g. the PC woke from sleep on another network).
+	alive := make(chan struct{}, 1)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		t := time.NewTimer(70 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-alive:
+				t.Reset(70 * time.Second)
+			case <-t.C:
+				res.Body.Close()
+				return
+			}
+		}
+	}()
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	var name string
+	var data []byte
+	for sc.Scan() {
+		select {
+		case alive <- struct{}{}:
+		default:
+		}
+		line := sc.Text()
+		switch {
+		case line == "":
+			if name != "" {
+				fn(Event{name, data})
+			}
+			name, data = "", nil
+		case strings.HasPrefix(line, ":"):
+		case strings.HasPrefix(line, "event: "):
+			name = line[7:]
+		case strings.HasPrefix(line, "data: "):
+			data = append(data, line[6:]...)
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return errors.New("the connection to the hub dropped")
+}

@@ -7,17 +7,21 @@ COPY hub/go.mod hub/go.sum hub/
 COPY apps/shelf/go.mod apps/shelf/go.sum apps/shelf/
 COPY apps/fastdav/go.mod apps/fastdav/go.sum apps/fastdav/
 COPY apps/syncking/go.mod apps/syncking/go.sum apps/syncking/
-RUN cd hub && go mod download && cd ../apps/shelf && go mod download && cd ../fastdav && go mod download && cd ../syncking && go mod download
+COPY desktop/go.mod desktop/go.sum desktop/
+RUN cd hub && go mod download && cd ../apps/shelf && go mod download && cd ../fastdav && go mod download && cd ../syncking && go mod download \
+ && cd /src/desktop && go mod download
 COPY hub hub
 COPY apps/shelf apps/shelf
 COPY apps/fastdav apps/fastdav
 COPY apps/syncking apps/syncking
+COPY desktop desktop
 ARG VERSION=dev
 RUN mkdir /out \
  && cd /src/hub && go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/hub . \
  && cd /src/apps/shelf && go build -ldflags="-s -w" -o /out/shelf . \
  && cd /src/apps/fastdav && go build -ldflags="-s -w" -o /out/fastdav . \
- && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking
+ && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking \
+ && cd /src/desktop && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui" -o /out/S71Hub.exe .
 
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
@@ -27,6 +31,8 @@ COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
 COPY --from=go /out/fastdav /opt/s71/apps/fastdav/fastdav
 COPY --from=go /out/syncking /opt/s71/apps/syncking/syncking
+# The S71 Hub app for Windows, offered for download on the Clipboard page.
+COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public

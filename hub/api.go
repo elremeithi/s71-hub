@@ -192,6 +192,7 @@ func (h *Hub) routes() http.Handler {
 	})
 	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		h.auth.Revoke(s.ID)
+		h.clip.Kick(s.ID)
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -200,7 +201,9 @@ func (h *Hub) routes() http.Handler {
 		writeJSON(w, 200, map[string]any{"sessions": list, "current": s.ID})
 	}))
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		writeJSON(w, 200, map[string]bool{"ok": h.auth.Revoke(r.PathValue("id"))})
+		ok := h.auth.Revoke(r.PathValue("id"))
+		h.clip.Kick(r.PathValue("id"))
+		writeJSON(w, 200, map[string]bool{"ok": ok})
 	}))
 
 	h.dialdeck.routes(mux)

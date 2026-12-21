@@ -169,3 +169,21 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 - **Load history:** the hub records processor and memory use the whole time it runs, whether the public page is on or off (it needs `UNRAID_URL` and `UNRAID_API_KEY`). It records every 15 seconds by default; you can change this under Public page (15 s, 30 s, 1 min or 5 min). Points are kept for 30 days in `/config/hub/status-history.csv` (about 3.5 MB at 15 seconds), so they survive restarts and are included in the hub's backup. After 30 days, the oldest points are dropped. New points are added to the end of the file, which is tidied once an hour, rather than rewriting the whole file each time. The public chart shows the last 24 hours as 5-minute averages, and times when nothing was recorded show as a break in the line. Signed-in pages can read up to 30 days from `GET /api/history?hours=1..720`.
 - **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as RaidPilot. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
 - **Firewall:** the country firewall also applies to this page.
+
+## Clipboard sync
+
+**Clipboard** in the menu passes copied text between your devices the moment it's copied:
+
+- **Windows:** the S71 Hub app, downloaded from the Clipboard page.
+- **Phone:** the Shelf app.
+- **Any browser:** the Clipboard page itself.
+
+**One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
+
+**Privacy:** items are kept only in the hub's memory. They are never written to disk or put in backups. Codes are dropped after 10 minutes and other items after 10 minutes, an hour or a day (your choice). Everything goes when the hub restarts. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
+
+**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only works for the hub's own API, never for the apps behind the hub.
+
+**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Shelf, or the Clipboard tile in Quick Settings. Receiving, and codes from notifications, work in the background.
+
+The Windows app's source is in `desktop/`.

@@ -232,3 +232,30 @@ func TestClipExpiry(t *testing.T) {
 		t.Fatal("text should go after an hour")
 	}
 }
+
+func TestClipSignOutEndsStream(t *testing.T) {
+	h, mux := testClipHub(t)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	tok := appLogin(t, srv.URL, "PC")
+	req, _ := http.NewRequest("GET", srv.URL+"/api/clip/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, res.Body); close(ended) }()
+	time.Sleep(100 * time.Millisecond)
+	id := h.auth.List()[0].ID
+	h.auth.Revoke(id)
+	h.clip.Kick(id)
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream kept going after sign-out")
+	}
+	if len(h.clip.Devices()) != 0 {
+		t.Fatal("still listed as connected")
+	}
+}
