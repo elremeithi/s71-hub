@@ -21,10 +21,11 @@ jq -r '.apps[] | "  \(.id): \(.state) (restarts \(.restarts))"' me.json
 bad=$(jq -r '[.apps[] | select(.enabled and (.state != "running" or .restarts > 0)) | .id] | join(" ")' me.json)
 [ -z "$bad" ] || { echo "::error::apps not running cleanly: $bad"; exit 1; }
 
-for id in $(jq -r '.apps[] | select(.enabled and .entry != "") | .id' me.json); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -b jar "$B/app/$id/")
-  echo "  /app/$id/ -> $code"
-  case $code in 2*|3*) ;; *) echo "::error::$id did not answer behind the hub ($code)"; exit 1;; esac
+# each app at the page the hub's menu opens (/app/<id>/<entry>)
+for path in $(jq -r '.apps[] | select(.enabled) | "/app/\(.id)/\(.entry)"' me.json); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b jar "$B$path")
+  echo "  $path -> $code"
+  case $code in 2*|3*) ;; *) echo "::error::$path did not answer behind the hub ($code)"; exit 1;; esac
 done
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
