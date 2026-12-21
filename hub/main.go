@@ -144,6 +144,7 @@ type State struct {
 	Backup    BackupState   `json:"backup"`
 	DialDeck  DialDeckState `json:"dialdeck"`
 	Firewall  FirewallState `json:"firewall"`
+	Public    PublicState   `json:"public"`
 }
 
 type Store struct {
@@ -220,6 +221,7 @@ type Hub struct {
 	sampler  *Sampler
 	guard    *Guard
 	firewall *Firewall
+	status   *StatusPage
 }
 
 func main() {
@@ -258,14 +260,16 @@ func main() {
 	h.dialdeck = newDialDeck(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
+	h.status = newStatusPage(h)
 
 	h.apps.StartAll()
 	h.dialdeck.StartWorker()
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
 	go h.firewall.Run(context.Background())
+	go h.status.RunHistory(context.Background())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: h.firewall.Wrap(h.routes()), ReadHeaderTimeout: 20 * time.Second}
+	srv := &http.Server{Addr: cfg.Listen, Handler: h.firewall.Wrap(h.status.Wrap(h.routes())), ReadHeaderTimeout: 20 * time.Second}
 	go func() {
 		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

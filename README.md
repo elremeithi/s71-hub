@@ -153,3 +153,18 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 - **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
 - **Not covered:** FastDAV (port 8443) and Syncking's sync port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
+
+## Public status page
+
+**Public page** in the menu turns on a read-only page at `/status` that anyone can open without signing in. Use it to show the server's health to family or friends. It is off by default; while off, `/status` answers "Not found". A signed-in admin can still preview it.
+
+- **Widgets:** Server, Storage, Parity check, What's happening, Load (with the last 24 hours), Disks, Power (UPS), Services, Virtual machines, Network addresses and Media library (counts from ArrDeck). Turn each on or off, drag them into order, and set the width (S, M or L).
+- **What stays private:**
+  - The page's data is built only from the widgets that are on.
+  - Serial numbers are never shown.
+  - Computer names and addresses, container names and ransomware alerts are shown only when their option is on.
+  - Network addresses and media counts are off by default.
+  - Services can show just a count, or only the containers you pick.
+- **Its own domain (optional):** point a domain such as `status.example.com` at the hub and enter it on the Public page screen. That domain then serves only the status page. The sign-in, the API and the apps answer "Not found" there.
+- **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as RaidPilot. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
+- **Firewall:** the country firewall also applies to this page.

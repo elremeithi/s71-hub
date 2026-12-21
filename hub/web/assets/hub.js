@@ -56,6 +56,7 @@ const IC = {
   flowchat: '<path d="M4 5h16v11H9l-5 4z"/>',
   dialdeck: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   arrdeck: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5zM8 21h8"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>',
   backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V4.5a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -86,6 +87,7 @@ function route() {
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => window.ArrDeck.mount(el));
   if (kind === 'backup') return showPage('backup', pageBackup);
+  if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
@@ -119,7 +121,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', public: 'Public page', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -151,6 +153,7 @@ function renderNav() {
     ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device. Apps turned off in the Unraid container settings are not listed.</p>' : ''}
     <div class="spacer"></div>
     <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
+    <button class="nv ${cur === 'public' ? 'active' : ''}" data-go="public">${icon('globe')}Public page</button>
     <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
@@ -412,6 +415,110 @@ async function pageBackup(el, pg) {
   draw();
   every(pg, 1500, () => { if (b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'))) refresh(); });
   every(pg, 20000, refresh);
+}
+
+// ---------------------------------------------------------------- Public status page
+const PUB_ICON = { server: 'raidpilot', storage: 'backup', parity: 'shield', happening: 'syncking', load: 'flowchat', disks: 'dialdeck', power: 'app', services: 'arrdeck', vms: 'app', network: 'globe', media: 'arrdeck' };
+const PUB_SIZE = { s: 'Small: a third of the width', m: 'Medium: half the width', l: 'Large: two thirds of the width' };
+
+async function pagePublic(el, pg) {
+  let d = await api('GET', '/api/public');
+  let edit = null; // unsaved changes
+  let drag = null;
+  const cur = () => edit || d.settings;
+  const change = (fn, redraw = true) => { edit = JSON.parse(JSON.stringify(cur())); fn(edit); if (redraw) draw(); else { const b = $('#pbSave', el); if (b) b.disabled = false; } };
+  const name = (id) => d.catalog.find((c) => c.id === id)?.name || id;
+  const draw = () => {
+    const st = cur();
+    const base = d.publicUrl || location.origin;
+    const addr = base + '/status';
+    const keepFocus = document.activeElement?.id;
+    el.innerHTML = `
+      <div class="pb-head"><h1>Public page</h1><span class="pill ${d.settings.enabled ? 'ok' : ''}">${d.settings.enabled ? 'On' : 'Off'}</span><div style="flex:1"></div>
+        <a class="btn" href="/status${d.settings.enabled ? '' : '?preview=1'}" target="_blank" rel="noopener">${d.settings.enabled ? 'Open the page ↗' : 'Preview ↗'}</a></div>
+      <p class="sub">A read-only page anyone on the internet can open, without signing in. It shows only the widgets below, and it can't change anything. Sign-in and the apps stay private.</p>
+      ${d.unraid ? '' : '<div class="note" style="border-color:#fce10055">The hub has no Unraid address yet, so the page has nothing to show. Set UNRAID_URL and UNRAID_API_KEY in the container settings (the same ones RaidPilot uses).</div>'}
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Public status page</b><span>Off: the address answers “Not found”.</span></div><label class="switch"><input type="checkbox" id="pbOn" ${st.enabled ? 'checked' : ''}></label></div>
+        <div class="setting"><div class="txt"><b>Address</b><span>The country firewall applies here too.${d.publicUrl ? '' : ' Set HUB_PUBLIC_URL in the container settings to show the internet address here.'}</span></div>
+          <code class="mono" style="color:var(--text)">${esc(addr)}</code><button class="btn sm" id="pbCopy">Copy</button></div>
+        <div class="setting"><div class="txt"><b>Its own domain</b><span>Optional. Point a domain such as status.example.com at the hub (in your reverse proxy or Cloudflare) and enter it here: that domain then shows only this page, never the sign-in or the apps.</span></div>
+          <input class="inp" id="pbHost" style="width:280px;max-width:100%" placeholder="status.example.com" value="${esc(st.host || '')}"></div>
+        <div class="setting" style="align-items:flex-start"><div class="txt"><b>Title and message</b><span>The message shows at the top, for example planned maintenance. Leave it empty to hide it.</span></div>
+          <div style="width:420px;max-width:100%;display:flex;flex-direction:column;gap:8px"><input class="inp" id="pbTitle" maxlength="80" placeholder="Title (empty: the server's name)" value="${esc(st.title || '')}"><textarea class="inp" id="pbMsg" rows="2" maxlength="400" style="height:auto;padding:8px 11px" placeholder="Message (optional)">${esc(st.message || '')}</textarea></div></div>
+      </div>
+
+      <h2>Widgets <span class="dim small" style="font-weight:400">drag to reorder · the size sets the width on wide screens</span></h2>
+      <div class="cards pb-list" id="pbList">${st.widgets.map((w, i) => {
+        const c = d.catalog.find((x) => x.id === w.id) || { opts: [] };
+        const opts = (c.opts || []).map((o) => `<label><input type="checkbox" data-opt="${o.key}" ${w.opts?.[o.key] ? 'checked' : ''}> ${esc(o.label)}</label>`).join('');
+        const svc = w.id === 'services' ? `<label><input type="radio" name="pbsv" value="count" ${st.servicesMode !== 'names' ? 'checked' : ''}> Count only</label><label><input type="radio" name="pbsv" value="names" ${st.servicesMode === 'names' ? 'checked' : ''}> These names:</label>
+          <span class="small" style="color:var(--text)">${st.services?.length ? esc(st.services.join(', ')) : '<span class="dim">none chosen</span>'}</span><button class="btn link sm" id="pbChoose">Choose…</button>` : '';
+        return `<div class="setting ${w.on ? '' : 'off'}" data-i="${i}" draggable="true">
+          <span class="grip" title="Drag to move">${icon('grip', 16)}</span><span class="ico">${icon(PUB_ICON[w.id], 16)}</span>
+          <div class="txt"><b>${esc(c.name)}</b><span>${esc(c.desc)}</span></div>
+          <span class="pb-move"><button class="btn icon" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(c.name)} up">${icon('up', 16)}</button><button class="btn icon" data-mv="1" ${i === st.widgets.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(c.name)} down">${icon('down', 16)}</button></span>
+          <span class="sz" role="group" aria-label="Size of ${esc(c.name)}">${['s', 'm', 'l'].map((z) => `<button class="${w.size === z ? 'on' : ''}" data-sz="${z}" title="${PUB_SIZE[z]}">${z.toUpperCase()}</button>`).join('')}</span>
+          <label class="switch"><input type="checkbox" data-on ${w.on ? 'checked' : ''} aria-label="Show ${esc(c.name)}"></label>
+          ${opts || svc ? `<div class="opts">${opts}${svc}</div>` : ''}</div>`;
+      }).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:14px;align-items:center"><button class="btn primary" id="pbSave" ${edit ? '' : 'disabled'}>Save</button>
+        <a class="btn" href="/status?preview=1" target="_blank" rel="noopener">Preview</a>${edit ? '<button class="btn" id="pbUndo">Undo changes</button><span class="muted small">Not saved yet. Preview shows the saved settings.</span>' : '<span class="muted small">More widgets can be added later.</span>'}</div>
+
+      <h2>Updates</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Refresh every</b><span>How often the page updates in visitors' browsers. The hub reads the server once for everyone.</span></div>
+          <select class="inp" id="pbRefresh" style="width:160px">${[[10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, t]) => `<option value="${v}" ${st.refresh === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="setting"><div class="txt"><b>When the server is unreachable</b><span>If the hub can't read Unraid, the page says so instead of showing old numbers.</span></div><span class="pill">Always on</span></div>
+      </div>`;
+    if (keepFocus && $('#' + keepFocus, el)) { const f = $('#' + keepFocus, el); f.focus(); if (/^(text|search|url)$/.test(f.type) || f.tagName === 'TEXTAREA') try { f.setSelectionRange(f.value.length, f.value.length); } catch {} }
+
+    $('#pbOn', el).onchange = (e) => change((s) => { s.enabled = e.target.checked; });
+    $('#pbCopy', el).onclick = async () => { try { await navigator.clipboard.writeText(addr); toast('Copied'); } catch { toast(addr); } };
+    $('#pbHost', el).oninput = (e) => change((s) => { s.host = e.target.value.trim(); }, false);
+    $('#pbTitle', el).oninput = (e) => change((s) => { s.title = e.target.value; }, false);
+    $('#pbMsg', el).oninput = (e) => change((s) => { s.message = e.target.value; }, false);
+    $('#pbRefresh', el).onchange = (e) => change((s) => { s.refresh = +e.target.value; });
+    const move = (from, to) => change((s) => { const [w] = s.widgets.splice(from, 1); s.widgets.splice(to, 0, w); });
+    $$('#pbList .setting', el).forEach((row) => {
+      const i = +row.dataset.i;
+      $('[data-on]', row).onchange = (e) => change((s) => { s.widgets[i].on = e.target.checked; });
+      $$('[data-sz]', row).forEach((b) => { b.onclick = () => change((s) => { s.widgets[i].size = b.dataset.sz; }); });
+      $$('[data-opt]', row).forEach((b) => { b.onchange = () => change((s) => { s.widgets[i].opts = { ...s.widgets[i].opts, [b.dataset.opt]: b.checked }; }); });
+      $$('[data-mv]', row).forEach((b) => { b.onclick = () => move(i, i + +b.dataset.mv); });
+      row.ondragstart = (e) => { if (e.target.closest('input,button,select,textarea')) { e.preventDefault(); return; } drag = i; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; };
+      row.ondragend = () => { row.classList.remove('dragging'); drag = null; };
+      row.ondragover = (e) => { if (drag !== null) { e.preventDefault(); row.classList.add('over'); } };
+      row.ondragleave = () => row.classList.remove('over');
+      row.ondrop = (e) => { e.preventDefault(); if (drag !== null && drag !== i) move(drag, i); };
+    });
+    $$('input[name=pbsv]', el).forEach((r) => { r.onchange = () => change((s) => { s.servicesMode = r.value; }); });
+    $('#pbChoose', el) && ($('#pbChoose', el).onclick = chooseServices);
+    $('#pbUndo', el) && ($('#pbUndo', el).onclick = () => { edit = null; draw(); });
+    $('#pbSave', el).onclick = async () => {
+      try { d = await api('PUT', '/api/public', cur()); edit = null; toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+
+  async function chooseServices() {
+    const dl = dialog(`<div class="body"><h3>Services on the page</h3><p class="muted">Choose the containers the page names, in this order. Others are counted as “more”.</p><div id="pbSvc"><span class="spin"></span> Reading the containers…</div></div>
+      <div class="foot"><button class="btn primary" data-ok>Use these</button><button class="btn" data-close>Cancel</button></div>`);
+    let names = [];
+    try { names = (await api('GET', '/api/public/containers')).names || []; } catch (e) { $('#pbSvc', dl.el).innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+    const chosen = [...(cur().services || [])];
+    for (const n of chosen) if (!names.includes(n)) names.push(n);
+    if (names.length) {
+      $('#pbSvc', dl.el).innerHTML = `<div class="pb-svc">${names.map((n) => `<label><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>`;
+    }
+    $('[data-ok]', dl.el).onclick = () => {
+      const picked = $$('#pbSvc input:checked', dl.el).map((i) => i.value);
+      const order = [...chosen.filter((n) => picked.includes(n)), ...picked.filter((n) => !chosen.includes(n))];
+      dl.close();
+      change((s) => { s.services = order; s.servicesMode = 'names'; });
+    };
+  }
+  draw();
+  pg.onLeave = () => { if (edit) toast('Public page: changes not saved', 'bad'); };
 }
 
 // ---------------------------------------------------------------- Firewall

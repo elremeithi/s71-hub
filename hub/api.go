@@ -184,6 +184,7 @@ func (h *Hub) routes() http.Handler {
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
+	h.statusRoutes(mux, func(w http.ResponseWriter) { serveFile(w, static, "status.html") })
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)
 	return securityHeaders(mux)
