@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -20,7 +24,8 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := h.auth.Session(r)
-	if sess == nil {
+	al := p.def.AppLogin
+	if sess == nil && (al == nil || !appRequest(al, r)) {
 		if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return
@@ -34,6 +39,9 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	prefix := "/app/" + id
 	rest := strings.TrimPrefix(r.URL.Path, prefix)
+	if sess == nil && al != nil && r.Method == http.MethodPost && rest == al.Path && !h.appLogin(w, r, al) {
+		return
+	}
 	if rest == "" {
 		http.Redirect(w, r, prefix+"/"+p.def.Entry, http.StatusSeeOther)
 		return
@@ -70,11 +78,13 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 					pr.Out.Header.Del(k)
 				}
 			}
-			pr.Out.Header.Set("X-S71-Hub", h.cfg.Secret)
-			pr.Out.Header.Set("X-S71-User", h.cfg.User)
-			pr.Out.Header.Set("X-S71-Session", sess.ID)
-			pr.Out.Header.Set("X-S71-Device", sess.Device)
 			pr.Out.Header.Set("X-S71-Prefix", prefix)
+			if sess != nil { // without a hub sign-in the app checks its own token
+				pr.Out.Header.Set("X-S71-Hub", h.cfg.Secret)
+				pr.Out.Header.Set("X-S71-User", h.cfg.User)
+				pr.Out.Header.Set("X-S71-Session", sess.ID)
+				pr.Out.Header.Set("X-S71-Device", sess.Device)
+			}
 			stripHubCookie(pr.Out)
 		},
 		ModifyResponse: func(res *http.Response) error {
@@ -99,6 +109,42 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// appRequest reports whether a request without a hub sign-in should go to the app, which then
+// checks its own sign-in: everything from its phone app, the app's web view (with the app's
+// cookie) and TVs opening cast links. A browser opening a page without either is sent to the hub
+// sign-in instead.
+func appRequest(al *AppLogin, r *http.Request) bool {
+	if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return true
+	}
+	if r.Header.Get("Authorization") != "" || r.URL.Query().Get("ct") != "" {
+		return true
+	}
+	_, err := r.Cookie(al.Cookie)
+	return err == nil
+}
+
+// appLogin answers a phone app's sign-in: it checks the hub user and password (or the app
+// password), then swaps in the internal credentials so the app itself issues its usual token.
+// It reports whether the request should go on to the app.
+func (h *Hub) appLogin(w http.ResponseWriter, r *http.Request, al *AppLogin) bool {
+	var in struct{ User, Password string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+		jsonErr(w, http.StatusBadRequest, errors.New("bad request"))
+		return false
+	}
+	if err := h.auth.CheckAppPassword(r, in.User, in.Password, al.AppPassword); err != nil {
+		jsonErr(w, http.StatusUnauthorized, err)
+		return false
+	}
+	b, _ := json.Marshal(map[string]string{"user": al.User, "password": al.Password})
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	r.ContentLength = int64(len(b))
+	r.Header.Set("Content-Length", strconv.Itoa(len(b)))
+	r.Header.Set("Content-Type", "application/json")
+	return true
 }
 
 func stripHubCookie(r *http.Request) {

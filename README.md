@@ -70,6 +70,27 @@ The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck
 
 On the ArrDeck page, add your Radarr, Sonarr and Prowlarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
 
+## Shelf Android app and casting
+
+The Shelf app works through the hub, including casting photos and videos to Chromecast, DLNA and Roku TVs.
+
+- **Server address:** `http://<server>:8080/app/shelf` (or your HTTPS address followed by `/app/shelf`).
+- **Username:** your hub username.
+- **Password:**
+  - the **Shelf: phone app password** (`SHELF_APP_PASSWORD`) if you set one; or
+  - your hub password, but only while two-step sign-in is off. With `HUB_TOTP_SECRET` set, you must set an app password.
+
+  Wrong passwords count toward the same lockout as the hub's sign-in page.
+- **How it stays private:** the app gets Shelf's usual token. A TV gets a link that works for one file for 24 hours. Every other request without a hub sign-in is refused.
+- **What the TV needs:** it fetches media straight from the address the app uses, so the TV must be able to reach that address. A LAN address is safest.
+
+## Syncking on bridge networking
+
+Docker's default bridge network keeps LAN broadcasts from reaching the container, so Syncking can't find your devices, or be found, by itself. There are two ways to fix it:
+
+1. **Set `SYNCKING_ADDRESS`** to the server's LAN address, for example `192.168.1.10`. Syncking then puts that address in its invite links, QR codes and connection details, so your devices connect directly over the LAN. Automatic discovery stays off.
+2. **For full automatic discovery,** set the container's **Network Type** to `br0` with its own IP, or to `host`. With `host`, make sure ports 8080, 8443 and 38400 are free on the server.
+
 ## Layout
 
 ```
@@ -82,6 +103,5 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 ## Known limitations
 
-- **Shelf casting.** Casting to a TV may not work, because the TV can't sign in to the hub.
-- **Syncking discovery.** Syncking can't find devices on your network by itself when the container uses bridge networking. Add devices by address, or use host networking.
 - **FastDAV.** WebDAV clients connect to port 8443 directly, with FastDAV's own user and password. They don't go through the hub sign-in.
+- **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above.

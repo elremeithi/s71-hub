@@ -237,8 +237,18 @@ func (s *server) sign(exp string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+// fromHub reports whether S71 Hub signed this request: inside the hub, the hub signs the user in
+// and marks its requests with a per-boot secret.
+func fromHub(r *http.Request) bool {
+	hub := os.Getenv("S71_HUB_SECRET")
+	return hub != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-S71-Hub")), []byte(hub)) == 1
+}
+
 func (s *server) authed(r *http.Request) bool {
 	if s.user == "" {
+		return true
+	}
+	if fromHub(r) {
 		return true
 	}
 	val := ""
@@ -294,7 +304,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"sync":     1,
 		"cast":     1,
 		"authed":   s.authed(r),
-		"login":    s.user != "",
+		"login":    s.user != "" && !fromHub(r), // the hub has its own sign-out
 		"readonly": s.readonly,
 	})
 }

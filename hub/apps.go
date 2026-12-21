@@ -2,6 +2,9 @@ package main
 
 import (
 	"bufio"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -18,19 +21,23 @@ import (
 
 // AppDef describes one app the hub runs.
 type AppDef struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Desc     string   `json:"desc"`
-	Enabled  bool     `json:"enabled"`
-	Port     int      `json:"-"` // internal port on 127.0.0.1
-	Entry    string   `json:"entry"`
-	Allow    []string `json:"-"` // if set, only these path prefixes are proxied
-	Cmd      []string `json:"-"`
-	Env      []string `json:"-"`
-	Dir      string   `json:"-"`
-	Config   string   `json:"-"` // app data folder under /config (backed up)
-	Shares   []string `json:"-"` // shares the app serves (backed up only on request)
-	External []string `json:"external,omitempty"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Desc    string   `json:"desc"`
+	Enabled bool     `json:"enabled"`
+	Port    int      `json:"-"` // internal port on 127.0.0.1
+	Entry   string   `json:"entry"`
+	Allow   []string `json:"-"` // if set, only these path prefixes are proxied
+	// AppLogin is set for apps with their own phone app (Shelf). Requests without a hub sign-in
+	// go to the app without the hub's identity, and the app checks its own token; the hub answers
+	// the app's sign-in (AppLogin.Path) itself and hands the app its internal credentials.
+	AppLogin *AppLogin `json:"-"`
+	Cmd      []string  `json:"-"`
+	Env      []string  `json:"-"`
+	Dir      string    `json:"-"`
+	Config   string    `json:"-"` // app data folder under /config (backed up)
+	Shares   []string  `json:"-"` // shares the app serves (backed up only on request)
+	External []string  `json:"external,omitempty"`
 }
 
 // demo runs RaidPilot with made-up data (RAIDPILOT_DEMO=true), for trying the hub without a server.
@@ -39,6 +46,21 @@ func demo() []string {
 		return []string{"MOCK=1"}
 	}
 	return nil
+}
+
+// AppLogin describes how an app's own phone app signs in through the hub.
+type AppLogin struct {
+	Path           string // the app's sign-in endpoint, answered by the hub
+	Cookie         string // the app's session cookie (its web view uses it)
+	User, Password string // internal credentials the app accepts, known only to the hub
+	AppPassword    string // optional password for phone apps (needed when two-step sign-in is on)
+}
+
+// internalPass derives a per-boot password an app accepts from the hub only.
+func internalPass(cfg *Config, app string) string {
+	m := hmac.New(sha256.New, []byte(cfg.Secret))
+	m.Write([]byte("app-login:" + app))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 func appDefs(cfg *Config) []*AppDef {
@@ -67,15 +89,18 @@ func appDefs(cfg *Config) []*AppDef {
 		{
 			ID: "shelf", Name: "Shelf", Desc: "File manager with a thumbnail gallery and a full-screen viewer.",
 			Port: 47802, Entry: "", Config: cd("shelf"), Shares: []string{"/data/shelf"},
+			AppLogin: &AppLogin{Path: "/api/login", Cookie: "shelf", User: "s71hub", Password: internalPass(cfg, "shelf"),
+				AppPassword: env("SHELF_APP_PASSWORD", "")},
 			Cmd: []string{ad("shelf/shelf")},
-			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802"},
+			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
+				"SHELF_USER=s71hub", "SHELF_PASSWORD=" + internalPass(cfg, "shelf")},
 				pass("SHELF_READONLY", "SHELF_SHOW_HIDDEN")...),
 		},
 		{
 			ID: "syncking", Name: "Syncking", Desc: "Private peer-to-peer file sync with your PCs and phones.",
 			Port: 47803, Entry: "", Config: cd("syncking"), Shares: []string{"/data/sync"},
 			Cmd:      []string{ad("syncking/syncking"), "-headless", "-home", cd("syncking"), "-gui", "127.0.0.1:47803"},
-			Env:      []string{"SYNCKING_PORT=" + syncPort, "SYNCKING_DATA=" + env("SYNCKING_DATA", "/data/sync")},
+			Env:      append([]string{"SYNCKING_PORT=" + syncPort, "SYNCKING_DATA=" + env("SYNCKING_DATA", "/data/sync")}, pass("SYNCKING_ADDRESS")...),
 			External: []string{"Sync port " + syncPort},
 		},
 		{

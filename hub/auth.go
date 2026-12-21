@@ -137,6 +137,31 @@ func (a *Auth) totpOK(code string) bool {
 // CheckCredentials verifies user, password and (if set up) the authenticator code, with throttling
 // per client address. It is used by the web sign-in and by DialDeck's device sign-in.
 func (a *Auth) CheckCredentials(r *http.Request, user, pass, code string) error {
+	return a.throttled(r, func() bool {
+		userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
+		passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+		return userOK && passOK && a.totpOK(code)
+	})
+}
+
+// CheckAppPassword verifies a sign-in from a phone app that cannot ask for an authenticator code:
+// the hub user with the app's own password (appPass), or with the hub password when two-step
+// sign-in is off. Throttled like the web sign-in.
+func (a *Auth) CheckAppPassword(r *http.Request, user, pass, appPass string) error {
+	err := a.throttled(r, func() bool {
+		userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
+		appOK := appPass != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(appPass)) == 1
+		hubOK := a.totpKey == nil && subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+		return userOK && (appOK || hubOK)
+	})
+	if err != nil && !strings.HasPrefix(err.Error(), "too many") {
+		return errors.New("wrong username or password")
+	}
+	return err
+}
+
+// throttled runs ok, counting failures per client address and locking out repeat offenders.
+func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 	ip := clientIP(r)
 	a.mu.Lock()
 	f := a.fails[ip]
@@ -146,10 +171,7 @@ func (a *Auth) CheckCredentials(r *http.Request, user, pass, code string) error 
 		return errors.New("too many attempts, try again in " + wait.String())
 	}
 	a.mu.Unlock()
-	userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
-	passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
-	codeOK := a.totpOK(code)
-	if userOK && passOK && codeOK {
+	if ok() {
 		a.mu.Lock()
 		delete(a.fails, ip)
 		a.mu.Unlock()

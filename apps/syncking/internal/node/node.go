@@ -491,9 +491,18 @@ func osName() string {
 // isAndroid also covers the engine built as GOOS=linux for 32-bit ARM and x86_64 phones.
 func isAndroid() bool { return runtime.GOOS == "android" || os.Getenv("ANDROID_ROOT") != "" }
 
+// localAddrs lists the addresses other devices can reach this one on. SYNCKING_ADDRESS (comma-
+// separated hosts or host:port) comes first: inside a bridge-networked container the interfaces
+// only show the container's private address, so the host's LAN address has to be given.
 func (n *Node) localAddrs() []string {
 	port := fmt.Sprint(n.ListenPort())
 	var out []string
+	for _, a := range trimAll(strings.Split(os.Getenv("SYNCKING_ADDRESS"), ",")) {
+		if _, _, err := net.SplitHostPort(a); err != nil {
+			a = net.JoinHostPort(a, port)
+		}
+		out = append(out, a)
+	}
 	ifs, _ := net.InterfaceAddrs()
 	for _, a := range ifs {
 		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && ipn.IP.To4() != nil {

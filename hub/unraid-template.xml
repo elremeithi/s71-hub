@@ -59,10 +59,12 @@
   <Config Name="Shelf: on" Target="ENABLE_SHELF" Default="true" Description="File manager with a thumbnail gallery, video playback and casting." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="Shelf: read only" Target="SHELF_READONLY" Default="false" Description="true to only browse and download (no upload, rename, move or delete)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Shelf: show hidden files" Target="SHELF_SHOW_HIDDEN" Default="false" Description="true to list files and folders starting with a dot." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Shelf: phone app password" Target="SHELF_APP_PASSWORD" Default="" Description="Password for the Shelf Android app (sign in with the hub username). Without it the app uses the hub password, which only works while two-step sign-in is off." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 
   <!-- Syncking -->
   <Config Name="Syncking: on" Target="ENABLE_SYNCKING" Default="true" Description="Private peer-to-peer sync with your PCs and phones." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="Syncking: sync port" Target="SYNCKING_PORT" Default="38400" Description="Must match the Syncking sync port above." Type="Variable" Display="advanced" Required="false" Mask="false">38400</Config>
+  <Config Name="Syncking: server address" Target="SYNCKING_ADDRESS" Default="" Description="This server's LAN address, e.g. 192.168.1.10 (comma-separate several, add :port if the sync port is mapped differently). Put into invites so your devices connect directly. Not needed with Network Type host or br0." Type="Variable" Display="always" Required="false" Mask="false"></Config>
 
   <!-- FastDAV -->
   <Config Name="FastDAV: on" Target="ENABLE_FASTDAV" Default="true" Description="WebDAV server with per-device app passwords." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
