@@ -63,6 +63,7 @@ type Activity struct {
 	Seconds   float64         `json:"seconds"` // sampling window
 	Groups    []ActivityGroup `json:"groups"`
 	Disks     []ActivityDisk  `json:"disks"`
+	Alert     *GuardAlert     `json:"alert,omitempty"` // ransomware-like activity, from the background guard
 }
 
 type Sampler struct {
@@ -84,13 +85,15 @@ var (
 	mdThread = regexp.MustCompile(`^(unraidd|mdrecoveryd|md\d+_|mdresync)`)
 )
 
-func (s *Sampler) apiActivity(w http.ResponseWriter, r *http.Request, _ *Session) {
+func (s *Sampler) apiActivity(w http.ResponseWriter, g *Guard) {
 	a, err := s.Sample()
 	if err != nil {
 		writeJSON(w, http.StatusOK, &Activity{Reason: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, a)
+	c := *a // the sample is shared; add the guard's state to a copy
+	c.Alert = g.State()
+	writeJSON(w, http.StatusOK, &c)
 }
 
 type activityErr struct{ s string }

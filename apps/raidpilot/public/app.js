@@ -640,7 +640,6 @@ const AI = {
   net: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>',
 };
 const MB = 1e6;
-const act = { hist: [] }; // recent samples, for patterns that only count when they last
 
 VIEWS.activity = {
   async load() {
@@ -696,7 +695,7 @@ function activityRows({ api, hub }) {
     if (w > 2 * r && w > MB) dir = 'copying files to the server';
     else if (r > 2 * w && r > MB) dir = 'copying files from the server';
     else if (r > MB && w > MB) dir = 'reading and writing files';
-    out.push({ icon: AI.pc, level: 'info', title: 'File transfer', sub: `${who} ${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, rewrite: dir === 'reading and writing files', who: x.ref || '' });
+    out.push({ icon: AI.pc, level: 'info', title: 'File transfer', sub: `${who} ${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, });
   }
   for (const x of g('container')) {
     const c = (S.data.containers || []).find((c) => String(c.id).split(':').pop().startsWith(x.ref.slice(0, 12)));
@@ -712,19 +711,18 @@ function activityRows({ api, hub }) {
     const n = api.metrics.network.filter((i) => /^(eth|bond|br)\d/.test(i.name)).sort((a, b) => b.rxSec + b.txSec - a.rxSec - a.txSec)[0];
     if (n && n.rxSec + n.txSec > 5 * MB) out.push({ icon: AI.net, level: 'info', title: 'Network transfer', sub: `${rate(n.rxSec)} in · ${rate(n.txSec)} out on ${n.name}` });
   }
-  // Ransomware encrypting files reads each file and writes it back: lasting heavy reading and
-  // writing together over file sharing, with no parity check or mover to explain it.
-  const rw = out.filter((r) => r.rewrite);
-  const shareR = (sharesIO?.read || 0), shareW = (sharesIO?.write || 0);
-  const pattern = rw.length && !p?.running && !api?.mover && !mover.length && shareR > 10 * MB && shareW > 10 * MB && shareR / shareW > 0.4 && shareR / shareW < 2.5;
-  const now = Date.now();
-  act.hist = act.hist.filter((h) => now - h.t < 180e3);
-  if (!act.hist.length || now - act.hist[act.hist.length - 1].t > 2000) act.hist.push({ t: now, hit: !!pattern });
-  const run = (() => { let start = null; for (let i = act.hist.length - 1; i >= 0 && act.hist[i].hit; i--) start = act.hist[i].t; return start ? (now - start) / 1000 : 0; })();
-  if (pattern && run >= 60) {
-    const who = rw.map((r) => r.who).filter(Boolean);
-    out.unshift({ icon: AI.alert, level: 'bad', title: 'Files are being read and rewritten' + (who.length ? ` by ${who.join(', ')}` : ''),
-      sub: `For ${dur(run)}, at ${rate(shareR)} read and ${rate(shareW)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.` });
+  // Ransomware-like activity, watched by S71 Hub in the background (it also sends the Unraid
+  // notification), so the warning does not depend on this page being open.
+  const al = hub?.alert;
+  if (al) {
+    const who = (al.clients || []).join(', ');
+    const lasted = dur((al.last - al.since) / 1000);
+    const sent = al.notified ? ` Alert sent to Unraid notifications at ${new Date(al.notified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : al.error ? ` The Unraid notification could not be sent: ${al.error}` : '';
+    out.unshift(al.active
+      ? { icon: AI.alert, level: 'bad', title: 'Files are being read and rewritten' + (who ? ` by ${who}` : ''),
+        sub: `For ${lasted}, at ${rate(al.read)} read and ${rate(al.write)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.${sent}` }
+      : { icon: AI.alert, level: 'warn', title: 'Earlier: files were read and rewritten' + (who ? ` by ${who}` : ''),
+        sub: `It lasted ${lasted} and stopped ${ago(new Date(al.last).toISOString())}.${sent}` });
   }
   return out;
 }

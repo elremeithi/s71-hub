@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -216,6 +217,7 @@ type Hub struct {
 	arrdeck  *ArrDeck
 	backups  *Backups
 	sampler  *Sampler
+	guard    *Guard
 }
 
 func main() {
@@ -245,6 +247,7 @@ func main() {
 	}
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
+	h.guard = newGuard(h.sampler)
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
 		log.Fatal(err)
 	}
@@ -256,6 +259,7 @@ func main() {
 	h.apps.StartAll()
 	h.dialdeck.StartWorker()
 	go h.backups.scheduler()
+	go h.guard.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: h.routes(), ReadHeaderTimeout: 20 * time.Second}
 	go func() {

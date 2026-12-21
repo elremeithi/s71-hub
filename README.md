@@ -74,7 +74,14 @@ On the ArrDeck page, add your Radarr, Sonarr and Prowlarr servers, or import an 
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
 
-It also warns when one computer keeps reading and rewriting files for over a minute, with no parity check or mover running. Ransomware that is encrypting files looks like that, but so can a big sync or backup.
+**Ransomware alert:** the hub watches in the background, whether or not a page is open. It reacts when a computer keeps reading files on the user shares and writing them back at a similar rate for over a minute, with no mover running. Ransomware that is encrypting files looks like that; so can a big sync or backup.
+
+When that happens, the hub:
+- creates an Unraid notification with importance **Alert**, which Unraid's notification agents (email, Discord, …) deliver;
+- shows a red warning on Home;
+- sends a reminder every 30 minutes while it continues.
+
+It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones RaidPilot uses. The API key must be allowed to create notifications. In Unraid's notification settings, make sure your agents are turned on for **Alert** notices. Turn this off with `RANSOMWARE_ALERT=false`.
 
 **Where the data comes from:**
 - **Parity, mover, network and disk numbers:** the Unraid API.

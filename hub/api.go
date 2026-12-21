@@ -154,7 +154,7 @@ func (h *Hub) routes() http.Handler {
 		go func() { h.apps.Stop(id); h.apps.Start(id) }()
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
-	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.sampler.apiActivity(w, r, s) }))
+	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.sampler.apiActivity(w, h.guard) }))
 	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		list := h.auth.List()
 		slices.SortFunc(list, func(a, b Session) int { return b.Seen.Compare(a.Seen) })

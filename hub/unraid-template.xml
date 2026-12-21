@@ -55,6 +55,7 @@
   <Config Name="RaidPilot: Unraid address" Target="UNRAID_URL" Default="" Description="Your server's web address, for example http://192.168.1.71 (Unraid 7.2+ or the Unraid Connect plugin). More servers can be added in RaidPilot." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="RaidPilot: Unraid API key" Target="UNRAID_API_KEY" Default="" Description="Unraid: Settings → Management Access → API Keys → Create (role: admin)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="RaidPilot: server name" Target="UNRAID_NAME" Default="" Description="Name shown for this server." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="RaidPilot: ransomware alert" Target="RANSOMWARE_ALERT" Default="true" Description="Sends an Unraid notification (importance Alert, so your email/Discord agents deliver it) when a computer keeps reading and rewriting files on the shares for over a minute. Needs the Unraid address and API key above, and the server process list mapping." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
 
   <!-- Shelf -->
   <Config Name="Shelf: on" Target="ENABLE_SHELF" Default="true" Description="File manager with a thumbnail gallery, video playback and casting." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
