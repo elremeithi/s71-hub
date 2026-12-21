@@ -101,10 +101,12 @@ func (h *Hub) routes() http.Handler {
 			return
 		}
 		h.auth.NewSession(w, r)
+		L.Infof("auth", "signed in on the web page: %s from %s", deviceName(r), clientIP(r))
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		h.auth.EndSession(w, r)
+		L.Infof("auth", "signed out: %s", who(s))
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -191,7 +193,7 @@ func (h *Hub) routes() http.Handler {
 			return
 		}
 		tok, s := h.auth.NewAppSession(r, in.Device, in.Kind)
-		log.Printf("app signed in: %s from %s", s.Device, s.IP)
+		L.Infof("auth", "app signed in: %s (%s) from %s", s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
 		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
 	})
 	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -207,9 +209,11 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		ok := h.auth.Revoke(r.PathValue("id"))
 		h.clip.Kick(r.PathValue("id"))
+		L.Infof("auth", "a signed-in device was signed out by %s (session %s)", who(s), shortID(r.PathValue("id")))
 		writeJSON(w, 200, map[string]bool{"ok": ok})
 	}))
 
+	h.logRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.arrdeck.routes(mux)
 	h.backups.routes(mux)

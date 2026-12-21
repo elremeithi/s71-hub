@@ -16,13 +16,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -89,15 +89,15 @@ func cleanList(in []string, n, size int) []string {
 }
 
 type ClipItem struct {
-	ID      string    `json:"id"`
-	Text    string    `json:"text"`
-	Kind    string    `json:"kind"`           // text | otp | link | image
-	Code    string    `json:"code,omitempty"` // the one-time code, for kind otp
-	From    string    `json:"from"`           // device name
-	FromID  string    `json:"fromId"`         // session id of the device that sent it
-	Source  string    `json:"source"`         // copy | share | notification | typed
-	At      time.Time `json:"at"`
-	Expires time.Time `json:"expires"`
+	ID      string     `json:"id"`
+	Text    string     `json:"text"`
+	Kind    string     `json:"kind"`           // text | otp | link | image
+	Code    string     `json:"code,omitempty"` // the one-time code, for kind otp
+	From    string     `json:"from"`           // device name
+	FromID  string     `json:"fromId"`         // session id of the device that sent it
+	Source  string     `json:"source"`         // copy | share | notification | typed
+	At      time.Time  `json:"at"`
+	Expires time.Time  `json:"expires"`
 	Image   *ClipImage `json:"image,omitempty"` // kind image: fetch it from /api/clip/image/{id}
 }
 
@@ -384,6 +384,7 @@ func (c *Clipboard) Add(s *Session, text, source, kind string) (*ClipItem, strin
 	c.trimLocked()
 	c.mu.Unlock()
 	c.broadcast(clipEvent{"clip", it}, s.ID)
+	L.Debugf("clipboard", "%s from %s (%s, %d characters)", it.Kind, it.From, it.Source, len([]rune(it.Text)))
 	return &it, "", nil
 }
 
@@ -445,6 +446,7 @@ func (c *Clipboard) AddImage(s *Session, data []byte, source string) (*ClipItem,
 	c.trimLocked()
 	c.mu.Unlock()
 	c.broadcast(clipEvent{"clip", it}, s.ID)
+	L.Debugf("clipboard", "picture from %s (%s, %s)", it.From, it.Source, it.Text)
 	return &it, "", nil
 }
 
@@ -540,11 +542,13 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 	c.clients[cl] = true
 	c.mu.Unlock()
 	c.broadcast(clipEvent{"devices", c.Devices()}, "")
+	L.Infof("clipboard", "%s connected from %s", s.Device, cl.addr)
 	defer func() {
 		c.mu.Lock()
 		delete(c.clients, cl)
 		c.mu.Unlock()
 		c.broadcast(clipEvent{"devices", c.Devices()}, "")
+		L.Infof("clipboard", "%s disconnected after %s", s.Device, time.Since(cl.since).Round(time.Second))
 	}()
 
 	w.Header().Set("Content-Type", "text/event-stream")

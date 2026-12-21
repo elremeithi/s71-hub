@@ -71,6 +71,20 @@ On the ArrDeck page, add your Radarr, Sonarr, Prowlarr and Mangarr servers, or i
 
 The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In the container settings, `MANGARR_URL`, `MANGARR_API_KEY` and `MANGARR_FLAVOR` (`asion` or `kiran`) fill in the first server.
 
+## Logs
+
+**Logs** in the menu puts everything needed for troubleshooting in one place:
+
+- **Hub & apps:** a live view of the hub and every service in it: sign-in, requests, firewall, backups, clipboard, ransomware alert, public page, the Unraid API, DialDeck, ArrDeck, and the output of each app (RaidPilot, Shelf, Syncking, FastDAV, Flowchat). Each line has a time, a source and a level. You can filter by source and level, and search. Each source shows its error and warning counts for the last day. An app's **Logs** button under Settings opens it here.
+  - Apps starting, answering, crashing (with their last words, which usually say why), restarting and stopping are all logged.
+  - Sign-ins (and failed ones), sign-outs and settings changes are logged too.
+  - Server errors and slow requests are always logged. **Detailed logging** adds every request, plus each clipboard item's kind and size (never its text or code). Turn it on while chasing a problem.
+- **Unraid:** syslog, docker.log, dmesg, nginx, libvirt and the rest, with search and a level filter. They are read from Unraid's `/var/log`, mapped read-only by the template's **Unraid logs** setting, or else through the Unraid API (`UNRAID_URL` / `UNRAID_API_KEY`).
+- **Timeline:** the hub, its apps and an Unraid log of your choice, merged in time order, to see what Unraid was doing when something in the hub went wrong.
+- **Download troubleshooting bundle:** one zip with the hub's log files, each app's recent output, the hub's state, and the end of each of Unraid's logs. The state covers versions, app states, disk space, and which settings are set: values only for harmless ones, never secrets.
+
+Passwords, API keys and tokens are masked everywhere: on the page, in the files and in the bundle. The hub's log is kept in `/config/hub/logs` (10 MB per file, 5 files), so it survives restarts and container updates. It also goes to the container's own log (Docker → S71-Hub → Logs).
+
 ## What's happening (Home)
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var frameAncestors = regexp.MustCompile(`frame-ancestors[^;]*`)
@@ -103,6 +104,7 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			L.Once("proxy:"+p.def.ID, time.Minute, p.def.ID, "error", "not answering through the hub (%s %s): %v", r.Method, r.URL.Path, err)
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusBadGateway)
 			_, _ = w.Write([]byte(p.def.Name + " is not answering (it may still be starting). Open Settings > Apps in the hub to see its log."))

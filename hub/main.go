@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,6 +147,7 @@ type State struct {
 	Firewall  FirewallState `json:"firewall"`
 	Public    PublicState   `json:"public"`
 	Clip      ClipState     `json:"clip"`
+	Logs      LogsState     `json:"logs"`
 }
 
 type Store struct {
@@ -234,8 +236,16 @@ func main() {
 		}
 		return
 	}
-	log.SetFlags(log.LstdFlags)
+	// Everything the hub logs goes through L: the Logs page, /config/hub/logs and docker logs.
+	log.SetFlags(0)
+	log.SetOutput(L)
 	cfg := loadConfig()
+	L.Secrets(cfg.Password, cfg.TOTPSecret, cfg.BackupPassword, cfg.Secret)
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); reSecretName.MatchString(k) {
+			L.Secrets(v)
+		}
+	}
 	syscall.Umask(cfg.Umask)
 	if cfg.Password == "" {
 		log.Fatal("HUB_PASSWORD is not set. Set a password for the hub in the container settings.")
@@ -247,10 +257,15 @@ func main() {
 	if err := os.MkdirAll(hubDir, 0o700); err != nil {
 		log.Fatal(err)
 	}
+	if err := L.Open(filepath.Join(hubDir, "logs")); err != nil {
+		log.Printf("logs: cannot keep them on disk: %v", err)
+	}
+	L.Infof("hub", "S71 Hub %s starting (Go %s, PUID %d, PGID %d, time zone %s)", version, runtime.Version(), cfg.PUID, cfg.PGID, time.Now().Format("MST -07:00"))
 	store, err := openStore(filepath.Join(hubDir, "state.json"))
 	if err != nil {
 		log.Fatalf("reading hub state: %v", err)
 	}
+	L.debug.Store(store.Get().Logs.Debug)
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
 	h.guard = newGuard(h.sampler)
@@ -275,7 +290,8 @@ func main() {
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: h.firewall.Wrap(h.status.Wrap(h.routes())), ReadHeaderTimeout: 20 * time.Second}
+	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.firewall.Wrap(h.status.Wrap(h.routes()))), ReadHeaderTimeout: 20 * time.Second,
+		ErrorLog: log.New(L, "[http] ", 0)}
 	go func() {
 		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -286,8 +302,9 @@ func main() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	<-sig
-	log.Print("stopping")
+	L.Infof("hub", "stopping (signal received)")
 	h.dialdeck.StopWorker()
 	h.apps.StopAll()
 	_ = srv.Close()
+	L.Infof("hub", "stopped after %s", time.Since(hubStarted).Round(time.Second))
 }

@@ -67,6 +67,7 @@ const IC = {
   out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
   up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
   grip: '<circle cx="9" cy="7" r="1.3"/><circle cx="15" cy="7" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="17" r="1.3"/><circle cx="15" cy="17" r="1.3"/>',
+  logs: '<path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   app: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
 };
@@ -95,6 +96,7 @@ function route() {
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
+  if (kind === 'logs') return showPage('logs', (el, pg) => pageLogs(el, pg, id ? decodeURIComponent(id) : ''));
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
 }
 const currentKey = () => { const h = location.hash.replace(/^#\/?/, '') || 'home'; return h.startsWith('app/') ? h.slice(4) : h.split('/')[0]; };
@@ -126,7 +128,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -161,6 +163,7 @@ function renderNav() {
     <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
     <button class="nv ${cur === 'public' ? 'active' : ''}" data-go="public">${icon('globe')}Public page</button>
     <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
+    <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   const search = $('#navSearch');
@@ -797,18 +800,156 @@ async function pageSettings(el, pg) {
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
-    $$('[data-logs]', el).forEach((b) => { b.onclick = () => showLogs(b.dataset.logs); });
+    $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
     $$('[data-revoke]', el).forEach((b) => { b.onclick = async () => { await api('DELETE', '/api/sessions/' + b.dataset.revoke); draw(); }; });
   };
   await draw();
   every(pg, 10000, () => { if (!$('.backdrop')) draw(); });
 }
-async function showLogs(id) {
-  const d = dialog(`<div class="body"><h3>Logs · ${esc(id)}</h3><pre class="log" id="lg" style="max-height:60vh"><span class="spin"></span></pre></div><div class="foot"><button class="btn" id="lgr">Refresh</button><button class="btn" data-close>Close</button></div>`, { wide: true });
-  const load = async () => { const r = await api('GET', `/api/apps/${id}/logs`); const p = $('#lg', d.el); p.textContent = r.lines.join('\n') || '(no output yet)'; p.scrollTop = p.scrollHeight; };
-  $('#lgr', d.el).onclick = load;
-  load().catch((e) => { $('#lg', d.el).textContent = e.message; });
+
+// ---------------------------------------------------------------- logs
+// One place to troubleshoot: the hub, its services and apps (live), Unraid's own logs, and both on
+// one timeline. "Download troubleshooting bundle" gets everything in one zip, secrets masked.
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck' };
+const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
+const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
+function logTime(t) {
+  const d = new Date(t); if (isNaN(d) || d.getFullYear() < 2000) return '';
+  const hms = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  return d.toDateString() === new Date().toDateString() ? hms : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + hms;
+}
+const logRow = (e) => `<div class="lg-row lv-${e.lvl}"><time>${logTime(e.t)}</time><span class="lv">${LV[e.lvl] || ''}</span><span class="src">${esc(logName(e.src))}</span><span class="msg">${esc(e.msg)}</span></div>`;
+
+async function pageLogs(el, pg, preset) {
+  const v = { tab: 'hub', srcs: preset ? [preset] : [], min: 'debug', q: '', live: true, entries: [], sources: [], debug: false, unraid: null, file: '/var/log/syslog', lines: 2000, uq: '', umin: 'debug', ulines: null, tl: null };
+  let es = null, last = 0, follow = true;
+  pg.onLeave = () => es?.close();
+  const qs = (o) => Object.entries(o).filter(([, x]) => x !== '' && x != null).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&');
+  const filt = () => ({ src: v.srcs.join(','), min: v.min, q: v.q });
+
+  async function loadHub() {
+    const r = await api('GET', '/api/logs?' + qs({ ...filt(), limit: 2000 }));
+    v.entries = r.entries; v.sources = r.sources; v.debug = r.debug; v.unraidSrc = r.unraid;
+    last = r.entries.length ? r.entries[r.entries.length - 1].n : 0;
+    connect();
+  }
+  function connect() {
+    es?.close(); es = null;
+    if (!v.live || v.tab !== 'hub') return;
+    es = new EventSource('/api/logs/stream?' + qs({ ...filt(), after: last }));
+    es.onmessage = (m) => {
+      const e = JSON.parse(m.data); if (e.n <= last) return; last = e.n;
+      v.entries.push(e); if (v.entries.length > 3000) v.entries.splice(0, v.entries.length - 3000);
+      const box = $('#lgView', el); if (!box || v.tab !== 'hub') return;
+      box.insertAdjacentHTML('beforeend', logRow(e));
+      while (box.childElementCount > 3000) box.firstElementChild.remove();
+      if (follow) box.scrollTop = box.scrollHeight;
+      $('#lgCount', el) && ($('#lgCount', el).textContent = v.entries.length + ' lines');
+    };
+  }
+  async function loadUnraid() {
+    v.unraid = await api('GET', '/api/logs/unraid');
+    if (v.unraid.files.length && !v.unraid.files.some((f) => f.path === v.file)) v.file = v.unraid.files[0].path;
+  }
+  async function loadFile() {
+    v.ulines = null; draw();
+    try { v.ulines = (await api('GET', '/api/logs/unraid/file?' + qs({ path: v.file, lines: v.lines, parse: 1 }))).entries; }
+    catch (e) { v.ulines = []; v.uerr = e.message; }
+    draw();
+  }
+  async function loadTimeline() {
+    v.tl = null; draw();
+    const [hub, un] = await Promise.all([
+      api('GET', '/api/logs?' + qs({ min: v.min, q: v.q, limit: 3000 })),
+      v.unraid?.files.length ? api('GET', '/api/logs/unraid/file?' + qs({ path: v.file, lines: v.lines, parse: 1 })).catch(() => ({ entries: [] })) : { entries: [] },
+    ]);
+    const rank = { debug: 0, info: 1, warn: 2, error: 3 }, words = v.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const ok = (e) => rank[e.lvl] >= rank[v.min] && words.every((w) => (e.src + ' ' + e.msg).toLowerCase().includes(w));
+    v.tl = [...hub.entries, ...un.entries.filter(ok)].sort((a, b) => new Date(a.t) - new Date(b.t)).slice(-3000);
+    draw();
+  }
+
+  const levelSel = (id, cur) => `<select class="inp" id="${id}" style="width:auto" aria-label="Level">${[['debug', 'Everything'], ['info', 'Info and up'], ['warn', 'Warnings and errors'], ['error', 'Errors only']].map(([k, t]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const fileSel = () => `<select class="inp" id="lgFile" style="width:auto;max-width:260px" aria-label="Unraid log">${v.unraid.files.map((f) => `<option value="${esc(f.path)}" ${f.path === v.file ? 'selected' : ''}>${esc(f.name)} · ${bytes(f.size)}</option>`).join('')}</select>
+    <select class="inp" id="lgLines" style="width:auto" aria-label="Lines">${[500, 2000, 10000].map((n) => `<option value="${n}" ${v.lines === n ? 'selected' : ''}>Last ${n.toLocaleString()} lines</option>`).join('')}</select>`;
+  const unraidHelp = () => `<div class="card"><b>Unraid's logs aren't connected yet</b><p class="muted small" style="margin:6px 0 0">Either way works (the first is quicker and needs no API key):</p>
+    <ol class="muted small" style="margin:6px 0 0;padding-left:18px"><li>In the container settings (Docker → S71-Hub → Edit), set <b>Unraid logs</b> to <code>/var/log</code>. It is mapped read-only to <code>/unraid-logs</code>.</li>
+    <li>Or set <b>UNRAID_URL</b> and <b>UNRAID_API_KEY</b>, the same ones RaidPilot uses.</li></ol>${v.unraid?.error ? `<p class="dim small" style="margin:8px 0 0">${esc(v.unraid.error)}</p>` : ''}</div>`;
+
+  function draw() {
+    const srcs = v.sources.slice().sort((a, b) => logName(a.src).localeCompare(logName(b.src)));
+    const errs = srcs.reduce((n, s) => n + s.errors, 0);
+    let body = '';
+    if (v.tab === 'hub') {
+      body = `<div class="chips lg-srcs" style="margin:0 0 10px">
+          <button class="chip ${v.srcs.length ? '' : 'on'}" data-src="">All${errs ? ` <b class="lg-n">${errs}</b>` : ''}</button>
+          ${srcs.map((s) => `<button class="chip ${v.srcs.includes(s.src) ? 'on' : ''}" data-src="${esc(s.src)}" title="Last day: ${s.count} lines, ${s.warnings} warnings, ${s.errors} errors">${esc(logName(s.src))}${s.errors ? ` <b class="lg-n">${s.errors}</b>` : s.warnings ? ` <b class="lg-n w">${s.warnings}</b>` : ''}</button>`).join('')}</div>
+        <div class="row lg-bar">${levelSel('lgMin', v.min)}<input class="inp" id="lgQ" type="search" placeholder="Search" value="${esc(v.q)}" style="flex:1;min-width:140px">
+          <button class="btn" id="lgLive" aria-pressed="${v.live}">${v.live ? 'Pause' : 'Go live'}</button><button class="btn" id="lgCopy">Copy</button></div>
+        <div class="lg-view" id="lgView">${v.entries.map(logRow).join('') || '<p class="dim small" style="padding:12px">Nothing matches.</p>'}</div>
+        <div class="row" style="margin-top:6px"><span class="dim small" id="lgCount">${v.entries.length} lines</span><div style="flex:1"></div>${v.live ? '<span class="pill ok">Live</span>' : '<span class="pill">Paused</span>'}</div>
+        <div class="setting" style="margin-top:14px"><div class="txt"><b>Detailed logging</b><span>Also log every request and each clipboard item (kind and size, never the text). Turn it on while chasing a problem, then off: it fills the log quickly.</span></div>
+          <label class="switch"><input type="checkbox" id="lgDebug" ${v.debug ? 'checked' : ''} aria-label="Detailed logging"></label></div>`;
+    } else if (!v.unraid) {
+      body = '<p><span class="spin"></span></p>';
+    } else if (!v.unraid.files.length) {
+      body = unraidHelp();
+    } else if (v.tab === 'unraid') {
+      const rank = { debug: 0, info: 1, warn: 2, error: 3 }, words = v.uq.toLowerCase().split(/\s+/).filter(Boolean);
+      const rows = (v.ulines || []).filter((e) => rank[e.lvl] >= rank[v.umin] && words.every((w) => e.msg.toLowerCase().includes(w)));
+      body = `<div class="row lg-bar">${fileSel()}${levelSel('lgUMin', v.umin)}<input class="inp" id="lgUQ" type="search" placeholder="Search" value="${esc(v.uq)}" style="flex:1;min-width:140px"><button class="btn" id="lgReload">Refresh</button></div>
+        <div class="lg-view" id="lgView">${v.ulines == null ? '<p style="padding:12px"><span class="spin"></span></p>' : rows.map(logRow).join('') || `<p class="dim small" style="padding:12px">${esc(v.uerr || 'Nothing matches.')}</p>`}</div>
+        <p class="dim small">${v.ulines ? rows.length + ' of ' + v.ulines.length + ' lines · ' : ''}Read from ${v.unraid.source === 'mount' ? "Unraid's /var/log (mapped read-only)" : 'the Unraid API'}.</p>`;
+    } else {
+      body = `<div class="row lg-bar"><span class="muted small">Hub, apps and</span>${fileSel()}${levelSel('lgMin', v.min)}<input class="inp" id="lgQ" type="search" placeholder="Search" value="${esc(v.q)}" style="flex:1;min-width:140px"><button class="btn" id="lgReload">Refresh</button></div>
+        <div class="lg-view" id="lgView">${v.tl == null ? '<p style="padding:12px"><span class="spin"></span></p>' : v.tl.map(logRow).join('') || '<p class="dim small" style="padding:12px">Nothing matches.</p>'}</div>
+        <p class="dim small">${v.tl ? v.tl.length + ' lines · ' : ''}Everything in time order, to see what Unraid was doing when a hub service had trouble (and the other way round).</p>`;
+    }
+    el.innerHTML = `
+      <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h1>Logs</h1><p class="sub">The hub, its services and apps, and Unraid, in one place. Passwords, keys and tokens are masked.</p></div>
+        <a class="btn primary" href="/api/logs/bundle" download>Download troubleshooting bundle</a></div>
+      <div class="ad-tabs lg-tabs" role="tablist">${[['hub', 'Hub & apps'], ['unraid', 'Unraid'], ['timeline', 'Timeline']].map(([k, t]) => `<button role="tab" aria-selected="${v.tab === k}" class="${v.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+      ${body}`;
+    wire();
+    const box = $('#lgView', el);
+    if (box) { box.scrollTop = box.scrollHeight; box.onscroll = () => { follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 30; }; }
+  }
+
+  let qTimer;
+  function wire() {
+    $$('[data-tab]', el).forEach((b) => { b.onclick = async () => {
+      v.tab = b.dataset.tab; es?.close(); draw();
+      if (v.tab === 'hub') { await loadHub(); draw(); return; }
+      if (!v.unraid) { await loadUnraid(); draw(); }
+      if (!v.unraid.files.length) return;
+      if (v.tab === 'unraid') loadFile(); else loadTimeline();
+    }; });
+    $$('[data-src]', el).forEach((b) => { b.onclick = async () => {
+      const s = b.dataset.src;
+      v.srcs = !s ? [] : v.srcs.includes(s) ? v.srcs.filter((x) => x !== s) : [...v.srcs, s];
+      history.replaceState(null, '', '#/logs' + (v.srcs.length === 1 ? '/' + v.srcs[0] : ''));
+      await loadHub(); draw();
+    }; });
+    const reHub = async () => { v.tab === 'hub' ? (await loadHub(), draw()) : loadTimeline(); };
+    $('#lgMin', el) && ($('#lgMin', el).onchange = (e) => { v.min = e.target.value; reHub(); });
+    $('#lgQ', el) && ($('#lgQ', el).oninput = (e) => { v.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(async () => { await reHub(); const q = $('#lgQ', el); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 350); });
+    $('#lgLive', el) && ($('#lgLive', el).onclick = async () => { v.live = !v.live; if (v.live) await loadHub(); else es?.close(); draw(); });
+    $('#lgCopy', el) && ($('#lgCopy', el).onclick = async () => {
+      const t = v.entries.map((e) => `${new Date(e.t).toISOString()} ${e.lvl.toUpperCase()} [${e.src}] ${e.msg}`).join('\n');
+      try { await navigator.clipboard.writeText(t); toast(`Copied ${v.entries.length} lines`); } catch { toast('The browser did not allow copying', 'bad'); }
+    });
+    $('#lgDebug', el) && ($('#lgDebug', el).onchange = async (e) => { try { v.debug = (await api('PUT', '/api/logs/settings', { debug: e.target.checked })).debug; toast(v.debug ? 'Detailed logging on' : 'Detailed logging off'); } catch (x) { toast(x.message, 'bad'); e.target.checked = !e.target.checked; } });
+    $('#lgFile', el) && ($('#lgFile', el).onchange = (e) => { v.file = e.target.value; v.tab === 'unraid' ? loadFile() : loadTimeline(); });
+    $('#lgLines', el) && ($('#lgLines', el).onchange = (e) => { v.lines = Number(e.target.value); v.tab === 'unraid' ? loadFile() : loadTimeline(); });
+    $('#lgReload', el) && ($('#lgReload', el).onclick = () => (v.tab === 'unraid' ? loadFile() : loadTimeline()));
+    $('#lgUMin', el) && ($('#lgUMin', el).onchange = (e) => { v.umin = e.target.value; draw(); });
+    $('#lgUQ', el) && ($('#lgUQ', el).oninput = (e) => { v.uq = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => { draw(); const q = $('#lgUQ', el); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); });
+  }
+
+  await loadHub();
+  draw();
+  every(pg, 30000, async () => { if (v.tab === 'hub') { try { v.sources = (await api('GET', '/api/logs?limit=1')).sources; } catch {} } });
 }
 
 // ---------------------------------------------------------------- one-time codes, on every page

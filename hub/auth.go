@@ -202,7 +202,7 @@ func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 		f.until = time.Now().Add(min(d, time.Hour))
 	}
 	a.mu.Unlock()
-	log.Printf("failed sign-in from %s", ip)
+	L.Warnf("auth", "failed sign-in from %s", ip)
 	time.Sleep(400 * time.Millisecond)
 	if a.totpKey != nil {
 		return errors.New("wrong username, password or code")

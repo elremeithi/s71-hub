@@ -102,7 +102,7 @@ func (g *Guard) Run(ctx context.Context) {
 		return
 	}
 	if g.url == "" || g.key == "" {
-		log.Printf("ransomware alert: watching, but alerts cannot be sent until UNRAID_URL and UNRAID_API_KEY are set")
+		L.Warnf("guard", "watching, but alerts can't be sent until UNRAID_URL and UNRAID_API_KEY are set")
 	}
 	t := time.NewTicker(guardEvery)
 	defer t.Stop()

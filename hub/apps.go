@@ -5,13 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,40 +265,59 @@ func (s *Supervisor) run(p *Proc) {
 		}
 		pr, pw := io.Pipe()
 		cmd.Stdout, cmd.Stderr = pw, pw
+		scanned := make(chan struct{})
 		go func() {
+			defer close(scanned)
 			sc := bufio.NewScanner(pr)
 			sc.Buffer(make([]byte, 64*1024), 1024*1024)
 			for sc.Scan() {
 				line := sc.Text()
 				p.logs.add(line)
-				log.Printf("[%s] %s", p.def.ID, line)
+				msg := reStamp.ReplaceAllString(line, "") // the app's own time stamp: the log has one
+				L.Add(p.def.ID, guessLevel(msg), msg)
 			}
 		}()
 		p.state, p.since = "starting", time.Now()
 		p.cmd = cmd
 		err := cmd.Start()
 		p.mu.Unlock()
+		started := err == nil
 		if err != nil {
 			p.logs.add("could not start: " + err.Error())
-			log.Printf("[%s] could not start: %v", p.def.ID, err)
 			_ = pw.Close()
 		} else {
+			L.Infof(p.def.ID, "started (process %d, port %d)", cmd.Process.Pid, p.def.Port)
 			go s.watchReady(p, cmd)
 			err = cmd.Wait()
 			_ = pw.Close()
+		}
+		select { // the app's last lines, which usually say why it stopped
+		case <-scanned:
+		case <-time.After(2 * time.Second):
+		}
+		why := ""
+		if out := p.logs.all(); started && len(out) > 0 {
+			why = ": " + reStamp.ReplaceAllString(strings.TrimSpace(out[len(out)-1][9:]), "")
 		}
 		p.mu.Lock()
 		p.cmd = nil
 		if !p.want {
 			p.state = "stopped"
 			p.mu.Unlock()
+			L.Infof(p.def.ID, "stopped")
 			return
 		}
 		ran := time.Since(p.since)
 		p.state = "crashed"
 		p.restarts++
+		n := p.restarts
 		p.mu.Unlock()
 		p.logs.add(fmt.Sprintf("exited (%v); restarting in %s", err, backoff))
+		if started {
+			L.Errorf(p.def.ID, "crashed after running %s (%s)%s; restart %d in %s", ran.Round(time.Second), exitText(err), why, n, backoff)
+		} else {
+			L.Errorf(p.def.ID, "could not start %s: %v; try %d in %s", p.def.Cmd[0], err, n+1, backoff)
+		}
 		if ran > 2*time.Minute {
 			backoff = 2 * time.Second
 		}
@@ -316,10 +336,15 @@ func (s *Supervisor) watchReady(p *Proc, cmd *exec.Cmd) {
 		if err == nil {
 			c.Close()
 			p.mu.Lock()
-			if p.cmd == cmd && p.state == "starting" {
+			ok := p.cmd == cmd && p.state == "starting"
+			if ok {
 				p.state = "running"
 			}
+			since := p.since
 			p.mu.Unlock()
+			if ok {
+				L.Infof(p.def.ID, "running (answering after %s)", time.Since(since).Round(100*time.Millisecond))
+			}
 			return
 		}
 		p.mu.Lock()
@@ -328,8 +353,29 @@ func (s *Supervisor) watchReady(p *Proc, cmd *exec.Cmd) {
 		if gone {
 			return
 		}
+		if i == 120 {
+			L.Warnf(p.def.ID, "still not answering on port %d after a minute", p.def.Port)
+		}
 		time.Sleep(500 * time.Millisecond)
 	}
+	L.Errorf(p.def.ID, "never answered on port %d (5 minutes): the hub can't show it", p.def.Port)
+}
+
+// reStamp matches a time stamp at the start of a line (Go's log, ISO times, [12:00:00]).
+var reStamp = regexp.MustCompile(`^(\d{4}[/-]\d\d[/-]\d\d[ T]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)?\s+|\[?\d\d:\d\d:\d\d(\.\d+)?\]?\s+)`)
+
+func exitText(err error) string {
+	if err == nil {
+		return "exit code 0"
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if st, ok := ee.Sys().(syscall.WaitStatus); ok && st.Signaled() {
+			return "killed by " + st.Signal().String()
+		}
+		return fmt.Sprintf("exit code %d", ee.ExitCode())
+	}
+	return err.Error()
 }
 
 func (s *Supervisor) Stop(id string) {
