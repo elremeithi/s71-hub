@@ -4,13 +4,23 @@ package main
 // the Shelf phone app and the hub's Clipboard page) the moment it is copied, and spots one-time
 // codes (OTPs) so the other devices can show them with a Copy button.
 //
-// Privacy: clipboard items live only in the hub's memory, never on disk and never in backups.
-// They are dropped after the time set on the Clipboard page (one-time codes after 10 minutes),
-// and when the hub restarts. The rules (code keywords, never-sync patterns) are kept in the
+// Privacy: copied text lives only in the hub's memory, never on disk and never in backups.
+// It is dropped after the time set on the Clipboard page (one-time codes after 10 minutes),
+// and when the hub restarts. Copied images (screenshots, "Copy image") are too big for memory:
+// they are kept in /config/hub/clip-images, which backups leave out, and deleted after their
+// own time set on the Clipboard page (24 hours unless changed). The rules (code keywords, never-sync patterns) are kept in the
 // hub's settings so every device applies the same ones.
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"errors"
 	"fmt"
 	"log"
@@ -30,7 +40,14 @@ const (
 	clipMaxItems  = 50
 	clipOTPKeep   = 10 * time.Minute
 	clipDupWindow = 15 * time.Second
+
+	clipImageMax   = 25 << 20 // one image
+	clipImagesMax  = 1 << 30  // all images together: the oldest go first
+	clipImageCount = 200
 )
+
+// Image types accepted, by what their bytes say they are.
+var clipImageTypes = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp"}
 
 type ClipState struct {
 	Off      bool     `json:"off"`
@@ -38,12 +55,18 @@ type ClipState struct {
 	OTPOff   bool     `json:"otpOff"`   // don't look for one-time codes
 	Keywords []string `json:"keywords"` // extra words that mark a one-time code message
 	Block    []string `json:"block"`    // text matching any of these is never synced: plain words, or /regex/
+
+	ImagesOff bool `json:"imagesOff"` // don't sync images
+	ImageKeep int  `json:"imageKeep"` // hours an image is kept (1, 6, 24, 72, 168)
 }
 
 func normalizeClip(in ClipState) ClipState {
 	out := in
 	if !slices.Contains([]int{10, 60, 1440}, out.Keep) {
 		out.Keep = 60
+	}
+	if !slices.Contains([]int{1, 6, 24, 72, 168}, out.ImageKeep) {
+		out.ImageKeep = 24
 	}
 	out.Keywords = cleanList(in.Keywords, 40, 60)
 	out.Block = cleanList(in.Block, 40, 200)
@@ -68,13 +91,28 @@ func cleanList(in []string, n, size int) []string {
 type ClipItem struct {
 	ID      string    `json:"id"`
 	Text    string    `json:"text"`
-	Kind    string    `json:"kind"`           // text | otp | link
+	Kind    string    `json:"kind"`           // text | otp | link | image
 	Code    string    `json:"code,omitempty"` // the one-time code, for kind otp
 	From    string    `json:"from"`           // device name
 	FromID  string    `json:"fromId"`         // session id of the device that sent it
 	Source  string    `json:"source"`         // copy | share | notification | typed
 	At      time.Time `json:"at"`
 	Expires time.Time `json:"expires"`
+	Image   *ClipImage `json:"image,omitempty"` // kind image: fetch it from /api/clip/image/{id}
+}
+
+type ClipImage struct {
+	Type string `json:"type"` // image/png, ...
+	Size int64  `json:"size"`
+	W    int    `json:"w,omitempty"`
+	H    int    `json:"h,omitempty"`
+	hash string
+}
+
+// clipImageMeta is what is kept on disk next to each image, so images outlast a restart.
+type clipImageMeta struct {
+	Item ClipItem `json:"item"`
+	Hash string   `json:"hash"`
 }
 
 type clipClient struct {
@@ -97,11 +135,52 @@ type Clipboard struct {
 	items   []ClipItem // newest last
 	clients map[*clipClient]bool
 	now     func() time.Time
+	dir     string // images; "" until loadImages
 }
 
 func newClipboard(h *Hub) *Clipboard {
 	return &Clipboard{h: h, clients: map[*clipClient]bool{}, now: time.Now}
 }
+
+// loadImages sets where images are kept and picks up those that are still current.
+func (c *Clipboard) loadImages(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dir = dir
+	ents, _ := os.ReadDir(dir)
+	keep := map[string]bool{}
+	for _, e := range ents {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || !clipIDRe.MatchString(id) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		var m clipImageMeta
+		if err != nil || json.Unmarshal(b, &m) != nil || m.Item.ID != id || m.Item.Image == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, id+".img")); err != nil {
+			continue
+		}
+		m.Item.Image.hash = m.Hash
+		c.items = append(c.items, m.Item)
+		keep[id] = true
+	}
+	slices.SortStableFunc(c.items, func(a, b ClipItem) int { return a.At.Compare(b.At) })
+	for _, e := range ents { // anything else (left over from a crash) goes
+		id, _, _ := strings.Cut(e.Name(), ".")
+		if !keep[id] {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	c.expireLocked()
+	return nil
+}
+
+var clipIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 func (c *Clipboard) rules() ClipState { return normalizeClip(c.h.store.Get().Clip) }
 
@@ -192,8 +271,49 @@ var linkRe = regexp.MustCompile(`^https?://\S+$`)
 // ---------- items ----------
 
 func (c *Clipboard) expireLocked() {
-	now := c.now()
-	c.items = slices.DeleteFunc(c.items, func(it ClipItem) bool { return now.After(it.Expires) })
+	now, rules := c.now(), c.rules()
+	imgKeep := time.Duration(rules.ImageKeep) * time.Hour
+	c.dropLocked(func(it ClipItem) bool {
+		// A shorter image time set later applies to images already kept.
+		return now.After(it.Expires) || it.Image != nil && (rules.ImagesOff || now.Sub(it.At) > imgKeep)
+	})
+}
+
+// dropLocked removes items, and the files of removed images.
+func (c *Clipboard) dropLocked(del func(ClipItem) bool) int {
+	n := len(c.items)
+	c.items = slices.DeleteFunc(c.items, func(it ClipItem) bool {
+		if !del(it) {
+			return false
+		}
+		if it.Image != nil && c.dir != "" {
+			os.Remove(filepath.Join(c.dir, it.ID+".img"))
+			os.Remove(filepath.Join(c.dir, it.ID+".json"))
+		}
+		return true
+	})
+	return n - len(c.items)
+}
+
+// trimLocked keeps the newest 50 texts, and images within their count and size limits.
+func (c *Clipboard) trimLocked() {
+	texts, imgs, size := 0, 0, int64(0)
+	keep := map[string]bool{}
+	for i := len(c.items) - 1; i >= 0; i-- {
+		it := c.items[i]
+		if it.Image == nil {
+			if texts++; texts <= clipMaxItems {
+				keep[it.ID] = true
+			}
+			continue
+		}
+		imgs++
+		size += it.Image.Size
+		if imgs <= clipImageCount && size <= clipImagesMax {
+			keep[it.ID] = true
+		}
+	}
+	c.dropLocked(func(it ClipItem) bool { return !keep[it.ID] })
 }
 
 func (c *Clipboard) Items() []ClipItem {
@@ -253,25 +373,95 @@ func (c *Clipboard) Add(s *Session, text, source, kind string) (*ClipItem, strin
 	// The same text again within a few seconds (e.g. a device putting a received item on its own
 	// clipboard and seeing it as a new copy) is not sent round again.
 	for i := len(c.items) - 1; i >= 0; i-- {
-		if p := c.items[i]; p.Text == text && now.Sub(p.At) < clipDupWindow {
+		if p := c.items[i]; p.Image == nil && p.Text == text && now.Sub(p.At) < clipDupWindow {
 			c.mu.Unlock()
 			return &p, "already sent", nil
 		}
 	}
 	c.items = append(c.items, it)
-	if len(c.items) > clipMaxItems {
-		c.items = c.items[len(c.items)-clipMaxItems:]
-	}
+	c.trimLocked()
 	c.mu.Unlock()
 	c.broadcast(clipEvent{"clip", it}, s.ID)
 	return &it, "", nil
 }
 
+// AddImage takes a copied image (a screenshot, or "Copy image") from a device.
+func (c *Clipboard) AddImage(s *Session, data []byte, source string) (*ClipItem, string, error) {
+	rules := c.rules()
+	if rules.Off {
+		return nil, "", errClipOff
+	}
+	if rules.ImagesOff {
+		return nil, "images are turned off on the hub", nil
+	}
+	if c.dir == "" {
+		return nil, "", errors.New("images can't be kept on this hub")
+	}
+	typ := http.DetectContentType(data)
+	if typ == "application/octet-stream" && len(data) > 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		typ = "image/webp"
+	}
+	if _, ok := clipImageTypes[typ]; !ok {
+		return nil, "", errors.New("not an image (PNG, JPEG, GIF, WebP or BMP)")
+	}
+	if !slices.Contains([]string{"copy", "share", "typed"}, source) {
+		source = "copy"
+	}
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	img := &ClipImage{Type: typ, Size: int64(len(data)), hash: hash}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		img.W, img.H = cfg.Width, cfg.Height
+	}
+	now := c.now()
+	label := "Image"
+	if img.W > 0 {
+		label = fmt.Sprintf("Image %d × %d", img.W, img.H)
+	}
+	it := ClipItem{ID: randHex(8), Text: label, Kind: "image", From: s.Device, FromID: s.ID, Source: source, At: now,
+		Expires: now.Add(time.Duration(rules.ImageKeep) * time.Hour), Image: img}
+
+	c.mu.Lock()
+	c.expireLocked()
+	for i := len(c.items) - 1; i >= 0; i-- {
+		if p := c.items[i]; p.Image != nil && p.Image.hash == hash && now.Sub(p.At) < clipDupWindow {
+			c.mu.Unlock()
+			return &p, "already sent", nil
+		}
+	}
+	meta, _ := json.Marshal(clipImageMeta{Item: it, Hash: hash})
+	if err := writeFileAtomic(filepath.Join(c.dir, it.ID+".img"), data, 0o600); err != nil {
+		c.mu.Unlock()
+		return nil, "", fmt.Errorf("keeping the image: %w", err)
+	}
+	if err := writeFileAtomic(filepath.Join(c.dir, it.ID+".json"), meta, 0o600); err != nil {
+		os.Remove(filepath.Join(c.dir, it.ID+".img"))
+		c.mu.Unlock()
+		return nil, "", fmt.Errorf("keeping the image: %w", err)
+	}
+	c.items = append(c.items, it)
+	c.trimLocked()
+	c.mu.Unlock()
+	c.broadcast(clipEvent{"clip", it}, s.ID)
+	return &it, "", nil
+}
+
+// image returns a kept image's item and file.
+func (c *Clipboard) image(id string) (ClipItem, string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireLocked()
+	for _, it := range c.items {
+		if it.ID == id && it.Image != nil {
+			return it, filepath.Join(c.dir, it.ID+".img"), true
+		}
+	}
+	return ClipItem{}, "", false
+}
+
 func (c *Clipboard) Delete(id string) bool {
 	c.mu.Lock()
-	n := len(c.items)
-	c.items = slices.DeleteFunc(c.items, func(it ClipItem) bool { return id == "" || it.ID == id })
-	ok := len(c.items) != n
+	ok := c.dropLocked(func(it ClipItem) bool { return id == "" || it.ID == id }) > 0
 	c.mu.Unlock()
 	if ok {
 		c.broadcast(clipEvent{"delete", map[string]string{"id": id}}, "")
@@ -391,7 +581,7 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 func (c *Clipboard) snapshot(s *Session) map[string]any {
 	rules := c.rules()
 	return map[string]any{"items": c.Items(), "rules": rules, "otpKeywords": otpKeywords, "devices": c.Devices(),
-		"you": s.ID, "maxBytes": clipMaxBytes}
+		"you": s.ID, "maxBytes": clipMaxBytes, "maxImage": clipImageMax}
 }
 
 // ---------- routes ----------
@@ -421,6 +611,42 @@ func (h *Hub) clipRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"item": it, "skipped": skipped})
 	}))
+	mux.HandleFunc("POST /api/clip/image", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, clipImageMax))
+		if err != nil {
+			jsonErr(w, 413, errors.New("the image is too big (over 25 MB)"))
+			return
+		}
+		it, skipped, err := c.AddImage(s, data, r.URL.Query().Get("source"))
+		if err != nil {
+			jsonErr(w, 409, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"item": it, "skipped": skipped})
+	}))
+	mux.HandleFunc("GET /api/clip/image/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		it, path, ok := c.image(r.PathValue("id"))
+		if !ok {
+			jsonErr(w, 404, errors.New("that image has expired"))
+			return
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			jsonErr(w, 404, errors.New("that image has expired"))
+			return
+		}
+		defer f.Close()
+		hd := w.Header()
+		hd.Set("Content-Type", it.Image.Type)
+		hd.Set("Cache-Control", "private, max-age=86400, immutable")
+		hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+		disp := "inline"
+		if r.URL.Query().Get("download") == "1" {
+			disp = "attachment"
+		}
+		hd.Set("Content-Disposition", disp+`; filename="clipboard-`+it.At.Local().Format("20060102-150405")+clipImageTypes[it.Image.Type]+`"`)
+		http.ServeContent(w, r, "", it.At, f)
+	}))
 	mux.HandleFunc("DELETE /api/clip/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]bool{"ok": c.Delete(r.PathValue("id"))})
 	}))
@@ -449,6 +675,10 @@ func (h *Hub) clipRoutes(mux *http.ServeMux) {
 		}
 		if st.Off {
 			c.Delete("")
+		} else {
+			c.mu.Lock()
+			c.expireLocked() // images off, or kept for less time now
+			c.mu.Unlock()
 		}
 		log.Printf("clipboard settings changed by %s", s.Device)
 		c.broadcast(clipEvent{"rules", st}, "")

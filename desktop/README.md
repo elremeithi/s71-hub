@@ -2,12 +2,13 @@
 
 A tray app that signs in to your S71 Hub. It starts with clipboard sync; file sync and other hub services will join it later.
 
-- **Sending:** copy text in any program and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page).
-- **Receiving:** text copied on your phone goes on this PC's clipboard, ready to paste.
-- **One-time codes:** codes from your phone pop up as a Windows notification with a **Copy code** button. You can choose to have them copied straight away instead.
+- **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Files copied in Explorer are not sent.
+- **Receiving:** text and pictures copied on your phone go on this PC's clipboard, ready to paste.
+- **One-time codes:** a code from your phone pops up at once as a "One-time code delivered" notification, with the code in large type and a **Copy code** button. It stays on screen until you copy or dismiss it. You can choose to have codes copied straight away instead.
+- **History:** double-click the tray icon to see everything synced, by day, with search, Copy and (for pictures) Save. It is kept on this PC for 30 days, sealed for your Windows user; codes and pictures leave when they expire on the hub. It can be turned off in Settings.
 - **Password managers:** text they copy is never sent. They mark it as private for clipboard tools, and the app respects that.
 - **Sign-in:** the app has its own sign-in to the hub, sealed for your Windows user (DPAPI). You can sign it out at any time under the hub's Settings, and it stops at once.
-- **Tray menu:** Open, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
+- **Tray menu:** Show history, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
 
 The window uses the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, the same page opens in your browser.
 
@@ -21,13 +22,13 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o S
 
 The hub's container image builds this app too and offers it on the Clipboard page.
 
-`go run .` on Linux or macOS runs a test build with the same sync engine and window page, without the Windows tray. In that build the clipboard is `clipboard.txt` and `copy.txt` in the data folder.
+`go run .` on Linux or macOS runs a test build with the same sync engine and window page, without the Windows tray. In that build the clipboard is `clipboard.txt` and `copy.txt` in the data folder (`clipboard.png` and `copy.png` for pictures).
 
 ## Files
 
 | File | What it does |
 |---|---|
 | `core/` | Settings, the hub connection, sync rules and the window page. Plain Go, tested on any system. |
-| `clipboard_windows.go` | Watches the clipboard (`AddClipboardFormatListener`) and writes to it. |
+| `clipboard_windows.go` | Watches the clipboard (`AddClipboardFormatListener`) and writes to it: text, and pictures as PNG and bitmap (DIB). |
 | `toast_windows.go` | Windows notifications, with a Copy button that opens an `s71hub:copy?id=…` link. |
 | `registry_windows.go` | The app's name for notifications, the `s71hub:` link handler, and start with Windows. All in `HKEY_CURRENT_USER`. |

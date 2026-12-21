@@ -172,7 +172,7 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 ## Clipboard sync
 
-**Clipboard** in the menu passes copied text between your devices the moment it's copied:
+**Clipboard** in the menu passes copied text and pictures (screenshots, PrintScreen, Snipping Tool, "Copy image") between your devices the moment they're copied. Copied files are not synced.
 
 - **Windows:** the S71 Hub app, downloaded from the Clipboard page.
 - **Phone:** the Shelf app.
@@ -180,7 +180,9 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 **One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
 
-**Privacy:** items are kept only in the hub's memory. They are never written to disk or put in backups. Codes are dropped after 10 minutes and other items after 10 minutes, an hour or a day (your choice). Everything goes when the hub restarts. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
+**Privacy:** text is kept only in the hub's memory. It is never written to disk or put in backups. Codes are dropped after 10 minutes and other text after 10 minutes, an hour or a day (your choice), and all text goes when the hub restarts.
+
+**Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
 
 **Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only works for the hub's own API, never for the apps behind the hub.
 

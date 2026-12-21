@@ -159,3 +159,7 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .clip-item .txt { white-space: pre-wrap; word-break: break-word; max-height: 4.4em; overflow: hidden; display: block; }
 .clip-item .otp { font: 600 24px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 3px; }
 .clip-item .meta { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.clip-item .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.clip-item.image .ico { background: #b4a0ff22; color: #c9b8ff; }
+.clip-item .thumb { display: inline-block; margin-bottom: 4px; }
+.clip-item .thumb img { display: block; max-width: min(320px, 100%); max-height: 200px; border-radius: 6px; border: 1px solid var(--stroke); background: #0003; }

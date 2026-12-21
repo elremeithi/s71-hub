@@ -263,6 +263,9 @@ func main() {
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
+	if err := h.clip.loadImages(filepath.Join(hubDir, "clip-images")); err != nil {
+		log.Printf("clipboard images: %v", err)
+	}
 	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.csv"))
 
 	h.apps.StartAll()

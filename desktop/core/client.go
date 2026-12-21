@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -27,6 +28,14 @@ type Item struct {
 	Source  string    `json:"source"`
 	At      time.Time `json:"at"`
 	Expires time.Time `json:"expires"`
+	Image   *Image    `json:"image,omitempty"` // kind image
+}
+
+type Image struct {
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+	W    int    `json:"w"`
+	H    int    `json:"h"`
 }
 
 // Rules are the hub's clipboard rules.
@@ -36,6 +45,9 @@ type Rules struct {
 	OTPOff   bool     `json:"otpOff"`
 	Keywords []string `json:"keywords"`
 	Block    []string `json:"block"`
+
+	ImagesOff bool `json:"imagesOff"`
+	ImageKeep int  `json:"imageKeep"` // hours
 }
 
 type Device struct {
@@ -144,6 +156,74 @@ func (c *Client) Send(ctx context.Context, text, source string) (item *Item, ski
 	}
 	err = c.do(ctx, "POST", "/api/clip", map[string]string{"text": text, "source": source}, &out)
 	return out.Item, out.Skipped, err
+}
+
+// MaxImage is the largest image the hub takes.
+const MaxImage = 25 << 20
+
+// SendImage sends a copied image (PNG) to the other devices.
+func (c *Client) SendImage(ctx context.Context, data []byte, source string) (item *Item, skipped string, err error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", c.Server+"/api/clip/image?source="+source, bytes.NewReader(data))
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("X-S71", "1")
+	req.Header.Set("Content-Type", "image/png")
+	hc := *c.HTTP
+	hc.Timeout = 2 * time.Minute // a big screenshot on a slow upload
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot reach the hub")
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == 401 {
+		return nil, "", ErrSignedOut
+	}
+	if res.StatusCode != 200 {
+		var e hubError
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return nil, "", errors.New(e.Error)
+		}
+		return nil, "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+	}
+	var out struct {
+		Item    *Item  `json:"item"`
+		Skipped string `json:"skipped"`
+	}
+	err = json.Unmarshal(b, &out)
+	return out.Item, out.Skipped, err
+}
+
+// FetchImage downloads an image item from the hub.
+func (c *Client) FetchImage(ctx context.Context, id string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Server+"/api/clip/image/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	hc := *c.HTTP
+	hc.Timeout = 2 * time.Minute
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot reach the hub")
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case 200:
+	case 401:
+		return nil, "", ErrSignedOut
+	case 404:
+		return nil, "", errors.New("that image has expired")
+	default:
+		return nil, "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, MaxImage+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("downloading the image: %w", err)
+	}
+	return b, res.Header.Get("Content-Type"), nil
 }
 
 func (c *Client) SignOut(ctx context.Context) error {

@@ -56,6 +56,7 @@ const IC = {
   flowchat: '<path d="M4 5h16v11H9l-5 4z"/>',
   dialdeck: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   arrdeck: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5zM8 21h8"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   clip: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3.5A1.5 1.5 0 0 1 10.5 2h3A1.5 1.5 0 0 1 15 3.5v1M9 10h6M9 14h6M9 18h3"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -423,6 +424,7 @@ async function pageBackup(el, pg) {
 }
 
 // ---------------------------------------------------------------- Clipboard
+const keepLabel = (h) => ({ 1: 'an hour', 6: '6 hours', 24: '24 hours', 72: '3 days', 168: '7 days' }[h] || '24 hours');
 async function pageClipboard(el, pg) {
   let d = await api('GET', '/api/clip');
   let edit = null; // unsaved rule changes
@@ -436,30 +438,31 @@ async function pageClipboard(el, pg) {
     const others = devices().filter((x) => x.id !== d.you);
     el.innerHTML = `
       <div class="pb-head"><h1>Clipboard</h1><span class="pill ${live ? 'ok' : 'warn'}">${live ? 'Live' : 'Connecting…'}</span></div>
-      <p class="sub">Copy on one device, paste on another. One-time codes from your phone show up on the PC with a Copy button, and the other way round. Items are kept only in the hub's memory, never on disk or in backups, and are dropped after ${r.keep === 10 ? '10 minutes' : r.keep === 1440 ? 'a day' : 'an hour'} (codes after 10 minutes).</p>
+      <p class="sub">Copy on one device, paste on another. One-time codes from your phone show up on the PC with a Copy button, and the other way round. Text is kept only in the hub's memory, never on disk or in backups, and is dropped after ${r.keep === 10 ? '10 minutes' : r.keep === 1440 ? 'a day' : 'an hour'} (codes after 10 minutes). Images, like screenshots, are kept for ${keepLabel(r.imageKeep)}${r.imagesOff ? ' (image sync is off)' : ''}, outside backups.</p>
       ${d.rules.off ? '<div class="note" style="border-color:#fce10055">Clipboard sync is turned off below. Devices can\'t send or receive.</div>' : ''}
       <div class="clip-send card">
-        <textarea class="inp" id="cbText" rows="2" placeholder="Type or paste text to send to your other devices">${esc(typed)}</textarea>
+        <textarea class="inp" id="cbText" rows="2" placeholder="Type or paste text or an image to send to your other devices">${esc(typed)}</textarea>
         <div class="row"><span class="muted small">${others.length ? 'Goes to ' + others.map((x) => esc(x.device)).join(', ') : 'No other device is connected right now; it will be in the list for them.'}</span><div style="flex:1"></div>
-          <button class="btn" id="cbPaste">Paste from this PC</button><button class="btn primary" id="cbSend">Send</button></div>
+          <button class="btn" id="cbPaste">Paste from this device</button>${r.imagesOff ? '' : '<label class="btn" for="cbFile">Send an image</label><input type="file" id="cbFile" accept="image/*" hidden>'}<button class="btn primary" id="cbSend">Send</button></div>
       </div>
 
       <h2>Recent <span class="dim small" style="font-weight:400">newest first</span>${items.length ? '<button class="btn link sm" id="cbClear" style="margin-left:auto">Clear all</button>' : ''}</h2>
       <div class="clip-list">${items.length ? items.map((it) => `
         <div class="clip-item ${it.kind}">
-          <span class="ico">${icon(it.kind === 'otp' ? 'key' : it.kind === 'link' ? 'link' : 'clip', 16)}</span>
-          <div class="body">${it.kind === 'otp' ? `<div class="otp">${esc(it.code)}</div><div class="txt small">${esc(it.text)}</div>` : it.kind === 'link' ? `<a href="${esc(it.text)}" target="_blank" rel="noopener noreferrer" class="txt">${esc(it.text)}</a>` : `<div class="txt">${esc(it.text)}</div>`}
+          <span class="ico">${icon(it.kind === 'otp' ? 'key' : it.kind === 'link' ? 'link' : it.kind === 'image' ? 'image' : 'clip', 16)}</span>
+          <div class="body">${it.kind === 'image' ? `<a href="/api/clip/image/${esc(it.id)}" target="_blank" rel="noopener" class="thumb"><img src="/api/clip/image/${esc(it.id)}" alt="${esc(it.text)}" loading="lazy"></a><div class="txt small muted">${esc(it.text)} · ${bytes(it.image?.size || 0)}</div>` : it.kind === 'otp' ? `<div class="otp">${esc(it.code)}</div><div class="txt small">${esc(it.text)}</div>` : it.kind === 'link' ? `<a href="${esc(it.text)}" target="_blank" rel="noopener noreferrer" class="txt">${esc(it.text)}</a>` : `<div class="txt">${esc(it.text)}</div>`}
             <div class="meta">${esc(it.from)} · ${ago(it.at)} · ${timeLeft(it.expires)}${it.source === 'notification' ? ' · from a notification' : it.source === 'share' ? ' · shared' : ''}</div></div>
-          <button class="btn sm ${it.kind === 'otp' ? 'primary' : ''}" data-copy="${it.id}">Copy${it.kind === 'otp' ? ' code' : ''}</button>
+          <div class="acts"><button class="btn sm ${it.kind === 'otp' ? 'primary' : ''}" data-copy="${it.id}">Copy${it.kind === 'otp' ? ' code' : it.kind === 'image' ? ' image' : ''}</button>
+          ${it.kind === 'image' ? `<a class="btn sm" href="/api/clip/image/${esc(it.id)}?download=1">Download</a>` : ''}</div>
           <button class="btn icon" data-del="${it.id}" aria-label="Delete">×</button>
         </div>`).join('') : '<p class="empty">Nothing yet. Copy something on a connected device, or send text from here.</p>'}</div>
 
       <h2>Devices</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
-        <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends what you copy and puts what you copy elsewhere on this PC's clipboard. Codes pop up with a Copy button. Text copied from password managers is never sent.</span></div>
+        <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes pop up with a Copy button. Double-click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: Settings → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent when you allow notification access. To send something you copied, use Share → Shelf, or the Clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: Settings → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent when you allow notification access. To send something you copied, or a screenshot, use Share → Shelf, or the Clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
         <div class="setting"><div class="txt"><b>Signed-in apps</b><span>Each app has its own sign-in, listed and signed out under Settings.</span></div><a class="btn" href="#/settings">Open Settings</a></div>
       </div>
 
@@ -468,6 +471,9 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Clipboard sync</b><span>Off: devices can't send or receive, and the list is cleared.</span></div><label class="switch"><input type="checkbox" id="cbOn" ${r.off ? '' : 'checked'}></label></div>
         <div class="setting"><div class="txt"><b>Keep items for</b><span>One-time codes are always dropped after 10 minutes.</span></div>
           <select class="inp" id="cbKeep" style="width:160px">${[[10, '10 minutes'], [60, '1 hour'], [1440, '1 day']].map(([v, t]) => `<option value="${v}" ${r.keep === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="setting"><div class="txt"><b>Sync images</b><span>Screenshots and copied pictures (PrintScreen, Snipping Tool, “Copy image”). Copied files are not synced.</span></div><label class="switch"><input type="checkbox" id="cbImg" ${r.imagesOff ? '' : 'checked'}></label></div>
+        <div class="setting"><div class="txt"><b>Keep images for</b><span>Then they are deleted from the hub and from every device's history. Up to 25 MB each, 1 GB in all.</span></div>
+          <select class="inp" id="cbImgKeep" style="width:160px" ${r.imagesOff ? 'disabled' : ''}>${[[1, '1 hour'], [6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days']].map(([v, t]) => `<option value="${v}" ${r.imageKeep === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="setting"><div class="txt"><b>Spot one-time codes</b><span>A message with a word like “code”, “OTP”, “verification” or “رمز” and a 4–8 digit number is shown as a code, with a Copy button. Amounts, phone numbers and years are skipped.</span></div><label class="switch"><input type="checkbox" id="cbOtp" ${r.otpOff ? '' : 'checked'}></label></div>
         <div class="setting" style="align-items:flex-start"><div class="txt"><b>More code words</b><span>Extra words that mark a code message, one per line. For example your bank's wording.</span></div>
           <textarea class="inp" id="cbKw" rows="3" style="width:280px;max-width:100%;height:auto;padding:8px 11px" placeholder="kod&#10;Your bank login">${esc((r.keywords || []).join('\n'))}</textarea></div>
@@ -481,19 +487,36 @@ async function pageClipboard(el, pg) {
     $('#cbText', el).oninput = (e) => { typed = e.target.value; };
     $('#cbText', el).onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#cbSend', el).click(); };
     $('#cbSend', el).onclick = () => send(typed, 'typed');
+    $('#cbText', el).onpaste = (e) => { // a pasted screenshot is sent as an image
+      const f = [...(e.clipboardData?.items || [])].find((x) => x.kind === 'file' && x.type.startsWith('image/'));
+      if (f) { e.preventDefault(); sendImage(f.getAsFile(), 'copy'); }
+    };
+    $('#cbFile', el) && ($('#cbFile', el).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) sendImage(f, 'typed'); });
     $('#cbPaste', el).onclick = async () => {
-      try { const t = await navigator.clipboard.readText(); if (!t) { toast('The clipboard is empty or holds no text'); return; } send(t, 'copy'); }
-      catch { toast('The browser did not allow reading the clipboard. Paste into the box instead.', 'bad'); }
+      try {
+        if (navigator.clipboard.read && !r.imagesOff) {
+          for (const ci of await navigator.clipboard.read()) {
+            const t = ci.types.find((x) => x.startsWith('image/'));
+            if (t) { sendImage(await ci.getType(t), 'copy'); return; }
+          }
+        }
+        const t = await navigator.clipboard.readText(); if (!t) { toast('The clipboard is empty'); return; } send(t, 'copy');
+      } catch { toast('The browser did not allow reading the clipboard. Paste into the box instead.', 'bad'); }
     };
     $$('[data-copy]', el).forEach((b) => { b.onclick = async () => {
       const it = (d.items || []).find((x) => x.id === b.dataset.copy); if (!it) return;
-      try { await navigator.clipboard.writeText(it.kind === 'otp' ? it.code : it.text); toast(it.kind === 'otp' ? 'Code copied' : 'Copied'); } catch { toast('The browser did not allow copying', 'bad'); }
+      try {
+        if (it.kind === 'image') { await copyImage(it); toast('Image copied'); return; }
+        await navigator.clipboard.writeText(it.kind === 'otp' ? it.code : it.text); toast(it.kind === 'otp' ? 'Code copied' : 'Copied');
+      } catch { toast('The browser did not allow copying' + (it.kind === 'image' ? '. Use Download instead.' : ''), 'bad'); }
     }; });
     $$('[data-del]', el).forEach((b) => { b.onclick = async () => { try { await api('DELETE', '/api/clip/' + b.dataset.del); d.items = d.items.filter((x) => x.id !== b.dataset.del); draw(); } catch (e) { toast(e.message, 'bad'); } }; });
     $('#cbClear', el) && ($('#cbClear', el).onclick = async () => { if (await confirmBox('Clear the clipboard list?', 'Removes every item from the hub, for all devices.', 'Clear')) { await api('DELETE', '/api/clip'); d.items = []; draw(); } });
     $('#cbOn', el).onchange = (e) => change((s) => { s.off = !e.target.checked; });
     $('#cbOtp', el).onchange = (e) => change((s) => { s.otpOff = !e.target.checked; });
     $('#cbKeep', el).onchange = (e) => change((s) => { s.keep = +e.target.value; });
+    $('#cbImg', el).onchange = (e) => change((s) => { s.imagesOff = !e.target.checked; });
+    $('#cbImgKeep', el).onchange = (e) => change((s) => { s.imageKeep = +e.target.value; });
     $('#cbKw', el).oninput = (e) => change((s) => { s.keywords = e.target.value.split('\n'); }, false);
     $('#cbBlock', el).oninput = (e) => change((s) => { s.block = e.target.value.split('\n'); }, false);
     $('#cbUndo', el) && ($('#cbUndo', el).onclick = () => { edit = null; draw(); });
@@ -513,6 +536,29 @@ async function pageClipboard(el, pg) {
     } catch (e) { toast(e.message, 'bad'); }
   }
 
+  async function sendImage(blob, source) {
+    if (!blob) return;
+    if (blob.size > (d.maxImage || 25 << 20)) { toast('The image is too big (over 25 MB)', 'bad'); return; }
+    try {
+      const out = await api('POST', '/api/clip/image?source=' + source, undefined, blob);
+      if (out.skipped && out.skipped !== 'already sent') { toast('Not sent: ' + out.skipped, 'bad'); return; }
+      if (out.item && !(d.items || []).some((x) => x.id === out.item.id)) d.items = [out.item, ...(d.items || [])];
+      toast('Image sent'); draw();
+    } catch (e) { toast(e.message, 'bad'); }
+  }
+
+  // Browsers put only PNG on the clipboard: other types are redrawn as PNG first.
+  async function copyImage(it) {
+    const png = (async () => {
+      const b = await (await fetch('/api/clip/image/' + it.id, { credentials: 'same-origin' })).blob();
+      if (b.type === 'image/png') return b;
+      const bmp = await createImageBitmap(b); const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+      c.getContext('2d').drawImage(bmp, 0, 0);
+      return new Promise((res) => c.toBlob(res, 'image/png'));
+    })();
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); // a promise keeps Safari's user-gesture rule happy
+  }
+
   function connect() {
     es?.close();
     if (d.rules.off) { live = false; return; }
@@ -522,6 +568,7 @@ async function pageClipboard(el, pg) {
       const it = JSON.parse(e.data);
       if (!(d.items || []).some((x) => x.id === it.id)) d.items = [it, ...(d.items || [])];
       if (it.kind === 'otp') toast(`Code ${it.code} from ${it.from}`);
+      else if (it.kind === 'image') toast(`Image from ${it.from}`);
       draw();
     });
     es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); d.items = id ? d.items.filter((x) => x.id !== id) : []; draw(); });

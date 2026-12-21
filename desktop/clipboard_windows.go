@@ -1,8 +1,9 @@
 package main
 
 // The Windows clipboard: a hidden message-only window is told of every change
-// (AddClipboardFormatListener), reads the text, and notes whether the program that copied it
-// asked clipboard tools to leave it alone, as password managers do.
+// (AddClipboardFormatListener), reads the text (or, when there is no text, the picture: a
+// PrintScreen, a Snipping Tool capture, "Copy image"), and notes whether the program that copied
+// it asked clipboard tools to leave it alone, as password managers do. Copied files are left alone.
 
 import (
 	"errors"
@@ -42,6 +43,8 @@ var (
 const (
 	wmClipboardUpdate = 0x031D
 	cfUnicodeText     = 13
+	cfDIB             = 8
+	cfDIBV5           = 17
 	gmemMoveable      = 0x0002
 	hwndMessage       = ^uintptr(2) // (HWND)-3
 )
@@ -73,6 +76,8 @@ type winMsg struct {
 var (
 	clipHwnd uintptr
 	onCopy   func(text string, sensitive bool)
+	onImage  func(png, dib []byte, sensitive bool)
+	fmtPNG   = registerFormat("PNG")
 
 	// Formats that mean "don't record this": password managers set them.
 	fmtExclude      = registerFormat("ExcludeClipboardContentFromMonitorProcessing")
@@ -88,8 +93,8 @@ func registerFormat(name string) uintptr {
 }
 
 // watchClipboard runs the listener window on its own locked thread and calls fn for every copy.
-func watchClipboard(fn func(text string, sensitive bool)) error {
-	onCopy = fn
+func watchClipboard(fn func(text string, sensitive bool), img func(png, dib []byte, sensitive bool)) error {
+	onCopy, onImage = fn, img
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -134,6 +139,11 @@ func clipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		text, sensitive, err := readClipboard()
 		if err == nil && onCopy != nil {
 			go onCopy(text, sensitive)
+		} else if errors.Is(err, errNoText) && onImage != nil {
+			// Text wins when there is both (Excel puts a picture of the cells there too).
+			if png, dib, sensitive, err := readImage(); err == nil {
+				go onImage(png, dib, sensitive)
+			}
 		}
 		return 0
 	}
@@ -152,14 +162,24 @@ func openClipboard(owner uintptr) error {
 	return errors.New("the clipboard is busy")
 }
 
+var errNoText = errors.New("no text")
+
 func readClipboard() (string, bool, error) {
 	if r, _, _ := pIsClipboardFormatAvailable.Call(cfUnicodeText); r == 0 {
-		return "", false, errors.New("no text")
+		return "", false, errNoText
 	}
 	if err := openClipboard(clipHwnd); err != nil {
 		return "", false, err
 	}
 	defer pCloseClipboard.Call()
+	sensitive := isSensitive()
+	text, err := readTextOpen()
+	return text, sensitive, err
+}
+
+// isSensitive says whether the copying program asked clipboard tools to leave the copy alone
+// (the clipboard must be open).
+func isSensitive() bool {
 	sensitive := false
 	for _, f := range []uintptr{fmtExclude, fmtViewerIgnore} {
 		if f != 0 {
@@ -184,13 +204,97 @@ func readClipboard() (string, bool, error) {
 			}
 		}
 	}
-	h, _, _ := pGetClipboardData.Call(cfUnicodeText)
+	return sensitive
+}
+
+// readImage reads a copied picture: the program's own PNG if it gave one, else the bitmap.
+func readImage() (pngData, dib []byte, sensitive bool, err error) {
+	has := func(f uintptr) bool { r, _, _ := pIsClipboardFormatAvailable.Call(f); return f != 0 && r != 0 }
+	if !has(fmtPNG) && !has(cfDIBV5) && !has(cfDIB) {
+		return nil, nil, false, errors.New("no picture")
+	}
+	if err := openClipboard(clipHwnd); err != nil {
+		return nil, nil, false, err
+	}
+	defer pCloseClipboard.Call()
+	sensitive = isSensitive()
+	if has(fmtPNG) {
+		if b := globalBytes(fmtPNG); len(b) > 8 {
+			return b, nil, sensitive, nil
+		}
+	}
+	for _, f := range []uintptr{cfDIBV5, cfDIB} {
+		if has(f) {
+			if b := globalBytes(f); len(b) > 40 {
+				return nil, b, sensitive, nil
+			}
+		}
+	}
+	return nil, nil, sensitive, errors.New("no picture")
+}
+
+// globalBytes copies one clipboard format's data (the clipboard must be open).
+func globalBytes(f uintptr) []byte {
+	h, _, _ := pGetClipboardData.Call(f)
 	if h == 0 {
-		return "", sensitive, errors.New("no text")
+		return nil
 	}
 	p, _, _ := pGlobalLock.Call(h)
 	if p == 0 {
-		return "", sensitive, errors.New("cannot read the clipboard")
+		return nil
+	}
+	defer pGlobalUnlock.Call(h)
+	sz, _, _ := pGlobalSize.Call(h)
+	if sz == 0 || sz > 200<<20 {
+		return nil
+	}
+	return append([]byte(nil), unsafe.Slice((*byte)(winPtr(p)), sz)...)
+}
+
+// setClipboardImage puts a picture on the clipboard as PNG (kept by programs that know it,
+// with transparency) and as a bitmap (for everything else).
+func setClipboardImage(pngData, dib []byte) error {
+	if err := openClipboard(clipHwnd); err != nil {
+		return err
+	}
+	defer pCloseClipboard.Call()
+	pEmptyClipboard.Call()
+	put := func(f uintptr, b []byte) error {
+		h, _, _ := pGlobalAlloc.Call(gmemMoveable, uintptr(len(b)))
+		if h == 0 {
+			return errors.New("out of memory")
+		}
+		p, _, _ := pGlobalLock.Call(h)
+		if p == 0 {
+			pGlobalFree.Call(h)
+			return errors.New("out of memory")
+		}
+		copy(unsafe.Slice((*byte)(winPtr(p)), len(b)), b)
+		pGlobalUnlock.Call(h)
+		if r, _, err := pSetClipboardData.Call(f, h); r == 0 {
+			pGlobalFree.Call(h)
+			return err
+		}
+		return nil
+	}
+	if err := put(cfDIB, dib); err != nil {
+		return err
+	}
+	if fmtPNG != 0 {
+		put(fmtPNG, pngData)
+	}
+	return nil
+}
+
+// readTextOpen reads the text (the clipboard must be open).
+func readTextOpen() (string, error) {
+	h, _, _ := pGetClipboardData.Call(cfUnicodeText)
+	if h == 0 {
+		return "", errNoText
+	}
+	p, _, _ := pGlobalLock.Call(h)
+	if p == 0 {
+		return "", errors.New("cannot read the clipboard")
 	}
 	defer pGlobalUnlock.Call(h)
 	sz, _, _ := pGlobalSize.Call(h)
@@ -205,7 +309,7 @@ func readClipboard() (string, bool, error) {
 			break
 		}
 	}
-	return windows.UTF16ToString(u), sensitive, nil
+	return windows.UTF16ToString(u), nil
 }
 
 // setClipboard puts text on the clipboard, owned by the listener window so its own change

@@ -2,6 +2,11 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"image"
+	"image/color"
+	pngenc "image/png"
+	"os"
 	"context"
 	"encoding/json"
 	"io"
@@ -257,5 +262,86 @@ func TestClipSignOutEndsStream(t *testing.T) {
 	}
 	if len(h.clip.Devices()) != 0 {
 		t.Fatal("still listed as connected")
+	}
+}
+
+func TestClipImages(t *testing.T) {
+	h, mux := testClipHub(t)
+	dir := t.TempDir()
+	if err := h.clip.loadImages(dir); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	pc := appLogin(t, srv.URL, "Desktop PC")
+	phone := appLogin(t, srv.URL, "Pixel 8")
+	var png bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 40, 30))
+	img.Set(3, 3, color.RGBA{255, 0, 0, 255})
+	_ = pngenc.Encode(&png, img)
+
+	post := func(tok string, body []byte) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", srv.URL+"/api/clip/image?source=copy", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("X-S71", "1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out
+	}
+	code, out := post(pc, png.Bytes())
+	if code != 200 || out["skipped"] != "" {
+		t.Fatalf("image: %d %v", code, out)
+	}
+	item := out["item"].(map[string]any)
+	id := item["id"].(string)
+	if item["kind"] != "image" || item["text"] != "Image 40 × 30" {
+		t.Fatalf("item = %v", item)
+	}
+	if _, out = post(pc, png.Bytes()); out["skipped"] != "already sent" {
+		t.Fatalf("duplicate: %v", out)
+	}
+	if code, _ = post(pc, []byte("just some text, not an image")); code != 409 {
+		t.Fatalf("not an image: %d", code)
+	}
+	// The phone fetches it; signed-out requests can't.
+	req, _ := http.NewRequest("GET", srv.URL+"/api/clip/image/"+id+"?download=1", nil)
+	req.Header.Set("Authorization", "Bearer "+phone)
+	res, _ := http.DefaultClient.Do(req)
+	got, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !bytes.Equal(got, png.Bytes()) || res.Header.Get("Content-Type") != "image/png" ||
+		!strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("fetch: %d %q", res.StatusCode, res.Header)
+	}
+	if res, _ = http.Get(srv.URL + "/api/clip/image/" + id); res.StatusCode != 401 {
+		t.Fatalf("signed out: %d", res.StatusCode)
+	}
+	// Images outlast a restart; text doesn't.
+	call(t, "POST", srv.URL+"/api/clip", phone, `{"text":"hello"}`)
+	c2 := newClipboard(h)
+	if err := c2.loadImages(dir); err != nil {
+		t.Fatal(err)
+	}
+	if l := c2.Items(); len(l) != 1 || l[0].ID != id || l[0].Image.Size != int64(png.Len()) {
+		t.Fatalf("after restart: %+v", l)
+	}
+	// A shorter time set later applies to images already kept; their files go.
+	c2.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	_ = h.store.Update(func(s *State) error { s.Clip.ImageKeep = 1; return nil })
+	if len(c2.Items()) != 0 {
+		t.Fatal("image kept past its time")
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("files left: %d", len(ents))
+	}
+	// Images turned off.
+	_ = h.store.Update(func(s *State) error { s.Clip.ImagesOff = true; return nil })
+	if _, out = post(pc, png.Bytes()); out["skipped"] != "images are turned off on the hub" {
+		t.Fatalf("images off: %v", out)
 	}
 }

@@ -36,6 +36,7 @@ var (
 	setForegnd   = user32.NewProc("SetForegroundWindow")
 	messageBoxW  = user32.NewProc("MessageBoxW")
 	showWindowFn = user32.NewProc("ShowWindow")
+	getDblClick  = user32.NewProc("GetDoubleClickTime")
 )
 
 func init() { runtime.LockOSThread() } // the window lives on the main thread
@@ -86,13 +87,14 @@ func main() {
 	s := &shell{data: data, showCh: make(chan struct{}, 1)}
 	s.app = core.NewApp(cfg, version)
 	s.app.P = core.Platform{
-		SetClipboard: setClipboard,
-		Notify:       notify,
-		Status:       func(t string) { systray.SetTooltip(t) },
-		SetAutostart: setAutostart,
-		OpenURL:      openURL,
+		SetClipboard:      setClipboard,
+		SetClipboardImage: setClipboardImage,
+		Notify:            notify,
+		Status:            func(t string) { systray.SetTooltip(t) },
+		SetAutostart:      setAutostart,
+		OpenURL:           openURL,
 	}
-	if err := watchClipboard(s.app.OnLocalCopy); err != nil {
+	if err := watchClipboard(s.app.OnLocalCopy, s.app.OnLocalImage); err != nil {
 		messageBox("S71 Hub", "Cannot watch the clipboard: "+err.Error())
 	}
 	if s.ui, err = core.StartUI(s.app); err != nil {
@@ -119,6 +121,14 @@ func main() {
 		first = true
 		<-s.showCh
 	}
+}
+
+func doubleClickTime() time.Duration {
+	ms, _, _ := getDblClick.Call()
+	if ms == 0 || ms > 5000 {
+		ms = 500
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -161,6 +171,7 @@ func (s *shell) open() {
 		return
 	}
 	w.Dispatch(func() {
+		w.Eval(`location.hash = new URLSearchParams(location.hash.slice(1)).get('k') ? 'k=' + new URLSearchParams(location.hash.slice(1)).get('k') + '&tab=history' : location.hash`)
 		hwnd := uintptr(w.Window())
 		showWindowFn.Call(hwnd, 9) // SW_RESTORE
 		setForegnd.Call(hwnd)
@@ -199,8 +210,19 @@ func (s *shell) runTray() {
 		systray.SetIcon(trayIcon)
 		systray.SetTitle("S71 Hub")
 		systray.SetTooltip("S71 Hub")
-		systray.SetOnTapped(func() { s.open() })
-		open := systray.AddMenuItem("Open S71 Hub", "Clipboard sync and settings")
+		// Double-click opens the window on the history; a single click does nothing (the
+		// tray only reports clicks, so two within the system's double-click time count).
+		var lastTap time.Time
+		systray.SetOnTapped(func() {
+			now := time.Now()
+			if now.Sub(lastTap) <= doubleClickTime() {
+				lastTap = time.Time{}
+				s.open()
+				return
+			}
+			lastTap = now
+		})
+		open := systray.AddMenuItem("Show history", "Everything synced, and the settings")
 		hub := systray.AddMenuItem("Open the hub in the browser", "Your hub's web page")
 		systray.AddSeparator()
 		pause := systray.AddMenuItemCheckbox("Pause sending copies", "Don't send what you copy on this PC", false)

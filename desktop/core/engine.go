@@ -2,9 +2,13 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,15 +21,20 @@ type Note struct {
 	Title, Body string
 	CopyID      string // set: the notification gets a Copy button for this item
 	CopyLabel   string
+	// A one-time code delivered from another device: shown as a code delivery, which stays
+	// on screen until it is copied or dismissed.
+	Code, From string
 }
 
 // Platform is what the Windows shell provides.
 type Platform struct {
 	SetClipboard func(text string) error
-	Notify       func(Note)
-	Status       func(text string) // tray tooltip
-	SetAutostart func(on bool) error
-	OpenURL      func(url string) // opens a page in the browser
+	// SetClipboardImage puts a picture on the clipboard, as PNG and as a DIB.
+	SetClipboardImage func(png, dib []byte) error
+	Notify            func(Note)
+	Status            func(text string) // tray tooltip
+	SetAutostart      func(on bool) error
+	OpenURL           func(url string) // opens a page in the browser
 }
 
 const maxBytes = 64 << 10
@@ -34,6 +43,7 @@ type App struct {
 	Cfg     *Config
 	Version string
 	P       Platform
+	Hist    *History // this PC's log of what was synced
 
 	mu        sync.Mutex
 	items     []Item // newest first
@@ -45,16 +55,21 @@ type App struct {
 	applied   string    // text this app last put on the clipboard (not to be sent back)
 	sentText  string    // text this app last sent
 	sentAt    time.Time //
+	imgSent   string    // hash of the picture this app last sent or put on the clipboard
+	imgAt     time.Time
+	imgCache  map[string][]byte // recently fetched pictures, for the window
+	imgOrder  []string
 	cancel    context.CancelFunc
 	runID     int
 	now       func() time.Time
 }
 
 func NewApp(cfg *Config, version string) *App {
-	a := &App{Cfg: cfg, Version: version, now: time.Now}
+	a := &App{Cfg: cfg, Version: version, now: time.Now, Hist: NewHistory(filepath.Dir(cfg.path))}
 	if a.P.SetClipboard == nil {
 		a.P.SetClipboard = func(string) error { return errors.New("no clipboard") }
 	}
+	a.imgCache = map[string][]byte{}
 	return a
 }
 
@@ -170,6 +185,7 @@ func (a *App) onEvent(ev Event) {
 		a.mu.Lock()
 		a.items, a.rules, a.devices, a.you = h.Items, h.Rules, h.Devices, h.You
 		a.mu.Unlock()
+		a.log(h.Items...)
 		a.setState(true, "")
 	case "clip":
 		var it Item
@@ -182,6 +198,7 @@ func (a *App) onEvent(ev Event) {
 			a.mu.Lock()
 			a.items = slices.DeleteFunc(a.items, func(it Item) bool { return d.ID == "" || it.ID == d.ID })
 			a.mu.Unlock()
+			a.Hist.Delete(d.ID) // deleted on the hub: gone from every device's log too
 		}
 	case "rules":
 		var r Rules
@@ -212,8 +229,13 @@ func (a *App) onRemote(it Item) {
 		a.items = a.items[:50]
 	}
 	a.mu.Unlock()
+	a.log(it)
 	_, _, _, s := a.Cfg.Get()
 	from := firstNonEmpty(it.From, "another device")
+	if it.Kind == "image" {
+		a.onRemoteImage(it, from, s)
+		return
+	}
 	if it.Kind == "otp" {
 		if s.AutoCopyCodes && !s.NoReceive {
 			if a.apply(it.Code) == nil {
@@ -221,7 +243,8 @@ func (a *App) onRemote(it Item) {
 				return
 			}
 		}
-		a.notify(Note{Title: "Code " + it.Code, Body: "From " + from + " · " + short(it.Text, 120), CopyID: it.ID, CopyLabel: "Copy code"})
+		a.notify(Note{Title: "Code " + it.Code, Body: "From " + from + " · " + short(it.Text, 120), CopyID: it.ID, CopyLabel: "Copy code",
+			Code: it.Code, From: from})
 		return
 	}
 	if s.NoReceive {
@@ -237,6 +260,150 @@ func (a *App) onRemote(it Item) {
 	if s.NotifyText {
 		a.notify(Note{Title: "Clipboard from " + from, Body: short(it.Text, 160)})
 	}
+}
+
+// log adds items to this PC's history, unless it is turned off.
+func (a *App) log(items ...Item) {
+	if _, _, _, s := a.Cfg.Get(); !s.NoHistory {
+		a.Hist.Add(items...)
+	}
+}
+
+// ClearHistory empties this PC's history (the hub's own list is left as it is).
+func (a *App) ClearHistory() { a.Hist.Delete("") }
+
+// onRemoteImage puts a picture copied on another device on this PC's clipboard, like text.
+func (a *App) onRemoteImage(it Item, from string, s Settings) {
+	a.mu.Lock()
+	off := a.rules.ImagesOff
+	a.mu.Unlock()
+	if off {
+		return
+	}
+	if s.NoReceive {
+		if s.NotifyText {
+			a.notify(Note{Title: "Picture copied on " + from, Body: it.Text, CopyID: it.ID, CopyLabel: "Copy picture"})
+		}
+		return
+	}
+	if err := a.applyImage(it.ID); err != nil {
+		log.Printf("picture from %s: %v", from, err)
+		a.notify(Note{Title: "Picture copied on " + from, Body: it.Text, CopyID: it.ID, CopyLabel: "Copy picture"})
+		return
+	}
+	if s.NotifyText {
+		a.notify(Note{Title: "Picture from " + from, Body: it.Text + " · ready to paste"})
+	}
+}
+
+// Image returns a picture item's bytes from the hub (kept for a while for the window).
+func (a *App) Image(id string) ([]byte, string, error) {
+	a.mu.Lock()
+	b, ok := a.imgCache[id]
+	a.mu.Unlock()
+	if ok {
+		return b, httpType(b), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	b, typ, err := a.client().FetchImage(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	a.mu.Lock()
+	if _, ok := a.imgCache[id]; !ok {
+		a.imgCache[id] = b
+		a.imgOrder = append(a.imgOrder, id)
+		for len(a.imgOrder) > 12 {
+			delete(a.imgCache, a.imgOrder[0])
+			a.imgOrder = a.imgOrder[1:]
+		}
+	}
+	a.mu.Unlock()
+	return b, typ, nil
+}
+
+func httpType(b []byte) string {
+	if len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP" {
+		return "image/webp"
+	}
+	return http.DetectContentType(b)
+}
+
+// applyImage fetches a picture and puts it on the clipboard.
+func (a *App) applyImage(id string) error {
+	if a.P.SetClipboardImage == nil {
+		return errors.New("pictures can't be put on the clipboard here")
+	}
+	b, _, err := a.Image(id)
+	if err != nil {
+		return err
+	}
+	pngData, dib, err := ForClipboard(b)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.imgSent, a.imgAt = hashOf(pngData), a.now()
+	a.mu.Unlock()
+	return a.P.SetClipboardImage(pngData, dib)
+}
+
+func hashOf(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// OnLocalImage is called when a picture is copied on this PC (PrintScreen, the Snipping Tool,
+// "Copy image"). pngData is the copying program's own PNG, if it gave one; otherwise the DIB
+// is turned into one.
+func (a *App) OnLocalImage(pngData, dib []byte, sensitive bool) {
+	_, _, _, s := a.Cfg.Get()
+	if s.NoSend || sensitive || !a.SignedIn() {
+		return
+	}
+	a.mu.Lock()
+	rules, connected := a.rules, a.connected
+	a.mu.Unlock()
+	if rules.Off || rules.ImagesOff || !connected {
+		return
+	}
+	if len(pngData) < 8 || string(pngData[1:4]) != "PNG" {
+		var err error
+		if pngData, err = DIBToPNG(dib); err != nil {
+			log.Printf("copied picture: %v", err)
+			return
+		}
+	}
+	if len(pngData) > MaxImage {
+		a.notify(Note{Title: "Picture not sent", Body: "It is over 25 MB."})
+		return
+	}
+	hash, now := hashOf(pngData), a.now()
+	a.mu.Lock()
+	if hash == a.imgSent && now.Sub(a.imgAt) < time.Minute {
+		a.mu.Unlock()
+		return // the one just received, or Windows reporting the copy twice
+	}
+	a.imgSent, a.imgAt = hash, now
+	a.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		it, _, err := a.client().SendImage(ctx, pngData, "copy")
+		if err != nil {
+			log.Printf("sending a picture: %v", err)
+			return
+		}
+		if it != nil {
+			a.mu.Lock()
+			a.items = append([]Item{*it}, slices.DeleteFunc(a.items, func(x Item) bool { return x.ID == it.ID })...)
+			a.imgCache[it.ID] = pngData
+			a.imgOrder = append(a.imgOrder, it.ID)
+			a.mu.Unlock()
+			a.log(*it)
+		}
+	}()
 }
 
 // apply puts text on this PC's clipboard, remembering it so it isn't sent straight back.
@@ -259,10 +426,18 @@ func (a *App) CopyItem(id string) error {
 	}
 	a.mu.Unlock()
 	if it == nil {
+		if h, ok := a.Hist.Find(id); ok {
+			it = &h
+		}
+	}
+	if it == nil || (it.Kind == "otp" && !it.Expires.IsZero() && a.now().After(it.Expires)) {
 		return errors.New("that item has expired")
 	}
 	if it.Kind == "otp" {
 		return a.apply(it.Code)
+	}
+	if it.Kind == "image" {
+		return a.applyImage(it.ID)
 	}
 	return a.apply(it.Text)
 }
@@ -308,6 +483,7 @@ func (a *App) OnLocalCopy(text string, sensitive bool) {
 			a.mu.Lock()
 			a.items = append([]Item{*it}, slices.DeleteFunc(a.items, func(x Item) bool { return x.ID == it.ID })...)
 			a.mu.Unlock()
+			a.log(*it)
 		}
 	}()
 }
@@ -321,6 +497,7 @@ func (a *App) SendText(text string) (string, error) {
 		a.mu.Lock()
 		a.items = append([]Item{*it}, slices.DeleteFunc(a.items, func(x Item) bool { return x.ID == it.ID })...)
 		a.mu.Unlock()
+		a.log(*it)
 	}
 	return skipped, err
 }
@@ -400,10 +577,15 @@ func (a *App) State() map[string]any {
 			others = append(others, d.Device)
 		}
 	}
-	items := append([]Item{}, a.items...)
-	now := a.now()
-	items = slices.DeleteFunc(items, func(it Item) bool { return !it.Expires.IsZero() && now.After(it.Expires) })
+	var items []Item
+	if s.NoHistory {
+		items = append([]Item{}, a.items...)
+		now := a.now()
+		items = slices.DeleteFunc(items, func(it Item) bool { return !it.Expires.IsZero() && now.After(it.Expires) })
+	} else {
+		items = a.Hist.List() // the log: everything synced this month
+	}
 	return map[string]any{"signedIn": a.Cfg.Token() != "", "server": server, "user": user, "device": firstNonEmpty(device, DefaultDeviceName()),
 		"connected": a.connected, "error": a.lastErr, "others": others, "items": items, "settings": s,
-		"hubOff": a.rules.Off, "version": a.Version}
+		"hubOff": a.rules.Off, "version": a.Version, "you": a.you}
 }

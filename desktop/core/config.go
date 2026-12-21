@@ -27,6 +27,7 @@ type Settings struct {
 	AutoCopyCodes bool `json:"autoCopyCodes"` // put one-time codes on the clipboard at once (otherwise: notification with Copy)
 	NotifyText    bool `json:"notifyText"`    // show a notification for every item, not just codes
 	Autostart     bool `json:"autostart"`
+	NoHistory     bool `json:"noHistory"` // don't keep a history of synced items on this PC
 }
 
 type Config struct {

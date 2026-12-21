@@ -53,7 +53,7 @@ type Part struct {
 
 func (b *Backups) parts() []Part {
 	cd := func(p string) string { return filepath.Join(b.h.cfg.ConfigDir, p) }
-	ps := []Part{{ID: "hub", Name: "Hub", Dir: cd("hub"), Skip: []string{"sessions.json"}}}
+	ps := []Part{{ID: "hub", Name: "Hub", Dir: cd("hub"), Skip: []string{"sessions.json", "clip-images"}}}
 	for _, d := range b.h.apps.Defs() {
 		p := Part{ID: d.ID, Name: d.Name, Dir: d.Config, App: d.ID, Shares: d.Shares}
 		ps = append(ps, p)

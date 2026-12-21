@@ -25,6 +25,9 @@ func xmlText(s string) string {
 }
 
 func toastXML(n core.Note) string {
+	if n.Code != "" && n.CopyID != "" {
+		return codeToastXML(n)
+	}
 	var b strings.Builder
 	b.WriteString(`<toast activationType="protocol" launch="s71hub:open"><visual><binding template="ToastGeneric">`)
 	b.WriteString(`<text>` + xmlText(n.Title) + `</text>`)
@@ -41,6 +44,38 @@ func toastXML(n core.Note) string {
 	}
 	b.WriteString(`<audio src="ms-winsoundevent:Notification.Default"/></toast>`)
 	return b.String()
+}
+
+// codeToastXML is a one-time code delivered from another device: its own look, the code
+// large and spaced for reading, and it stays on screen (as a reminder does) until Copy code
+// or Dismiss is pressed, so a code isn't missed.
+func codeToastXML(n core.Note) string {
+	from := n.From
+	if from == "" {
+		from = "another device"
+	}
+	var b strings.Builder
+	b.WriteString(`<toast scenario="reminder" activationType="protocol" launch="s71hub:open"><visual><binding template="ToastGeneric">`)
+	b.WriteString(`<text>One-time code delivered</text>`)
+	b.WriteString(`<text>` + xmlText(spaceCode(n.Code)) + `</text>`)
+	b.WriteString(`<text>From ` + xmlText(from) + ` · it expires in a few minutes</text>`)
+	b.WriteString(`</binding></visual><actions>`)
+	b.WriteString(`<action content="Copy code" activationType="protocol" arguments="s71hub:copy?id=` + xmlText(n.CopyID) + `"/>`)
+	b.WriteString(`<action content="Dismiss" activationType="system" arguments="dismiss"/>`)
+	b.WriteString(`</actions><audio src="ms-winsoundevent:Notification.IM"/></toast>`)
+	return b.String()
+}
+
+// spaceCode makes a code easier to read: "482913" → "482 913", "12345678" → "1234 5678".
+func spaceCode(c string) string {
+	r := []rune(c)
+	switch {
+	case len(r) == 6:
+		return string(r[:3]) + " " + string(r[3:])
+	case len(r) == 8:
+		return string(r[:4]) + " " + string(r[4:])
+	}
+	return c
 }
 
 // notify shows a notification. It runs PowerShell hidden; it takes about a second.

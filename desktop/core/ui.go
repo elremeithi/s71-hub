@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -44,6 +45,12 @@ func StartUI(a *App) (*UI, error) {
 // URL opens the page; the key travels in the fragment, which is never sent over the network.
 func (u *UI) URL() string { return "http://" + u.Addr + "/#k=" + u.Key }
 
+// ok checks a request comes from the app's own page: the right key, on the right address.
+func (u *UI) ok(r *http.Request, key string) bool {
+	return subtle.ConstantTimeCompare([]byte(key), []byte(u.Key)) == 1 &&
+		(r.Host == u.Addr || r.Host == strings.Replace(u.Addr, "127.0.0.1", "localhost", 1))
+}
+
 func (u *UI) handler() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(uiFS, "ui")
@@ -55,7 +62,7 @@ func (u *UI) handler() http.Handler {
 	}))
 	api := func(pattern string, h func(r *http.Request) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("X-Key") != u.Key || (r.Host != u.Addr && r.Host != strings.Replace(u.Addr, "127.0.0.1", "localhost", 1)) {
+			if !u.ok(r, r.Header.Get("X-Key")) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
@@ -100,6 +107,30 @@ func (u *UI) handler() http.Handler {
 			}
 		}
 		return u.App.State(), u.App.Cfg.Update(func(c *Config) { c.Settings = in })
+	})
+	mux.HandleFunc("GET /api/image/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// <img> can't send the key header: it comes in the query instead.
+		if !u.ok(r, r.URL.Query().Get("k")) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		b, typ, err := u.App.Image(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, err.Error(), 404)
+			return
+		}
+		w.Header().Set("Content-Type", typ)
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		if r.URL.Query().Get("download") == "1" {
+			ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp"}[typ]
+			w.Header().Set("Content-Disposition", `attachment; filename="clipboard-`+r.PathValue("id")+ext+`"`)
+		}
+		w.Write(b)
+	})
+	api("POST /api/history/clear", func(r *http.Request) (any, error) {
+		u.App.ClearHistory()
+		return u.App.State(), nil
 	})
 	api("POST /api/send", func(r *http.Request) (any, error) {
 		var in struct{ Text string }
