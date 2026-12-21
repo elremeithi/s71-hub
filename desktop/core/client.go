@@ -83,7 +83,7 @@ var ErrNeedCode = errors.New("enter the code from your authenticator app")
 
 // SignIn asks the hub for this PC's own sign-in token.
 func SignIn(server, user, password, code, device string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"user": user, "password": password, "code": code, "device": device})
+	body, _ := json.Marshal(map[string]string{"user": user, "password": password, "code": code, "device": device, "kind": "windows"})
 	c := &http.Client{Timeout: 20 * time.Second}
 	res, err := c.Post(server+"/api/app/login", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -169,7 +169,7 @@ func (c *Client) SendImage(ctx context.Context, data []byte, source string) (ite
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("X-S71", "1")
-	req.Header.Set("Content-Type", "image/png")
+	req.Header.Set("Content-Type", http.DetectContentType(data)) // the hub checks the bytes itself
 	hc := *c.HTTP
 	hc.Timeout = 2 * time.Minute // a big screenshot on a slow upload
 	res, err := hc.Do(req)

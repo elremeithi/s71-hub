@@ -463,6 +463,12 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes pop up with a Copy button. Double-click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
         <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="row"><b style="flex:1">Pop-ups in this browser</b><span class="muted small">At the bottom right of any hub page. Off: items only join the list here.</span>
+          <button class="btn sm" id="popAllOn">Show all</button><button class="btn sm" id="popAllOff">Hide all</button></div>
+        ${Codes.kinds.map(([k, t, dsc]) => `<div class="setting"><div class="txt"><b>${t}</b><span>${dsc}</span></div>
+          <label class="switch"><input type="checkbox" data-pop="${k}" ${Codes.on(k) ? 'checked' : ''} aria-label="Pop up ${t.toLowerCase()}"></label></div>`).join('')}
+        <div class="setting"><div class="txt"><b>Notifications for codes</b><span>When the hub is in the background, the browser's notification shows the code too${Codes.appHere() ? ' (not on this PC: the S71 Hub app already shows it)' : ''}.</span></div>
+          ${!('Notification' in window) ? '<span class="muted small">This browser has no notifications</span>' : Notification.permission === 'granted' ? '<span class="pill ok">Notifications on</span>' : Notification.permission === 'denied' ? '<span class="muted small">Blocked in the browser\'s site settings</span>' : '<button class="btn" id="cbNotify">Turn on notifications</button>'}</div>
         <div class="setting"><div class="txt"><b>Signed-in apps</b><span>Each app has its own sign-in, listed and signed out under Settings.</span></div><a class="btn" href="#/settings">Open Settings</a></div>
       </div>
 
@@ -488,17 +494,18 @@ async function pageClipboard(el, pg) {
     $('#cbText', el).onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#cbSend', el).click(); };
     $('#cbSend', el).onclick = () => send(typed, 'typed');
     $('#cbText', el).onpaste = (e) => { // a pasted screenshot is sent as an image
-      const f = [...(e.clipboardData?.items || [])].find((x) => x.kind === 'file' && x.type.startsWith('image/'));
-      if (f) { e.preventDefault(); sendImage(f.getAsFile(), 'copy'); }
+      const files = [...(e.clipboardData?.items || [])].filter((x) => x.kind === 'file');
+      if (files.length > 1) { e.preventDefault(); toast('Several files or pictures are copied: only one picture is sent at a time', 'bad'); return; }
+      if (files[0]?.type.startsWith('image/')) { e.preventDefault(); sendImage(files[0].getAsFile(), 'copy'); }
     };
     $('#cbFile', el) && ($('#cbFile', el).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) sendImage(f, 'typed'); });
     $('#cbPaste', el).onclick = async () => {
       try {
         if (navigator.clipboard.read && !r.imagesOff) {
-          for (const ci of await navigator.clipboard.read()) {
-            const t = ci.types.find((x) => x.startsWith('image/'));
-            if (t) { sendImage(await ci.getType(t), 'copy'); return; }
-          }
+          const cis = await navigator.clipboard.read();
+          if (cis.length > 1) { toast('Several items are copied: only one picture is sent at a time', 'bad'); return; }
+          const t = cis[0]?.types.find((x) => x.startsWith('image/'));
+          if (t) { sendImage(await cis[0].getType(t), 'copy'); return; }
         }
         const t = await navigator.clipboard.readText(); if (!t) { toast('The clipboard is empty'); return; } send(t, 'copy');
       } catch { toast('The browser did not allow reading the clipboard. Paste into the box instead.', 'bad'); }
@@ -512,6 +519,10 @@ async function pageClipboard(el, pg) {
     }; });
     $$('[data-del]', el).forEach((b) => { b.onclick = async () => { try { await api('DELETE', '/api/clip/' + b.dataset.del); d.items = d.items.filter((x) => x.id !== b.dataset.del); draw(); } catch (e) { toast(e.message, 'bad'); } }; });
     $('#cbClear', el) && ($('#cbClear', el).onclick = async () => { if (await confirmBox('Clear the clipboard list?', 'Removes every item from the hub, for all devices.', 'Clear')) { await api('DELETE', '/api/clip'); d.items = []; draw(); } });
+    $('#cbNotify', el) && ($('#cbNotify', el).onclick = async () => { await Codes.allow(); draw(); });
+    $$('[data-pop]', el).forEach((b) => { b.onchange = () => Codes.set(b.dataset.pop, b.checked); });
+    $('#popAllOn', el).onclick = () => { Codes.kinds.forEach(([k]) => Codes.set(k, true)); draw(); };
+    $('#popAllOff', el).onclick = () => { Codes.kinds.forEach(([k]) => Codes.set(k, false)); draw(); };
     $('#cbOn', el).onchange = (e) => change((s) => { s.off = !e.target.checked; });
     $('#cbOtp', el).onchange = (e) => change((s) => { s.otpOff = !e.target.checked; });
     $('#cbKeep', el).onchange = (e) => change((s) => { s.keep = +e.target.value; });
@@ -567,8 +578,7 @@ async function pageClipboard(el, pg) {
     es.addEventListener('clip', (e) => {
       const it = JSON.parse(e.data);
       if (!(d.items || []).some((x) => x.id === it.id)) d.items = [it, ...(d.items || [])];
-      if (it.kind === 'otp') toast(`Code ${it.code} from ${it.from}`);
-      else if (it.kind === 'image') toast(`Image from ${it.from}`);
+      // Only codes pop up (Codes, on every page); text and pictures just join this list.
       draw();
     });
     es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); d.items = id ? d.items.filter((x) => x.id !== id) : []; draw(); });
@@ -801,6 +811,89 @@ async function showLogs(id) {
   load().catch((e) => { $('#lg', d.el).textContent = e.message; });
 }
 
+// ---------------------------------------------------------------- one-time codes, on every page
+// A code copied or received on another device (a text message on the phone) pops up at the
+// bottom right of any hub page, with Copy code, and stays until copied or closed, like the
+// Windows app's notification. When the hub is in the background, the browser's own notification
+// shows it too (once allowed), unless the S71 Hub app for Windows runs on this same PC, which
+// already shows it.
+// Which items pop up is this browser's choice (Clipboard page, "This browser"): codes on, text
+// and pictures off unless turned on.
+const Codes = {
+  d: { devices: [], you: '', yourAddr: '' }, es: null, items: new Map(), retry: null,
+  kinds: [['otp', 'One-time codes', 'With Copy code, until copied or closed.'], ['text', 'Text', 'Closes by itself after 15 seconds.'], ['image', 'Pictures', 'Closes by itself after 15 seconds.']],
+  on(k) { const v = localStorage.getItem('s71.pop.' + k); return v === null ? k === 'otp' : v === '1'; },
+  set(k, on) { localStorage.setItem('s71.pop.' + k, on ? '1' : '0'); },
+  start() {
+    if (this.es) return;
+    const es = (this.es = new EventSource('/api/clip/stream'));
+    es.addEventListener('hello', (e) => { Object.assign(this.d, JSON.parse(e.data)); });
+    es.addEventListener('devices', (e) => { this.d.devices = JSON.parse(e.data); });
+    es.addEventListener('clip', (e) => { const it = JSON.parse(e.data); if (it.fromId === this.d.you) return; if (this.on(it.kind)) this.show(it); });
+    es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); for (const k of [...this.items.keys()]) if (!id || k === id) this.close(k); });
+    es.onerror = () => { // sync off on the hub (403) or the hub restarting: try again in a while
+      if (es.readyState === EventSource.CLOSED) { this.es = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.start(), 60000); }
+    };
+  },
+  // The S71 Hub app for Windows, connected from this browser's address: it shows the code itself.
+  appHere() { return (this.d.devices || []).some((x) => x.app && x.kind === 'windows' && x.addr && x.addr === this.d.yourAddr); },
+  spaced: (c) => (c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c),
+  box() { let b = $('#codes'); if (!b) { b = document.createElement('div'); b.id = 'codes'; b.setAttribute('aria-live', 'assertive'); document.body.appendChild(b); } return b; },
+  show(it) {
+    if (this.items.has(it.id)) return;
+    const el = document.createElement('div');
+    el.className = 'code-pop';
+    el.setAttribute('role', 'alert');
+    const ask = 'Notification' in window && Notification.permission === 'default' && !this.appHere();
+    const otp = it.kind === 'otp', img = it.kind === 'image';
+    const short = (t) => esc(t.length > 90 ? t.slice(0, 89) + '…' : t);
+    el.innerHTML = `<div class="hd">${icon(otp ? 'key' : img ? 'image' : 'clip', 16)}<b>${otp ? 'One-time code delivered' : img ? 'Picture from ' + esc(it.from) : 'Copied on ' + esc(it.from)}</b><button class="x" aria-label="Close">×</button></div>
+      ${otp ? `<div class="cd">${esc(this.spaced(it.code))}</div><div class="fr">From ${esc(it.from)} · ${short(it.text)}</div>`
+        : img ? `<img class="pic" src="/api/clip/image/${encodeURIComponent(it.id)}" alt=""><div class="fr">${short(it.text)}</div>`
+        : `<div class="tx">${short(it.text)}</div>`}
+      ${img ? `<a class="btn primary cp" href="#/clipboard">Open the Clipboard page</a>` : `<button class="btn primary cp">${otp ? 'Copy code' : 'Copy'}</button>`}
+      ${otp && ask ? '<button class="btn link sm al">Also notify me when the hub is in the background</button>' : ''}`;
+    $('.x', el).onclick = () => this.close(it.id);
+    $('.cp', el).onclick = img ? () => this.close(it.id) : () => this.copy(it.id);
+    if ($('.al', el)) $('.al', el).onclick = () => this.allow();
+    this.box().appendChild(el);
+    const left = Math.max(5000, new Date(it.expires) - Date.now());
+    // Codes stay until copied, closed or expired; text and pictures close by themselves.
+    this.items.set(it.id, { it, el, timer: setTimeout(() => this.close(it.id), otp ? left : 15000) });
+    if (otp && (document.visibilityState === 'hidden' || !document.hasFocus())) this.notify(it);
+  },
+  async copy(id) {
+    const c = this.items.get(id); if (!c) return false;
+    try {
+      await navigator.clipboard.writeText(c.it.kind === 'otp' ? c.it.code : c.it.text);
+      $('.cp', c.el).textContent = 'Copied'; $('.cp', c.el).disabled = true;
+      setTimeout(() => this.close(id), 1200);
+      return true;
+    } catch { $('.cp', c.el).focus(); return false; }
+  },
+  close(id) { const c = this.items.get(id); if (!c) return; clearTimeout(c.timer); c.el.remove(); this.items.delete(id); this.unnotify(id); },
+  async allow() {
+    try { await Notification.requestPermission(); } catch {}
+    $$('.code-pop .al').forEach((b) => b.remove());
+    if (Notification.permission === 'granted') toast('Codes will also show as notifications when the hub is in the background');
+  },
+  async notify(it) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || this.appHere()) return;
+    const opts = { body: `One-time code from ${it.from}. Click to copy it.`, tag: 'code-' + it.id, requireInteraction: true, icon: '/assets/icon.png', data: { id: it.id } };
+    try {
+      const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+      if (reg) { await reg.showNotification('Code ' + this.spaced(it.code), opts); return; }
+      const n = new Notification('Code ' + this.spaced(it.code), opts);
+      n.onclick = () => { window.focus(); n.close(); this.copy(it.id); };
+    } catch {}
+  },
+  async unnotify(id) {
+    try { const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()); if (reg) (await reg.getNotifications({ tag: 'code-' + id })).forEach((n) => n.close()); } catch {}
+  },
+};
+// A notification was clicked: the hub is in front now, so copy the code (or point at the button).
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 's71-code') Codes.copy(e.data.id); });
+
 // ---------------------------------------------------------------- boot
 (async () => {
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
@@ -822,5 +915,7 @@ async function showLogs(id) {
   }).observe(document.body, { childList: true, subtree: true });
   window.onhashchange = route;
   route();
+  Codes.start();
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
 })();

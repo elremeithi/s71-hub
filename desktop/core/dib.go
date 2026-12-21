@@ -174,3 +174,21 @@ func ForClipboard(data []byte) (pngData, dib []byte, err error) {
 	}
 	return pngData, out, nil
 }
+
+// PictureFile reads one copied picture file (Ctrl+C on a file in File Explorer): PNG, JPEG and
+// GIF are sent as they are; a BMP file is a DIB with a 14-byte header in front. Anything else
+// (a document, a video, a WebP or HEIC photo) isn't a picture to sync, and ok is false.
+func PictureFile(b []byte) (pic, dib []byte, ok bool) {
+	switch {
+	case IsPicture(b):
+		return b, nil, true
+	case len(b) > 14+40 && string(b[:2]) == "BM":
+		return nil, b[14:], true
+	}
+	return nil, nil, false
+}
+
+// IsPicture says whether b is a PNG, JPEG or GIF, the forms sent as they are.
+func IsPicture(b []byte) bool {
+	return len(b) > 8 && (string(b[1:4]) == "PNG" || (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) || string(b[:4]) == "GIF8")
+}

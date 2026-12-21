@@ -238,27 +238,27 @@ func (a *App) onRemote(it Item) {
 	}
 	if it.Kind == "otp" {
 		if s.AutoCopyCodes && !s.NoReceive {
-			if a.apply(it.Code) == nil {
+			if a.apply(it.Code) == nil && !s.NoCodePopup {
 				a.notify(Note{Title: "Code " + it.Code + " copied", Body: "From " + from + ". Paste it where it's asked for."})
 				return
 			}
+		}
+		if s.NoCodePopup {
+			return
 		}
 		a.notify(Note{Title: "Code " + it.Code, Body: "From " + from + " · " + short(it.Text, 120), CopyID: it.ID, CopyLabel: "Copy code",
 			Code: it.Code, From: from})
 		return
 	}
-	if s.NoReceive {
-		if s.NotifyText {
-			a.notify(Note{Title: "Copied on " + from, Body: short(it.Text, 160), CopyID: it.ID, CopyLabel: "Copy"})
+	// Text goes quietly into the history (double-click the tray icon) and on the clipboard,
+	// unless "Pop up text" is on.
+	if !s.NoReceive {
+		if err := a.apply(it.Text); err != nil {
+			log.Printf("text from %s: %v", from, err)
 		}
-		return
 	}
-	if err := a.apply(it.Text); err != nil {
+	if s.PopText {
 		a.notify(Note{Title: "Copied on " + from, Body: short(it.Text, 160), CopyID: it.ID, CopyLabel: "Copy"})
-		return
-	}
-	if s.NotifyText {
-		a.notify(Note{Title: "Clipboard from " + from, Body: short(it.Text, 160)})
 	}
 }
 
@@ -280,19 +280,14 @@ func (a *App) onRemoteImage(it Item, from string, s Settings) {
 	if off {
 		return
 	}
-	if s.NoReceive {
-		if s.NotifyText {
-			a.notify(Note{Title: "Picture copied on " + from, Body: it.Text, CopyID: it.ID, CopyLabel: "Copy picture"})
+	// Pictures too: in the history with Copy picture, popping up only if that switch is on.
+	if !s.NoReceive {
+		if err := a.applyImage(it.ID); err != nil {
+			log.Printf("picture from %s: %v", from, err)
 		}
-		return
 	}
-	if err := a.applyImage(it.ID); err != nil {
-		log.Printf("picture from %s: %v", from, err)
+	if s.PopImages {
 		a.notify(Note{Title: "Picture copied on " + from, Body: it.Text, CopyID: it.ID, CopyLabel: "Copy picture"})
-		return
-	}
-	if s.NotifyText {
-		a.notify(Note{Title: "Picture from " + from, Body: it.Text + " · ready to paste"})
 	}
 }
 
@@ -355,8 +350,8 @@ func hashOf(b []byte) string {
 }
 
 // OnLocalImage is called when a picture is copied on this PC (PrintScreen, the Snipping Tool,
-// "Copy image"). pngData is the copying program's own PNG, if it gave one; otherwise the DIB
-// is turned into one.
+// "Copy image", Ctrl+C on one picture file). pngData is the copying program's own PNG (or the
+// copied file's PNG, JPEG or GIF), if there is one; otherwise the DIB is turned into a PNG.
 func (a *App) OnLocalImage(pngData, dib []byte, sensitive bool) {
 	_, _, _, s := a.Cfg.Get()
 	if s.NoSend || sensitive || !a.SignedIn() {
@@ -368,7 +363,7 @@ func (a *App) OnLocalImage(pngData, dib []byte, sensitive bool) {
 	if rules.Off || rules.ImagesOff || !connected {
 		return
 	}
-	if len(pngData) < 8 || string(pngData[1:4]) != "PNG" {
+	if !IsPicture(pngData) { // a JPEG or GIF (a copied photo file) goes as it is, like a PNG
 		var err error
 		if pngData, err = DIBToPNG(dib); err != nil {
 			log.Printf("copied picture: %v", err)

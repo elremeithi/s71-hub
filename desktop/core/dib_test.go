@@ -118,3 +118,25 @@ func TestDIBRoundTrip(t *testing.T) {
 		t.Fatal("junk accepted")
 	}
 }
+
+func TestPictureFile(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	var pb bytes.Buffer
+	png.Encode(&pb, img)
+	if pic, dib, ok := PictureFile(pb.Bytes()); !ok || dib != nil || !bytes.Equal(pic, pb.Bytes()) {
+		t.Fatal("a PNG file is sent as it is")
+	}
+	var jb bytes.Buffer
+	jpeg.Encode(&jb, img, nil)
+	if _, _, ok := PictureFile(jb.Bytes()); !ok {
+		t.Fatal("a JPEG file is a picture")
+	}
+	_, d, _ := ForClipboard(pb.Bytes())
+	bmp := append([]byte("BM"), make([]byte, 12)...)
+	if _, dib, ok := PictureFile(append(bmp, d...)); !ok || !bytes.Equal(dib, d) {
+		t.Fatal("a BMP file is its DIB")
+	}
+	if _, _, ok := PictureFile([]byte("%PDF-1.7 a document, not a picture")); ok {
+		t.Fatal("a PDF is not a picture")
+	}
+}

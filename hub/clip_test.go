@@ -72,7 +72,7 @@ func testClipHub(t *testing.T) (*Hub, http.Handler) {
 			jsonErr(w, 401, err)
 			return
 		}
-		tok, _ := h.auth.NewAppSession(r, in.Device)
+		tok, _ := h.auth.NewAppSession(r, in.Device, "")
 		writeJSON(w, 200, map[string]any{"token": tok})
 	})
 	h.clipRoutes(mux)

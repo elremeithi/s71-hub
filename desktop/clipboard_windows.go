@@ -3,19 +3,28 @@ package main
 // The Windows clipboard: a hidden message-only window is told of every change
 // (AddClipboardFormatListener), reads the text (or, when there is no text, the picture: a
 // PrintScreen, a Snipping Tool capture, "Copy image"), and notes whether the program that copied
-// it asked clipboard tools to leave it alone, as password managers do. Copied files are left alone.
+// it asked clipboard tools to leave it alone, as password managers do. Copied files are left
+// alone, except one picture file (Ctrl+C on it in File Explorer), which is sent as a picture. A
+// copy of two or more files or pictures is ignored as a whole: at most one picture is synced.
 
 import (
 	"errors"
+	"log"
+	"os"
 	"runtime"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"s71desk/core"
 )
 
 var (
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+
+	pDragQueryFileW = shell32.NewProc("DragQueryFileW")
 
 	pAddClipboardFormatListener = user32.NewProc("AddClipboardFormatListener")
 	pRegisterClassExW           = user32.NewProc("RegisterClassExW")
@@ -45,6 +54,7 @@ const (
 	cfUnicodeText     = 13
 	cfDIB             = 8
 	cfDIBV5           = 17
+	cfHDrop           = 15
 	gmemMoveable      = 0x0002
 	hwndMessage       = ^uintptr(2) // (HWND)-3
 )
@@ -134,6 +144,14 @@ func clipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	if msg == wmClipboardUpdate {
 		// Our own writes come back here too; the engine recognises them.
 		if owner, _, _ := pGetClipboardOwner.Call(); owner != 0 && owner == clipHwnd {
+			return 0
+		}
+		// Copied files: two or more, and the whole copy is ignored (even a picture or text that
+		// comes with them); exactly one, and it is sent only if it is a picture.
+		if n, name, sensitive := copiedFiles(); n > 0 {
+			if n == 1 && onImage != nil {
+				go sendPictureFile(name, sensitive)
+			}
 			return 0
 		}
 		text, sensitive, err := readClipboard()
@@ -346,3 +364,49 @@ func setClipboard(text string) error {
 // winPtr turns an address of memory Windows owns (from GlobalLock) into a pointer. That memory is
 // outside Go's heap, so the garbage collector never moves it.
 func winPtr(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
+
+// copiedFiles counts the files on the clipboard (CF_HDROP: Ctrl+C in File Explorer) and gives
+// the first one's path.
+func copiedFiles() (n int, first string, sensitive bool) {
+	if r, _, _ := pIsClipboardFormatAvailable.Call(cfHDrop); r == 0 {
+		return 0, "", false
+	}
+	if err := openClipboard(clipHwnd); err != nil {
+		return 0, "", false
+	}
+	defer pCloseClipboard.Call()
+	h, _, _ := pGetClipboardData.Call(cfHDrop)
+	if h == 0 {
+		return 0, "", false
+	}
+	c, _, _ := pDragQueryFileW.Call(h, 0xFFFFFFFF, 0, 0)
+	if c != 1 {
+		return int(c), "", false
+	}
+	l, _, _ := pDragQueryFileW.Call(h, 0, 0, 0)
+	buf := make([]uint16, l+1)
+	pDragQueryFileW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), l+1)
+	return 1, windows.UTF16ToString(buf), isSensitive()
+}
+
+// maxPictureFile is the largest copied file read: the hub takes pictures up to this size.
+const maxPictureFile = core.MaxImage
+
+// sendPictureFile sends one copied file if it is a picture (PNG, JPEG, GIF or BMP).
+func sendPictureFile(name string, sensitive bool) {
+	fi, err := os.Stat(name)
+	if err != nil || !fi.Mode().IsRegular() {
+		return // a folder, or something that isn't a file on disk
+	}
+	if fi.Size() > maxPictureFile {
+		log.Printf("copied file %s: too big to be a picture to sync", fi.Name())
+		return
+	}
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return
+	}
+	if pic, dib, ok := core.PictureFile(b); ok {
+		onImage(pic, dib, sensitive)
+	}
+}

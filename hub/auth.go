@@ -41,6 +41,8 @@ type Session struct {
 	Seen    time.Time `json:"seen"`
 	// App is set for a desktop or phone app's sign-in (a bearer token, not a cookie).
 	App bool `json:"app,omitempty"`
+	// Kind is the app's platform: "windows" (the S71 Hub app) or "android" (Shelf).
+	Kind string `json:"kind,omitempty"`
 }
 
 type Auth struct {
@@ -242,7 +244,7 @@ func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // NewAppSession signs in a desktop or phone app and returns its bearer token.
-func (a *Auth) NewAppSession(r *http.Request, device string) (string, *Session) {
+func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Session) {
 	tok := randHex(32)
 	now := time.Now()
 	device = strings.TrimSpace(device)
@@ -252,7 +254,7 @@ func (a *Auth) NewAppSession(r *http.Request, device string) (string, *Session) 
 	if device == "" {
 		device = "App"
 	}
-	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind)}
 	a.mu.Lock()
 	a.sessions[hashToken(tok)] = s
 	a.dirty = true
@@ -329,4 +331,11 @@ func (a *Auth) Revoke(id string) bool {
 		}
 	}
 	return false
+}
+
+func appKind(k string) string {
+	if k == "windows" || k == "android" {
+		return k
+	}
+	return ""
 }

@@ -67,11 +67,14 @@ function settingsView(s) {
   return `<h2>This PC</h2>
     ${[['noSend', true, 'Send what I copy', 'Text and pictures (PrintScreen, Snipping Tool, “Copy image”) copied in any program go to your other devices. Copied files are not sent, and nothing copied from a password manager is.'],
        ['noReceive', true, 'Receive from my other devices', 'Text and pictures copied on your phone or another PC go on this PC\'s clipboard, ready to paste.'],
-       ['autoCopyCodes', false, 'Copy one-time codes straight away', 'Off: codes pop up with a Copy button.'],
-       ['notifyText', false, 'Notify for everything', 'Off: only codes pop up. Text and pictures go on the clipboard quietly.'],
+       ['noCodePopup', true, 'Pop up one-time codes', 'A code from your phone shows at once, with Copy code. Off: codes only go in the history.'],
+       ['autoCopyCodes', false, 'Copy one-time codes straight away', 'Off: you press Copy code in the pop-up.'],
+       ['popText', false, 'Pop up text', 'Off: text goes on the clipboard and in the history quietly.'],
+       ['popImages', false, 'Pop up pictures', 'Off: pictures go on the clipboard and in the history quietly.'],
        ['noHistory', true, 'Keep a history on this PC', 'Everything synced, for 30 days. Double-click the tray icon to see it.'],
        ['autostart', false, 'Start with Windows', 'Starts in the tray when you sign in to Windows.']].map(([k, inv, t, d]) =>
       `<div class="setting"><div class="txt">${t}<span>${d}</span></div><input type="checkbox" class="switch" data-set="${k}" data-inv="${inv}" ${(inv ? !s[k] : s[k]) ? 'checked' : ''} aria-label="${t}"></div>`).join('')}
+    <div class="row"><span class="dim small" style="flex:1">Pop-ups: codes, text and pictures</span><button class="btn" data-pops="1">Show all</button><button class="btn" data-pops="0">Hide all</button></div>
     <div class="row"><button class="btn" id="openHub">Open the Clipboard page on the hub</button><div style="flex:1"></div><button class="btn link" id="signout">Sign out</button></div>
     <p class="dim small">S71 Hub for Windows ${esc(st.version)}. More hub services will join this app later.</p>`;
 }
@@ -92,6 +95,10 @@ function wireSettings() {
   document.querySelectorAll('[data-set]').forEach((b) => { b.onchange = async () => {
     const next = { ...st.settings, [b.dataset.set]: b.dataset.inv === 'true' ? !b.checked : b.checked };
     try { st = await api('PUT', '/api/settings', next); draw(); } catch (e) { toast(e.message, 'bad'); b.checked = !b.checked; }
+  }; });
+  document.querySelectorAll('[data-pops]').forEach((b) => { b.onclick = async () => {
+    const on = b.dataset.pops === '1';
+    try { st = await api('PUT', '/api/settings', { ...st.settings, noCodePopup: !on, popText: on, popImages: on }); draw(); } catch (e) { toast(e.message, 'bad'); }
   }; });
   $('#openHub').onclick = () => api('POST', '/api/open-hub');
   $('#signout').onclick = async () => { if (confirm('Sign this PC out of the hub? Clipboard sync stops until you sign in again.')) { await api('POST', '/api/signout'); refresh(); } };

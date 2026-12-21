@@ -180,6 +180,10 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 **One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
 
+**Pop-ups:** a code from another device pops up at once on every hub page (bottom right; across the bottom on a phone) as "One-time code delivered", with **Copy code**. It stays until copied or closed. Once the browser's notifications are allowed (Clipboard page), a code also shows as a desktop notification when the hub is in the background or installed as an app. On a PC where the S71 Hub app for Windows is running, the browser skips its own notification, since the app already shows one. Text and pictures don't pop up: they stay in the list on the Clipboard page. Each browser chooses for itself, under "Pop-ups in this browser": a switch each for codes, text and pictures, with Show all and Hide all. The Windows app has the same switches.
+
+**One item at a time:** a copy of two or more files or pictures (Ctrl+C on several pictures in File Explorer) is ignored as a whole. One picture file is sent as a picture.
+
 **Privacy:** text is kept only in the hub's memory. It is never written to disk or put in backups. Codes are dropped after 10 minutes and other text after 10 minutes, an hour or a day (your choice), and all text goes when the hub restarts.
 
 **Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.

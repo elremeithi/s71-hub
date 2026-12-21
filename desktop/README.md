@@ -2,9 +2,10 @@
 
 A tray app that signs in to your S71 Hub. It starts with clipboard sync; file sync and other hub services will join it later.
 
-- **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Files copied in Explorer are not sent.
+- **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Ctrl+C on one picture file in File Explorer (PNG, JPEG, GIF or BMP) sends that picture. Other files are not sent, and a copy of two or more files or pictures is ignored as a whole: at most one picture is synced at a time.
 - **Receiving:** text and pictures copied on your phone go on this PC's clipboard, ready to paste.
 - **One-time codes:** a code from your phone pops up at once as a "One-time code delivered" notification, with the code in large type and a **Copy code** button. It stays on screen until you copy or dismiss it. You can choose to have codes copied straight away instead.
+- **Pop-ups:** codes pop up; text and pictures go quietly onto the clipboard and into the history. In Settings each kind has its own switch (codes, text, pictures), with **Show all** and **Hide all**.
 - **History:** double-click the tray icon to see everything synced, by day, with search, Copy and (for pictures) Save. It is kept on this PC for 30 days, sealed for your Windows user; codes and pictures leave when they expire on the hub. It can be turned off in Settings.
 - **Password managers:** text they copy is never sent. They mark it as private for clipboard tools, and the app respects that.
 - **Sign-in:** the app has its own sign-in to the hub, sealed for your Windows user (DPAPI). You can sign it out at any time under the hub's Settings, and it stops at once.

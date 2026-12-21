@@ -120,6 +120,8 @@ type clipClient struct {
 	device string
 	app    bool
 	since  time.Time
+	kind   string // windows | android, for apps
+	addr   string // the device's address, so a browser can tell the S71 Hub app runs on the same PC
 	ch     chan clipEvent
 	kick   chan struct{} // closed when the device is signed out
 }
@@ -503,6 +505,8 @@ type clipDevice struct {
 	Device string    `json:"device"`
 	App    bool      `json:"app"`
 	Since  time.Time `json:"since"`
+	Addr   string    `json:"addr"`
+	Kind   string    `json:"kind,omitempty"`
 }
 
 func (c *Clipboard) Devices() []clipDevice {
@@ -515,7 +519,7 @@ func (c *Clipboard) Devices() []clipDevice {
 			continue
 		}
 		seen[cl.sess] = true
-		out = append(out, clipDevice{cl.sess, cl.device, cl.app, cl.since})
+		out = append(out, clipDevice{cl.sess, cl.device, cl.app, cl.since, cl.addr, cl.kind})
 	}
 	slices.SortFunc(out, func(a, b clipDevice) int { return a.Since.Compare(b.Since) })
 	return out
@@ -531,7 +535,7 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 		jsonErr(w, 403, errClipOff)
 		return
 	}
-	cl := &clipClient{sess: s.ID, device: s.Device, app: s.App, since: time.Now(), ch: make(chan clipEvent, 32), kick: make(chan struct{})}
+	cl := &clipClient{sess: s.ID, device: s.Device, app: s.App, kind: s.Kind, since: time.Now(), addr: clientIP(r), ch: make(chan clipEvent, 32), kick: make(chan struct{})}
 	c.mu.Lock()
 	c.clients[cl] = true
 	c.mu.Unlock()
@@ -554,7 +558,7 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 		fl.Flush()
 		return true
 	}
-	if !send(clipEvent{"hello", c.snapshot(s)}) {
+	if !send(clipEvent{"hello", c.snapshot(s, r)}) {
 		return
 	}
 	ping := time.NewTicker(25 * time.Second) // keeps proxies (and Cloudflare's 100 s limit) from closing it
@@ -578,10 +582,10 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 	}
 }
 
-func (c *Clipboard) snapshot(s *Session) map[string]any {
+func (c *Clipboard) snapshot(s *Session, r *http.Request) map[string]any {
 	rules := c.rules()
 	return map[string]any{"items": c.Items(), "rules": rules, "otpKeywords": otpKeywords, "devices": c.Devices(),
-		"you": s.ID, "maxBytes": clipMaxBytes, "maxImage": clipImageMax}
+		"you": s.ID, "yourAddr": clientIP(r), "maxBytes": clipMaxBytes, "maxImage": clipImageMax}
 }
 
 // ---------- routes ----------
@@ -592,7 +596,7 @@ func desktopDir() string { return env("HUB_DESKTOP_DIR", "/opt/s71/desktop") }
 func (h *Hub) clipRoutes(mux *http.ServeMux) {
 	c := h.clip
 	mux.HandleFunc("GET /api/clip", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		out := c.snapshot(s)
+		out := c.snapshot(s, r)
 		_, err := os.Stat(filepath.Join(desktopDir(), "S71Hub.exe"))
 		out["windowsApp"] = err == nil
 		writeJSON(w, 200, out)
@@ -682,7 +686,7 @@ func (h *Hub) clipRoutes(mux *http.ServeMux) {
 		}
 		log.Printf("clipboard settings changed by %s", s.Device)
 		c.broadcast(clipEvent{"rules", st}, "")
-		writeJSON(w, 200, c.snapshot(s))
+		writeJSON(w, 200, c.snapshot(s, r))
 	}))
 	mux.HandleFunc("GET /api/clip/download/windows", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		p := filepath.Join(desktopDir(), "S71Hub.exe")

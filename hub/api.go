@@ -82,6 +82,10 @@ func (h *Hub) routes() http.Handler {
 		serveFile(w, static, "index.html")
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) { serveFile(w, static, "manifest.webmanifest") })
+	// The service worker only shows code notifications and brings the hub forward when one is clicked.
+	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+		serveFile(w, static, "sw.js")
+	})
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version})
@@ -173,7 +177,7 @@ func (h *Hub) routes() http.Handler {
 	// Desktop and phone apps sign in here and get a bearer token (listed under Settings → Signed-in
 	// devices, where it can be signed out). With two-step sign-in on, the app asks for the code.
 	mux.HandleFunc("POST /api/app/login", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ User, Password, Code, Device string }
+		var in struct{ User, Password, Code, Device, Kind string }
 		if readJSON(r, &in) != nil {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
@@ -186,7 +190,7 @@ func (h *Hub) routes() http.Handler {
 			jsonErr(w, 401, err)
 			return
 		}
-		tok, s := h.auth.NewAppSession(r, in.Device)
+		tok, s := h.auth.NewAppSession(r, in.Device, in.Kind)
 		log.Printf("app signed in: %s from %s", s.Device, s.IP)
 		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
 	})
@@ -227,6 +231,8 @@ func serveFile(w http.ResponseWriter, fsys fs.FS, name string) {
 	ct := "text/html; charset=utf-8"
 	if strings.HasSuffix(name, ".webmanifest") {
 		ct = "application/manifest+json"
+	} else if strings.HasSuffix(name, ".js") {
+		ct = "text/javascript; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "no-cache")

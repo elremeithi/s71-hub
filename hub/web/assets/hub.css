@@ -212,3 +212,20 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .clip-item.image .ico { background: #b4a0ff22; color: #c9b8ff; }
 .clip-item .thumb { display: inline-block; margin-bottom: 4px; }
 .clip-item .thumb img { display: block; max-width: min(320px, 100%); max-height: 200px; border-radius: 6px; border: 1px solid var(--stroke); background: #0003; }
+
+/* One-time code pop-ups, on every page */
+#codes { position: fixed; right: 18px; bottom: 18px; z-index: 70; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 24px)); }
+.code-pop { background: #2b2b2b; border: 1px solid var(--stroke2); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px 14px 14px; box-shadow: 0 16px 48px #000b; animation: codein .18s ease-out; }
+.code-pop .hd { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 12.5px; }
+.code-pop .hd b { flex: 1; font-weight: 600; }
+.code-pop .x { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: 4px; text-align: center; line-height: 26px; color: var(--muted); font-size: 18px; }
+.code-pop .x:hover { background: #ffffff14; color: #fff; }
+.code-pop .cd { font: 600 30px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 2px; margin: 6px 0 2px; user-select: all; }
+.code-pop .fr { color: var(--muted); font-size: 12px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.code-pop .cp { width: 100%; }
+.code-pop .al { width: 100%; margin-top: 4px; white-space: normal; height: auto; padding: 6px; }
+@keyframes codein { from { transform: translateY(12px); opacity: 0; } }
+@media (max-width: 700px) { #codes { left: 12px; right: 12px; width: auto; bottom: max(12px, env(safe-area-inset-bottom)); } }
+.code-pop .tx { margin: 8px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.code-pop .pic { display: block; max-width: 100%; max-height: 160px; border-radius: 4px; margin: 8px 0 6px; }
+.code-pop a.cp { display: block; text-align: center; }
