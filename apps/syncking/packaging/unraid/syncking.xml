@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Syncking</Name>
+  <Repository>ghcr.io/elremeithi/syncking:latest</Repository>
+  <Registry>https://github.com/elremeithi/synking/pkgs/container/syncking</Registry>
+  <Network>host</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/synking</Support>
+  <Project>https://github.com/elremeithi/synking</Project>
+  <Overview>Private peer-to-peer file sync. Syncs your Unraid shares directly with your PCs, phones and other servers, end-to-end encrypted, with no cloud copy. Read-write, read-only and encrypted sharing, links and QR codes, selective sync, versioning and bandwidth schedules. Everything is free.[br][br]Set a web UI username and password below, then open the web UI on port 8888. Add folders from /data (your shares).</Overview>
+  <Category>Backup: Cloud: Network:Other Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8888]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/elremeithi/synking/main/internal/api/ui/icon.svg</Icon>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <PostArgs>/syncking -headless -home /config -gui 0.0.0.0:8888</PostArgs>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI username" Target="SYNCKING_GUI_USER" Default="admin" Mode="" Description="Username for the web UI." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="Web UI password" Target="SYNCKING_GUI_PASSWORD" Default="" Mode="" Description="Password for the web UI. Required, because the UI is reachable from your network." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Shares" Target="/data" Default="/mnt/user" Mode="rw" Description="What Syncking can sync. Folders you add in the web UI must be inside /data." Type="Path" Display="always" Required="true" Mask="false">/mnt/user</Config>
+  <Config Name="Default folder location" Target="SYNCKING_DATA" Default="/data" Mode="" Description="Where new and joined folders go by default." Type="Variable" Display="advanced" Required="false" Mask="false">/data</Config>
+  <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/syncking" Mode="rw" Description="Syncking's settings, keys and database." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/syncking</Config>
+  <Config Name="Sync port" Target="SYNCKING_PORT" Default="38400" Mode="" Description="TCP port for peer connections. Forward it on your router for faster direct connections (optional: the relay works without it)." Type="Variable" Display="advanced" Required="false" Mask="false">38400</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User that owns synced files (99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group that owns synced files (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="000" Mode="" Description="File permission mask for new files." Type="Variable" Display="advanced" Required="false" Mask="false">000</Config>
+</Container>

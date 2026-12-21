@@ -1,0 +1,7 @@
+**/.git
+**/node_modules
+**/*.apk
+apps/*/docs
+apps/*/unraid
+apps/*/README.md
+apps/*/docker-compose.yml

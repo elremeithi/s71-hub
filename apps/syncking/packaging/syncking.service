@@ -1,0 +1,19 @@
+# Headless Syncking agent (server / NAS). Install:
+#   sudo cp syncking /usr/local/bin/ && sudo cp syncking.service /etc/systemd/system/syncking@.service
+#   sudo systemctl enable --now syncking@youruser
+[Unit]
+Description=Syncking file sync (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%i
+ExecStart=/usr/local/bin/syncking -headless
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

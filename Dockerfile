@@ -1,0 +1,41 @@
+# S71 Hub: one container with every S71 app behind one sign-in.
+# Build:  docker build -t s71-hub .
+FROM golang:1.26-alpine AS go
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+WORKDIR /src
+COPY hub/go.mod hub/go.sum hub/
+COPY apps/shelf/go.mod apps/shelf/go.sum apps/shelf/
+COPY apps/fastdav/go.mod apps/fastdav/go.sum apps/fastdav/
+COPY apps/syncking/go.mod apps/syncking/go.sum apps/syncking/
+RUN cd hub && go mod download && cd ../apps/shelf && go mod download && cd ../fastdav && go mod download && cd ../syncking && go mod download
+COPY hub hub
+COPY apps/shelf apps/shelf
+COPY apps/fastdav apps/fastdav
+COPY apps/syncking apps/syncking
+ARG VERSION=dev
+RUN mkdir /out \
+ && cd /src/hub && go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/hub . \
+ && cd /src/apps/shelf && go build -ldflags="-s -w" -o /out/shelf . \
+ && cd /src/apps/fastdav && go build -ldflags="-s -w" -o /out/fastdav . \
+ && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking
+
+FROM node:22-alpine
+# ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
+RUN apk add --no-cache ffmpeg tzdata ca-certificates \
+ && mkdir -p /config /backups /data/shelf /data/sync /data/dav /opt/s71/apps
+COPY --from=go /out/hub /usr/local/bin/hub
+COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
+COPY --from=go /out/fastdav /opt/s71/apps/fastdav/fastdav
+COPY --from=go /out/syncking /opt/s71/apps/syncking/syncking
+COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
+COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
+COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
+COPY apps/flowchat/server.js /opt/s71/apps/flowchat/server.js
+COPY apps/flowchat/public /opt/s71/apps/flowchat/public
+COPY apps/dialdeck /opt/s71/apps/dialdeck
+ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
+EXPOSE 8080 8443 38400
+VOLUME ["/config", "/backups"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["hub", "healthcheck"]
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["hub"]

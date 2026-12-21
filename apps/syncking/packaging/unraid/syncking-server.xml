@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Syncking-Server</Name>
+  <Repository>ghcr.io/elremeithi/syncking:latest</Repository>
+  <Registry>https://github.com/elremeithi/synking/pkgs/container/syncking</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/synking</Support>
+  <Project>https://github.com/elremeithi/synking</Project>
+  <Overview>Lookup and relay server for Syncking, so your devices find and reach each other over the internet (for example two phones on mobile data). It never sees your files: it only stores blinded folder lookups and passes along encrypted data when two devices can't connect directly. It holds no folders and needs no storage.[br][br]Forward TCP ports 38380 and 38390 on your router to this server, then enter its public address on one device under Preferences → Connection → Syncking server. Linked devices get it automatically.</Overview>
+  <Category>Network:Other Tools:</Category>
+  <WebUI>http://[IP]:[PORT:38380]/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Lookup port (tracker)" Target="38380" Default="38380" Mode="tcp" Description="HTTP. Devices announce themselves here so others can find them. Forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">38380</Config>
+  <Config Name="Relay port" Target="38390" Default="38390" Mode="tcp" Description="Passes encrypted data between devices that can't connect directly. Forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">38390</Config>
+  <Config Name="Behind a proxy or Cloudflare tunnel" Target="SYNCKING_TRUST_PROXY" Default="0" Mode="" Description="Set to 1 only if the lookup port is reached through a reverse proxy or Cloudflare tunnel, so devices' real addresses are used. Leave 0 with plain port forwarding." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+</Container>

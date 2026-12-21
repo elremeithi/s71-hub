@@ -1,0 +1,268 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base32"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	cookieName = "s71_session"
+	sessionTTL = 30 * 24 * time.Hour
+)
+
+type Session struct {
+	ID      string    `json:"id"` // public id, used for device lists and app sessions
+	Device  string    `json:"device"`
+	IP      string    `json:"ip"`
+	Created time.Time `json:"created"`
+	Seen    time.Time `json:"seen"`
+}
+
+type Auth struct {
+	cfg      *Config
+	path     string
+	mu       sync.Mutex
+	sessions map[string]*Session // key: sha256(token)
+	totpKey  []byte
+	fails    map[string]*failCount
+	dirty    bool
+}
+
+type failCount struct {
+	n     int
+	until time.Time
+}
+
+func newAuth(cfg *Config, path string) (*Auth, error) {
+	a := &Auth{cfg: cfg, path: path, sessions: map[string]*Session{}, fails: map[string]*failCount{}}
+	if cfg.TOTPSecret != "" {
+		k, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strings.NewReplacer(" ", "", "-", "", "=", "").Replace(cfg.TOTPSecret)))
+		if err != nil || len(k) < 10 {
+			return nil, errors.New("HUB_TOTP_SECRET is not a valid base32 secret (at least 16 characters)")
+		}
+		a.totpKey = k
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(b, &a.sessions)
+	}
+	go a.saver()
+	return a, nil
+}
+
+func (a *Auth) saver() {
+	for range time.Tick(5 * time.Second) {
+		a.mu.Lock()
+		if !a.dirty {
+			a.mu.Unlock()
+			continue
+		}
+		now := time.Now()
+		for k, s := range a.sessions {
+			if now.Sub(s.Seen) > sessionTTL {
+				delete(a.sessions, k)
+			}
+		}
+		b := mustJSON(a.sessions)
+		a.dirty = false
+		a.mu.Unlock()
+		if err := writeFileAtomic(a.path, b, 0o600); err != nil {
+			log.Printf("saving sessions: %v", err)
+		}
+	}
+}
+
+func hashToken(t string) string {
+	s := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(s[:])
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if envBool("HUB_TRUST_PROXY", false) {
+		if xff := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); xff != "" {
+			return xff
+		}
+	}
+	return host
+}
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]), "https")
+}
+
+// totpOK checks a 6-digit RFC 6238 code, allowing one step of clock drift.
+func (a *Auth) totpOK(code string) bool {
+	if a.totpKey == nil {
+		return true
+	}
+	code = strings.TrimSpace(code)
+	if len(code) != 6 {
+		return false
+	}
+	step := time.Now().Unix() / 30
+	for d := int64(-1); d <= 1; d++ {
+		var msg [8]byte
+		binary.BigEndian.PutUint64(msg[:], uint64(step+d))
+		m := hmac.New(sha1.New, a.totpKey)
+		m.Write(msg[:])
+		h := m.Sum(nil)
+		o := h[len(h)-1] & 0x0f
+		v := (binary.BigEndian.Uint32(h[o:o+4]) & 0x7fffffff) % 1000000
+		want := []byte{byte('0' + v/100000%10), byte('0' + v/10000%10), byte('0' + v/1000%10), byte('0' + v/100%10), byte('0' + v/10%10), byte('0' + v%10)}
+		if subtle.ConstantTimeCompare(want, []byte(code)) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckCredentials verifies user, password and (if set up) the authenticator code, with throttling
+// per client address. It is used by the web sign-in and by DialDeck's device sign-in.
+func (a *Auth) CheckCredentials(r *http.Request, user, pass, code string) error {
+	ip := clientIP(r)
+	a.mu.Lock()
+	f := a.fails[ip]
+	if f != nil && time.Now().Before(f.until) {
+		wait := time.Until(f.until).Round(time.Second)
+		a.mu.Unlock()
+		return errors.New("too many attempts, try again in " + wait.String())
+	}
+	a.mu.Unlock()
+	userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
+	passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+	codeOK := a.totpOK(code)
+	if userOK && passOK && codeOK {
+		a.mu.Lock()
+		delete(a.fails, ip)
+		a.mu.Unlock()
+		return nil
+	}
+	a.mu.Lock()
+	if f == nil {
+		f = &failCount{}
+		a.fails[ip] = f
+	}
+	f.n++
+	if f.n >= 5 {
+		d := 30 * time.Second << min(f.n-5, 7)
+		f.until = time.Now().Add(min(d, time.Hour))
+	}
+	a.mu.Unlock()
+	log.Printf("failed sign-in from %s", ip)
+	time.Sleep(400 * time.Millisecond)
+	if a.totpKey != nil {
+		return errors.New("wrong username, password or code")
+	}
+	return errors.New("wrong username or password")
+}
+
+func deviceName(r *http.Request) string {
+	ua := r.UserAgent()
+	browser := "Browser"
+	for _, b := range []struct{ k, n string }{{"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}} {
+		if strings.Contains(ua, b.k) {
+			browser = b.n
+			break
+		}
+	}
+	osName := ""
+	for _, o := range []struct{ k, n string }{{"Android", "Android"}, {"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Windows", "Windows"}, {"Mac OS", "Mac"}, {"Linux", "Linux"}} {
+		if strings.Contains(ua, o.k) {
+			osName = o.n
+			break
+		}
+	}
+	if osName == "" {
+		return browser
+	}
+	return browser + " on " + osName
+}
+
+func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) {
+	tok := randHex(32)
+	now := time.Now()
+	a.mu.Lock()
+	a.sessions[hashToken(tok)] = &Session{ID: randHex(6), Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now}
+	a.dirty = true
+	a.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: a.cfg.CookieSecure || isHTTPS(r), MaxAge: int(sessionTTL.Seconds())})
+}
+
+// Session returns the signed-in session for the request, or nil.
+func (a *Auth) Session(r *http.Request) *Session {
+	c, err := r.Cookie(cookieName)
+	if err != nil || len(c.Value) != 64 {
+		return nil
+	}
+	k := hashToken(c.Value)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessions[k]
+	if s == nil {
+		return nil
+	}
+	if time.Since(s.Seen) > sessionTTL {
+		delete(a.sessions, k)
+		a.dirty = true
+		return nil
+	}
+	if time.Since(s.Seen) > 10*time.Minute {
+		s.Seen = time.Now()
+		a.dirty = true
+	}
+	cp := *s
+	return &cp
+}
+
+func (a *Auth) EndSession(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(cookieName); err == nil {
+		a.mu.Lock()
+		delete(a.sessions, hashToken(c.Value))
+		a.dirty = true
+		a.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
+}
+
+func (a *Auth) List() []Session {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]Session, 0, len(a.sessions))
+	for _, s := range a.sessions {
+		out = append(out, *s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seen.After(out[j].Seen) })
+	return out
+}
+
+func (a *Auth) Revoke(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, s := range a.sessions {
+		if s.ID == id {
+			delete(a.sessions, k)
+			a.dirty = true
+			return true
+		}
+	}
+	return false
+}

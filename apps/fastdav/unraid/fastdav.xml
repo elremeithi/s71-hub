@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>FastDAV</Name>
+  <Repository>ghcr.io/elremeithi/fastdav:latest</Repository>
+  <Registry>https://github.com/elremeithi/fastdav/pkgs/container/fastdav</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/fastdav/issues</Support>
+  <Project>https://github.com/elremeithi/fastdav</Project>
+  <Overview>FastDAV - a fast, lightweight, fully compliant WebDAV server (RFC 4918 class 1 + 2, RFC 4331 quotas) with per-device app passwords. Works with Windows Explorer, macOS Finder, Linux, iOS/Android file managers, rclone, Joplin, Obsidian, Zotero, KeePass and more. Encrypted by default (TLS 1.3, hardware AES-GCM / ChaCha20) with an auto-generated certificate. Manage users and app passwords at https://[IP]:[PORT]/.fastdav/</Overview>
+  <Category>Network:Other Cloud: Tools:</Category>
+  <WebUI>https://[IP]:[PORT:8443]/.fastdav/</WebUI>
+  <Icon>https://raw.githubusercontent.com/elremeithi/fastdav/main/unraid/icon.png</Icon>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <Config Name="HTTPS Port" Target="8443" Default="8443" Mode="tcp" Description="Encrypted WebDAV + account page." Type="Port" Display="always" Required="true" Mask="false">8443</Config>
+  <Config Name="Certificate hostnames" Target="TLS_HOSTS" Default="tower.local,192.168.1.10" Mode="" Description="Comma-separated hostnames/IPs you connect with (your Unraid name and LAN IP, plus any DNS name). Put into the auto-generated certificate." Type="Variable" Display="always" Required="false" Mask="false">tower.local,192.168.1.10</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user" Mode="rw" Description="Folder shared over WebDAV. Users' home folders are relative to this." Type="Path" Display="always" Required="true" Mask="false">/mnt/user</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/fastdav" Mode="rw" Description="Users and app passwords (fastdav.json)." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/fastdav</Config>
+  <Config Name="Admin username" Target="DAV_USER" Default="admin" Mode="" Description="Admin account created on start." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="Admin password" Target="DAV_PASSWORD" Default="" Mode="" Description="Admin password (min 8 chars). Re-applied on every start." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User id files are written as (99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group id files are written as (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="000" Mode="" Description="File creation mask (Unraid default 000)." Type="Variable" Display="advanced" Required="false" Mask="false">000</Config>
+  <Config Name="Read only" Target="READ_ONLY" Default="false" Mode="" Description="Make the whole server read-only." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="URL prefix" Target="URL_PREFIX" Default="" Mode="" Description="Serve under a sub-path, e.g. /dav (for reverse proxies)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Trust proxy" Target="TRUST_PROXY" Default="false" Mode="" Description="Use X-Forwarded-For for client IPs (enable only behind a reverse proxy)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Max login failures" Target="MAX_LOGIN_FAILURES" Default="10" Mode="" Description="Failed logins per IP in 5 min before a 15 min block. 0 disables." Type="Variable" Display="advanced" Required="false" Mask="false">10</Config>
+  <Config Name="Access log" Target="ACCESS_LOG" Default="false" Mode="" Description="Log every request." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="CORS origins" Target="CORS_ORIGINS" Default="" Mode="" Description="Comma-separated origins allowed for browser-based WebDAV clients, or *." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="TLS" Target="TLS" Default="auto" Mode="" Description="auto = HTTPS on (own cert if TLS_CERT/TLS_KEY set, else auto-generated). off = plain HTTP only." Type="Variable" Display="advanced" Required="false" Mask="false">auto</Config>
+  <Config Name="HTTP/2" Target="HTTP2" Default="false" Mode="" Description="Offer HTTP/2. Off by default: HTTP/1.1 is 2-3x faster for big WebDAV transfers." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Extra plain-HTTP listener" Target="HTTP_LISTEN" Default="" Mode="" Description="Optional, e.g. :8080 - unencrypted listener for a reverse proxy that does its own TLS. Map the port too." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="TLS certificate" Target="TLS_CERT" Default="" Mode="" Description="Optional: your own PEM certificate (full chain) inside the container, e.g. a Let's Encrypt fullchain.pem. Reloaded automatically when renewed." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="TLS key" Target="TLS_KEY" Default="" Mode="" Description="Path to the matching PEM private key." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>

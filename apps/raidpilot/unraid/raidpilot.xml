@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>RaidPilot</Name>
+  <Repository>raidpilot:latest</Repository>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Mobile-first web app to manage Unraid servers through the official Unraid API (URL + API key): dashboard, Docker (update, force update, logs, live stats, autostart), VMs, array and parity, disks, shares, notifications and logs. Supports several servers.</Overview>
+  <Category>Tools: Status:Stable</Category>
+  <WebUI>http://[IP]:[PORT:8484]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/SET-ME/raidpilot/main/public/icon.svg</Icon>
+  <Config Name="WebUI port" Target="8484" Default="8484" Mode="tcp" Description="Port for the RaidPilot web app" Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/raidpilot" Mode="rw" Description="Stores servers, API keys and the login password hash" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/raidpilot</Config>
+  <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Optional. Leave empty to create it in the browser on first visit." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Secure cookie" Target="COOKIE_SECURE" Default="0" Mode="" Description="Set to 1 if you reach RaidPilot over HTTPS (reverse proxy)." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+</Container>

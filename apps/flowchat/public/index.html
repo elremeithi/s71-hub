@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flowchat</title>
+<meta name="theme-color" content="#1f5fd1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="login-card">
+    <img src="icon.svg" alt="" width="48" height="48">
+    <h1>Flowchat</h1>
+    <p class="muted">Your chat, notes and files on every device.</p>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <label for="device">Name this device</label>
+    <input id="device" type="text" maxlength="40" autocomplete="off" required>
+    <label for="code" id="codeLabel" hidden>Authenticator code</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" hidden>
+    <p id="loginError" class="error" role="alert" hidden></p>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+</main>
+
+<div id="app" class="app" hidden>
+  <header class="bar">
+    <img src="icon.svg" alt="" width="26" height="26">
+    <div class="bar-title">
+      <strong>Flowchat</strong>
+      <span id="status" class="status">Connecting…</span>
+    </div>
+    <button id="devicesBtn" type="button" class="ghost">Settings</button>
+    <button id="logoutBtn" type="button" class="ghost">Sign out</button>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <a id="tabNotes" class="tab" role="tab" href="#notes" aria-controls="notesView">Notes</a>
+    <a id="tabChat" class="tab" role="tab" href="#chat" aria-controls="chatView">Chat<span id="chatDot" class="dot" hidden></span></a>
+    <a id="tabCodes" class="tab" role="tab" href="#codes" aria-controls="codesView">QR codes</a>
+  </nav>
+  <div id="offlineBar" class="offline-bar" role="status" hidden>
+    <span>No connection to your server. Showing the QR codes saved on this device.</span>
+    <button id="retryBtn" type="button" class="ghost">Try again</button>
+  </div>
+
+  <section id="chatView" class="view" role="tabpanel" aria-labelledby="tabChat">
+  <div id="scroll" class="scroll">
+    <div class="column">
+      <button id="earlier" type="button" class="ghost earlier" hidden>Load earlier messages</button>
+      <div id="list" class="list"></div>
+      <div id="empty" class="empty" hidden>
+        <p><strong>Nothing here yet.</strong></p>
+        <p>Type a note, paste a link or drop a file. It shows up on every device you sign in on.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="composer">
+    <div class="column">
+      <div id="uploads" class="uploads"></div>
+      <form id="sendForm" class="send">
+        <button id="attachBtn" type="button" class="icon-btn" title="Attach files" aria-label="Attach files">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l9-9a3.7 3.7 0 015.2 5.2l-9 9a1.8 1.8 0 01-2.6-2.6l8.3-8.3"/></svg>
+        </button>
+        <textarea id="text" rows="1" placeholder="Message or drop files" aria-label="Message"></textarea>
+        <button type="submit" class="primary send-btn">Send</button>
+      </form>
+      <input id="filePick" type="file" multiple hidden>
+    </div>
+  </footer>
+  <div id="drop" class="drop" hidden><span>Drop to send</span></div>
+  </section>
+
+  <section id="notesView" class="view notes" role="tabpanel" aria-labelledby="tabNotes" hidden>
+    <div class="notes-list-pane">
+      <div class="notes-tools">
+        <input id="noteSearch" type="search" placeholder="Search notes" aria-label="Search notes" autocomplete="off">
+        <button id="noteNew" type="button" class="primary">New note</button>
+      </div>
+      <ul id="noteList" class="note-list"></ul>
+      <div id="notesEmpty" class="empty notes-empty" hidden>
+        <p><strong>No notes yet.</strong></p>
+        <p>Notes are kept on your server, encrypted, and stay in sync on every signed-in device.</p>
+      </div>
+      <p id="notesNoMatch" class="muted notes-nomatch" hidden>No notes match your search.</p>
+    </div>
+    <div id="noteEditor" class="note-editor" hidden>
+      <div class="editor-bar">
+        <a id="noteBack" class="ghost back" href="#notes">‹ Notes</a>
+        <span id="noteState" class="note-state" aria-live="polite"></span>
+        <button id="noteDelete" type="button" class="ghost">Delete</button>
+      </div>
+      <div id="noteConflict" class="conflict" role="alert" hidden>
+        <span>This note was changed on another device while you were editing.</span>
+        <span class="conflict-actions">
+          <button id="conflictTheirs" type="button" class="ghost">Show their version</button>
+          <button id="conflictMine" type="button" class="primary">Keep mine</button>
+        </span>
+      </div>
+      <input id="noteTitle" class="note-title" type="text" maxlength="200" placeholder="Title" aria-label="Note title" autocomplete="off">
+      <textarea id="noteBody" class="note-body" aria-hidden="true" tabindex="-1" hidden></textarea>
+      <div id="notePreview" class="note-preview md" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note text" spellcheck="true"
+        data-placeholder="Start writing. Type # for a heading, - for a list, [] for a to-do."></div>
+    </div>
+    <div id="notePlaceholder" class="note-placeholder">
+      <p>Pick a note on the left, or start a new one.</p>
+    </div>
+  </section>
+
+  <section id="codesView" class="view codes" role="tabpanel" aria-labelledby="tabCodes" hidden>
+    <form id="codesLock" class="codes-lock" hidden>
+      <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
+      <label for="codesPin"><strong>Enter your PIN to see your QR codes</strong></label>
+      <input id="codesPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" aria-describedby="codesPinError">
+      <p id="codesPinError" class="error" role="alert" hidden></p>
+      <button type="submit" class="primary">Unlock</button>
+      <p class="muted small">Asked once each time Flowchat is opened. Forgot it? Change it in the container settings on your server (CODES_PIN).</p>
+    </form>
+    <div id="codesScroll" class="codes-scroll">
+      <div class="column codes-column">
+        <div class="codes-tools">
+          <input id="codeSearch" type="search" placeholder="Search codes" aria-label="Search codes" autocomplete="off">
+          <button id="codeAdd" type="button" class="primary">Add code</button>
+        </div>
+        <div id="codeGrid" class="code-grid"></div>
+        <div id="codesEmpty" class="empty codes-empty" hidden>
+          <p><strong>No QR codes yet.</strong></p>
+          <p>Add tickets, Wi-Fi details, links or membership cards, then tap one to show it full screen to another phone or a scanner.</p>
+        </div>
+        <p id="codesNoMatch" class="muted codes-nomatch" hidden>No codes match your search.</p>
+        <label class="offline-pref">
+          <input id="codesOffline" type="checkbox" checked>
+          <span>Keep codes on this device so they can be shown without a connection</span>
+        </label>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="codeShow" class="code-show" role="dialog" aria-modal="true" aria-labelledby="showTitle" hidden>
+  <div class="show-top">
+    <a id="showClose" class="show-btn" href="#codes" aria-label="Close">Close</a>
+    <span id="showCount" class="show-count"></span>
+    <button id="showEdit" type="button" class="show-btn">Edit</button>
+  </div>
+  <div class="show-body">
+    <h2 id="showTitle" class="show-title"></h2>
+    <div id="showCode" class="show-code"></div>
+    <p id="showText" class="show-text"></p>
+  </div>
+  <div class="show-nav">
+    <button id="showPrev" type="button" class="show-btn" aria-label="Previous code">‹ Previous</button>
+    <button id="showNext" type="button" class="show-btn" aria-label="Next code">Next ›</button>
+  </div>
+</div>
+
+<dialog id="codeDlg" class="code-dlg">
+  <form id="codeForm" method="dialog">
+    <h2 id="codeDlgTitle">Add a QR code</h2>
+    <label for="codeTitle">Title</label>
+    <input id="codeTitle" type="text" maxlength="100" placeholder="e.g. Gym membership" required autocomplete="off">
+    <div id="codeKind" class="seg" role="radiogroup" aria-label="Source">
+      <button type="button" class="seg-btn" data-kind="text" role="radio">Text or link</button>
+      <button type="button" class="seg-btn" data-kind="image" role="radio">From a picture</button>
+    </div>
+    <div id="codeTextPane">
+      <label for="codeContent">Text or link</label>
+      <textarea id="codeContent" rows="3" placeholder="https://… or any text"></textarea>
+      <p id="codeBytes" class="muted small"></p>
+    </div>
+    <div id="codeImagePane" hidden>
+      <p class="muted small">Pick a photo or screenshot of the code. QR codes are read and redrawn sharply; other codes (barcodes, Aztec tickets) are kept as the picture.</p>
+      <button id="codePick" type="button" class="ghost pick-btn">Choose picture</button>
+      <input id="codeFile" type="file" accept="image/*" hidden>
+    </div>
+    <p id="codeNote" class="muted small" hidden></p>
+    <div id="codePreview" class="code-preview" aria-label="Preview"></div>
+    <p id="codeError" class="error" role="alert" hidden></p>
+    <div class="dlg-row">
+      <button id="codeDelete" type="button" class="danger-ghost" hidden>Remove</button>
+      <span class="grow"></span>
+      <button type="button" id="codeCancel" class="ghost">Cancel</button>
+      <button type="submit" id="codeSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="devicesDlg">
+  <h2>Signed-in devices</h2>
+  <ul id="deviceList" class="device-list"></ul>
+  <h2 class="dlg-h2">Incoming webhooks</h2>
+  <p class="muted small">A webhook is a secret address that other tools (scripts, Unraid, Home Assistant) can post messages to.</p>
+  <ul id="hookList" class="device-list"></ul>
+  <div class="hook-new">
+    <input id="hookName" type="text" maxlength="40" placeholder="Name, e.g. Unraid alerts" aria-label="Webhook name">
+    <button id="hookAdd" type="button" class="primary">Create</button>
+  </div>
+  <div id="hookResult" class="hook-result" hidden>
+    <p><strong>Copy this address now.</strong> It is not shown again.</p>
+    <textarea id="hookUrl" readonly rows="2" aria-label="Webhook address"></textarea>
+    <p class="muted small">Example:</p>
+    <pre id="hookExample"></pre>
+    <button id="hookCopy" type="button" class="ghost">Copy address</button>
+  </div>
+  <p id="hookOut" class="muted small" hidden></p>
+  <p id="hookError" class="error" role="alert" hidden></p>
+  <h2 class="dlg-h2">Recently removed QR codes</h2>
+  <p class="muted small">Removed codes stay here for 30 days, including ones removed on a phone, so you can bring them back.</p>
+  <ul id="trashList" class="device-list"></ul>
+  <p id="trashEmpty" class="muted small" hidden>Nothing removed in the last 30 days.</p>
+  <p id="versionLine" class="muted small version-line"></p>
+  <form method="dialog" class="dlg-row"><button id="appSettingsBtn" type="button" class="ghost" hidden>Phone app settings</button><button class="primary">Done</button></form>
+</dialog>
+
+<dialog id="confirmDlg">
+  <p id="confirmText"></p>
+  <form method="dialog" class="dlg-row">
+    <button value="no" class="ghost">Cancel</button>
+    <button value="yes" id="confirmYes" class="danger">Delete</button>
+  </form>
+</dialog>
+
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

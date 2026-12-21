@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1c1c">
+<title>Sign in · S71 Hub</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/assets/hub.css">
+</head>
+<body>
+<div class="login">
+  <form id="f" autocomplete="on">
+    <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">S71 Hub</b><div class="muted small">Sign in to your server</div></div></div>
+    <label class="f"><span>Username</span><input class="inp" name="user" autocomplete="username" required autofocus></label>
+    <label class="f"><span>Password</span><input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+    <label class="f hidden" id="codeRow"><span>Code from your authenticator app</span><input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+    <div id="err"></div>
+    <button class="btn primary" style="width:100%;height:36px;margin-top:6px">Sign in</button>
+    <p class="dim small" id="ver" style="text-align:center;margin:16px 0 0"></p>
+  </form>
+</div>
+<script src="/assets/login.js"></script>
+</body>
+</html>

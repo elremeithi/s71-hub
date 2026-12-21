@@ -1,0 +1,20 @@
+# Syncking tracker + relay. Install:
+#   sudo cp syncking-server /usr/local/bin/ && sudo cp syncking-server.service /etc/systemd/system/
+#   sudo systemctl enable --now syncking-server
+[Unit]
+Description=Syncking tracker and relay server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/local/bin/syncking-server run -tracker :38380 -relay :38390
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

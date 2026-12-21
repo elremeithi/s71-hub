@@ -1,0 +1,341 @@
+package main
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ArrDeck: a web client for Radarr, Sonarr and Prowlarr. Connections (address, API key, optional
+// basic auth) are kept on the hub; the browser calls /api/arrdeck/<server>/<service>/<path> and the
+// hub adds the key, so API keys never reach the browser.
+
+type ArrConn struct {
+	URL        string `json:"url"`
+	Key        string `json:"key,omitempty"`
+	User       string `json:"user,omitempty"`
+	Pass       string `json:"pass,omitempty"`
+	SelfSigned bool   `json:"selfSigned,omitempty"`
+}
+
+type ArrServer struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Radarr   *ArrConn `json:"radarr,omitempty"`
+	Sonarr   *ArrConn `json:"sonarr,omitempty"`
+	Prowlarr *ArrConn `json:"prowlarr,omitempty"`
+}
+
+type ArrDeck struct {
+	h    *Hub
+	path string
+	mu   sync.Mutex
+	srv  []ArrServer
+}
+
+var arrServices = []string{"radarr", "sonarr", "prowlarr"}
+
+func newArrDeck(h *Hub) *ArrDeck {
+	a := &ArrDeck{h: h, path: filepath.Join(h.cfg.ConfigDir, "arrdeck", "servers.json")}
+	a.load()
+	return a
+}
+
+func (a *ArrDeck) Enabled() bool { return envBool("ENABLE_ARRDECK", true) }
+
+func (a *ArrDeck) load() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.srv = nil
+	if b, err := os.ReadFile(a.path); err == nil {
+		_ = json.Unmarshal(b, &a.srv)
+	}
+	// first start: seed from the container settings
+	if len(a.srv) == 0 {
+		s := ArrServer{ID: randHex(4), Name: "Home"}
+		for _, svc := range arrServices {
+			u, k := env(strings.ToUpper(svc)+"_URL", ""), env(strings.ToUpper(svc)+"_API_KEY", "")
+			if u != "" && k != "" {
+				s.set(svc, &ArrConn{URL: normURL(u), Key: k})
+			}
+		}
+		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil {
+			a.srv = []ArrServer{s}
+			_ = a.saveLocked()
+		}
+	}
+}
+
+func (a *ArrDeck) saveLocked() error {
+	return writeFileAtomic(a.path, mustJSON(a.srv), 0o600)
+}
+
+func (s *ArrServer) get(svc string) *ArrConn {
+	switch svc {
+	case "radarr":
+		return s.Radarr
+	case "sonarr":
+		return s.Sonarr
+	case "prowlarr":
+		return s.Prowlarr
+	}
+	return nil
+}
+
+func (s *ArrServer) set(svc string, c *ArrConn) {
+	switch svc {
+	case "radarr":
+		s.Radarr = c
+	case "sonarr":
+		s.Sonarr = c
+	case "prowlarr":
+		s.Prowlarr = c
+	}
+}
+
+func normURL(u string) string {
+	u = strings.TrimSpace(u)
+	if u != "" && !strings.Contains(u, "://") {
+		u = "http://" + u
+	}
+	return strings.TrimRight(u, "/")
+}
+
+func (a *ArrDeck) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/arrdeck/servers", a.h.api(a.apiList))
+	mux.HandleFunc("PUT /api/arrdeck/servers", a.h.api(a.apiSave))
+	mux.HandleFunc("POST /api/arrdeck/test", a.h.api(a.apiTest))
+	mux.HandleFunc("/api/arrdeck/s/{sid}/{svc}/{rest...}", a.h.api(a.apiProxy))
+}
+
+// public view: keys are replaced by their last 4 characters
+func (a *ArrDeck) public() []map[string]any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := []map[string]any{}
+	for _, s := range a.srv {
+		m := map[string]any{"id": s.ID, "name": s.Name}
+		for _, svc := range arrServices {
+			if c := s.get(svc); c != nil {
+				hint := ""
+				if len(c.Key) > 4 {
+					hint = c.Key[len(c.Key)-4:]
+				}
+				m[svc] = map[string]any{"url": c.URL, "keyHint": hint, "user": c.User, "passSet": c.Pass != "", "selfSigned": c.SelfSigned}
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (a *ArrDeck) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
+	writeJSON(w, 200, map[string]any{"servers": a.public()})
+}
+
+// apiSave replaces the server list. A connection sent without a key (or password) keeps the
+// stored one, so the browser never needs to know it.
+func (a *ArrDeck) apiSave(w http.ResponseWriter, r *http.Request, _ *Session) {
+	var in []ArrServer
+	if readJSON(r, &in) != nil {
+		jsonErr(w, 400, errors.New("bad request"))
+		return
+	}
+	a.mu.Lock()
+	old := map[string]ArrServer{}
+	for _, s := range a.srv {
+		old[s.ID] = s
+	}
+	var out []ArrServer
+	for _, s := range in {
+		if s.ID == "" {
+			s.ID = randHex(4)
+		}
+		if strings.TrimSpace(s.Name) == "" {
+			s.Name = "Server"
+		}
+		o, had := old[s.ID]
+		for _, svc := range arrServices {
+			c := s.get(svc)
+			if c == nil || strings.TrimSpace(c.URL) == "" {
+				s.set(svc, nil)
+				continue
+			}
+			c.URL = normURL(c.URL)
+			if had {
+				if oc := o.get(svc); oc != nil {
+					if c.Key == "" {
+						c.Key = oc.Key
+					}
+					if c.Pass == "" && c.User == oc.User {
+						c.Pass = oc.Pass
+					}
+				}
+			}
+		}
+		out = append(out, s)
+	}
+	a.srv = out
+	err := a.saveLocked()
+	a.mu.Unlock()
+	if err != nil {
+		jsonErr(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"servers": a.public()})
+}
+
+func (a *ArrDeck) find(sid, svc string) (*ArrConn, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.srv {
+		if s.ID == sid {
+			if c := s.get(svc); c != nil {
+				cp := *c
+				return &cp, nil
+			}
+			return nil, errors.New(svc + " is not set up for this server")
+		}
+	}
+	return nil, errors.New("unknown server")
+}
+
+func client(selfSigned bool, timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if selfSigned {
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &http.Client{Transport: tr, Timeout: timeout}
+}
+
+// apiTest checks a connection (stored or given) by asking for system/status.
+func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
+	var in struct {
+		Server string
+		Svc    string
+		Conn   ArrConn
+	}
+	if readJSON(r, &in) != nil || !slices.Contains(arrServices, in.Svc) {
+		jsonErr(w, 400, errors.New("bad request"))
+		return
+	}
+	c := in.Conn
+	if stored, err := a.find(in.Server, in.Svc); err == nil {
+		if c.Key == "" {
+			c.Key = stored.Key
+		}
+		if c.Pass == "" && c.User == stored.User {
+			c.Pass = stored.Pass
+		}
+	}
+	c.URL = normURL(c.URL)
+	ver := "v3"
+	if in.Svc == "prowlarr" {
+		ver = "v1"
+	}
+	req, err := http.NewRequest("GET", c.URL+"/api/"+ver+"/system/status", nil)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "bad address"})
+		return
+	}
+	req.Header.Set("X-Api-Key", c.Key)
+	if c.User != "" {
+		req.SetBasicAuth(c.User, c.Pass)
+	}
+	res, err := client(c.SelfSigned, 12*time.Second).Do(req)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": cleanNetErr(err)})
+		return
+	}
+	defer res.Body.Close()
+	var st struct {
+		AppName, Version string
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&st)
+	if res.StatusCode != 200 {
+		msg := res.Status
+		if res.StatusCode == 401 {
+			msg = "wrong API key"
+		}
+		writeJSON(w, 200, map[string]any{"ok": false, "error": msg})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "app": st.AppName, "version": st.Version})
+}
+
+func cleanNetErr(err error) string {
+	s := err.Error()
+	switch {
+	case strings.Contains(s, "certificate"):
+		return "certificate not trusted (turn on \"allow self-signed\")"
+	case strings.Contains(s, "connection refused"):
+		return "connection refused"
+	case strings.Contains(s, "no such host"):
+		return "address not found"
+	case strings.Contains(s, "Timeout") || strings.Contains(s, "timeout"):
+		return "no answer (timed out)"
+	}
+	return s
+}
+
+func (a *ArrDeck) apiProxy(w http.ResponseWriter, r *http.Request, _ *Session) {
+	svc := r.PathValue("svc")
+	if !slices.Contains(arrServices, svc) {
+		http.NotFound(w, r)
+		return
+	}
+	c, err := a.find(r.PathValue("sid"), svc)
+	if err != nil {
+		jsonErr(w, 404, err)
+		return
+	}
+	rest := r.PathValue("rest")
+	if !strings.HasPrefix(rest, "api/") && !strings.HasPrefix(rest, "MediaCover/") {
+		jsonErr(w, 400, errors.New("only API and poster requests are passed on"))
+		return
+	}
+	target := c.URL + "/" + (&url.URL{Path: rest}).EscapedPath()
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, r.Body)
+	if err != nil {
+		jsonErr(w, 400, err)
+		return
+	}
+	req.Header.Set("X-Api-Key", c.Key)
+	req.Header.Set("Accept", "application/json")
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	if c.User != "" {
+		req.SetBasicAuth(c.User, c.Pass)
+	}
+	res, err := client(c.SelfSigned, 200*time.Second).Do(req)
+	if err != nil {
+		jsonErr(w, 502, errors.New(svc+": "+cleanNetErr(err)))
+		return
+	}
+	defer res.Body.Close()
+	for _, k := range []string{"Content-Type", "Content-Length", "Last-Modified", "ETag"} {
+		if v := res.Header.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	if strings.HasPrefix(rest, "MediaCover/") {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, res.Body)
+}

@@ -1,0 +1,273 @@
+// S71 Hub: one container that runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat and DialDeck
+// behind a single sign-in, with one menu, per-app and full backups.
+//
+// The hub is the only process that listens on the network for the web UI. Each app runs as a child
+// process bound to 127.0.0.1 and is reached through the hub's reverse proxy at /app/<id>/. The hub
+// adds a per-boot secret header (X-S71-Hub) to proxied requests; apps trust a request only when it
+// carries that secret, so the hub's sign-in is the only one.
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+var version = "dev"
+
+type Config struct {
+	Listen         string
+	ConfigDir      string
+	BackupDir      string
+	AppsDir        string
+	User           string
+	Password       string
+	TOTPSecret     string
+	MenuOrder      []string
+	PUID, PGID     int
+	Umask          int
+	BackupPassword string
+	CookieSecure   bool
+	Secret         string // per boot, shared with the apps
+}
+
+func env(k, def string) string {
+	if f := os.Getenv(k + "_FILE"); f != "" {
+		if b, err := os.ReadFile(f); err == nil {
+			return strings.TrimSpace(string(b))
+		}
+	}
+	if v, ok := os.LookupEnv(k); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func envBool(k string, def bool) bool {
+	switch strings.ToLower(env(k, "")) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(env(k, "")); err == nil {
+		return n
+	}
+	return def
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+func loadConfig() *Config {
+	um, err := strconv.ParseInt(env("UMASK", "000"), 8, 32)
+	if err != nil {
+		um = 0
+	}
+	c := &Config{
+		Listen:         env("HUB_LISTEN", ":8080"),
+		ConfigDir:      env("HUB_CONFIG_DIR", "/config"),
+		BackupDir:      env("HUB_BACKUP_DIR", "/backups"),
+		AppsDir:        env("HUB_APPS_DIR", "/opt/s71/apps"),
+		User:           env("HUB_USER", "admin"),
+		Password:       env("HUB_PASSWORD", ""),
+		TOTPSecret:     env("HUB_TOTP_SECRET", ""),
+		PUID:           envInt("PUID", 99),
+		PGID:           envInt("PGID", 100),
+		Umask:          int(um),
+		BackupPassword: env("BACKUP_PASSWORD", ""),
+		CookieSecure:   envBool("HUB_COOKIE_SECURE", false),
+		Secret:         randHex(32),
+	}
+	for _, id := range strings.Split(env("HUB_MENU_ORDER", ""), ",") {
+		if id = strings.TrimSpace(strings.ToLower(id)); id != "" {
+			c.MenuOrder = append(c.MenuOrder, id)
+		}
+	}
+	return c
+}
+
+// ---------- persistent state (things changed in the UI, not in the container settings) ----------
+
+type DeviceToken struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Hash     string    `json:"hash"` // sha256 of the token
+	Hint     string    `json:"hint"`
+	Created  time.Time `json:"created"`
+	LastUsed time.Time `json:"lastUsed,omitempty"`
+}
+
+type DialDeckState struct {
+	Storage    string        `json:"storage"` // "hub" (built in) or "webdav"
+	DavURL     string        `json:"davUrl,omitempty"`
+	DavUser    string        `json:"davUser,omitempty"`
+	DavPass    string        `json:"davPass,omitempty"`
+	Folder     string        `json:"folder,omitempty"`
+	Passphrase string        `json:"passphrase,omitempty"`
+	ShotsMode  string        `json:"shotsMode"` // off | browserless | cdp
+	ShotsURL   string        `json:"shotsUrl,omitempty"`
+	ShotsToken string        `json:"shotsToken,omitempty"`
+	Devices    []DeviceToken `json:"devices"`
+}
+
+type BackupState struct {
+	Nightly       bool   `json:"nightly"`
+	At            string `json:"at"` // HH:MM
+	Keep          int    `json:"keep"`
+	IncludeShares bool   `json:"includeShares"`
+}
+
+type State struct {
+	MenuOrder []string      `json:"menuOrder,omitempty"`
+	Backup    BackupState   `json:"backup"`
+	DialDeck  DialDeckState `json:"dialdeck"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	path string
+	s    State
+}
+
+func openStore(path string) (*Store, error) {
+	st := &Store{path: path, s: State{
+		Backup:   BackupState{Nightly: true, At: "03:00", Keep: 7},
+		DialDeck: DialDeckState{Storage: "hub", Folder: "DialDeck", ShotsMode: "off"},
+	}}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if err := json.Unmarshal(b, &st.s); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return st, nil
+}
+
+// Get returns a copy of the state.
+func (st *Store) Get() State {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	b, _ := json.Marshal(st.s)
+	var c State
+	_ = json.Unmarshal(b, &c)
+	return c
+}
+
+// Update changes the state under the lock and saves it atomically.
+func (st *Store) Update(fn func(*State) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if err := fn(&st.s); err != nil {
+		return err
+	}
+	return writeFileAtomic(st.path, mustJSON(st.s), 0o600)
+}
+
+func mustJSON(v any) []byte {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ---------- main ----------
+
+type Hub struct {
+	cfg      *Config
+	store    *Store
+	auth     *Auth
+	apps     *Supervisor
+	dialdeck *DialDeck
+	arrdeck  *ArrDeck
+	backups  *Backups
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		r, err := http.Get("http://127.0.0.1" + env("HUB_LISTEN", ":8080") + "/healthz")
+		if err != nil || r.StatusCode != 200 {
+			os.Exit(1)
+		}
+		return
+	}
+	log.SetFlags(log.LstdFlags)
+	cfg := loadConfig()
+	syscall.Umask(cfg.Umask)
+	if cfg.Password == "" {
+		log.Fatal("HUB_PASSWORD is not set. Set a password for the hub in the container settings.")
+	}
+	if len(cfg.Password) < 8 {
+		log.Fatal("HUB_PASSWORD must be at least 8 characters.")
+	}
+	hubDir := filepath.Join(cfg.ConfigDir, "hub")
+	if err := os.MkdirAll(hubDir, 0o700); err != nil {
+		log.Fatal(err)
+	}
+	store, err := openStore(filepath.Join(hubDir, "state.json"))
+	if err != nil {
+		log.Fatalf("reading hub state: %v", err)
+	}
+	h := &Hub{cfg: cfg, store: store}
+	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
+		log.Fatal(err)
+	}
+	h.apps = newSupervisor(cfg)
+	h.dialdeck = newDialDeck(h)
+	h.arrdeck = newArrDeck(h)
+	h.backups = newBackups(h)
+
+	h.apps.StartAll()
+	h.dialdeck.StartWorker()
+	go h.backups.scheduler()
+
+	srv := &http.Server{Addr: cfg.Listen, Handler: h.routes(), ReadHeaderTimeout: 20 * time.Second}
+	go func() {
+		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	<-sig
+	log.Print("stopping")
+	h.dialdeck.StopWorker()
+	h.apps.StopAll()
+	_ = srv.Close()
+}

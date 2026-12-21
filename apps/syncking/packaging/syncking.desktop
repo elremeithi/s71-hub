@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Syncking
+Comment=Sync files between your devices
+Exec=syncking %u
+Icon=syncking
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/syncking;

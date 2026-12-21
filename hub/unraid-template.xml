@@ -1,0 +1,96 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>S71-Hub</Name>
+  <Repository>ghcr.io/elremeithi/s71-hub:latest</Repository>
+  <Registry>https://github.com/elremeithi/s71-hub/pkgs/container/s71-hub</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/s71-hub/issues</Support>
+  <Project>https://github.com/elremeithi/s71-hub</Project>
+  <Overview>All S71 apps in one container behind one sign-in, with a Windows 11 style menu: RaidPilot (Home: your whole server on one page), Shelf (files and gallery), Syncking (peer-to-peer sync), FastDAV (WebDAV), Flowchat (chat and file drop), DialDeck (speed-dial sync with background screenshots) and ArrDeck (Radarr, Sonarr and Prowlarr).[br][br]Each app can be turned off below. Backups (one zip per app, or one full backup) go to the Backups folder and hold everything needed to set the hub up again on a new server.</Overview>
+  <Category>Tools: Productivity: Cloud: Network:Web MediaApp:Other Backup:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/unraid-template.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
+  <ExtraParams>--stop-timeout=60</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Set HUB_PASSWORD before the first start. For RaidPilot, create an API key in Unraid (Settings → Management Access → API Keys).</Requires>
+
+  <!-- Ports -->
+  <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Description="The hub: sign in here for every app." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="FastDAV WebDAV (HTTPS) port" Target="8443" Default="8443" Mode="tcp" Description="WebDAV clients (Windows, macOS, phones) connect here. Set FASTDAV_PUBLIC_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">8443</Config>
+  <Config Name="Syncking sync port" Target="38400" Default="38400" Mode="tcp" Description="Peer-to-peer sync with your devices. Set SYNCKING_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">38400</Config>
+
+  <!-- Folders -->
+  <Config Name="App data" Target="/config" Default="/mnt/user/appdata/s71-hub" Mode="rw" Description="Settings and data of the hub and every app, one folder per app." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-hub</Config>
+  <Config Name="Backups" Target="/backups" Default="/mnt/user/backups/s71-hub" Mode="rw" Description="Where backup zips are saved. Keep it on another share than App data." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/backups/s71-hub</Config>
+  <Config Name="Shelf: files" Target="/data/shelf" Default="/mnt/user" Mode="rw" Description="The folder Shelf shows (use Read only below, or :ro here, to browse without changes)." Type="Path" Display="always" Required="false" Mask="false">/mnt/user</Config>
+  <Config Name="Syncking: synced folders" Target="/data/sync" Default="/mnt/user/sync" Mode="rw" Description="Where Syncking keeps synced folders." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/sync</Config>
+  <Config Name="FastDAV: files" Target="/data/dav" Default="/mnt/user/webdav" Mode="rw" Description="The folder served over WebDAV." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/webdav</Config>
+  <Config Name="Unraid templates (for backups)" Target="/unraid-templates" Default="/boot/config/plugins/dockerMan/templates-user" Mode="ro" Description="Read only. Lets backups include this container's exact Unraid template, so a restore on a new server starts with the same settings." Type="Path" Display="advanced" Required="false" Mask="false">/boot/config/plugins/dockerMan/templates-user</Config>
+
+  <!-- Hub -->
+  <Config Name="Username" Target="HUB_USER" Default="admin" Description="Sign-in name for the hub (and DialDeck / FastDAV)." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="Password" Target="HUB_PASSWORD" Default="" Description="Sign-in password, at least 8 characters. Also the FastDAV password unless DAV_PASSWORD is set." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Two-step sign-in secret (optional)" Target="HUB_TOTP_SECRET" Default="" Description="Base32 secret for an authenticator app (6-digit codes). Leave empty to sign in with the password only." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Backup password (optional)" Target="BACKUP_PASSWORD" Default="" Description="Encrypts backup zips with AES-256. Without it backups are not encrypted and contain your settings and passwords. Keep this password safe: a backup cannot be restored without it." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Menu order (optional)" Target="HUB_MENU_ORDER" Default="" Description="Starting order of the left menu, for example: shelf,syncking,fastdav,flowchat,dialdeck,arrdeck. You can also drag apps in the menu (Edit order)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Public address (optional)" Target="HUB_PUBLIC_URL" Default="" Description="The address you reach the hub at from outside, for example https://hub.example.com. Used for the DialDeck sign-in address. Leave empty to use the address in the browser." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Behind a reverse proxy" Target="HUB_TRUST_PROXY" Default="false" Description="true if the hub is behind a reverse proxy (SWAG, Nginx Proxy Manager, Cloudflare tunnel), so sign-in limits use the real visitor address." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Secure cookies" Target="HUB_COOKIE_SECURE" Default="false" Description="true to send the sign-in cookie only over HTTPS (set when you always use HTTPS)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="User the apps run as and own their files with (99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="Group of the apps' files (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="000" Description="File permission mask for new files." Type="Variable" Display="advanced" Required="false" Mask="false">000</Config>
+  <Config Name="Time zone" Target="TZ" Default="" Description="For example Asia/Dubai. Used for the nightly backup time and log times." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+
+  <!-- RaidPilot (Home) -->
+  <Config Name="RaidPilot: on" Target="ENABLE_RAIDPILOT" Default="true" Description="RaidPilot is the Home page: Docker, VMs, array, parity, disks, notifications and logs on one page." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="RaidPilot: Unraid address" Target="UNRAID_URL" Default="" Description="Your server's web address, for example http://192.168.1.71 (Unraid 7.2+ or the Unraid Connect plugin). More servers can be added in RaidPilot." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="RaidPilot: Unraid API key" Target="UNRAID_API_KEY" Default="" Description="Unraid: Settings → Management Access → API Keys → Create (role: admin)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="RaidPilot: server name" Target="UNRAID_NAME" Default="" Description="Name shown for this server." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+
+  <!-- Shelf -->
+  <Config Name="Shelf: on" Target="ENABLE_SHELF" Default="true" Description="File manager with a thumbnail gallery, video playback and casting." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Shelf: read only" Target="SHELF_READONLY" Default="false" Description="true to only browse and download (no upload, rename, move or delete)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Shelf: show hidden files" Target="SHELF_SHOW_HIDDEN" Default="false" Description="true to list files and folders starting with a dot." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+
+  <!-- Syncking -->
+  <Config Name="Syncking: on" Target="ENABLE_SYNCKING" Default="true" Description="Private peer-to-peer sync with your PCs and phones." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Syncking: sync port" Target="SYNCKING_PORT" Default="38400" Description="Must match the Syncking sync port above." Type="Variable" Display="advanced" Required="false" Mask="false">38400</Config>
+
+  <!-- FastDAV -->
+  <Config Name="FastDAV: on" Target="ENABLE_FASTDAV" Default="true" Description="WebDAV server with per-device app passwords." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="FastDAV: public port" Target="FASTDAV_PUBLIC_PORT" Default="8443" Description="The WebDAV port as seen from your network (the host port above). Shown to you as the address to connect with." Type="Variable" Display="advanced" Required="false" Mask="false">8443</Config>
+  <Config Name="FastDAV: user" Target="DAV_USER" Default="" Description="WebDAV account. Empty = the hub username." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="FastDAV: password" Target="DAV_PASSWORD" Default="" Description="WebDAV password. Empty = the hub password." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="FastDAV: certificate names" Target="TLS_HOSTS" Default="" Description="Extra names or addresses for the self-made HTTPS certificate, comma separated (for example tower.local,192.168.1.71)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="FastDAV: read only" Target="READ_ONLY" Default="false" Description="true to refuse all changes over WebDAV." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+
+  <!-- Flowchat -->
+  <Config Name="Flowchat: on" Target="ENABLE_FLOWCHAT" Default="true" Description="Chat, notes, QR codes and file drop between your devices." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Flowchat: data password" Target="APP_PASSWORD" Default="" Description="Encrypts Flowchat's stored messages and files. Empty = Flowchat makes one and keeps it in App data." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Flowchat: QR codes PIN" Target="CODES_PIN" Default="" Description="Optional PIN that locks the QR codes tab." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Flowchat: keep messages (days)" Target="RETENTION_DAYS" Default="" Description="Delete messages and files older than this. Empty = keep." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Flowchat: max upload (MB)" Target="MAX_UPLOAD_MB" Default="" Description="Largest file you can drop. Empty = Flowchat's default." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Flowchat: webhook address" Target="WEBHOOK_URL" Default="" Description="Optional: new messages are posted to this address." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Flowchat: webhook secret" Target="WEBHOOK_SECRET" Default="" Description="Signs webhook posts." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+
+  <!-- DialDeck -->
+  <Config Name="DialDeck: on" Target="ENABLE_DIALDECK" Default="true" Description="Sync storage for the DialDeck speed-dial extension, with sign-in and background screenshots. Storage and the screenshot service are set on the DialDeck page." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="DialDeck: screenshot check interval (s)" Target="DIALDECK_POLL_SECONDS" Default="20" Description="How often the screenshot worker looks for new requests." Type="Variable" Display="advanced" Required="false" Mask="false">20</Config>
+
+  <!-- ArrDeck -->
+  <Config Name="ArrDeck: on" Target="ENABLE_ARRDECK" Default="true" Description="Radarr, Sonarr and Prowlarr in the hub. Servers are added on the ArrDeck page (or from an nzb360 backup); the fields below fill in the first one." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="ArrDeck: Radarr address" Target="RADARR_URL" Default="" Description="For example http://192.168.1.71:7878" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="ArrDeck: Radarr API key" Target="RADARR_API_KEY" Default="" Description="Radarr: Settings → General → API Key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="ArrDeck: Sonarr address" Target="SONARR_URL" Default="" Description="For example http://192.168.1.71:8989" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="ArrDeck: Sonarr API key" Target="SONARR_API_KEY" Default="" Description="Sonarr: Settings → General → API Key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="ArrDeck: Prowlarr address" Target="PROWLARR_URL" Default="" Description="For example http://192.168.1.71:9696" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="ArrDeck: Prowlarr API key" Target="PROWLARR_API_KEY" Default="" Description="Prowlarr: Settings → General → API Key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+</Container>

@@ -1,0 +1,198 @@
+'use strict';
+// Client for the official Unraid API (GraphQL), reached by URL + API key.
+// Every operation RaidPilot sends is defined here, by name.
+
+const OPS = {
+  // ---------- dashboard (split so one failing section does not blank the rest) ----------
+  Info: `query Info {
+    info { os { hostname uptime kernel } cpu { brand cores threads } versions { core { unraid api } } system { manufacturer model } }
+  }`,
+  Metrics: `query Metrics {
+    metrics {
+      cpu { percentTotal cpus { percentTotal } }
+      memory { total used available percentTotal swapTotal swapUsed }
+      network { name operstate rxSec txSec }
+    }
+  }`,
+  Temps: `query Temps {
+    metrics { temperature { sensors { name type location current { value status } warning critical } summary { average } } }
+  }`,
+  ArraySummary: `query ArraySummary {
+    array {
+      state
+      capacity { kilobytes { free used total } }
+      parityCheckStatus { status progress speed errors running paused correcting date duration }
+    }
+  }`,
+  Counts: `query Counts { docker { containers { id names state isUpdateAvailable } } }`,
+  Alerts: `query Alerts { notifications { warningsAndAlerts { id title subject description importance timestamp formattedTimestamp } } }`,
+  VmCounts: `query VmCounts { vms { domains { id state } } }`,
+  NotifyCounts: `query NotifyCounts { notifications { overview { unread { info warning alert total } } } }`,
+  Ups: `query Ups { upsDevices { id name model status battery { chargeLevel estimatedRuntime health } power { loadPercentage currentPower } } }`,
+
+  // ---------- docker ----------
+  Containers: `query Containers {
+    docker { containers {
+      id names image state status created autoStart autoStartOrder autoStartWait
+      iconUrl webUiUrl projectUrl supportUrl templatePath
+      isUpdateAvailable isRebuildReady isOrphaned
+      ports { privatePort publicPort type } lanIpPorts
+      hostConfig { networkMode }
+    } }
+  }`,
+  ContainerLogs: `query ContainerLogs($id: PrefixedID!, $tail: Int) {
+    docker { logs(id: $id, tail: $tail) { lines { timestamp message } } }
+  }`,
+  DockerStart: `mutation DockerStart($id: PrefixedID!) { docker { start(id: $id) { id state status } } }`,
+  DockerStop: `mutation DockerStop($id: PrefixedID!) { docker { stop(id: $id) { id state status } } }`,
+  DockerRestart: `mutation DockerRestart($id: PrefixedID!) { docker { restart(id: $id) { id state status } } }`,
+  DockerPause: `mutation DockerPause($id: PrefixedID!) { docker { pause(id: $id) { id state status } } }`,
+  DockerUnpause: `mutation DockerUnpause($id: PrefixedID!) { docker { unpause(id: $id) { id state status } } }`,
+  // Runs Unraid's update_container script: always re-pulls and re-creates.
+  DockerUpdate: `mutation DockerUpdate($id: PrefixedID!) { docker { updateContainer(id: $id) { id names state status isUpdateAvailable } } }`,
+  DockerRemove: `mutation DockerRemove($id: PrefixedID!, $withImage: Boolean) { docker { removeContainer(id: $id, withImage: $withImage) } }`,
+  DockerAutostart: `mutation DockerAutostart($entries: [DockerAutostartEntryInput!]!) {
+    docker { updateAutostartConfiguration(entries: $entries, persistUserPreferences: true) }
+  }`,
+  RefreshDigests: `mutation RefreshDigests { refreshDockerDigests }`,
+  Stats: `subscription Stats { dockerContainerStats { id cpuPercent memUsage memPercent netIO blockIO } }`,
+
+  // ---------- VMs ----------
+  Vms: `query Vms { vms { domains { id name state } } }`,
+  VmStart: `mutation VmStart($id: PrefixedID!) { vm { start(id: $id) } }`,
+  VmStop: `mutation VmStop($id: PrefixedID!) { vm { stop(id: $id) } }`,
+  VmPause: `mutation VmPause($id: PrefixedID!) { vm { pause(id: $id) } }`,
+  VmResume: `mutation VmResume($id: PrefixedID!) { vm { resume(id: $id) } }`,
+  VmForceStop: `mutation VmForceStop($id: PrefixedID!) { vm { forceStop(id: $id) } }`,
+  VmReboot: `mutation VmReboot($id: PrefixedID!) { vm { reboot(id: $id) } }`,
+  VmReset: `mutation VmReset($id: PrefixedID!) { vm { reset(id: $id) } }`,
+
+  // ---------- array, disks, parity ----------
+  ArrayDetail: `query ArrayDetail {
+    array {
+      state
+      capacity { kilobytes { free used total } disks { free used total } }
+      parityCheckStatus { status progress speed errors running paused correcting date duration }
+      parities { ...D } disks { ...D } caches { ...D } boot { ...D }
+    }
+  }
+  fragment D on ArrayDisk { id idx name device size status rotational temp numErrors fsSize fsFree fsUsed type fsType color isSpinning warning critical transport }`,
+  Disks: `query Disks { disks { id device name vendor size serialNum firmwareRevision interfaceType smartStatus temperature isSpinning } }`,
+  ParityHistory: `query ParityHistory { parityHistory { date duration speed status errors correcting } }`,
+  ArrayStart: `mutation ArrayStart($pw: String) { array { setState(input: { desiredState: START, decryptionPassword: $pw }) { state } } }`,
+  ArrayStop: `mutation ArrayStop { array { setState(input: { desiredState: STOP }) { state } } }`,
+  ParityStart: `mutation ParityStart($correct: Boolean!) { parityCheck { start(correct: $correct) } }`,
+  ParityPause: `mutation ParityPause { parityCheck { pause } }`,
+  ParityResume: `mutation ParityResume { parityCheck { resume } }`,
+  ParityCancel: `mutation ParityCancel { parityCheck { cancel } }`,
+
+  // ---------- shares ----------
+  Shares: `query Shares { shares { id name comment free used size cache include exclude allocator splitLevel color luksStatus } }`,
+
+  // ---------- notifications ----------
+  Notifications: `query Notifications($type: NotificationType!) {
+    notifications {
+      overview { unread { info warning alert total } archive { total } }
+      list(filter: { type: $type, offset: 0, limit: 200 }) { id title subject description importance link type timestamp formattedTimestamp }
+    }
+  }`,
+  NotifyArchive: `mutation NotifyArchive($id: PrefixedID!) { archiveNotification(id: $id) { id } }`,
+  NotifyArchiveAll: `mutation NotifyArchiveAll { archiveAll { unread { total } } }`,
+  NotifyDelete: `mutation NotifyDelete($id: PrefixedID!, $type: NotificationType!) { deleteNotification(id: $id, type: $type) { unread { total } } }`,
+  NotifyDeleteArchived: `mutation NotifyDeleteArchived { deleteArchivedNotifications { archive { total } } }`,
+  NotifyCreate: `mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`,
+
+  // ---------- system ----------
+  Plugins: `query Plugins { installedUnraidPlugins plugins { name version } }`,
+  LogFiles: `query LogFiles { logFiles { name path size modifiedAt } }`,
+  LogFile: `query LogFile($path: String!, $lines: Int) { logFile(path: $path, lines: $lines) { path content totalLines } }`,
+  Server: `query Server { vars { name version comment } server { name lanip localurl remoteurl status } }`,
+  Ping: `query Ping { online info { os { hostname } versions { core { unraid api } } } }`,
+};
+
+class GqlError extends Error {
+  constructor(message, status, errors) { super(message); this.status = status || 502; this.errors = errors; }
+}
+
+function endpoint(server) {
+  let u = String(server.url || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  if (!/\/graphql$/i.test(u)) u += '/graphql';
+  return u;
+}
+
+class UnraidClient {
+  constructor(server) { this.server = server; }
+
+  async request(op, variables = {}, { timeout = 30000, partial = false } = {}) {
+    const query = OPS[op];
+    if (!query) throw new GqlError(`Unknown operation ${op}`, 500);
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), timeout);
+    let res;
+    try {
+      res = await fetch(endpoint(this.server), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'x-api-key': this.server.apiKey,
+          'User-Agent': 'RaidPilot/1.0',
+        },
+        body: JSON.stringify({ operationName: op, query, variables }),
+        signal: ctl.signal,
+      });
+    } catch (e) {
+      const why = e.cause?.code || e.cause?.errors?.[0]?.code || e.cause?.message || e.message;
+      throw new GqlError(e.name === 'AbortError' ? `Timed out after ${timeout / 1000}s` : `Cannot reach ${endpoint(this.server)}: ${why}`, 504);
+    } finally {
+      clearTimeout(t);
+    }
+    const text = await res.text();
+    let body;
+    try { body = JSON.parse(text); } catch (_) {
+      let hint = '';
+      if (res.status >= 520 && res.status <= 527) hint = ' (Cloudflare gave up waiting for the server)';
+      else if (/cloudflare/i.test(text)) hint = ' (blocked by Cloudflare: allow this client, or use the LAN address)';
+      else if (res.status === 404) hint = ' (no /graphql here: is the Unraid API / Connect plugin installed?)';
+      const err = new GqlError(`HTTP ${res.status} from server, not a GraphQL response${hint}`, 502);
+      err.upstream = res.status;
+      throw err;
+    }
+    if (body.errors && body.errors.length) {
+      const msg = body.errors.map((e) => e.message).join('; ');
+      if (partial && body.data) return { ...body.data, _errors: msg };
+      const auth = /api key|unauthor|forbidden|permission/i.test(msg);
+      throw new GqlError(auth ? `API key rejected or missing permission: ${msg}` : msg, 502, body.errors);
+    }
+    if (!res.ok) throw new GqlError(`HTTP ${res.status}`, res.status);
+    return body.data;
+  }
+
+  // Collect events from a graphql-ws subscription for a short window.
+  subscribeFor(op, ms = 3000) {
+    const url = endpoint(this.server).replace(/^http/i, 'ws');
+    return new Promise((resolve, reject) => {
+      const events = [];
+      let ws;
+      try { ws = new WebSocket(url, 'graphql-transport-ws'); } catch (e) { return reject(new GqlError(e.message)); }
+      const done = (err) => {
+        clearTimeout(timer);
+        try { ws.close(); } catch (_) {}
+        err && !events.length ? reject(err) : resolve(events);
+      };
+      const timer = setTimeout(() => done(), ms);
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'connection_init', payload: { 'x-api-key': this.server.apiKey } }));
+      ws.onerror = () => done(new GqlError('Live stats need a WebSocket connection to /graphql, which failed'));
+      ws.onmessage = (ev) => {
+        let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+        if (m.type === 'connection_ack') ws.send(JSON.stringify({ id: '1', type: 'subscribe', payload: { operationName: op, query: OPS[op] } }));
+        else if (m.type === 'next' && m.payload?.data) events.push(m.payload.data);
+        else if (m.type === 'error') done(new GqlError((m.payload || []).map((e) => e.message).join('; ') || 'Subscription error'));
+        else if (m.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+      };
+    });
+  }
+}
+
+module.exports = { UnraidClient, GqlError, OPS, endpoint };

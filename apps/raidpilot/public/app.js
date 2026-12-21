@@ -1,0 +1,1160 @@
+'use strict';
+/* RaidPilot web client: plain JS, no build step. */
+
+// ---------------------------------------------------------------- utilities
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = encodeURIComponent;
+function bytes(n, dp = 1) {
+  n = Number(n);
+  if (!Number.isFinite(n)) return '–';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = 0;
+  while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return `${n.toFixed(i === 0 ? 0 : dp)} ${u[i]}`;
+}
+const rate = (n) => (Number.isFinite(Number(n)) ? bytes(n) + '/s' : '–');
+function dur(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m ${sec % 60}s`;
+}
+function uptimeSecs(v) {
+  if (v == null) return null;
+  if (/^\d+(\.\d+)?$/.test(String(v))) return Number(v);
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? (Date.now() - t) / 1000 : null;
+}
+const pct = (n) => (Number.isFinite(Number(n)) ? `${Math.round(Number(n))}%` : '–');
+const lvl = (p) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok');
+const cname = (c) => (c.names?.[0] || c.id).replace(/^\//, '');
+const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString() : (iso || '–'); };
+const ago = (iso) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return ''; const s = (Date.now() - t) / 1000; return s < 90 ? 'just now' : dur(s) + ' ago'; };
+
+const I = {
+  dash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  docker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',
+  vm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
+  bell: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  restart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  logs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+  web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  update: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>',
+  power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m5 12 5 5L20 7"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>',
+};
+
+// ---------------------------------------------------------------- state
+const S = {
+  session: null, servers: [], sid: localStorage.getItem('rp.sid') || null,
+  route: ['dashboard'], data: {}, errors: {}, timer: null,
+  dfilter: localStorage.getItem('rp.dfilter') || 'all', dsearch: '', selectMode: false, selected: new Set(), statsOn: localStorage.getItem('rp.stats') === '1', stats: {},
+  nType: 'UNREAD', activeJobs: new Set(JSON.parse(sessionStorage.getItem('rp.jobs') || '[]')),
+};
+
+function savePrefs() { localStorage.setItem('rp.dfilter', S.dfilter); localStorage.setItem('rp.stats', S.statsOn ? '1' : '0'); }
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(path, {
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'raidpilot' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (res.status === 401 && data?.error === 'Not logged in') { S.session = { authed: false }; renderAuth(); throw new Error('Not logged in'); }
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+}
+// Render target of a view: its own section on the Home page, else the page's #v.
+const V = (k) => $('#v-' + k) || $('#v');
+const HUB = () => !!S.session?.hub;
+const sapi = (p, o) => api(`api/s/${enc(S.sid)}${p}`, o);
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = kind;
+  el.textContent = msg;
+  $('#toast').appendChild(el);
+  setTimeout(() => el.remove(), kind === 'bad' ? 6000 : 3000);
+}
+
+// ---------------------------------------------------------------- sheets
+function openSheet(html, { wide = false, onClose } = {}) {
+  const root = $('#sheet-root');
+  const bd = document.createElement('div');
+  bd.className = 'backdrop';
+  bd.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog"><div class="grab"></div>${html}</div>`;
+  bd.addEventListener('click', (e) => { if (e.target === bd) close(); });
+  root.appendChild(bd);
+  function close() { bd.remove(); onClose && onClose(); }
+  bd.close = close;
+  bd.sheet = bd.firstChild;
+  return bd;
+}
+function closeTopSheet() { const s = $('#sheet-root').lastElementChild; s && s.close(); }
+function confirmSheet({ title, text = '', ok = 'Confirm', danger = false, input = null, check = null }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const s = openSheet(`
+      <h2>${esc(title)}</h2>
+      ${text ? `<p class="muted">${text}</p>` : ''}
+      ${input ? `<label class="field"><span>${esc(input.label)}</span><input id="cf-in" type="${input.type || 'text'}" placeholder="${esc(input.placeholder || '')}"></label>` : ''}
+      ${check ? `<label class="row" style="margin:6px 0 14px"><input id="cf-ck" type="checkbox"> <span>${esc(check)}</span></label>` : ''}
+      <div class="btns" style="margin-top:14px"><button class="btn grow" data-x="no">Cancel</button><button class="btn grow ${danger ? 'danger solid' : 'primary'}" data-x="yes">${esc(ok)}</button></div>`,
+    { onClose: () => { if (!done) resolve(false); } });
+    s.sheet.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-x]')?.dataset.x;
+      if (!x) return;
+      done = true;
+      const val = x === 'yes' ? { value: $('#cf-in', s)?.value ?? '', checked: !!$('#cf-ck', s)?.checked } : false;
+      s.close();
+      resolve(val);
+    });
+  });
+}
+
+// ---------------------------------------------------------------- auth screens
+async function boot() {
+  try { S.session = await api('api/session'); } catch (e) { $('#app').innerHTML = `<div class="auth"><div class="err-box">${esc(e.message)}</div></div>`; return; }
+  if (!S.session.authed) return renderAuth();
+  await loadServers();
+  start();
+}
+function renderAuth() {
+  stopTimer();
+  const setup = S.session?.setup;
+  $('#app').innerHTML = `
+    <div class="auth">
+      <div class="logo"><img src="icon.svg" alt=""><div><h1>RaidPilot</h1><div class="muted">Unraid, in your pocket</div></div></div>
+      <form class="card" id="auth-form">
+        <p style="margin-top:0">${setup ? 'Create the password that protects this RaidPilot instance.' : 'Sign in to continue.'}</p>
+        <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 8 : 1}" autofocus></label>
+        ${setup ? '<label class="field"><span>Repeat password</span><input type="password" name="password2" autocomplete="new-password" required></label>' : ''}
+        <div id="auth-err"></div>
+        <button class="btn primary block">${setup ? 'Create password' : 'Sign in'}</button>
+      </form>
+    </div>`;
+  $('#auth-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    if (setup && f.get('password') !== f.get('password2')) { $('#auth-err').innerHTML = '<div class="err-box">Passwords do not match</div>'; return; }
+    try {
+      await api(setup ? 'api/setup' : 'api/login', { method: 'POST', body: { password: f.get('password') } });
+      S.session = { authed: true };
+      await loadServers();
+      start();
+    } catch (err) { $('#auth-err').innerHTML = `<div class="err-box">${esc(err.message)}</div>`; }
+  };
+}
+
+async function loadServers() {
+  S.servers = await api('api/servers');
+  if (!S.servers.some((s) => s.id === S.sid)) S.sid = S.servers[0]?.id || null;
+  if (S.sid) localStorage.setItem('rp.sid', S.sid);
+}
+
+// ---------------------------------------------------------------- shell & routing
+const TABS = [['dashboard', 'Dashboard', I.dash], ['docker', 'Docker', I.docker], ['vms', 'VMs', I.vm], ['storage', 'Storage', I.disk], ['more', 'More', I.more]];
+
+function paintHeader() {
+  const o = S.data.overview;
+  const dot = $('#conn-dot');
+  if (dot) dot.className = `dot ${S.errors.conn ? 'bad' : o ? 'ok' : ''}`;
+  const unread = o?.NotifyCounts?.notifications?.overview?.unread?.total || 0;
+  const bell = $('header.top [data-to="more/notifications"]');
+  if (bell) bell.innerHTML = I.bell + (unread ? `<span class="badge-count">${unread}</span>` : '');
+  if (!S.data.containers && o?.Counts) {
+    const n = o.Counts.docker.containers.filter((c) => c.isUpdateAvailable).length;
+    const tab = $('nav.tabs [data-to=docker]');
+    if (tab) { tab.querySelector('.badge-count')?.remove(); if (n) tab.insertAdjacentHTML('beforeend', `<span class="badge-count">${n}</span>`); }
+  }
+}
+// Keep header badges current on every tab (the dashboard refreshes them itself).
+async function headerTick() {
+  if (!S.sid || document.hidden || S.route[0] === 'dashboard' || S.route[0] === 'home') return;
+  try { S.data.overview = await sapi('/overview'); S.errors.conn = null; } catch (e) { S.errors.conn = e.message; }
+  paintHeader();
+}
+function start() {
+  setInterval(headerTick, 60000);
+  setTimeout(headerTick, 300);
+  window.onhashchange = () => route();
+  route();
+  resumeJobs();
+}
+function route() {
+  const parts = (location.hash.replace(/^#\/?/, '') || (HUB() ? 'home' : localStorage.getItem('rp.tab') || 'dashboard')).split('/').map(decodeURIComponent);
+  localStorage.setItem('rp.tab', parts.join('/'));
+  S.route = parts;
+  [...$('#sheet-root').children].forEach((s) => s.close());
+  if (!S.sid) S.route = ['more', 'servers'];
+  renderShell();
+  showView();
+}
+const go = (hash) => { if (location.hash === '#/' + hash) route(); else location.hash = '#/' + hash; };
+
+function renderShell() {
+  const srv = S.servers.find((s) => s.id === S.sid);
+  const unread = S.data.overview?.NotifyCounts?.notifications?.overview?.unread?.total || 0;
+  const ups = S.data.overview?.Counts?.docker?.containers?.filter((c) => c.isUpdateAvailable).length || 0;
+  $('#app').innerHTML = `
+    <header class="top">
+      ${HUB() && S.route[0] !== 'home' ? `<button class="icon-btn" data-act="nav" data-to="home" title="Back to Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></button>` : ''}
+      <div class="server-pick" data-act="pick-server" title="Switch server">
+        <span class="dot ${S.errors.conn ? 'bad' : S.data.overview ? 'ok' : ''}" id="conn-dot"></span>
+        <b class="ellipsis">${esc(srv?.name || 'No server')}</b>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+      <div class="grow"></div>
+      <span id="jobs-ind"></span>
+      <button class="icon-btn" data-act="nav" data-to="more/notifications" title="Notifications">${I.bell}${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
+    </header>
+    <main id="main" class="${HUB() ? 'hub' : ''}"></main>
+    ${HUB() ? '' : `<nav class="tabs">${TABS.map(([id, label, icon]) => `<button class="${S.route[0] === id ? 'active' : ''}" data-act="nav" data-to="${id}">${icon}<span>${label}</span>${id === 'docker' && ups ? `<span class="badge-count">${ups}</span>` : ''}</button>`).join('')}</nav>`}`;
+  paintJobsIndicator();
+}
+
+function stopTimer() { clearInterval(S.timer); S.timer = null; }
+
+function showView() {
+  stopTimer();
+  S.selectMode = false; S.selected.clear();
+  const v = VIEWS[S.route[0] === 'more' && S.route[1] ? 'more/' + S.route[1] : S.route[0]] || VIEWS.dashboard;
+  $('#main').innerHTML = v.shell ? v.shell() : '<div id="v"></div>';
+  v.mount && v.mount();
+  const refresh = async (first) => {
+    if (!S.sid && v.needsServer !== false) return;
+    try {
+      if (v.load) await v.load(first);
+      S.errors.view = null;
+    } catch (e) {
+      S.errors.view = e.message;
+      if (e.message === 'Not logged in') return stopTimer();
+    }
+    if (VIEWS_ACTIVE() === v && (first || !document.querySelector('.armed'))) v.paint();
+  };
+  const VIEWS_ACTIVE = () => VIEWS[S.route[0] === 'more' && S.route[1] ? 'more/' + S.route[1] : S.route[0]] || VIEWS.dashboard;
+  if (v.load && S.sid && $('#v')) $('#v').innerHTML = $('#v').innerHTML || '<div class="empty"><span class="spin"></span></div>';
+  S.refresh = refresh;
+  refresh(true);
+  if (v.every) S.timer = setInterval(() => { if (!document.hidden) refresh(false); }, v.every);
+}
+const softRefresh = () => { if (S.route[0] === 'home') VIEWS.home.last = {}; return S.refresh ? S.refresh(false) : showView(); };
+const errBox = () => (S.errors.view ? `<div class="err-box"><b>Could not reach the server.</b><br>${esc(S.errors.view)}</div>` : '');
+
+// ---------------------------------------------------------------- dashboard
+const VIEWS = {};
+VIEWS.dashboard = {
+  every: 5000,
+  async load() {
+    try {
+      S.data.overview = await sapi('/overview');
+      S.errors.conn = null;
+    } catch (e) { S.errors.conn = e.message; throw e; }
+    paintHeader();
+  },
+  paint() {
+    const o = S.data.overview;
+    if (!o) { V('dashboard').innerHTML = errBox() || '<div class="empty"><span class="spin"></span></div>'; return; }
+    const info = o.Info?.info, m = o.Metrics?.metrics, arr = o.ArraySummary?.array;
+    const conts = o.Counts?.docker?.containers || [];
+    const doms = o.VmCounts?.vms?.domains || [];
+    const unread = o.NotifyCounts?.notifications?.overview?.unread;
+    const cpu = m?.cpu?.percentTotal, mem = m?.memory;
+    const capK = arr?.capacity?.kilobytes;
+    const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
+    const capPct = capTotal ? (100 * capUsed) / capTotal : null;
+    const pc = arr?.parityCheckStatus;
+    const temps = o.Temps?.metrics?.temperature?.sensors || [];
+    const ups = o.Ups?.upsDevices || [];
+    const nets = (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name));
+    const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps', 'Alerts'].includes(k));
+    V('dashboard').innerHTML = `${errBox()}${attentionCard(o)}
+      <div class="grid">
+        <div class="card">
+          <h3>Server <span class="pill ${arr?.state === 'STARTED' ? 'ok' : 'warn'}">${esc(arr?.state || '–')}</span></h3>
+          <div class="stat">${esc(info?.os?.hostname || '–')}</div>
+          <dl class="kv" style="margin-top:8px">
+            <dt>Unraid</dt><dd>${esc(info?.versions?.core?.unraid || '–')}</dd>
+            <dt>API</dt><dd>${esc(info?.versions?.core?.api || '–')}</dd>
+            <dt>Uptime</dt><dd>${info?.os?.uptime ? dur(uptimeSecs(info.os.uptime)) : '–'}</dd>
+            <dt>CPU</dt><dd class="ellipsis">${esc(info?.cpu?.brand || '–')}${info?.cpu?.threads ? ` · ${info.cpu.cores}C/${info.cpu.threads}T` : ''}</dd>
+            ${info?.system?.model ? `<dt>Board</dt><dd class="ellipsis">${esc([info.system.manufacturer, info.system.model].filter(Boolean).join(' '))}</dd>` : ''}
+          </dl>
+        </div>
+        <div class="card">
+          <h3>CPU <span>${pct(cpu)}</span></h3>
+          <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
+          <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>
+        </div>
+        <div class="card">
+          <h3>Memory <span>${pct(mem?.percentTotal)}</span></h3>
+          <div class="bar ${lvl(mem?.percentTotal)}"><i style="width:${mem?.percentTotal || 0}%"></i></div>
+          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${bytes(mem?.used)} of ${bytes(mem?.total)}</dd><dt>Available</dt><dd>${bytes(mem?.available)}</dd>
+          ${Number(mem?.swapTotal) ? `<dt>Swap</dt><dd>${bytes(mem.swapUsed)} / ${bytes(mem.swapTotal)}</dd>` : ''}</dl>
+        </div>
+        <div class="card" data-act="nav" data-to="storage" style="cursor:pointer">
+          <h3>Array <span>${capPct != null ? pct(capPct) : ''}</span></h3>
+          <div class="bar ${lvl(capPct)}"><i style="width:${capPct || 0}%"></i></div>
+          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${bytes(capUsed)} of ${bytes(capTotal)}</dd><dt>Free</dt><dd>${bytes(Number(capK?.free) * 1024)}</dd>
+          <dt>Parity</dt><dd>${parityLabel(pc)}</dd></dl>
+          ${pc?.running ? `<div class="bar info" style="margin-top:8px"><i style="width:${pc.progress || 0}%"></i></div>` : ''}
+        </div>
+      </div>
+      <div class="section-title">At a glance</div>
+      <div class="tiles">
+        <div class="tile" data-act="nav" data-to="docker"><div class="muted small">Containers</div><div class="n">${conts.filter((c) => c.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${conts.length}</span></div><div class="small">${conts.filter((c) => c.isUpdateAvailable).length ? `<span class="pill accent">${conts.filter((c) => c.isUpdateAvailable).length} updates</span>` : '<span class="muted">running</span>'}</div></div>
+        <div class="tile" data-act="nav" data-to="vms"><div class="muted small">VMs</div><div class="n">${doms.filter((d) => d.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${doms.length}</span></div><div class="small muted">running</div></div>
+        <div class="tile" data-act="nav" data-to="more/notifications"><div class="muted small">Notifications</div><div class="n">${unread?.total ?? '–'}</div><div class="small">${unread?.alert ? `<span class="pill bad">${unread.alert} alert</span> ` : ''}${unread?.warning ? `<span class="pill warn">${unread.warning} warn</span>` : unread?.alert ? '' : '<span class="muted">unread</span>'}</div></div>
+        ${nets.slice(0, 2).map((n) => `<div class="tile"><div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div></div>`).join('')}
+      </div>
+      ${temps.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
+      ${temps.length ? `<div class="card"><h3>Temperatures</h3><dl class="kv">${temps.map((t) => `<dt class="ellipsis">${esc(t.name)}</dt><dd class="disk-temp ${tempCls(t.current?.value, t.warning, t.critical)}">${Math.round(t.current?.value)}°C</dd>`).join('')}</dl></div>` : ''}
+      ${ups.map((u) => `<div class="card"><h3>UPS <span class="pill ${/online/i.test(u.status) ? 'ok' : 'warn'}">${esc(u.status)}</span></h3><div class="row between"><div><div class="stat">${u.battery?.chargeLevel ?? '–'}%</div><div class="muted small">${esc(u.name)} · ${esc(u.model)}</div></div><div style="text-align:right"><div>${u.power?.loadPercentage ?? '–'}% load</div><div class="muted small">${u.power?.currentPower ? Math.round(u.power.currentPower) + ' W · ' : ''}${dur(u.battery?.estimatedRuntime)} runtime</div></div></div></div>`).join('')}
+      ${temps.length || ups.length ? '</div>' : ''}
+      ${sectionErrs.length ? `<p class="small muted" style="margin-top:16px">Some sections could not load (${sectionErrs.map(([k]) => esc(k)).join(', ')}). The API key may be missing a permission.</p>` : ''}`;
+  },
+};
+function attentionCard(o) {
+  const upd = (o.Counts?.docker?.containers || []).filter((c) => c.isUpdateAvailable);
+  const alerts = (o.Alerts?.notifications?.warningsAndAlerts || []).slice(0, 4);
+  const pc = o.ArraySummary?.array?.parityCheckStatus;
+  const stopped = o.ArraySummary?.array && o.ArraySummary.array.state !== 'STARTED';
+  const rows = [];
+  if (stopped) rows.push(`<div class="adv-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start" data-confirm="Start array?">Start</button></div>`);
+  if (pc?.errors && !pc.running) rows.push(`<div class="adv-row"><span class="pill bad">parity</span><div class="grow">Last check found ${pc.errors} errors</div><button class="btn sm" data-act="nav" data-to="storage">View</button></div>`);
+  for (const c of upd.slice(0, 5)) {
+    const n = cname(c);
+    const job = jobStatusOf(n);
+    rows.push(`<div class="adv-row"><span class="pill accent">update</span><div class="grow ellipsis">${esc(n)}</div>${job ? '<span class="spin"></span>' : `<button class="btn sm" data-act="c-update" data-name="${esc(n)}" data-confirm="Update?">Update</button>`}</div>`);
+  }
+  if (upd.length > 5) rows.push(`<div class="adv-row"><div class="grow muted">and ${upd.length - 5} more</div><button class="btn sm" data-act="nav" data-to="docker">View all</button></div>`);
+  for (const a of alerts) rows.push(`<div class="adv-row"><span class="pill ${a.importance === 'ALERT' ? 'bad' : 'warn'}">${a.importance === 'ALERT' ? 'alert' : 'warn'}</span><div class="grow"><div class="ellipsis">${esc(a.subject || a.title)}</div><div class="muted small ellipsis">${esc(a.description)}</div></div><button class="qbtn" data-act="n-archive" data-id="${esc(a.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button></div>`);
+  if (!rows.length) return '';
+  return `<div class="card attention" style="margin-bottom:12px"><h3>Needs attention ${upd.length > 1 ? `<button class="btn sm primary" data-act="docker-update-all" data-confirm="Update ${upd.length}?">Update all ${upd.length}</button>` : ''}</h3>${rows.join('')}</div>`;
+}
+function parityLabel(pc) {
+  if (!pc) return '–';
+  if (pc.running) return `${pc.paused ? 'Paused' : pc.correcting ? 'Correcting' : 'Checking'} ${pc.progress ?? 0}%${pc.speed ? ' · ' + esc(pc.speed) : ''}`;
+  const s = { COMPLETED: 'OK', NEVER_RUN: 'Never run', CANCELLED: 'Cancelled', FAILED: 'Failed' }[pc.status] || pc.status;
+  return `${s}${pc.date ? ' · ' + ago(pc.date) : ''}${pc.errors ? ` · <span style="color:var(--bad)">${pc.errors} errors</span>` : ''}`;
+}
+function tempCls(v, warn = 45, crit = 55) { return v == null ? '' : v >= (crit || 55) ? 'hot' : v >= (warn || 45) ? 'warm' : ''; }
+
+// ---------------------------------------------------------------- docker
+const sv = (icon, size = 18) => icon.replace('<svg', `<svg width="${size}" height="${size}"`);
+VIEWS.docker = {
+  every: 15000,
+  shell: () => `
+    <div class="toolbar">
+      <input class="search" id="dsearch" type="search" placeholder="Search containers  ( / )" value="${esc(S.dsearch)}">
+      <button class="btn" data-act="docker-check" title="Ask Unraid to check registries for new images">${sv(I.restart, 16)}<span>Check</span></button>
+      <button class="btn primary" id="upd-all" data-act="docker-update-all">Update all</button>
+      <button class="btn" data-act="select-mode" title="Select several containers (or long-press a row)">${sv(I.check, 16)}<span>Select</span></button>
+      <button class="btn" data-act="docker-menu" title="More Docker actions">${sv(I.more, 16)}</button>
+    </div>
+    <div class="chips" id="dchips"></div>
+    <div id="v" style="margin-top:12px"></div><div id="selbar"></div>`,
+  mount() {
+    $('#dsearch').oninput = (e) => { S.dsearch = e.target.value; VIEWS.docker.paint(); };
+  },
+  async load() {
+    S.data.containers = await sapi('/docker');
+    paintDockerBadge();
+    if (S.statsOn) loadStats();
+  },
+  paint() {
+    const list = S.data.containers || [];
+    const n = { all: list.length, running: list.filter((c) => c.state === 'RUNNING').length, stopped: list.filter((c) => c.state !== 'RUNNING').length, updates: list.filter((c) => c.isUpdateAvailable).length };
+    $('#dchips').innerHTML = [['all', 'All'], ['running', 'Running'], ['stopped', 'Stopped'], ['updates', 'Updates']].map(([k, l]) => `<button class="chip ${S.dfilter === k ? 'active' : ''}" data-act="dfilter" data-f="${k}">${l} ${n[k]}</button>`).join('') +
+      `<button class="chip ${S.statsOn ? 'active' : ''}" data-act="toggle-stats">Live stats</button>`;
+    const ua = $('#upd-all');
+    ua.textContent = n.updates ? `Update all (${n.updates})` : 'Update all';
+    ua.disabled = !n.updates;
+    ua.dataset.confirm = `Update ${n.updates}?`;
+    const q = S.dsearch.toLowerCase();
+    const shown = list.filter((c) => (S.dfilter === 'running' ? c.state === 'RUNNING' : S.dfilter === 'stopped' ? c.state !== 'RUNNING' : S.dfilter === 'updates' ? c.isUpdateAvailable : true))
+      .filter((c) => !q || cname(c).toLowerCase().includes(q) || c.image.toLowerCase().includes(q));
+    V('docker').innerHTML = errBox() + (!S.data.containers ? '' : shown.length ? `<div class="list">${shown.map(containerRow).join('')}</div>` : `<div class="empty">No containers match.${S.dfilter !== 'all' || q ? ' <a href="#" data-act="dfilter" data-f="all" data-clear="1">Show all</a>' : ''}</div>`);
+    paintSelectBar();
+  },
+};
+function paintDockerBadge() {
+  const n = (S.data.containers || []).filter((c) => c.isUpdateAvailable).length;
+  const tab = $('nav.tabs [data-to=docker]');
+  if (tab) { tab.querySelector('.badge-count')?.remove(); if (n) tab.insertAdjacentHTML('beforeend', `<span class="badge-count">${n}</span>`); }
+}
+function stateCls(s) { return { RUNNING: 'ok', PAUSED: 'warn', EXITED: 'bad' }[s] || ''; }
+function containerIcon(c) {
+  const letter = esc(cname(c)[0]?.toUpperCase() || '?');
+  return c.iconUrl ? `${letter}<img src="${esc(c.iconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : letter;
+}
+const webOf = (c) => (c.webUiUrl && /^https?:\/\//.test(c.webUiUrl) ? c.webUiUrl : null);
+// Names of containers inside a running update job, with their job status.
+function jobStatusOf(name) {
+  for (const w of watchers.values()) {
+    const it = w.job && !w.job.done && w.job.items.find((x) => x.name === name);
+    if (it && it.status !== 'done' && it.status !== 'failed') return it.status;
+  }
+  return null;
+}
+function containerRow(c) {
+  const n = cname(c);
+  const st = S.statsOn && S.stats[c.id];
+  const sel = S.selected.has(n);
+  const running = c.state === 'RUNNING', paused = c.state === 'PAUSED';
+  const job = jobStatusOf(n);
+  const web = webOf(c);
+  const qb = (act, icon, title, extra = '', attrs = '') => `<button class="qbtn ${extra}" data-act="${act}" data-id="${esc(c.id)}" data-name="${esc(n)}" title="${title}" aria-label="${title} ${esc(n)}" ${attrs}>${sv(icon)}</button>`;
+  const sub = job ? `<span style="color:var(--info)">${job === 'queued' ? 'Queued for update' : 'Updating…'}</span>`
+    : st ? `CPU ${st.cpuPercent.toFixed(1)}% · RAM ${esc(st.memUsage.split('/')[0].trim())}`
+    : esc(c.status || c.state?.toLowerCase());
+  return `<div class="item crow ${sel ? 'selected' : ''}" data-act="${S.selectMode ? 'dsel' : 'container'}" data-name="${esc(n)}">
+    ${S.selectMode ? `<span class="check">${sel ? '✓' : ''}</span>` : ''}
+    <div class="ico">${containerIcon(c)}<span class="sdot ${stateCls(c.state)}"></span></div>
+    <div class="grow">
+      <div class="row"><span class="title ellipsis">${esc(n)}</span>${c.isUpdateAvailable && !job ? '<span class="pill accent">update</span>' : ''}${c.isRebuildReady ? '<span class="pill info">rebuild</span>' : ''}</div>
+      <div class="muted small ellipsis">${sub}</div>
+    </div>
+    ${S.selectMode ? '' : `<div class="qa">
+      ${job ? '<span class="spin"></span>' : `
+      ${c.isUpdateAvailable ? qb('c-update', I.update, 'Update', 'accent', 'data-confirm="Update?"') : ''}
+      ${qb('c-force', I.bolt, 'Force update', 'wide-only', 'data-confirm="Force?"')}
+      ${qb('c-logs', I.logs, 'Logs', 'wide-only')}
+      ${web ? `<a class="qbtn wide-only" href="${esc(web)}" target="_blank" rel="noopener noreferrer" title="Open WebUI">${sv(I.web)}</a>` : '<span class="qslot wide-only"></span>'}
+      ${running ? qb('c-do', I.restart, 'Restart', '', 'data-op="restart"') : '<span class="qslot"></span>'}
+      ${paused ? qb('c-do', I.play, 'Resume', 'ok', 'data-op="unpause"') : running ? qb('c-do', I.stop, 'Stop', 'bad', 'data-op="stop" data-confirm="Stop?"') : qb('c-do', I.play, 'Start', 'ok', 'data-op="start"')}`}
+    </div>`}
+  </div>`;
+}
+function paintSelectBar() {
+  const el = $('#selbar');
+  if (!el) return;
+  const k = S.selected.size;
+  const b = (op, label, extra = '', confirm = '') => `<button class="btn sm ${extra}" data-act="bulk" data-op="${op}" ${k ? '' : 'disabled'} ${confirm ? `data-confirm="${confirm}"` : ''}>${label}</button>`;
+  el.innerHTML = S.selectMode ? `<div class="select-bar">
+    <div class="row between" style="width:100%"><span><b>${k}</b> selected · <a href="#" data-act="dsel-all">${k === (S.data.containers || []).length ? 'None' : 'All'}</a></span><button class="btn sm" data-act="dsel-cancel">Done</button></div>
+    <div class="btns" style="width:100%">${b('start', 'Start')}${b('stop', 'Stop', '', 'Stop?')}${b('restart', 'Restart')}${b('update', 'Update', '', 'Update?')}${b('force', `${sv(I.bolt, 14)} Force`, 'primary', 'Force?')}</div>
+  </div>` : '';
+}
+async function loadStats() {
+  try {
+    S.stats = await sapi('/docker/stats');
+    if (S.route[0] === 'docker') VIEWS.docker.paint();
+  } catch (e) { toast(e.message, 'bad'); S.statsOn = false; savePrefs(); }
+}
+function patchContainer(id, patch) {
+  const c = (S.data.containers || []).find((x) => x.id === id);
+  if (c && patch) Object.assign(c, patch);
+}
+function repaintDocker() {
+  if (S.route[0] === 'docker') VIEWS.docker.paint();
+  if (S.csheet && document.body.contains(S.csheet.el)) containerSheet(S.csheet.name);
+}
+
+function containerSheet(name) {
+  const c = (S.data.containers || []).find((x) => cname(x) === name);
+  if (!c) return;
+  const running = c.state === 'RUNNING', paused = c.state === 'PAUSED';
+  const ports = (c.ports || []).filter((p) => p.publicPort).map((p) => `${p.publicPort}→${p.privatePort}/${String(p.type).toLowerCase()}`).join(', ');
+  const web = webOf(c);
+  const job = jobStatusOf(name);
+  const a = (act, icon, label, extra = '', attrs = '') => `<button class="btn ${extra}" data-act="${act}" data-id="${esc(c.id)}" data-name="${esc(name)}" ${attrs}>${icon}<span>${label}</span></button>`;
+  const html = `
+    <div class="row" style="gap:14px">
+      <div class="item" style="padding:0;border:0;cursor:default;background:none"><div class="ico" style="width:52px;height:52px">${containerIcon(c)}</div></div>
+      <div class="grow"><h2 class="ellipsis">${esc(name)}</h2><div class="muted small ellipsis mono">${esc(c.image)}</div></div>
+      <span class="pill ${stateCls(c.state)}">${esc(c.state?.toLowerCase())}</span>
+    </div>
+    <div class="muted small" style="margin-top:6px">${job ? '<span class="spin" style="width:12px;height:12px"></span> Update in progress' : esc(c.status)}</div>
+    <div class="action-grid">
+      ${paused ? a('c-do', I.play, 'Resume', '', 'data-op="unpause"') : running ? a('c-do', I.stop, 'Stop', '', 'data-op="stop" data-confirm="Stop it?"') : a('c-do', I.play, 'Start', '', 'data-op="start"')}
+      ${running || paused ? a('c-do', I.restart, 'Restart', '', 'data-op="restart"') : ''}
+      ${running ? a('c-do', I.pause, 'Pause', '', 'data-op="pause"') : ''}
+      ${a('c-logs', I.logs, 'Logs')}
+      ${web ? `<a class="btn" href="${esc(web)}" target="_blank" rel="noopener noreferrer">${I.web}<span>WebUI</span></a>` : ''}
+      ${c.isUpdateAvailable ? a('c-update', I.update, 'Update', 'primary', 'data-confirm="Update now?"') : ''}
+      ${a('c-force', I.bolt, 'Force update', c.isUpdateAvailable ? '' : 'primary', 'data-confirm="Re-pull now?"')}
+    </div>
+    <div class="adv-row"><div class="grow"><b>Autostart</b><div class="muted small">Start with the array</div></div>
+      <label class="switch"><input type="checkbox" data-act="c-autostart" data-id="${esc(c.id)}" ${c.autoStart ? 'checked' : ''}><i></i></label></div>
+    <dl class="kv small" style="margin:6px 0 12px">
+      <dt>Update</dt><dd>${c.isUpdateAvailable ? '<span class="pill accent">available</span>' : c.isUpdateAvailable === false ? 'up to date' : 'unknown'}</dd>
+      <dt>Network</dt><dd>${esc(c.hostConfig?.networkMode || '–')}</dd>
+      ${ports ? `<dt>Ports</dt><dd class="mono">${esc(ports)}</dd>` : ''}
+      ${c.lanIpPorts?.length ? `<dt>LAN</dt><dd class="mono">${esc(c.lanIpPorts.join(', '))}</dd>` : ''}
+      <dt>Created</dt><dd>${c.created ? new Date(c.created * 1000).toLocaleString() : '–'}</dd>
+      <dt>ID</dt><dd class="mono">${esc(c.id.split(':').pop().slice(0, 12))}</dd>
+      <dt>Template</dt><dd class="mono ellipsis">${c.templatePath ? esc(c.templatePath.split('/').pop()) : '<span style="color:var(--warn)">none: updates may fail</span>'}</dd>
+    </dl>
+    <div class="muted small">Force update re-pulls the image and re-creates the container from its template, even when Unraid says it is current. Appdata is kept.</div>
+    <div class="btns" style="margin-top:12px">
+      ${c.projectUrl ? `<a class="btn sm" href="${esc(c.projectUrl)}" target="_blank" rel="noopener noreferrer">Project</a>` : ''}
+      ${c.supportUrl ? `<a class="btn sm" href="${esc(c.supportUrl)}" target="_blank" rel="noopener noreferrer">Support</a>` : ''}
+      <div class="grow"></div>
+      ${a('c-remove', '', 'Remove', 'sm danger', 'data-confirm="Remove?"')}
+      ${a('c-remove', '', 'Remove + image', 'sm danger', 'data-image="1" data-confirm="Remove both?"')}
+    </div>`;
+  if (S.csheet && document.body.contains(S.csheet.el)) {
+    S.csheet.name = name;
+    S.csheet.el.sheet.innerHTML = '<div class="grab"></div>' + html;
+    return;
+  }
+  S.csheet = { name, el: openSheet(html, { onClose: () => { S.csheet = null; } }) };
+}
+
+async function logsSheet(id, name) {
+  let tail = 300, follow = null;
+  const s = openSheet(`<div class="row between wrap"><h2 class="ellipsis">${esc(name)} logs</h2>
+    <div class="row"><select id="lt" class="btn sm"><option>100</option><option selected>300</option><option>1000</option><option>3000</option></select>
+    <label class="row small"><input type="checkbox" id="lf" checked> Follow</label></div></div>
+    <input class="search" id="lq" placeholder="Filter lines" style="width:100%;margin-top:10px">
+    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => clearInterval(follow) });
+  let lines = [];
+  const draw = () => {
+    const pre = $('#lo', s);
+    const q = $('#lq', s).value.toLowerCase();
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    pre.textContent = lines.filter((l) => !q || l.toLowerCase().includes(q)).join('\n') || '(no output)';
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  };
+  const load = async () => {
+    try {
+      const r = await sapi(`/docker/${enc(id)}/logs?tail=${tail}`);
+      lines = r.map((l) => `${l.timestamp ? new Date(l.timestamp).toLocaleTimeString('en-GB') + '  ' : ''}${l.message}`);
+      draw();
+    } catch (e) { $('#lo', s).textContent = e.message; }
+  };
+  $('#lt', s).onchange = (e) => { tail = Number(e.target.value); load(); };
+  $('#lq', s).oninput = draw;
+  $('#lf', s).onchange = (e) => { clearInterval(follow); follow = e.target.checked ? setInterval(load, 4000) : null; };
+  follow = setInterval(load, 4000);
+  await load();
+  const pre = $('#lo', s); pre.scrollTop = pre.scrollHeight;
+}
+
+// ---------------------------------------------------------------- jobs (updates) + progress dock
+async function runUpdate(body) {
+  try {
+    const { jobId } = await sapi('/docker/update', { method: 'POST', body });
+    S.activeJobs.add(jobId); saveJobs();
+    watchJob(jobId);
+  } catch (e) { toast(e.message, 'bad'); }
+}
+function saveJobs() { sessionStorage.setItem('rp.jobs', JSON.stringify([...S.activeJobs])); paintDock(); }
+function paintJobsIndicator() { paintDock(); }
+const finishedJobs = new Map(); // id -> job, shown briefly in the dock after finishing
+function paintDock() {
+  let el = $('#dock');
+  if (!el) { el = document.createElement('div'); el.id = 'dock'; document.body.appendChild(el); }
+  const rows = [];
+  for (const w of watchers.values()) {
+    const j = w.job;
+    if (!j) continue;
+    const done = j.items.filter((x) => x.status === 'done' || x.status === 'failed').length;
+    const cur = j.items.find((x) => x.status === 'running');
+    rows.push(`<div class="dock-item" data-act="job" data-id="${j.id}"><span class="spin"></span><div class="grow"><div class="ellipsis"><b>${esc(j.title)}</b></div>
+      <div class="muted small ellipsis">${cur ? 'Now: ' + esc(cur.name) + ' · ' : ''}${done}/${j.items.length} done</div>
+      <div class="bar info" style="height:4px;margin-top:5px"><i style="width:${(100 * done) / j.items.length}%"></i></div></div><span class="small muted">Details</span></div>`);
+  }
+  for (const j of finishedJobs.values()) {
+    rows.push(`<div class="dock-item ${j.ok ? 'ok' : 'bad'}" data-act="job" data-id="${j.id}"><span>${j.ok ? '✓' : '✗'}</span><div class="grow ellipsis"><b>${esc(j.title)}</b> ${j.ok ? 'done' : 'finished with errors'}</div><span class="small muted">Log</span></div>`);
+  }
+  el.innerHTML = rows.join('');
+}
+function resumeJobs() { for (const id of S.activeJobs) watchJob(id); }
+const watchers = new Map();
+function watchJob(id, onUpdate) {
+  let w = watchers.get(id);
+  if (!w) {
+    w = { from: 0, output: '', job: null, subs: new Set() };
+    watchers.set(id, w);
+    const tick = async () => {
+      try {
+        const j = await api(`api/jobs/${id}?from=${w.from}`);
+        const prev = w.job ? w.job.items.map((x) => x.status).join() : '';
+        w.output += j.output; w.from = j.length; w.job = j;
+        w.subs.forEach((f) => f(w));
+        paintDock();
+        if (prev !== j.items.map((x) => x.status).join()) repaintDocker();
+        if (j.done) {
+          S.activeJobs.delete(id); watchers.delete(id);
+          finishedJobs.set(id, { ...j, output: w.output });
+          setTimeout(() => { finishedJobs.delete(id); paintDock(); }, 10000);
+          saveJobs();
+          if (S.route[0] === 'docker' || S.route[0] === 'dashboard') softRefresh();
+          return;
+        }
+      } catch (e) {
+        if (/Unknown job/.test(e.message)) { S.activeJobs.delete(id); saveJobs(); watchers.delete(id); return; }
+      }
+      setTimeout(tick, 1000);
+    };
+    tick();
+  }
+  if (onUpdate) { w.subs.add(onUpdate); if (w.job) onUpdate(w); }
+  return () => onUpdate && w.subs.delete(onUpdate);
+}
+async function jobSheet(id) {
+  let unsub = () => {};
+  const s = openSheet(`<h2 id="jt">Loading…</h2><div class="progress-list" id="ji" style="margin-top:10px"></div><pre class="console mono" id="jo"></pre>`, { wide: true, onClose: () => unsub() });
+  const draw = (j, output) => {
+    $('#jt', s).innerHTML = `${j.done ? '' : '<span class="spin"></span> '}${esc(j.title)}`;
+    $('#ji', s).innerHTML = j.items.map((it) => `<div class="adv-row"><span class="grow">${esc(it.name)}</span><span class="pill ${{ done: 'ok', failed: 'bad', running: 'info' }[it.status] || ''}">${it.status === 'running' ? '<span class="spin" style="width:12px;height:12px"></span> ' : ''}${esc(it.status)}</span></div>`).join('');
+    const pre = $('#jo', s);
+    pre.textContent = output;
+    pre.scrollTop = pre.scrollHeight;
+  };
+  if (watchers.has(id)) unsub = watchJob(id, (w) => draw(w.job, w.output));
+  else {
+    try { const j = await api(`api/jobs/${id}`); draw(j, j.output); } catch (e) { $('#jt', s).textContent = e.message; }
+  }
+}
+async function jobsList() {
+  const jobs = await api('api/jobs');
+  openSheet(`<h2>Recent jobs</h2><div class="list" style="margin-top:10px">${jobs.length ? jobs.map((j) => `<div class="item" data-act="job" data-id="${j.id}"><div class="grow"><div class="title">${esc(j.title)}</div><div class="muted small">${new Date(j.started).toLocaleString()}</div></div><span class="pill ${j.done ? (j.ok ? 'ok' : 'bad') : 'info'}">${j.done ? (j.ok ? 'done' : 'errors') : 'running'}</span></div>`).join('') : '<div class="empty">No jobs yet.</div>'}</div>`);
+}
+
+// ---------------------------------------------------------------- home (S71 Hub: everything on one page)
+const HOME_PARTS = [
+  ['dashboard', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000], ['notifications', 30000],
+];
+const homeView = (k) => (k === 'notifications' ? VIEWS['more/notifications'] : VIEWS[k]);
+VIEWS.home = {
+  every: 5000,
+  last: {},
+  shell: () => {
+    const sec = (k, title, body, extra = '') => `<section class="home-sec" id="sec-${k}"><div class="home-head"><h2>${title}</h2>${extra}</div>${body}</section>`;
+    const tool = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
+    const dockerShell = VIEWS.docker.shell().replace('<div id="v" style="margin-top:12px"></div>', '<div id="v-docker" style="margin-top:12px"></div>');
+    const notifShell = VIEWS['more/notifications'].shell().replace('<div id="v"></div>', '<div id="v-notifications"></div>');
+    return `<div id="v-dashboard"></div>
+      <div class="home-grid">
+        <div class="home-col">
+          ${sec('docker', 'Docker', dockerShell)}
+        </div>
+        <div class="home-col">
+          ${sec('storage', 'Storage', '<div id="v-storage"></div>')}
+          ${sec('vms', 'Virtual machines', '<div id="v-vms"></div>')}
+          ${sec('notifications', 'Notifications', notifShell)}
+          ${sec('tools', 'Tools', `<div class="list">
+            ${tool('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
+            ${tool('more/plugins', 'Plugins', 'Installed Unraid plugins')}
+            ${tool('more/servers', 'Servers', 'Add servers by URL and API key')}
+            <div class="item" data-act="jobs"><div class="grow"><div class="title">Jobs</div><div class="muted small">Recent update jobs and their output</div></div>${I.chev}</div>
+          </div>`)}
+        </div>
+      </div>`;
+  },
+  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); },
+  async load(first) {
+    const now = Date.now(), L = VIEWS.home.last;
+    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
+    const res = await Promise.allSettled(due.map(([k]) => homeView(k).load(first)));
+    due.forEach(([k], i) => { if (res[i].status === 'fulfilled') L[k] = now; });
+    const dash = due.findIndex(([k]) => k === 'dashboard');
+    if (dash >= 0 && res[dash].status === 'rejected') throw res[dash].reason;
+  },
+  paint() {
+    for (const [k] of HOME_PARTS) {
+      const data = { dashboard: 'overview', docker: 'containers', vms: 'vms', storage: 'array', notifications: 'notifs' }[k];
+      if (k !== 'dashboard' && !S.data[data]) continue;
+      try { homeView(k).paint(); } catch (e) { const el = $('#v-' + k); if (el) el.innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
+    }
+  },
+};
+
+// ---------------------------------------------------------------- VMs
+const vmCls = (s) => ({ RUNNING: 'ok', PAUSED: 'warn', PMSUSPENDED: 'warn', SHUTOFF: 'bad', SHUTDOWN: 'bad', CRASHED: 'bad' }[s] || '');
+VIEWS.vms = {
+  every: 10000,
+  async load() { S.data.vms = await sapi('/vms'); },
+  paint() {
+    const vms = S.data.vms || [];
+    V('vms').innerHTML = errBox() + (vms.length ? `<div class="list">${vms.map((v) => {
+      const on = v.state === 'RUNNING', paused = v.state === 'PAUSED' || v.state === 'PMSUSPENDED';
+      const qb = (op, icon, title, extra = '', attrs = '') => `<button class="qbtn ${extra}" data-act="vm-do" data-op="${op}" data-id="${esc(v.id)}" data-name="${esc(v.name)}" title="${title}" aria-label="${title} ${esc(v.name)}" ${attrs}>${sv(icon)}</button>`;
+      return `<div class="item crow" data-act="vm" data-id="${esc(v.id)}">
+        <div class="ico">${sv(I.vm, 22)}<span class="sdot ${vmCls(v.state)}"></span></div>
+        <div class="grow"><div class="title ellipsis">${esc(v.name)}</div><div class="muted small">${esc(String(v.state).toLowerCase())}</div></div>
+        <div class="qa">
+          ${paused ? qb('resume', I.play, 'Resume', 'ok') : ''}
+          ${on ? qb('pause', I.pause, 'Pause', 'wide-only') + qb('reboot', I.restart, 'Reboot', '', 'data-confirm="Reboot?"') + qb('stop', I.power, 'Shut down', 'bad', 'data-confirm="Shut down?"') : ''}
+          ${!on && !paused ? qb('start', I.play, 'Start', 'ok') : ''}
+        </div></div>`;
+    }).join('')}</div>` : S.data.vms ? '<div class="empty">No virtual machines, or the VM service is off.</div>' : '');
+  },
+};
+function vmSheet(id) {
+  const v = (S.data.vms || []).find((x) => x.id === id);
+  if (!v) return;
+  const on = v.state === 'RUNNING', paused = v.state === 'PAUSED' || v.state === 'PMSUSPENDED';
+  const b = (op, label, icon, extra = '', confirm = '') => `<button class="btn ${extra}" data-act="vm-do" data-op="${op}" data-id="${esc(id)}" data-name="${esc(v.name)}" ${confirm ? `data-confirm="${confirm}"` : ''}>${icon}<span>${label}</span></button>`;
+  openSheet(`<div class="row between"><h2>${esc(v.name)}</h2><span class="pill ${vmCls(v.state)}">${esc(String(v.state).toLowerCase())}</span></div>
+    <div class="action-grid">
+      ${on || paused ? b('stop', 'Shut down', I.power, '', 'Shut down?') : b('start', 'Start', I.play, 'primary')}
+      ${on ? b('pause', 'Pause', I.pause) : ''}${paused ? b('resume', 'Resume', I.play, 'primary') : ''}
+      ${on ? b('reboot', 'Reboot', I.restart, '', 'Reboot?') : ''}
+      ${on || paused ? b('force-stop', 'Force stop', I.stop, 'danger', 'Pull plug?') + b('reset', 'Hard reset', I.restart, 'danger', 'Reset?') : ''}
+    </div>
+    <div class="muted small">Force stop and hard reset give the guest no chance to shut down cleanly.</div>`);
+}
+
+// ---------------------------------------------------------------- storage
+VIEWS.storage = {
+  every: 10000,
+  async load(first) {
+    const [arr, shares] = await Promise.all([sapi('/array'), sapi('/shares').catch(() => null)]);
+    S.data.array = arr; if (shares) S.data.shares = shares;
+    if (first || !S.data.pdisks) sapi('/disks').then((d) => { S.data.pdisks = d; }).catch(() => {});
+  },
+  paint() {
+    const a = S.data.array;
+    if (!a) { V('storage').innerHTML = errBox(); return; }
+    const k = a.capacity?.kilobytes;
+    const used = Number(k?.used) * 1024, total = Number(k?.total) * 1024, p = total ? (100 * used) / total : 0;
+    const pc = a.parityCheckStatus || {};
+    const started = a.state === 'STARTED';
+    const group = (title, disks) => (disks && disks.length ? `<div class="section-title">${title}</div><div class="list">${disks.map(diskRow).join('')}</div>` : '');
+    V('storage').innerHTML = `${errBox()}
+      <div class="grid">
+        <div class="card">
+          <h3>Array <span class="pill ${started ? 'ok' : 'warn'}">${esc(a.state)}</span></h3>
+          <div class="bar ${lvl(p)}"><i style="width:${p}%"></i></div>
+          <div class="row between small" style="margin-top:6px"><span>${bytes(used)} used</span><span class="muted">${bytes(Number(k?.free) * 1024)} free of ${bytes(total)}</span></div>
+          <div class="btns" style="margin-top:12px">${started ? '<button class="btn danger" data-act="array-stop" data-confirm="Stop array: sure?">Stop array</button>'
+            : '<button class="btn primary" data-act="array-start" data-confirm="Start array?">Start array</button><button class="btn" data-act="array-start-key">With passphrase…</button>'}</div>
+        </div>
+        <div class="card">
+          <h3>Parity <button class="btn sm" data-act="parity-history">History</button></h3>
+          <div>${parityLabel(pc)}</div>
+          ${pc.running ? `<div class="bar info" style="margin-top:8px"><i style="width:${pc.progress || 0}%"></i></div><div class="muted small" style="margin-top:4px">${pc.duration ? 'Elapsed ' + dur(pc.duration) : ''}${pc.errors ? ` · ${pc.errors} errors` : ''}</div>` : `<div class="muted small">${pc.duration ? 'Last run took ' + dur(pc.duration) : ''}</div>`}
+          <div class="btns" style="margin-top:12px">
+            ${pc.running ? `${pc.paused ? '<button class="btn primary" data-act="parity" data-op="resume">Resume</button>' : '<button class="btn" data-act="parity" data-op="pause">Pause</button>'}<button class="btn danger" data-act="parity" data-op="cancel" data-confirm="Cancel check?">Cancel</button>`
+              : `<button class="btn" data-act="parity-start" data-confirm="Start check?" ${started ? '' : 'disabled'}>Check</button><button class="btn" data-act="parity-start" data-correct="1" data-confirm="Check + fix?" ${started ? '' : 'disabled'}>Check + correct</button>`}
+          </div>
+        </div>
+      </div>
+      ${group('Parity', a.parities)}${group('Data disks', a.disks)}${group('Pools', a.caches)}${group('Boot', a.boot ? [a.boot] : [])}
+      ${S.data.shares ? `<div class="section-title">Shares</div><div class="list">${S.data.shares.map((s) => {
+        const u = Number(s.used), f = Number(s.free);
+        return `<div class="item" style="cursor:default"><div class="grow"><div class="row"><span class="title">${esc(s.name)}</span>${s.cache ? '<span class="pill info">pool</span>' : ''}</div><div class="muted small ellipsis">${esc(s.comment || '')}</div></div><div style="text-align:right;min-width:110px"><div class="small">${bytes(u * 1024)}</div><div class="muted small">${bytes(f * 1024)} free</div></div></div>`;
+      }).join('')}</div>` : ''}`;
+  },
+};
+function diskRow(d) {
+  const p = d.fsSize ? (100 * Number(d.fsUsed)) / Number(d.fsSize) : null;
+  const ok = d.status === 'DISK_OK';
+  return `<div class="item" data-act="disk" data-id="${esc(d.id)}">
+    <div class="ico"><span class="dot ${ok ? (d.isSpinning === false ? '' : 'ok') : 'bad'}"></span></div>
+    <div class="grow"><div class="row"><span class="title">${esc(d.name)}</span><span class="muted small mono">${esc(d.device || '')}</span>${d.numErrors > 0 ? `<span class="pill bad">${d.numErrors} err</span>` : ''}${ok ? '' : `<span class="pill bad">${esc(String(d.status).replace('DISK_', ''))}</span>`}</div>
+      ${p != null ? `<div class="bar ${lvl(p)}" style="margin-top:6px;height:6px"><i style="width:${p}%"></i></div><div class="muted small" style="margin-top:3px">${bytes(Number(d.fsUsed) * 1024)} / ${bytes(Number(d.fsSize) * 1024)} · ${esc(d.fsType || '')}</div>` : `<div class="muted small">${bytes(Number(d.size) * 1024)}</div>`}
+    </div>
+    <div class="disk-temp ${tempCls(d.temp, d.warning, d.critical)}" style="min-width:52px;text-align:right">${d.temp != null && d.isSpinning !== false ? d.temp + '°C' : '<span class="muted small">standby</span>'}</div>
+  </div>`;
+}
+function diskSheet(id) {
+  const a = S.data.array;
+  const d = [...(a.parities || []), ...(a.disks || []), ...(a.caches || []), ...(a.boot ? [a.boot] : [])].find((x) => x.id === id);
+  if (!d) return;
+  const ph = (S.data.pdisks || []).find((x) => x.device.replace('/dev/', '') === d.device);
+  openSheet(`<h2>${esc(d.name)}</h2><div class="muted">${esc(ph ? `${ph.vendor} ${ph.name}` : d.device)}</div>
+    <dl class="kv" style="margin-top:12px">
+      <dt>Status</dt><dd>${esc(d.status)}</dd><dt>Device</dt><dd class="mono">${esc(d.device)}</dd><dt>Size</dt><dd>${bytes(Number(d.size) * 1024)}</dd>
+      ${d.fsSize ? `<dt>Used</dt><dd>${bytes(Number(d.fsUsed) * 1024)} / ${bytes(Number(d.fsSize) * 1024)}</dd><dt>Filesystem</dt><dd>${esc(d.fsType)}</dd>` : ''}
+      <dt>Temperature</dt><dd>${d.temp != null ? d.temp + '°C' : 'standby'}</dd><dt>Spinning</dt><dd>${d.isSpinning === false ? 'no' : 'yes'}</dd><dt>Errors</dt><dd>${d.numErrors ?? 0}</dd>
+      ${d.transport ? `<dt>Transport</dt><dd>${esc(d.transport)}</dd>` : ''}
+      ${ph ? `<dt>SMART</dt><dd><span class="pill ${ph.smartStatus === 'OK' ? 'ok' : 'warn'}">${esc(ph.smartStatus)}</span></dd><dt>Serial</dt><dd class="mono">${esc(ph.serialNum)}</dd><dt>Firmware</dt><dd class="mono">${esc(ph.firmwareRevision)}</dd><dt>Interface</dt><dd>${esc(ph.interfaceType)}</dd>` : ''}
+    </dl>`);
+}
+
+// ---------------------------------------------------------------- more
+VIEWS.more = {
+  needsServer: false,
+  shell: () => {
+    const row = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
+    return `<div class="list">
+      ${row('more/notifications', 'Notifications', 'Read, archive and clear server notifications')}
+      ${row('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
+      ${row('more/plugins', 'Plugins', 'Installed Unraid plugins')}
+      </div>
+      <div class="section-title">RaidPilot</div>
+      <div class="list">
+      ${row('more/servers', 'Servers', 'Add servers by URL and API key')}
+      <div class="item" data-act="jobs"><div class="grow"><div class="title">Jobs</div><div class="muted small">Recent update jobs and their output</div></div>${I.chev}</div>
+      <div class="item wide-only-flex" data-act="shortcuts"><div class="grow"><div class="title">Keyboard shortcuts</div><div class="muted small">Press ? anywhere</div></div>${I.chev}</div>
+      <div class="item" data-act="change-password"><div class="grow"><div class="title">Change password</div></div>${I.chev}</div>
+      <div class="item" data-act="logout"><div class="grow"><div class="title" style="color:var(--bad)">Sign out</div></div></div>
+    </div>
+    <p class="muted small" style="text-align:center;margin-top:24px">RaidPilot 1.0 · talks to the official Unraid API</p>`;
+  },
+  paint() {},
+};
+
+VIEWS['more/notifications'] = {
+  every: 30000,
+  shell: () => `<div class="toolbar"><div class="chips" id="nchips"></div><div class="grow"></div>
+    <button class="btn sm" data-act="n-test">Send test</button><button class="btn sm" id="n-bulk"></button></div><div id="v"></div>`,
+  async load() { S.data.notifs = await sapi(`/notifications?type=${S.nType}`); },
+  paint() {
+    const n = S.data.notifs;
+    if (!n) { V('notifications').innerHTML = errBox(); return; }
+    $('#nchips').innerHTML = `<button class="chip ${S.nType === 'UNREAD' ? 'active' : ''}" data-act="ntype" data-t="UNREAD">Unread ${n.overview.unread.total}</button><button class="chip ${S.nType === 'ARCHIVE' ? 'active' : ''}" data-act="ntype" data-t="ARCHIVE">Archived ${n.overview.archive.total}</button>`;
+    const bulk = $('#n-bulk');
+    bulk.textContent = S.nType === 'UNREAD' ? 'Archive all' : 'Delete all';
+    bulk.dataset.act = S.nType === 'UNREAD' ? 'n-archive-all' : 'n-delete-archived';
+    if (S.nType === 'UNREAD') delete bulk.dataset.confirm; else bulk.dataset.confirm = 'Delete all?';
+    bulk.disabled = !n.list.length;
+    V('notifications').innerHTML = errBox() + (n.list.length ? `<div class="list">${n.list.map((x) => `<div class="item notif ${esc(x.importance)}" style="cursor:default;align-items:flex-start">
+      <div class="grow"><div class="row between"><span class="title">${esc(x.subject || x.title)}</span><span class="muted small" style="white-space:nowrap">${esc(x.formattedTimestamp || when(x.timestamp))}</span></div>
+      <div class="muted small">${esc(x.title)}</div><div style="margin-top:4px;overflow-wrap:anywhere">${esc(x.description)}</div></div>
+      <div class="qa" style="flex-direction:column">${S.nType === 'UNREAD' ? `<button class="qbtn" data-act="n-archive" data-id="${esc(x.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button>` : ''}<button class="qbtn bad" data-act="n-delete" data-id="${esc(x.id)}" data-type="${S.nType}" title="Delete" aria-label="Delete">${sv(I.trash)}</button></div></div>`).join('')}</div>`
+      : '<div class="empty">Nothing here. All clear.</div>');
+  },
+};
+
+VIEWS['more/logs'] = {
+  async load() { S.data.logs = await sapi('/logs'); },
+  paint() {
+    const l = (S.data.logs || []).slice().sort((a, b) => (a.name === 'syslog' ? -1 : b.name === 'syslog' ? 1 : a.path.localeCompare(b.path)));
+    V('logs').innerHTML = errBox() + `<div class="list">${l.map((f) => `<div class="item" data-act="log" data-path="${esc(f.path)}"><div class="grow"><div class="title mono">${esc(f.path.replace('/var/log/', ''))}</div><div class="muted small">${bytes(f.size)} · ${ago(f.modifiedAt)}</div></div>${I.chev}</div>`).join('')}</div>`;
+  },
+};
+function logFileSheet(p) {
+  let lines = 300, follow = null;
+  const s = openSheet(`<div class="row between wrap"><h2 class="mono ellipsis">${esc(p.replace('/var/log/', ''))}</h2>
+    <div class="row"><select id="ll" class="btn sm"><option>100</option><option selected>300</option><option>1000</option><option>5000</option></select>
+    <label class="row small"><input type="checkbox" id="lf"> Follow</label><button class="btn sm" id="lr">Refresh</button></div></div>
+    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => clearInterval(follow) });
+  const load = async () => {
+    try {
+      const r = await sapi(`/log?path=${enc(p)}&lines=${lines}`);
+      const pre = $('#lo', s);
+      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+      pre.textContent = r.content || '(empty)';
+      if (atBottom || !follow) pre.scrollTop = pre.scrollHeight;
+    } catch (e) { $('#lo', s).textContent = e.message; }
+  };
+  $('#ll', s).onchange = (e) => { lines = Number(e.target.value); load(); };
+  $('#lr', s).onclick = load;
+  $('#lf', s).onchange = (e) => { clearInterval(follow); follow = e.target.checked ? setInterval(load, 3000) : null; };
+  load();
+}
+
+VIEWS['more/plugins'] = {
+  async load() { S.data.plugins = await sapi('/plugins'); },
+  paint() {
+    const p = S.data.plugins || {};
+    const plg = (p.installedUnraidPlugins || []).slice().sort();
+    V('plugins').innerHTML = errBox() + `<div class="section-title">Unraid plugins (${plg.length})</div><div class="list">${plg.map((n) => `<div class="item" style="cursor:default"><div class="grow title mono">${esc(n.replace(/\.plg$/, ''))}</div></div>`).join('') || '<div class="empty">None</div>'}</div>
+      ${p.plugins?.length ? `<div class="section-title">API modules</div><div class="list">${p.plugins.map((x) => `<div class="item" style="cursor:default"><div class="grow title mono">${esc(x.name)}</div><span class="pill">${esc(x.version)}</span></div>`).join('')}</div>` : ''}
+      <p class="muted small">Installing and updating plugins stays in the Unraid web UI; the API does not offer it.</p>`;
+  },
+};
+
+VIEWS['more/servers'] = {
+  needsServer: false,
+  async load() { await loadServers(); },
+  paint() {
+    V('servers').innerHTML = `${S.servers.length ? '' : `<div class="card" style="margin-bottom:12px"><b>Welcome to RaidPilot.</b><p class="muted" style="margin-bottom:0">Add your Unraid server to get started. You need its URL and an API key (Unraid: <i>Settings → Management Access → API Keys</i>).</p></div>`}
+      <div class="list">${S.servers.map((s) => `<div class="item" data-act="server-edit" data-id="${esc(s.id)}"><span class="dot ${s.id === S.sid ? 'ok' : ''}"></span><div class="grow"><div class="title">${esc(s.name)}</div><div class="muted small mono ellipsis">${esc(s.demo ? 'demo data' : s.url)}</div></div>${s.id === S.sid ? '<span class="pill ok">active</span>' : ''}${I.chev}</div>`).join('')}</div>
+      <button class="btn primary block" style="margin-top:12px" data-act="server-edit">Add server</button>`;
+  },
+};
+function serverSheet(id) {
+  const s = S.servers.find((x) => x.id === id) || {};
+  const sh = openSheet(`<h2>${id ? 'Edit server' : 'Add server'}</h2>
+    <form id="sf" autocomplete="off" style="margin-top:12px">
+      <label class="field"><span>Name</span><input name="name" required value="${esc(s.name || '')}" placeholder="Tower"></label>
+      <label class="field"><span>Server URL</span><input name="url" required value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
+      <label class="field"><span>API key${id ? ` <span class="muted">(saved ${esc(s.keyHint || '')}; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
+      <p class="muted small">Give the key the <b>Admin</b> role, or at least read access plus update rights on Docker, VMs, Array and Notifications. RaidPilot sends it as the <span class="mono">x-api-key</span> header to <span class="mono">/graphql</span>. It is stored on the RaidPilot server and never sent to your browser.</p>
+      <div id="sf-msg"></div>
+      <div class="btns"><button type="button" class="btn grow" data-x="test">Test connection</button><button class="btn primary grow">Save</button></div>
+      ${id ? '<div class="btns" style="margin-top:10px"><button type="button" class="btn grow" data-x="use">Use this server</button><button type="button" class="btn danger grow" data-x="del">Delete</button></div>' : ''}
+    </form>`);
+  const f = $('#sf', sh);
+  const msg = (html) => { $('#sf-msg', sh).innerHTML = html; };
+  const vals = () => Object.fromEntries(new FormData(f));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const saved = await api('api/servers', { method: 'POST', body: { id, ...vals() } });
+      if (!S.sid || !id) S.sid = saved.id;
+      localStorage.setItem('rp.sid', S.sid);
+      S.data = {};
+      await loadServers();
+      sh.close();
+      toast('Server saved', 'ok');
+      go(id ? 'more/servers' : 'dashboard');
+    } catch (err) { msg(`<div class="err-box">${esc(err.message)}</div>`); }
+  };
+  sh.sheet.addEventListener('click', async (e) => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (x === 'test') {
+      msg('<p><span class="spin"></span> Connecting…</p>');
+      try {
+        const v = vals();
+        const r = await api('api/servers/test', { method: 'POST', body: { id, url: v.url, apiKey: v.apiKey } });
+        msg(`<div class="card" style="border-color:var(--ok);margin-bottom:12px">Connected to <b>${esc(r.hostname)}</b> · Unraid ${esc(r.unraid)} · API ${esc(r.api)}</div>`);
+      } catch (err) { msg(`<div class="err-box">${esc(err.message)}</div>`); }
+    } else if (x === 'use') { switchServer(id); sh.close(); }
+    else if (x === 'del') {
+      if (!(await confirmSheet({ title: `Delete ${s.name}?`, text: 'RaidPilot forgets this server and its API key. Nothing changes on the server.', ok: 'Delete', danger: true }))) return;
+      await api(`api/servers/${enc(id)}`, { method: 'DELETE' });
+      await loadServers();
+      sh.close();
+      route();
+    }
+  });
+}
+function switchServer(id) {
+  S.sid = id; localStorage.setItem('rp.sid', id); S.data = {}; S.errors = {}; S.stats = {};
+  go('dashboard');
+}
+
+// ---------------------------------------------------------------- actions
+function busy(el) { if (el && el.tagName === 'BUTTON') { el.disabled = true; el.innerHTML = '<span class="spin"></span>'; } }
+async function containerAction(id, op) {
+  const r = await sapi(`/docker/${enc(id)}/action/${op}`, { method: 'POST' });
+  patchContainer(id, r && r.state ? { state: r.state, status: r.status } : null);
+}
+const ACTIONS = {
+  nav: (d) => {
+    closeTopSheet();
+    const sec = S.route[0] === 'home' && $('#sec-' + d.to.replace('more/', ''));
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); else go(d.to);
+  },
+  'pick-server': () => {
+    const s = openSheet(`<h2>Servers</h2><div class="list" style="margin-top:12px">${S.servers.map((x) => `<div class="item" data-x="${esc(x.id)}"><span class="dot ${x.id === S.sid ? 'ok' : ''}"></span><div class="grow"><div class="title">${esc(x.name)}</div><div class="muted small ellipsis">${esc(x.demo ? 'demo' : x.url)}</div></div></div>`).join('')}</div>
+      <button class="btn block" style="margin-top:12px" data-act="nav" data-to="more/servers">Manage servers</button>`);
+    s.sheet.addEventListener('click', (e) => { const id = e.target.closest('[data-x]')?.dataset.x; if (id) { s.close(); switchServer(id); } });
+  },
+  // docker
+  dfilter: (d) => { S.dfilter = d.f; if (d.clear) { S.dsearch = ''; const i = $('#dsearch'); if (i) i.value = ''; } savePrefs(); VIEWS.docker.paint(); },
+  'toggle-stats': () => { S.statsOn = !S.statsOn; savePrefs(); VIEWS.docker.paint(); if (S.statsOn) loadStats(); },
+  container: (d) => containerSheet(d.name),
+  'c-do': async (d, el) => {
+    busy(el);
+    try { await containerAction(d.id, d.op); toast(`${d.name}: ${{ start: 'started', stop: 'stopped', restart: 'restarted', pause: 'paused', unpause: 'resumed' }[d.op]}`, 'ok'); }
+    catch (e) { toast(e.message, 'bad'); }
+    repaintDocker();
+    VIEWS.docker.load().then(repaintDocker).catch(() => {});
+  },
+  'c-logs': (d) => logsSheet(d.id, d.name),
+  'c-update': (d) => runUpdate({ names: [d.name], force: false }).then(repaintDocker),
+  'c-force': (d) => runUpdate({ names: [d.name], force: true }).then(repaintDocker),
+  'c-autostart': async (d, el) => {
+    try { await sapi(`/docker/${enc(d.id)}/autostart`, { method: 'POST', body: { enable: el.checked } }); patchContainer(d.id, { autoStart: el.checked }); toast(`Autostart ${el.checked ? 'on' : 'off'}`, 'ok'); }
+    catch (e) { el.checked = !el.checked; toast(e.message, 'bad'); }
+  },
+  'c-remove': async (d, el) => {
+    busy(el);
+    try { await sapi(`/docker/${enc(d.id)}/remove`, { method: 'POST', body: { withImage: !!d.image } }); toast(`${d.name} removed`, 'ok'); closeTopSheet(); softRefresh(); }
+    catch (e) { toast(e.message, 'bad'); repaintDocker(); }
+  },
+  'docker-check': async (d, el) => {
+    busy(el);
+    try { S.data.containers = await sapi('/docker/check-updates', { method: 'POST' }); const n = S.data.containers.filter((c) => c.isUpdateAvailable).length; toast(n ? `${n} update${n > 1 ? 's' : ''} available` : 'Everything is up to date', 'ok'); }
+    catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'docker-update-all': () => runUpdate({ all: true, force: false }),
+  'select-mode': () => { S.selectMode = !S.selectMode; S.selected.clear(); VIEWS.docker.paint(); },
+  'docker-menu': () => {
+    const s = openSheet(`<h2>Docker</h2>
+      <div class="list" style="margin-top:12px">
+        <div class="item" data-act="force-all" data-confirm="Tap again to force update every container"><div class="grow"><div class="title">Force update all</div><div class="muted small">Re-pull and re-create every templated container, one by one</div></div>${sv(I.bolt)}</div>
+        <div class="item" data-act="select-mode-close"><div class="grow"><div class="title">Select containers…</div><div class="muted small">Bulk start, stop, restart, update or force update. Tip: long-press a row.</div></div>${I.chev}</div>
+        <div class="item" data-act="jobs"><div class="grow"><div class="title">Update jobs</div><div class="muted small">Output of recent updates</div></div>${I.chev}</div>
+      </div>`);
+    s.dataset.menu = '1';
+  },
+  'force-all': () => { closeTopSheet(); runUpdate({ all: true, force: true }); },
+  'select-mode-close': () => { closeTopSheet(); S.selectMode = true; S.selected.clear(); VIEWS.docker.paint(); },
+  dsel: (d) => { S.selected.has(d.name) ? S.selected.delete(d.name) : S.selected.add(d.name); VIEWS.docker.paint(); },
+  'dsel-all': () => { const all = (S.data.containers || []).map(cname); if (S.selected.size === all.length) S.selected.clear(); else all.forEach((n) => S.selected.add(n)); VIEWS.docker.paint(); },
+  'dsel-cancel': () => { S.selectMode = false; S.selected.clear(); VIEWS.docker.paint(); },
+  bulk: async (d, el) => {
+    const names = [...S.selected];
+    const list = (S.data.containers || []).filter((c) => S.selected.has(cname(c)));
+    S.selectMode = false; S.selected.clear(); VIEWS.docker.paint();
+    if (d.op === 'update' || d.op === 'force') return runUpdate({ names, force: d.op === 'force' });
+    const targets = list.filter((c) => (d.op === 'start' ? c.state !== 'RUNNING' : c.state !== 'EXITED'));
+    toast(`${d.op} ${targets.length} container${targets.length === 1 ? '' : 's'}…`);
+    const res = await Promise.allSettled(targets.map((c) => containerAction(c.id, d.op === 'start' && c.state === 'PAUSED' ? 'unpause' : d.op)));
+    const bad = res.filter((r) => r.status === 'rejected').length;
+    toast(bad ? `${bad} failed: ${res.find((r) => r.status === 'rejected').reason.message}` : 'Done', bad ? 'bad' : 'ok');
+    softRefresh();
+  },
+  jobs: () => jobsList(),
+  job: (d) => { closeTopSheet(); jobSheet(d.id); },
+  // vms
+  vm: (d) => vmSheet(d.id),
+  'vm-do': async (d, el) => {
+    busy(el);
+    try { await sapi(`/vms/${enc(d.id)}/${d.op}`, { method: 'POST' }); toast(`${d.name}: done`, 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    closeTopSheet(); softRefresh();
+  },
+  // storage
+  disk: (d) => diskSheet(d.id),
+  'array-stop': async (d, el) => {
+    busy(el); toast('Stopping array…');
+    try { await sapi('/array/stop', { method: 'POST' }); toast('Array stopped', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'array-start': async (d, el) => {
+    busy(el); toast('Starting array…');
+    try { await sapi('/array/start', { method: 'POST', body: {} }); toast('Array started', 'ok'); }
+    catch (e) { toast(/decrypt|key|passphrase|password/i.test(e.message) ? 'The array is encrypted: use "With passphrase…"' : e.message, 'bad'); }
+    softRefresh();
+  },
+  'array-start-key': async () => {
+    const r = await confirmSheet({ title: 'Start encrypted array', ok: 'Start array', input: { label: 'Passphrase', type: 'password' } });
+    if (!r) return;
+    toast('Starting array…');
+    try { await sapi('/array/start', { method: 'POST', body: { password: r.value || undefined } }); toast('Array started', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'parity-start': async (d, el) => {
+    busy(el);
+    try { await sapi('/parity/start', { method: 'POST', body: { correct: !!d.correct } }); toast('Parity check started', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  parity: async (d, el) => {
+    busy(el);
+    try { await sapi(`/parity/${d.op}`, { method: 'POST' }); toast('Done', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'parity-history': async () => {
+    try {
+      const h = await sapi('/parity-history');
+      openSheet(`<h2>Parity history</h2><div style="overflow-x:auto;margin-top:10px"><table class="t"><tr><th>Date</th><th>Duration</th><th>Speed</th><th>Result</th><th>Errors</th></tr>
+        ${h.map((r) => `<tr><td>${esc(when(r.date))}</td><td>${dur(r.duration)}</td><td>${esc(r.speed || '–')}</td><td><span class="pill ${r.status === 'COMPLETED' ? 'ok' : 'warn'}">${esc(String(r.status).toLowerCase())}</span></td><td>${r.errors ?? 0}</td></tr>`).join('')}</table></div>`);
+    } catch (e) { toast(e.message, 'bad'); }
+  },
+  // notifications
+  ntype: (d) => { S.nType = d.t; showView(); },
+  'n-archive': async (d, el) => {
+    el.closest('.item')?.classList.add('leaving');
+    try { await sapi('/notifications/archive', { method: 'POST', body: { id: d.id } }); } catch (e) { toast(e.message, 'bad'); }
+    refreshAfterNotify();
+  },
+  'n-delete': async (d, el) => {
+    el.closest('.item')?.classList.add('leaving');
+    try { await sapi('/notifications/delete', { method: 'POST', body: { id: d.id, type: d.type || S.nType } }); } catch (e) { toast(e.message, 'bad'); }
+    refreshAfterNotify();
+  },
+  'n-archive-all': async (d, el) => { busy(el); try { await sapi('/notifications/archive', { method: 'POST', body: { all: true } }); toast('All archived', 'ok'); } catch (e) { toast(e.message, 'bad'); } refreshAfterNotify(); },
+  'n-delete-archived': async (d, el) => { busy(el); try { await sapi('/notifications/delete', { method: 'POST', body: { allArchived: true } }); } catch (e) { toast(e.message, 'bad'); } refreshAfterNotify(); },
+  'n-test': async () => { try { await sapi('/notifications/test', { method: 'POST' }); toast('Test notification sent', 'ok'); refreshAfterNotify(); } catch (e) { toast(e.message, 'bad'); } },
+  log: (d) => logFileSheet(d.path),
+  // settings
+  'server-edit': (d) => serverSheet(d.id),
+  'change-password': () => {
+    const s = openSheet(`<h2>Change password</h2><form id="pf" style="margin-top:12px">
+      <label class="field"><span>Current password</span><input type="password" name="current" autocomplete="current-password"></label>
+      <label class="field"><span>New password</span><input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+      <div id="pf-msg"></div><button class="btn primary block">Save</button></form>`);
+    $('#pf', s).onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api('api/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); s.close(); toast('Password changed', 'ok'); }
+      catch (err) { $('#pf-msg', s).innerHTML = `<div class="err-box">${esc(err.message)}</div>`; }
+    };
+  },
+  logout: async () => { await api('api/logout', { method: 'POST' }).catch(() => {}); location.hash = ''; location.reload(); },
+  shortcuts: () => openSheet(`<h2>Keyboard shortcuts</h2><dl class="kv" style="margin-top:12px">
+    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Dashboard, Docker, VMs, Storage, More</dd><dt><kbd>n</kbd></dt><dd>Notifications</dd>
+    <dt><kbd>/</kbd></dt><dd>Search containers</dd><dt><kbd>u</kbd></dt><dd>Update all containers with updates</dd>
+    <dt><kbd>s</kbd></dt><dd>Select mode (Docker)</dd><dt><kbd>r</kbd></dt><dd>Refresh</dd><dt><kbd>Esc</kbd></dt><dd>Close / leave select mode</dd></dl>`),
+};
+function refreshAfterNotify() {
+  if (S.route[1] === 'notifications' || S.route[0] === 'dashboard') setTimeout(softRefresh, 250);
+}
+
+// Tap-to-confirm: buttons with data-confirm need a second tap within 4 s.
+function disarm(el) {
+  if (!el.classList.contains('armed')) return;
+  clearTimeout(el._armT);
+  el.classList.remove('armed');
+  if (el.dataset.orig !== undefined) { el.innerHTML = el.dataset.orig; delete el.dataset.orig; }
+}
+function arm(el) {
+  document.querySelectorAll('.armed').forEach(disarm);
+  el.dataset.orig = el.innerHTML;
+  el.classList.add('armed');
+  el.innerHTML = el.classList.contains('qbtn') ? `<span class="qconfirm">${esc(el.dataset.confirm)}</span>` : el.classList.contains('item') ? `<div class="grow"><div class="title">${esc(el.dataset.confirm)}</div></div>` : esc(el.dataset.confirm);
+  el._armT = setTimeout(() => disarm(el), 4000);
+}
+
+let suppressClick = false;
+document.addEventListener('click', (e) => {
+  if (suppressClick) { suppressClick = false; e.preventDefault(); return; }
+  if (e.target.closest('a[href]:not([data-act])')) return; // plain links (WebUI etc.) never trigger the row
+  const el = e.target.closest('[data-act]');
+  if (!el) { document.querySelectorAll('.armed').forEach(disarm); return; }
+  if (el.tagName === 'INPUT') return;
+  const fn = ACTIONS[el.dataset.act];
+  if (!fn) return;
+  e.preventDefault();
+  if (el.dataset.confirm && !el.disabled) {
+    if (!el.classList.contains('armed')) { arm(el); return; }
+    disarm(el);
+  } else document.querySelectorAll('.armed').forEach(disarm);
+  fn(el.dataset, el);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('input[data-act]');
+  if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el.dataset, el);
+});
+
+// Long-press (or right-click) a container row to start selecting.
+let pressT = null;
+function startSelectFrom(row) {
+  if (!row || S.route[0] !== 'docker') return false;
+  S.selectMode = true;
+  S.selected.add(row.dataset.name);
+  if (navigator.vibrate) navigator.vibrate(15);
+  VIEWS.docker.paint();
+  return true;
+}
+document.addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('.crow[data-act=container]');
+  if (!row || e.target.closest('.qa') || e.pointerType === 'mouse') return;
+  pressT = setTimeout(() => { if (startSelectFrom(row)) suppressClick = true; }, 500);
+});
+['pointerup', 'pointercancel', 'pointermove'].forEach((t) => document.addEventListener(t, (e) => { if (t !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(pressT); }));
+document.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.crow[data-act=container]');
+  if (row && startSelectFrom(row)) e.preventDefault();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if ($('#sheet-root').lastElementChild) closeTopSheet();
+    else if (S.selectMode) ACTIONS['dsel-cancel']();
+    return;
+  }
+  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey || $('#sheet-root').lastElementChild) return;
+  const tab = { 1: 'dashboard', 2: 'docker', 3: 'vms', 4: 'storage', 5: 'more', n: 'more/notifications' }[e.key];
+  if (tab) { e.preventDefault(); go(tab); return; }
+  if (e.key === '/') { e.preventDefault(); if (!$('#dsearch')) go('docker'); setTimeout(() => $('#dsearch')?.focus(), 50); }
+  else if (e.key === 'r') softRefresh();
+  else if (e.key === 's' && S.route[0] === 'docker') ACTIONS['select-mode']();
+  else if (e.key === 'u') { const b = $('#upd-all'); if (b && !b.disabled) b.click(); else if (!b) go(HUB() ? 'home' : 'docker'); }
+  else if (e.key === '?') ACTIONS.shortcuts();
+});
+
+boot();

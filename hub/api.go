@@ -1,0 +1,250 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+//go:embed web
+var webFS embed.FS
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func jsonErr(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+func readJSON(r *http.Request, v any) error {
+	return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v)
+}
+
+// api wraps hub API handlers: signed in, and a custom header on changes (browsers cannot send it
+// cross-site without a preflight, which blocks request forgery).
+func (h *Hub) api(fn func(w http.ResponseWriter, r *http.Request, s *Session)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s := h.auth.Session(r)
+		if s == nil {
+			jsonErr(w, http.StatusUnauthorized, errors.New("not signed in"))
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-S71") != "1" {
+			jsonErr(w, http.StatusForbidden, errors.New("missing X-S71 header"))
+			return
+		}
+		fn(w, r, s)
+	}
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "same-origin")
+		if !strings.HasPrefix(r.URL.Path, "/app/") {
+			hd.Set("X-Frame-Options", "SAMEORIGIN")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Hub) routes() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(webFS, "web")
+	files := http.FileServerFS(static)
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.Handle("GET /assets/", files)
+	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		if h.auth.Session(r) != nil {
+			http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
+			return
+		}
+		serveFile(w, static, "login.html")
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if h.auth.Session(r) == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		serveFile(w, static, "index.html")
+	})
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) { serveFile(w, static, "manifest.webmanifest") })
+
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version})
+	})
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ User, Password, Code string }
+		if readJSON(r, &in) != nil {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
+			jsonErr(w, 401, err)
+			return
+		}
+		h.auth.NewSession(w, r)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.auth.EndSession(w, r)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		writeJSON(w, 200, map[string]any{
+			"user": h.cfg.User, "version": version, "session": s.ID, "menu": h.menu(),
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "arrdeck": map[string]any{"enabled": h.arrdeck.Enabled()},
+			"backupEncrypted": h.cfg.BackupPassword != "",
+		})
+	}))
+	mux.HandleFunc("PUT /api/menu", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct{ Order []string }
+		if readJSON(r, &in) != nil {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		valid := h.allMenuIDs()
+		var order []string
+		for _, id := range in.Order {
+			if slices.Contains(valid, id) && !slices.Contains(order, id) {
+				order = append(order, id)
+			}
+		}
+		if err := h.store.Update(func(st *State) error { st.MenuOrder = order; return nil }); err != nil {
+			jsonErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"menu": h.menu()})
+	}))
+	mux.HandleFunc("GET /api/apps/{id}/logs", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		if r.PathValue("id") == "dialdeck" {
+			writeJSON(w, 200, map[string]any{"lines": h.dialdeck.logs.all()})
+			return
+		}
+		p := h.apps.Get(r.PathValue("id"))
+		if p == nil {
+			jsonErr(w, 404, errors.New("no such app"))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"lines": p.logs.all()})
+	}))
+	mux.HandleFunc("POST /api/apps/{id}/restart", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		id := r.PathValue("id")
+		if id == "dialdeck" {
+			h.dialdeck.RestartWorker()
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		if h.apps.Get(id) == nil {
+			jsonErr(w, 404, errors.New("no such app"))
+			return
+		}
+		go func() { h.apps.Stop(id); h.apps.Start(id) }()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		list := h.auth.List()
+		slices.SortFunc(list, func(a, b Session) int { return b.Seen.Compare(a.Seen) })
+		writeJSON(w, 200, map[string]any{"sessions": list, "current": s.ID})
+	}))
+	mux.HandleFunc("DELETE /api/sessions/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		writeJSON(w, 200, map[string]bool{"ok": h.auth.Revoke(r.PathValue("id"))})
+	}))
+
+	h.dialdeck.routes(mux)
+	h.arrdeck.routes(mux)
+	h.backups.routes(mux)
+
+	mux.HandleFunc("/app/{id}/", h.appProxy)
+	mux.HandleFunc("/app/{id}", h.appProxy)
+	return securityHeaders(mux)
+}
+
+func serveFile(w http.ResponseWriter, fsys fs.FS, name string) {
+	b, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	ct := "text/html; charset=utf-8"
+	if strings.HasSuffix(name, ".webmanifest") {
+		ct = "application/manifest+json"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
+}
+
+func safeNext(n string) string {
+	if u, err := url.Parse(n); err == nil && strings.HasPrefix(n, "/") && !strings.HasPrefix(n, "//") && u.Host == "" {
+		return n
+	}
+	return "/"
+}
+
+func (h *Hub) allMenuIDs() []string {
+	// RaidPilot is the home page, so it has no menu entry of its own.
+	ids := []string{}
+	for _, d := range h.apps.Defs() {
+		if d.ID != "raidpilot" {
+			ids = append(ids, d.ID)
+		}
+	}
+	return append(ids, "dialdeck", "arrdeck")
+}
+
+// menu returns the enabled apps in the saved order: the order set in the hub wins, then the
+// container setting HUB_MENU_ORDER, then the built-in order.
+type MenuItem struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+func (h *Hub) menu() []MenuItem {
+	all := h.allMenuIDs()
+	order := h.store.Get().MenuOrder
+	if len(order) == 0 {
+		order = h.cfg.MenuOrder
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for _, id := range append(append([]string{}, order...), all...) {
+		if slices.Contains(all, id) && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	out := []MenuItem{}
+	for _, id := range ids {
+		if id == "dialdeck" {
+			if h.dialdeck.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "DialDeck"})
+			}
+			continue
+		}
+		if id == "arrdeck" {
+			if h.arrdeck.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "ArrDeck"})
+			}
+			continue
+		}
+		p := h.apps.Get(id)
+		if p.def.Enabled {
+			out = append(out, MenuItem{ID: id, Name: p.def.Name, Path: "/app/" + id + "/" + p.def.Entry})
+		}
+	}
+	return out
+}

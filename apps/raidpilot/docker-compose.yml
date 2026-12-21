@@ -1,0 +1,15 @@
+services:
+  raidpilot:
+    build: .
+    container_name: raidpilot
+    ports:
+      - "8484:8484"
+    volumes:
+      - ./data:/config
+    environment:
+      # Optional: pre-set the login password and first server instead of using the UI.
+      # ADMIN_PASSWORD: change-me
+      # UNRAID_URL: https://tower.example.com
+      # UNRAID_API_KEY: your-api-key
+      # COOKIE_SECURE: "1"   # set when RaidPilot itself is served over HTTPS
+    restart: unless-stopped

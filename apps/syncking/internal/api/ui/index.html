@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syncking</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="card">
+    <div class="brand big"><img src="icon.svg" alt="">Syncking</div>
+    <label>Username<input name="user" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="loginErr"></div>
+    <button class="primary">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="side" id="side">
+    <div class="brand"><img src="icon.svg" alt="">Syncking</div>
+    <nav>
+      <a data-view="folders" class="active">Folders</a>
+      <a data-view="peers">Peers</a>
+      <a data-view="transfers">Transfers</a>
+      <a data-view="history">History</a>
+      <a data-view="devices">My devices</a>
+      <a data-view="settings">Preferences</a>
+    </nav>
+    <div class="side-foot">
+      <div id="devName"></div>
+      <div class="muted small" id="devId"></div>
+    </div>
+  </aside>
+  <main>
+    <header class="top">
+      <button class="icon menu" id="menuBtn" aria-label="Menu">☰</button>
+      <h1 id="title">Folders</h1>
+      <div class="rates"><span title="Download">↓ <b id="down">0 B/s</b></span><span title="Upload">↑ <b id="up">0 B/s</b></span></div>
+      <button id="approvalsBtn" class="ghost hidden">Requests <span class="badge" id="approvalsN">0</span></button>
+      <button id="pauseAll" class="ghost">Pause all</button>
+      <button id="addBtn" class="primary">+ Add folder</button>
+    </header>
+    <div id="ptr" aria-hidden="true"><span>↻</span></div>
+    <section id="view"></section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="dialog" id="dialog"></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

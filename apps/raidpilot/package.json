@@ -1,0 +1,14 @@
+{
+  "name": "raidpilot",
+  "version": "1.0.0",
+  "description": "Self-hosted mobile web app for managing Unraid servers through the official Unraid API",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "MOCK=1 node src/server.js",
+    "check": "node --check src/server.js && node --check src/unraid.js && node --check src/mock.js && node --check public/app.js"
+  },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "private": true
+}

@@ -1,0 +1,453 @@
+'use strict';
+// S71 Hub web UI: Fluent navigation, app frames and the hub's own pages.
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const bytes = (n) => { n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; };
+const when = (t) => { if (!t || String(t).startsWith('0001')) return 'never'; return new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+const ago = (t) => { if (!t || String(t).startsWith('0001')) return 'never'; const s = (Date.now() - new Date(t)) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; return Math.floor(s / 86400) + ' d ago'; };
+
+async function api(method, path, body, raw) {
+  const opt = { method, headers: { 'X-S71': '1' }, credentials: 'same-origin' };
+  if (raw !== undefined) opt.body = raw;
+  else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+window.hubApi = api;
+
+function toast(msg, kind = '') {
+  const d = document.createElement('div');
+  d.className = kind; d.textContent = msg;
+  $('#toast').appendChild(d);
+  setTimeout(() => d.remove(), kind === 'bad' ? 7000 : 3500);
+}
+window.hubToast = toast;
+
+// dialog(html, {wide}) -> {el, close}; buttons with data-close close it.
+function dialog(html, { wide = false } = {}) {
+  const bd = document.createElement('div');
+  bd.className = 'backdrop';
+  bd.innerHTML = `<div class="dialog ${wide ? 'wide' : ''}" role="dialog">${html}</div>`;
+  const close = () => bd.remove();
+  bd.addEventListener('click', (e) => { if (e.target === bd || e.target.closest('[data-close]')) close(); });
+  $('#dlg').appendChild(bd);
+  return { el: bd.firstChild, close };
+}
+function confirmBox(title, text, ok = 'OK', danger = false) {
+  return new Promise((res) => {
+    const d = dialog(`<div class="body"><h3>${esc(title)}</h3><p class="muted">${text}</p></div><div class="foot"><button class="btn primary ${danger ? 'danger' : ''}" data-ok>${esc(ok)}</button><button class="btn" data-close>Cancel</button></div>`);
+    $('[data-ok]', d.el).onclick = () => { d.close(); res(true); };
+    d.el.parentNode.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === d.el.parentNode) res(false); });
+  });
+}
+window.hubDialog = dialog; window.hubConfirm = confirmBox;
+
+// ---------------------------------------------------------------- icons
+const IC = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  raidpilot: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
+  shelf: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  syncking: '<path d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5"/>',
+  fastdav: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
+  flowchat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  dialdeck: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  arrdeck: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5zM8 21h8"/>',
+  backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V4.5a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
+  up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  grip: '<circle cx="9" cy="7" r="1.3"/><circle cx="15" cy="7" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="17" r="1.3"/><circle cx="15" cy="17" r="1.3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  app: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+};
+const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
+
+// ---------------------------------------------------------------- state & routing
+const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
+const NATIVE = { dialdeck: 1, arrdeck: 1 };
+
+async function loadMe() {
+  S.me = await api('GET', '/api/me');
+  return S.me;
+}
+const appStatus = (id) => S.me.apps.find((a) => a.id === id);
+const homeApp = () => { const a = appStatus('raidpilot'); return a && a.enabled ? a : null; };
+
+function route() {
+  const h = location.hash.replace(/^#\/?/, '') || 'home';
+  const [kind, id] = h.split('/');
+  document.body.classList.remove('menu-open');
+  if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
+  if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
+  if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => window.ArrDeck.mount(el));
+  if (kind === 'backup') return showPage('backup', pageBackup);
+  if (kind === 'settings') return showPage('settings', pageSettings);
+  return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
+}
+const currentKey = () => { const h = location.hash.replace(/^#\/?/, '') || 'home'; return h.startsWith('app/') ? h.slice(4) : h.split('/')[0]; };
+
+// App frames are kept alive while you move around, so each app keeps its place.
+function showFrame(id) {
+  stopPage();
+  const main = $('#main');
+  $$('.page', main).forEach((p) => p.remove());
+  if (!S.frames[id]) {
+    const f = document.createElement('iframe');
+    f.className = 'frame';
+    f.title = id;
+    f.src = id === 'raidpilot' ? '/app/raidpilot/' : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/');
+    f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen; camera; autoplay');
+    main.appendChild(f);
+    S.frames[id] = f;
+  }
+  for (const [k, f] of Object.entries(S.frames)) f.classList.toggle('hidden', k !== id);
+  setTitle(id === 'raidpilot' ? 'Home' : S.me.menu.find((m) => m.id === id)?.name);
+  renderNav();
+}
+function showPage(key, render) {
+  stopPage();
+  const main = $('#main');
+  $$('.page', main).forEach((p) => p.remove());
+  for (const f of Object.values(S.frames)) f.classList.add('hidden');
+  const el = document.createElement('div');
+  el.className = 'page';
+  main.appendChild(el);
+  S.page = { key, el, timers: [] };
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', settings: 'Settings', home: 'Home' }[key]);
+  renderNav();
+  Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+}
+function stopPage() {
+  if (S.page) { S.page.timers.forEach(clearInterval); S.page.dead = true; S.page.onLeave?.(); }
+  S.page = null;
+}
+const every = (pg, ms, fn) => pg.timers.push(setInterval(() => { if (!document.hidden && !pg.dead) fn(); }, ms));
+function setTitle(t) { document.title = (t ? t + ' · ' : '') + 'S71 Hub'; $('#mTitle').textContent = t || 'S71 Hub'; }
+
+// ---------------------------------------------------------------- navigation pane
+function renderNav() {
+  const cur = currentKey();
+  const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
+  const st = (id) => (NATIVE[id] ? 'running' : appStatus(id)?.state || '');
+  $('#side').innerHTML = `
+    <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>S71 Hub</b><span class="srv">${esc(S.me.user)}</span></div>
+    <label class="search">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
+    <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
+    <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
+    <div id="navApps">${items.map((m, i) => `
+      <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
+        <button class="nv ${cur === m.id ? 'active' : ''}" data-go="${NATIVE[m.id] ? m.id : 'app/' + m.id}" title="${esc(m.name)}">
+          ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span style="flex:1">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
+        </button>
+        ${S.editing ? `<button class="btn icon" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button class="btn icon" data-move="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} down">${icon('down')}</button>` : ''}
+      </div>`).join('') || '<p class="dim small" style="padding:8px 12px">No apps match.</p>'}
+    </div>
+    ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device. Apps turned off in the Unraid container settings are not listed.</p>' : ''}
+    <div class="spacer"></div>
+    <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
+    <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
+    <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
+  const search = $('#navSearch');
+  search.oninput = () => { S.filter = search.value.trim().toLowerCase(); renderNav(); const s = $('#navSearch'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); };
+  search.onkeydown = (e) => { if (e.key === 'Enter') { const first = $('#navApps [data-go]'); if (first) first.click(); } };
+  $('#editOrder').onclick = () => { S.editing = !S.editing; S.filter = ''; renderNav(); };
+  $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; };
+  $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) location.hash = '#/' + b.dataset.go; }; });
+  $$('[data-move]', $('#side')).forEach((b) => { b.onclick = () => moveApp(b.closest('.navrow').dataset.id, Number(b.dataset.move)); });
+  if (S.editing) dragOrder();
+}
+async function saveOrder(ids) {
+  const old = S.me.menu;
+  S.me.menu = ids.map((id) => old.find((m) => m.id === id));
+  renderNav();
+  try { S.me.menu = (await api('PUT', '/api/menu', { order: ids })).menu; renderNav(); } catch (e) { S.me.menu = old; renderNav(); toast(e.message, 'bad'); }
+}
+function moveApp(id, d) {
+  const ids = S.me.menu.map((m) => m.id);
+  const i = ids.indexOf(id), j = i + d;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  saveOrder(ids).then(() => $(`.navrow[data-id="${id}"] [data-move="${d}"]`)?.focus());
+}
+function dragOrder() {
+  let dragId = null;
+  $$('#navApps .navrow').forEach((row) => {
+    row.ondragstart = (e) => { dragId = row.dataset.id; row.classList.add('ghost'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); };
+    row.ondragend = () => { dragId = null; $$('#navApps .navrow').forEach((r) => r.classList.remove('ghost', 'drop-before', 'drop-after')); };
+    row.ondragover = (e) => {
+      if (!dragId) return;
+      e.preventDefault();
+      const after = e.offsetY > row.offsetHeight / 2;
+      $$('#navApps .navrow').forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+      if (row.dataset.id !== dragId) row.classList.add(after ? 'drop-after' : 'drop-before');
+    };
+    row.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragId || row.dataset.id === dragId) return;
+      const after = row.classList.contains('drop-after');
+      const ids = S.me.menu.map((m) => m.id).filter((x) => x !== dragId);
+      ids.splice(ids.indexOf(row.dataset.id) + (after ? 1 : 0), 0, dragId);
+      saveOrder(ids);
+    };
+  });
+}
+
+// ---------------------------------------------------------------- home (when RaidPilot is off)
+function pageHomeFallback(el) {
+  el.innerHTML = `<h1>Home</h1><p class="sub">RaidPilot is turned off in the container settings (ENABLE_RAIDPILOT), so there is no server overview. Your apps:</p>
+    <div class="grid">${S.me.menu.map((m) => `<a class="card" style="text-decoration:none;color:inherit" href="#/${NATIVE[m.id] ? m.id : 'app/' + m.id}"><div class="row">${icon(m.id, 22)}<b>${esc(m.name)}</b></div></a>`).join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- DialDeck
+async function pageDialDeck(el, pg) {
+  let d = await api('GET', '/api/dialdeck');
+  const draw = () => {
+    const ws = d.worker?.status;
+    const shotsOn = d.shotsMode !== 'off';
+    el.innerHTML = `
+      <h1>DialDeck</h1><p class="sub">Sync storage for your DialDeck speed dials, with sign-in from the extension and screenshots taken in the background.</p>
+      <div class="grid" style="margin-bottom:8px">
+        <div class="card"><div class="muted small">Storage</div><div style="font-size:18px;margin-top:4px">${d.storage === 'webdav' ? 'External WebDAV' : 'This hub'}</div><div class="small dim">${d.storage === 'webdav' ? esc(d.davUrl) : d.stats.hasData ? bytes(d.stats.size) + ' · ' + d.stats.packs + ' image packs' : 'No data yet'}</div></div>
+        <div class="card"><div class="muted small">Sync data</div><div style="font-size:18px;margin-top:4px">${d.storage === 'webdav' ? 'On your WebDAV server' : d.stats.hasData ? (d.stats.encrypted ? '🔒 Encrypted' : 'Not encrypted') : '—'}</div><div class="small dim">${d.storage === 'hub' && d.stats.hasData ? 'Last change ' + ago(d.stats.updated) : ''}</div></div>
+        <div class="card"><div class="muted small">Background screenshots</div><div style="font-size:18px;margin-top:4px">${!shotsOn ? 'Off' : d.worker.running ? (ws?.lastError ? '<span class="pill warn">Problem</span>' : '<span class="pill ok">Running</span>') : '<span class="pill bad">Stopped</span>'}</div><div class="small dim">${shotsOn && ws ? `${ws.done} taken · ${ws.queue} waiting${ws.failed ? ' · ' + ws.failed + ' failed' : ''}` : ''}</div></div>
+        <div class="card"><div class="muted small">Devices</div><div style="font-size:18px;margin-top:4px">${d.devices.length}</div><div class="small dim">${d.storage === 'hub' ? 'signed in to this hub' : 'device passwords are only used with hub storage'}</div></div>
+      </div>
+
+      <h2>Connect a browser</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Sign in from DialDeck</b><span>In DialDeck: Settings → Sync → <b>S71 Hub account</b>. Enter this address and your hub username and password. The browser gets its own device password, listed below.</span></div><code class="mono">${esc(location.origin)}</code><button class="btn sm" data-copy="${esc(location.origin)}">Copy</button></div>
+        <div class="setting"><div class="txt"><b>Or set it up by hand</b><span>Create a device password and enter the WebDAV address, username and password in DialDeck's WebDAV fields (also works for other WebDAV clients).</span></div><button class="btn" id="newDev">Create device password</button></div>
+      </div>
+
+      <h2>Storage</h2>
+      <div class="card">
+        <div class="row" style="gap:24px;margin-bottom:12px">
+          <label class="radio"><input type="radio" name="sto" value="hub" ${d.storage !== 'webdav' ? 'checked' : ''}> Keep the data on this hub (built-in WebDAV)</label>
+          <label class="radio"><input type="radio" name="sto" value="webdav" ${d.storage === 'webdav' ? 'checked' : ''}> Use another WebDAV server (Nextcloud, FastDAV…)</label>
+        </div>
+        <div id="davBox" class="${d.storage === 'webdav' ? '' : 'hidden'}">
+          <label class="f"><span>WebDAV address</span><input class="inp" id="davUrl" value="${esc(d.davUrl || '')}" placeholder="https://cloud.example.com/remote.php/dav/files/USERNAME/"></label>
+          <div class="row"><label class="f grow"><span>Username</span><input class="inp" id="davUser" value="${esc(d.davUser || '')}" autocomplete="off"></label>
+          <label class="f grow"><span>App password</span><input class="inp" id="davPass" type="password" placeholder="${d.davPassSet ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password"></label></div>
+          <label class="f"><span>Folder</span><input class="inp" id="davFolder" value="${esc(d.folder || 'DialDeck')}"></label>
+          <p class="muted small">Browsers that sign in with their hub account get these details filled in, so they sync straight with that server.</p>
+        </div>
+        <div id="hubBox" class="${d.storage === 'webdav' ? 'hidden' : ''}"><p class="muted small" style="margin:0">Address for WebDAV clients: <code class="mono">${esc(d.hubDavUrl)}</code>, username <code class="mono">${esc(d.user)}</code>, password: a device password. The data stays encrypted with your DialDeck passphrase if you turned encryption on; the hub only stores the encrypted files.</p></div>
+      </div>
+
+      <h2>Background screenshots</h2>
+      <div class="card">
+        <p class="muted small" style="margin-top:0">The hub renders thumbnails for dials set to <i>Screenshot</i> with a headless browser in another container or service, and saves them into your sync data for every device. In DialDeck set <i>Screenshots</i> to <b>Server worker</b>.</p>
+        <label class="f"><span>Screenshot service</span><select class="inp" id="shMode">
+          <option value="off" ${d.shotsMode === 'off' ? 'selected' : ''}>Off</option>
+          <option value="browserless" ${d.shotsMode === 'browserless' ? 'selected' : ''}>Browserless container (REST API)</option>
+          <option value="cdp" ${d.shotsMode === 'cdp' ? 'selected' : ''}>Any headless Chrome (DevTools endpoint)</option>
+        </select></label>
+        <div id="shBox" class="${shotsOn ? '' : 'hidden'}">
+          <label class="f"><span id="shUrlLbl">Address</span><input class="inp" id="shUrl" value="${esc(d.shotsUrl || '')}"></label>
+          <label class="f"><span>Token (if the service has one)</span><input class="inp" id="shTok" type="password" placeholder="${d.shotsTokenSet ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password"></label>
+          <label class="f"><span>DialDeck encryption passphrase</span><input class="inp" id="pass" type="password" placeholder="${d.passphraseSet ? '•••••••• (saved, leave empty to keep)' : 'Needed when sync is end-to-end encrypted'}" autocomplete="new-password"></label>
+          <p class="muted small">The passphrase lets the hub add screenshots to your encrypted data. It is stored in the hub's settings (and its backups, which you can protect with BACKUP_PASSWORD). Leave sync unencrypted or screenshots off if you do not want the hub to hold it.</p>
+          <div id="shHelp" class="note"></div>
+          <div class="row"><button class="btn" id="shTest">Test the service</button><span id="shRes" class="small"></span></div>
+        </div>
+        ${shotsOn && d.worker.log?.length ? `<details style="margin-top:14px"><summary class="muted small" style="cursor:pointer">Worker log</summary><pre class="log">${esc(d.worker.log.join('\n'))}</pre></details>` : ''}
+        ${shotsOn && ws?.lastError ? `<div class="err">${esc(ws.lastError)}</div>` : ''}
+      </div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="save">Save</button></div>
+
+      <h2>Devices</h2>
+      <div class="card" style="padding:4px 8px">${d.devices.length ? `<table class="t"><tr><th>Name</th><th>Password ends</th><th>Created</th><th>Last used</th><th></th></tr>${d.devices.map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">…${esc(v.hint)}</td><td>${when(v.created)}</td><td>${ago(v.lastUsed)}</td><td style="text-align:right"><button class="btn sm danger" data-rm="${esc(v.id)}">Revoke</button></td></tr>`).join('')}</table>` : '<div class="empty">No devices yet.</div>'}</div>`;
+
+    const shHelp = () => {
+      const m = $('#shMode').value;
+      $('#shBox').classList.toggle('hidden', m === 'off');
+      $('#shUrlLbl').textContent = m === 'cdp' ? 'DevTools endpoint' : 'Browserless address';
+      $('#shUrl').placeholder = m === 'cdp' ? 'http://192.168.1.71:9222' : 'http://192.168.1.71:3000';
+      $('#shHelp').innerHTML = m === 'cdp'
+        ? 'Works with any Chrome that exposes the DevTools protocol, for example the <b>chromedp/headless-shell</b> container (port 9222), a browserless WebSocket address (<code>ws://host:3000?token=…</code>), or Chrome started with <code>--remote-debugging-port</code>.'
+        : 'Install <b>Browserless</b> (ghcr.io/browserless/chromium) from Community Applications, then enter its address and token. Ads and cookie banners are hidden in screenshots.';
+    };
+    shHelp();
+    $('#shMode').onchange = shHelp;
+    $$('input[name=sto]', el).forEach((r) => { r.onchange = () => { const w = $('input[name=sto]:checked', el).value === 'webdav'; $('#davBox').classList.toggle('hidden', !w); $('#hubBox').classList.toggle('hidden', w); }; });
+    $$('[data-copy]', el).forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied')); });
+    $('#save').onclick = async () => {
+      const body = { storage: $('input[name=sto]:checked', el).value, davUrl: $('#davUrl').value.trim(), davUser: $('#davUser').value.trim(), folder: $('#davFolder').value.trim(), shotsMode: $('#shMode').value, shotsUrl: $('#shUrl').value.trim() };
+      if ($('#davPass').value) body.davPass = $('#davPass').value;
+      if ($('#shTok').value) body.shotsToken = $('#shTok').value;
+      if ($('#pass').value) body.passphrase = $('#pass').value;
+      try { d = await api('PUT', '/api/dialdeck', body); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#shTest').onclick = async (e) => {
+      e.target.disabled = true; $('#shRes').innerHTML = '<span class="spin"></span> Taking a test screenshot…';
+      try {
+        const r = await api('POST', '/api/dialdeck/test-shots', { mode: $('#shMode').value, url: $('#shUrl').value.trim(), token: $('#shTok').value });
+        $('#shRes').innerHTML = r.ok ? `<span class="pill ok">Works</span> ${bytes(r.bytes)} image in ${(r.ms / 1000).toFixed(1)} s` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
+      } catch (x) { $('#shRes').innerHTML = `<span class="pill bad">Failed</span> ${esc(x.message)}`; } finally { e.target.disabled = false; }
+    };
+    $('#newDev').onclick = async () => {
+      const dl = dialog(`<div class="body"><h3>New device password</h3><label class="f"><span>Device name</span><input class="inp" id="dn" placeholder="Laptop – Firefox"></label><div id="dres"></div></div><div class="foot"><button class="btn primary" id="dgo">Create</button><button class="btn" data-close>Close</button></div>`);
+      $('#dn', dl.el).focus();
+      $('#dgo', dl.el).onclick = async () => {
+        try {
+          const r = await api('POST', '/api/dialdeck/devices', { name: $('#dn', dl.el).value });
+          $('#dres', dl.el).innerHTML = `<div class="note">Enter these in DialDeck → Settings → Sync. The password is shown only now.</div>
+            <table class="t"><tr><td class="muted">WebDAV URL</td><td class="mono">${esc(r.url)}</td></tr><tr><td class="muted">Username</td><td class="mono">${esc(r.username)}</td></tr><tr><td class="muted">App password</td><td class="mono">${esc(r.password)}</td></tr><tr><td class="muted">Folder</td><td class="mono">DialDeck</td></tr></table>`;
+          $('#dgo', dl.el).remove();
+          d = await api('GET', '/api/dialdeck'); draw();
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    };
+    $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Revoke this device?', 'It stops syncing until it signs in again.', 'Revoke', true))) return; await api('DELETE', '/api/dialdeck/devices/' + b.dataset.rm); d = await api('GET', '/api/dialdeck'); draw(); }; });
+  };
+  draw();
+  every(pg, 15000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; d = await api('GET', '/api/dialdeck'); draw(); });
+}
+
+// ---------------------------------------------------------------- Backup & restore
+async function pageBackup(el, pg) {
+  let b = await api('GET', '/api/backups');
+  const partName = (id) => b.parts.find((p) => p.id === id)?.name || id;
+  const jobHtml = (j) => {
+    if (!j) return '';
+    const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
+    const running = !j.finished || String(j.finished).startsWith('0001');
+    return `<div class="card" style="margin-bottom:12px"><div class="row"><b style="flex:1">${j.kind === 'restore' ? 'Restoring' : 'Backing up'} ${esc(j.what)}</b>${running ? '<span class="spin"></span>' : j.error ? '<span class="pill bad">Failed</span>' : '<span class="pill ok">Done</span>'}</div>
+      <div class="muted small" style="margin:6px 0">${esc(j.phase)}${j.total ? ` · ${bytes(j.done)} of ${bytes(j.total)}` : ''}</div>
+      ${running ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : j.result && !running ? `<div class="muted small">${esc(j.result)}</div>` : ''}</div>`;
+  };
+  const draw = () => {
+    const st = b.settings;
+    const running = b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'));
+    el.innerHTML = `
+      <h1>Backup &amp; restore</h1><p class="sub">Each backup is one zip with everything needed to set the hub up again on a new Unraid server: settings, app data and the container template.</p>
+      <div id="job">${jobHtml(b.job)}</div>
+      <div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:4px">
+        <div style="flex:1;min-width:240px"><b style="font-size:16px">Full backup</b><div class="muted small">All apps and hub settings${st.includeShares ? ', <b>with</b> the shared folders' : ''} · saved to <code class="mono">${esc(b.dir)}</code> · ${b.encrypted ? '🔒 encrypted with BACKUP_PASSWORD' : 'not encrypted (set BACKUP_PASSWORD in the container to encrypt)'}</div></div>
+        <button class="btn primary" data-backup="full" ${running ? 'disabled' : ''}>Back up everything</button>
+      </div>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Nightly backup</b><span>Runs a full backup every night and keeps the newest ones.</span></div>
+          <label class="switch"><input type="checkbox" id="nightly" ${st.nightly ? 'checked' : ''}></label></div>
+        <div class="setting"><div class="txt"><b>Time and copies</b><span>When to run, and how many full backups to keep.</span></div>
+          <input class="inp" id="at" type="time" value="${esc(st.at)}" style="width:120px"><input class="inp" id="keep" type="number" min="1" max="365" value="${st.keep}" style="width:90px"></div>
+        <div class="setting"><div class="txt"><b>Include shared folders</b><span>Also copy the shares the apps serve (Shelf, Syncking and FastDAV folders): ${bytes(b.sharesBytes)} now. They are usually backed up elsewhere, so this is off by default.</span></div>
+          <label class="switch"><input type="checkbox" id="shares" ${st.includeShares ? 'checked' : ''}></label></div>
+        <div class="setting"><div class="txt"><b>Unraid container template</b><span>${b.templateMounted ? 'Your saved template is read from the flash drive and put in every backup.' : 'Mount /boot/config/plugins/dockerMan/templates-user at /unraid-templates (read-only) to back up your exact template; otherwise one is rebuilt from the current settings.'}</span></div>
+          ${b.templateMounted ? '<span class="pill ok">Found</span>' : '<span class="pill warn">Rebuilt</span>'}</div>
+      </div>
+
+      <h2>Per app</h2>
+      <div class="cards">${b.parts.map((p) => `
+        <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
+          <button class="btn sm" data-backup="${esc(p.id)}" ${running ? 'disabled' : ''}>Back up</button>
+          <button class="btn sm" data-restorepart="${esc(p.id)}" ${running ? 'disabled' : ''}>Restore…</button></div>`).join('')}
+      </div>
+
+      <h2>Backups</h2>
+      <div class="row" style="margin-bottom:10px"><label class="btn"><input type="file" id="up" accept=".zip" class="hidden">Upload a backup…</label><span class="muted small">To move to a new server: upload a full backup here, then restore it.</span></div>
+      <div class="card" style="padding:4px 8px">${b.backups.length ? `<table class="t"><tr><th>Backup</th><th>Contains</th><th>Size</th><th></th></tr>${b.backups.map((f) => `<tr>
+        <td><div>${when(f.info?.created || f.modified)}</div><div class="dim small mono">${esc(f.name)}</div></td>
+        <td>${f.info ? (f.info.kind === 'full' ? '<span class="pill accent">Full</span> ' : '') + esc(f.info.parts.map(partName).join(', ')) + (f.info.shares ? ' <span class="pill">+ shares</span>' : '') + (f.info.encrypted ? ' 🔒' : '') : '<span class="pill warn">Unreadable</span>'}</td>
+        <td>${bytes(f.size)}</td>
+        <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
+
+    const saveSettings = async () => {
+      try { b.settings = (await api('PUT', '/api/backups/settings', { nightly: $('#nightly').checked, at: $('#at').value, keep: Number($('#keep').value), includeShares: $('#shares').checked })).settings; toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    ['#nightly', '#at', '#keep', '#shares'].forEach((s) => { $(s).onchange = saveSettings; });
+    $$('[data-backup]', el).forEach((x) => { x.onclick = async () => { try { b.job = (await api('POST', '/api/backups', { part: x.dataset.backup })).job; draw(); } catch (e) { toast(e.message, 'bad'); } }; });
+    $$('[data-del]', el).forEach((x) => { x.onclick = async () => { if (!(await confirmBox('Delete this backup?', esc(x.dataset.del), 'Delete', true))) return; await api('DELETE', '/api/backups/file/' + encodeURIComponent(x.dataset.del)).catch((e) => toast(e.message, 'bad')); refresh(); }; });
+    $$('[data-restore]', el).forEach((x) => { x.onclick = () => restoreDialog(x.dataset.restore); });
+    $$('[data-restorepart]', el).forEach((x) => {
+      x.onclick = () => {
+        const f = b.backups.find((k) => k.info?.parts.includes(x.dataset.restorepart));
+        if (!f) return toast('No backup contains ' + partName(x.dataset.restorepart) + ' yet', 'bad');
+        restoreDialog(f.name, x.dataset.restorepart);
+      };
+    });
+    $('#up').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      $('#job').innerHTML = `<div class="card"><span class="spin"></span> Uploading ${esc(file.name)} (${bytes(file.size)})…</div>`;
+      try { await api('POST', '/api/backups/upload?name=' + encodeURIComponent(file.name), undefined, file); toast('Uploaded'); } catch (x) { toast(x.message, 'bad'); }
+      refresh();
+    };
+  };
+  const restoreDialog = (name, only) => {
+    const f = b.backups.find((k) => k.name === name);
+    const info = f.info;
+    const d = dialog(`<div class="body"><h3>Restore</h3>
+      <p class="muted">From <b>${when(info.created)}</b> (${bytes(f.size)}). The apps you pick are stopped, their current data is moved aside to <code class="mono">/config/.before-restore-…</code>, and the backup is put back with its owners, permissions and dates.</p>
+      <div class="cards" style="margin:12px 0">${info.parts.map((p) => `<label class="setting switch" style="min-height:48px"><input type="checkbox" data-part="${esc(p)}" ${!only || only === p ? 'checked' : ''}><span>${esc(partName(p))}</span></label>`).join('')}</div>
+      ${info.shares ? '<label class="switch" style="margin:10px 0"><input type="checkbox" id="rsh"><span>Also restore the shared folders (overwrites files with the same name)</span></label>' : ''}
+      ${info.encrypted ? `<label class="f"><span>Backup password${b.encrypted ? ' (leave empty to use this hub\'s BACKUP_PASSWORD)' : ''}</span><input class="inp" id="rpw" type="password" autocomplete="off"></label>` : ''}
+      ${info.parts.includes('hub') ? '<div class="note">Restoring <b>Hub settings</b> brings back the menu order, DialDeck and backup settings and device passwords. The sign-in password always comes from the container settings.</div>' : ''}
+      </div><div class="foot"><button class="btn primary" id="rgo">Restore</button><button class="btn" data-close>Cancel</button></div>`);
+    $('#rgo', d.el).onclick = async () => {
+      const parts = $$('[data-part]', d.el).filter((c) => c.checked).map((c) => c.dataset.part);
+      if (!parts.length) return toast('Pick at least one part', 'bad');
+      try {
+        b.job = (await api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' })).job;
+        d.close(); draw();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+  const refresh = async () => {
+    const was = b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'));
+    b = await api('GET', '/api/backups');
+    const now = b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'));
+    if (now) $('#job').innerHTML = jobHtml(b.job); else if (!el.contains(document.activeElement) || was) draw();
+    if (was && !now && b.job?.kind === 'restore') loadMe().then(renderNav);
+  };
+  draw();
+  every(pg, 1500, () => { if (b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'))) refresh(); });
+  every(pg, 20000, refresh);
+}
+
+// ---------------------------------------------------------------- Settings
+async function pageSettings(el, pg) {
+  const draw = async () => {
+    const [me, ss] = await Promise.all([loadMe(), api('GET', '/api/sessions')]);
+    el.innerHTML = `
+      <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords, ports and which apps run are set in the Unraid container settings (Docker tab → Edit).</p>
+      <h2>Apps</h2>
+      <div class="cards">${me.apps.map((a) => `
+        <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
+          ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
+          <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">ENABLE_${a.id.toUpperCase()}=false</span>`}</div>`).join('')}
+        ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck screenshot worker</b><span>Background screenshots for DialDeck</span></div><button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
+      </div>
+      <h2>Signed-in devices</h2>
+      <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>Last seen</th><th></th></tr>
+        ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
+      <h2>About</h2>
+      <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+    $$('[data-logs]', el).forEach((b) => { b.onclick = () => showLogs(b.dataset.logs); });
+    $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
+    $$('[data-revoke]', el).forEach((b) => { b.onclick = async () => { await api('DELETE', '/api/sessions/' + b.dataset.revoke); draw(); }; });
+  };
+  await draw();
+  every(pg, 10000, () => { if (!$('.backdrop')) draw(); });
+}
+async function showLogs(id) {
+  const d = dialog(`<div class="body"><h3>Logs · ${esc(id)}</h3><pre class="log" id="lg" style="max-height:60vh"><span class="spin"></span></pre></div><div class="foot"><button class="btn" id="lgr">Refresh</button><button class="btn" data-close>Close</button></div>`, { wide: true });
+  const load = async () => { const r = await api('GET', `/api/apps/${id}/logs`); const p = $('#lg', d.el); p.textContent = r.lines.join('\n') || '(no output yet)'; p.scrollTop = p.scrollHeight; };
+  $('#lgr', d.el).onclick = load;
+  load().catch((e) => { $('#lg', d.el).textContent = e.message; });
+}
+
+// ---------------------------------------------------------------- boot
+(async () => {
+  try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
+  $('#menuBtn').onclick = () => document.body.classList.toggle('menu-open');
+  window.onhashchange = route;
+  route();
+  setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
+})();
