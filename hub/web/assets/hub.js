@@ -469,6 +469,8 @@ async function pagePublic(el, pg) {
       <div class="cards">
         <div class="setting"><div class="txt"><b>Refresh every</b><span>How often the page updates in visitors' browsers. The hub reads the server once for everyone.</span></div>
           <select class="inp" id="pbRefresh" style="width:160px">${[[10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, t]) => `<option value="${v}" ${st.refresh === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="setting"><div class="txt"><b>Record the load every</b><span>Processor and memory use, recorded the whole time the hub runs, whether this page is on or off. Kept for 30 days, then the oldest points are dropped. The page's chart shows the last 24 hours.</span></div>
+          <select class="inp" id="pbHist" style="width:160px">${[[15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([v, t]) => `<option value="${v}" ${st.historyEvery === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="setting"><div class="txt"><b>When the server is unreachable</b><span>If the hub can't read Unraid, the page says so instead of showing old numbers.</span></div><span class="pill">Always on</span></div>
       </div>`;
     if (keepFocus && $('#' + keepFocus, el)) { const f = $('#' + keepFocus, el); f.focus(); if (/^(text|search|url)$/.test(f.type) || f.tagName === 'TEXTAREA') try { f.setSelectionRange(f.value.length, f.value.length); } catch {} }
@@ -479,6 +481,7 @@ async function pagePublic(el, pg) {
     $('#pbTitle', el).oninput = (e) => change((s) => { s.title = e.target.value; }, false);
     $('#pbMsg', el).oninput = (e) => change((s) => { s.message = e.target.value; }, false);
     $('#pbRefresh', el).onchange = (e) => change((s) => { s.refresh = +e.target.value; });
+    $('#pbHist', el).onchange = (e) => change((s) => { s.historyEvery = +e.target.value; });
     const move = (from, to) => change((s) => { const [w] = s.widgets.splice(from, 1); s.widgets.splice(to, 0, w); });
     $$('#pbList .setting', el).forEach((row) => {
       const i = +row.dataset.i;

@@ -251,35 +251,61 @@ func TestStatusOwnDomain(t *testing.T) {
 }
 
 func TestStatusHistoryKept30Days(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "status-history.json")
+	path := filepath.Join(t.TempDir(), "status-history.csv")
 	p := newStatusPage(&Hub{}, path)
 	now := time.Now()
-	// 31 days of points, one every 5 minutes, oldest first.
-	for at := now.Add(-31 * 24 * time.Hour); !at.After(now); at = at.Add(histEvery) {
+	// 31 days of points, one every 15 seconds, oldest first, as if the hub had been running.
+	for at := now.Add(-31 * 24 * time.Hour); !at.After(now); at = at.Add(histMinStep) {
 		p.history = append(p.history, pubSample{at, 12.34, 40})
 	}
-	p.addSample(pubSample{now.Add(time.Second), 50, 41}) // trims and saves
+	p.addSample(pubSample{now.Add(time.Second), 50, 41}) // trims; the first save writes the whole file
+	st, _ := os.Stat(path)
+	t.Logf("30 days at 15 s: %d points, %.1f MB", len(p.history), float64(st.Size())/1e6)
+
+	// Later points are added to the end of the file, not by rewriting it.
+	p.addSample(pubSample{now.Add(16 * time.Second), 60, 42})
+	st2, _ := os.Stat(path)
+	if d := st2.Size() - st.Size(); d < 10 || d > 30 {
+		t.Fatalf("one point should add one line, grew by %d bytes", d)
+	}
+	// A line cut short by a power cut is skipped.
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	_, _ = f.WriteString("17000")
+	_ = f.Close()
 
 	// After a restart the points are back, minus the ones older than 30 days.
 	q := newStatusPage(&Hub{}, path)
 	if len(q.history) == 0 || q.history[0].At.Before(now.Add(-histKeep-time.Minute)) {
-		t.Fatalf("kept %d points, oldest %v", len(q.history), q.history[0].At)
+		t.Fatalf("kept %d points", len(q.history))
 	}
-	if n := len(q.history); n < histMaxPts-2 || n > histMaxPts+2 {
+	if n := len(q.history); n < histMaxPts-5 || n > histMaxPts+5 {
 		t.Fatalf("30 days should be about %d points, got %d", histMaxPts, n)
 	}
-	if last := q.history[len(q.history)-1]; last.CPU != 50 || q.history[0].CPU != 12.3 {
+	if last := q.history[len(q.history)-1]; last.CPU != 60 || q.history[0].CPU != 12.3 {
 		t.Fatalf("values: first %v last %v", q.history[0], last)
 	}
-	// The chart only gets the last 24 hours.
-	if n := len(q.historyPoints()); n < 287 || n > 290 {
+	// The chart gets the last 24 hours as 5-minute averages.
+	pts := q.historyPoints()
+	if n := len(pts); n < 287 || n > 290 {
 		t.Fatalf("chart points: %d", n)
 	}
-	// A damaged file starts a new history instead of stopping the hub.
-	if err := os.WriteFile(path, []byte("{nope"), 0o600); err != nil {
+	if lastPt := pts[len(pts)-1]; lastPt[1] < 12.3 || lastPt[1] > 60 {
+		t.Fatalf("last 5 minutes should average the points in it: %v", lastPt)
+	}
+	// A damaged file gives up only the damaged lines.
+	if err := os.WriteFile(path, []byte("nope\n1700000000,x,1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if r := newStatusPage(&Hub{}, path); len(r.history) != 0 {
-		t.Fatal("damaged file should give an empty history")
+		t.Fatal("damaged lines should be skipped")
+	}
+}
+
+func TestStatusHistorySetting(t *testing.T) {
+	if normalizePublic(PublicState{}).HistEvery != 15 {
+		t.Fatal("default should be 15 seconds")
+	}
+	if normalizePublic(PublicState{HistEvery: 60}).HistEvery != 60 || normalizePublic(PublicState{HistEvery: 7}).HistEvery != 15 {
+		t.Fatal("setting not kept or not checked")
 	}
 }
