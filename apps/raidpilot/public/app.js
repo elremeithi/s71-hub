@@ -718,11 +718,17 @@ function activityRows({ api, hub }) {
     const who = (al.clients || []).join(', ');
     const lasted = dur((al.last - al.since) / 1000);
     const sent = al.notified ? ` Alert sent to Unraid notifications at ${new Date(al.notified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : al.error ? ` The Unraid notification could not be sent: ${al.error}` : '';
+    const done = al.action ? ` ${al.action}.` : '';
+    const stopped = /array stopped/i.test(al.action || '');
+    const buttons = `<div class="act-btns">
+      ${stopped ? '' : `<button class="btn danger solid" data-act="guard-stop">${sv(I.stop, 16)} Stop the array now</button>`}
+      ${al.active ? `<button class="btn" data-act="guard-expected" data-who="${esc(who)}">This is expected</button>` : ''}
+      <button class="btn" data-act="guard-help" data-who="${esc(who)}">What to do</button></div>`;
     out.unshift(al.active
       ? { icon: AI.alert, level: 'bad', title: 'Files are being read and rewritten' + (who ? ` by ${who}` : ''),
-        sub: `For ${lasted}, at ${rate(al.read)} read and ${rate(al.write)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.${sent}` }
+        sub: `For ${lasted}, at ${rate(al.read)} read and ${rate(al.write)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.${sent}${done}`, buttons }
       : { icon: AI.alert, level: 'warn', title: 'Earlier: files were read and rewritten' + (who ? ` by ${who}` : ''),
-        sub: `It lasted ${lasted} and stopped ${ago(new Date(al.last).toISOString())}.${sent}` });
+        sub: `It lasted ${lasted} and stopped ${ago(new Date(al.last).toISOString())}.${sent}${done}`, buttons });
   }
   return out;
 }
@@ -740,7 +746,7 @@ function actRow(r) {
   const tone = { bad: 'var(--bad)', warn: 'var(--warn)', info: 'var(--info)' }[r.level] || 'var(--muted)';
   return `<div class="item act-row ${r.level === 'bad' ? 'act-bad' : ''}"><div class="ico" style="color:${tone}">${sv(r.icon, 20)}</div>
     <div class="grow"><div class="title">${esc(r.title)}</div><div class="muted small">${esc(r.sub)}</div>
-    ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}</div></div>`;
+    ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}${r.buttons || ''}</div></div>`;
 }
 
 // The busiest disks, named as in Unraid.
@@ -1062,7 +1068,43 @@ async function containerAction(id, op) {
   const r = await sapi(`/docker/${enc(id)}/action/${op}`, { method: 'POST' });
   patchContainer(id, r && r.state ? { state: r.state, status: r.status } : null);
 }
+// Panic buttons for the ransomware alert. S71 Hub runs them through the Unraid API.
+async function guardPost(what, body = {}) {
+  const r = await fetch('/api/guard/' + what, { method: 'POST', credentials: 'same-origin', headers: { 'X-S71': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+function guardHelp(who) {
+  const pc = who ? `the computer at <b>${esc(who)}</b>` : 'the computer doing it';
+  openSheet(`<h2>What to do now</h2>
+    <ol class="act-steps">
+      <li><b>Disconnect ${pc}.</b> Unplug its network cable or turn off its Wi-Fi. The server cannot block one computer by itself.</li>
+      <li><b>If the warning goes on, stop the array.</b> That stops all file sharing at once, so nothing more can be changed. Containers and VMs that use the array stop too.</li>
+      <li><b>Leave that computer off the network.</b> Do not pay anyone, and do not open files from it.</li>
+      <li><b>Check what changed.</b> Look in your shares for renamed files, new odd file extensions or ransom notes (files named like README or DECRYPT).</li>
+      <li><b>Restore from backup</b> before you share files again. Start the array again from Storage when it is safe.</li>
+    </ol>
+    <div class="btns" style="margin-top:14px"><button class="btn danger solid grow" data-act="guard-stop">${sv(I.stop, 16)} Stop the array now</button></div>`);
+}
 const ACTIONS = {
+  'guard-stop': async (d, el) => {
+    const ok = await confirmSheet({ title: 'Stop the array now?', danger: true, ok: 'Stop the array',
+      text: 'All disks are unmounted, so file sharing stops and nothing more can be changed. Containers and VMs that use the array stop too. Start the array again from Storage when it is safe.' });
+    if (!ok) return;
+    closeTopSheet();
+    toast('Stopping the array…');
+    try { await guardPost('stop-array'); toast('Array stopped. File sharing is off.', 'ok'); } catch (e) { toast('Could not stop the array: ' + e.message, 'bad'); }
+    softRefresh();
+  },
+  'guard-expected': async (d) => {
+    const ok = await confirmSheet({ title: 'Is this expected?', ok: 'Yes, silence it for 4 hours',
+      text: `Do this only if you know a big copy, sync or backup is running${d.who ? ' on ' + esc(d.who) : ''}. The warning stays silent for that computer for 4 hours; other computers are still watched.` });
+    if (!ok) return;
+    try { await guardPost('expected', { hours: 4 }); toast('Marked as expected for 4 hours', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'guard-help': (d) => guardHelp(d.who),
   nav: (d) => {
     closeTopSheet();
     const sec = S.route[0] === 'home' && $('#sec-' + d.to.replace('more/', ''));

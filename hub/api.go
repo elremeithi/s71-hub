@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -153,6 +154,20 @@ func (h *Hub) routes() http.Handler {
 		}
 		go func() { h.apps.Stop(id); h.apps.Start(id) }()
 		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("POST /api/guard/stop-array", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		log.Printf("ransomware alert: %s asked to stop the array (session %s)", h.cfg.User, s.ID)
+		if err := h.guard.StopArray(); err != nil {
+			jsonErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}))
+	mux.HandleFunc("POST /api/guard/expected", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct{ Hours int }
+		_ = readJSON(r, &in)
+		h.guard.Expected(in.Hours)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.sampler.apiActivity(w, h.guard) }))
 	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

@@ -83,6 +83,13 @@ When that happens, the hub:
 
 It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones RaidPilot uses. The API key must be allowed to create notifications. In Unraid's notification settings, make sure your agents are turned on for **Alert** notices. Turn this off with `RANSOMWARE_ALERT=false`.
 
+**Panic buttons on the alert:**
+- **Stop the array now.** All disks are unmounted, so file sharing stops and nothing more can be changed. Containers and VMs that use the array stop too. Start the array again from Storage. This is the strongest action Unraid's API allows: it has no way to turn off only SMB, block one computer or shut the server down.
+- **This is expected.** Silences the warning for that computer for 4 hours (for a copy, sync or backup you started). Other computers are still watched.
+- **What to do.** Steps for what the server can't do itself, such as unplugging that computer.
+
+**Optional auto-stop:** set `RANSOMWARE_AUTO_STOP_MINUTES`, for example to 10. If nobody reacts to the alert in that time and files are still being rewritten, the hub stops the array and sends a second notification. It's off by default.
+
 **Where the data comes from:**
 - **Parity, mover, network and disk numbers:** the Unraid API.
 - **Who is doing the reading and writing:** the server's process list, because the Unraid API has none. The template maps `/proc` to `/host/proc` read-only for this.

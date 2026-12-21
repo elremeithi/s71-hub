@@ -107,3 +107,47 @@ func TestGuardNotifySendsUnraidAlert(t *testing.T) {
 		t.Fatalf("want the API error, got %v", err)
 	}
 }
+
+func TestGuardAutoStopsTheArray(t *testing.T) {
+	var sent []string
+	stops := 0
+	g := &Guard{enabled: true, auto: 5 * time.Minute}
+	g.sendFn = func(subject, desc string) error { sent = append(sent, subject); return nil }
+	g.gqlFn = func(q string, _ map[string]any) error {
+		if strings.Contains(q, "desiredState: STOP") {
+			stops++
+		}
+		return nil
+	}
+	t0 := time.Unix(1_800_000_000, 0)
+	for i := 0; i <= int((guardLasting+4*time.Minute)/guardEvery); i++ {
+		g.observe(rewriting("192.168.1.57"), t0.Add(time.Duration(i)*guardEvery))
+	}
+	if stops != 0 {
+		t.Fatal("stopped before the wait was over")
+	}
+	for i := int((guardLasting + 4*time.Minute) / guardEvery); i <= int((guardLasting+7*time.Minute)/guardEvery); i++ {
+		g.observe(rewriting("192.168.1.57"), t0.Add(time.Duration(i)*guardEvery))
+	}
+	if stops != 1 || !strings.Contains(g.State().Action, "stopped automatically") || len(sent) != 2 {
+		t.Fatalf("want one automatic stop and a second notice, got stops=%d action=%q sent=%v", stops, g.State().Action, sent)
+	}
+}
+
+func TestGuardExpectedSilencesThatComputer(t *testing.T) {
+	g := &Guard{enabled: true}
+	g.sendFn = func(string, string) error { return nil }
+	t0 := time.Now()
+	g.observe(rewriting("192.168.1.23"), t0)
+	g.Expected(4)
+	for i := 1; i < 40; i++ {
+		g.observe(rewriting("192.168.1.23"), t0.Add(time.Duration(i)*guardEvery))
+	}
+	if st := g.State(); st.Active {
+		t.Fatalf("still alerting for a computer marked as expected: %+v", st)
+	}
+	g.observe(rewriting("192.168.1.99"), t0.Add(41*guardEvery))
+	if st := g.State(); !st.Active || st.Clients[0] != "192.168.1.99" {
+		t.Fatalf("another computer must still be caught: %+v", st)
+	}
+}

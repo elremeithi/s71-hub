@@ -56,6 +56,7 @@
   <Config Name="RaidPilot: Unraid API key" Target="UNRAID_API_KEY" Default="" Description="Unraid: Settings → Management Access → API Keys → Create (role: admin)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="RaidPilot: server name" Target="UNRAID_NAME" Default="" Description="Name shown for this server." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="RaidPilot: ransomware alert" Target="RANSOMWARE_ALERT" Default="true" Description="Sends an Unraid notification (importance Alert, so your email/Discord agents deliver it) when a computer keeps reading and rewriting files on the shares for over a minute. Needs the Unraid address and API key above, and the server process list mapping." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="RaidPilot: ransomware auto-stop (minutes)" Target="RANSOMWARE_AUTO_STOP_MINUTES" Default="0" Description="If nobody reacts to a ransomware alert within this many minutes and files are still being rewritten, stop the array (all file sharing stops; containers and VMs on the array stop too). 0 = never; the Stop the array button on Home is always there." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
 
   <!-- Shelf -->
   <Config Name="Shelf: on" Target="ENABLE_SHELF" Default="true" Description="File manager with a thumbnail gallery, video playback and casting." Type="Variable" Display="always" Required="false" Mask="false">true</Config>

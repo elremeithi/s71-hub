@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ type GuardAlert struct {
 	Write    float64  `json:"write"`
 	Notified int64    `json:"notified,omitempty"` // ms, when the Unraid notification was sent
 	Error    string   `json:"error,omitempty"`    // why it could not be sent
+	Action   string   `json:"action,omitempty"`   // what was done about it, e.g. "Array stopped at 08:20"
 }
 
 type Guard struct {
@@ -49,15 +51,22 @@ type Guard struct {
 	key     string
 	name    string
 	enabled bool
+	auto    time.Duration // stop the array this long after the alert if nobody reacted (0 = never)
 	mu      sync.Mutex
 	cur     *GuardAlert
+	quiet   map[string]time.Time                    // computer -> silenced until (marked as expected)
 	sendFn  func(subject, description string) error // for tests
+	gqlFn   func(query string, vars map[string]any) error
 }
 
 func newGuard(s *Sampler) *Guard {
 	g := &Guard{s: s, url: unraidEndpoint(env("UNRAID_URL", "")), key: env("UNRAID_API_KEY", ""),
 		name: env("UNRAID_NAME", "Unraid"), enabled: envBool("RANSOMWARE_ALERT", true)}
+	if m, err := strconv.Atoi(env("RANSOMWARE_AUTO_STOP_MINUTES", "0")); err == nil && m > 0 {
+		g.auto = time.Duration(m) * time.Minute
+	}
 	g.sendFn = g.notify
+	g.gqlFn = g.gql
 	return g
 }
 
@@ -140,6 +149,9 @@ func matches(a *Activity) (hit bool, clients []string, rd, wr float64) {
 func (g *Guard) observe(a *Activity, now time.Time) {
 	hit, clients, rd, wr := matches(a)
 	g.mu.Lock()
+	if hit && g.silenced(clients, now) {
+		hit = false
+	}
 	cur := g.cur
 	switch {
 	case hit && (cur == nil || !cur.Active || now.Sub(time.UnixMilli(cur.Last)) > guardGap):
@@ -158,6 +170,23 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 		return
 	}
 	lasted := time.UnixMilli(cur.Last).Sub(time.UnixMilli(cur.Since))
+	// Nobody reacted to the alert in time: stop the array, if that was set up.
+	if g.auto > 0 && cur.Notified > 0 && cur.Action == "" && now.Sub(time.UnixMilli(cur.Notified)) >= g.auto {
+		cur.Action = "Stopping the array automatically"
+		g.mu.Unlock()
+		err := g.StopArray()
+		g.mu.Lock()
+		if err != nil && g.cur != nil {
+			g.cur.Action, g.cur.Error = "", "Could not stop the array automatically: "+err.Error()
+		} else if g.cur != nil {
+			g.cur.Action = "Array stopped automatically at " + now.Format("15:04")
+		}
+		g.mu.Unlock()
+		if err == nil {
+			_ = g.sendFn("Array stopped: files were still being rewritten", "Nobody reacted to the ransomware alert, so S71 Hub stopped the array. File sharing is off until you start the array again. Check the computers on your network first.")
+		}
+		return
+	}
 	due := lasted >= guardLasting && (cur.Notified == 0 || now.Sub(time.UnixMilli(cur.Notified)) >= guardReminder)
 	if !due {
 		g.mu.Unlock()
@@ -205,19 +234,23 @@ func mergeClients(a, b []string) []string {
 	return out
 }
 
-// notify creates an Unraid notification with importance ALERT.
+// notify creates an Unraid notification with importance ALERT, linking to Home when the hub's
+// public address is known.
 func (g *Guard) notify(subject, description string) error {
-	if g.url == "" || g.key == "" {
-		return errors.New("set UNRAID_URL and UNRAID_API_KEY in the container settings so alerts can be sent")
+	in := map[string]any{"title": "S71 Hub", "subject": subject, "description": description, "importance": "ALERT"}
+	if pub := strings.TrimRight(env("HUB_PUBLIC_URL", ""), "/"); pub != "" {
+		in["link"] = pub + "/#/home"
 	}
-	body, _ := json.Marshal(map[string]any{
-		"operationName": "NotifyCreate",
-		"query":         `mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`,
-		"variables": map[string]any{"input": map[string]any{
-			"title": "S71 Hub", "subject": subject, "description": description, "importance": "ALERT",
-		}},
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	return g.gql(`mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`, map[string]any{"input": in})
+}
+
+// gql runs one GraphQL operation on the Unraid API.
+func (g *Guard) gql(query string, vars map[string]any) error {
+	if g.url == "" || g.key == "" {
+		return errors.New("set UNRAID_URL and UNRAID_API_KEY in the container settings so the hub can reach the Unraid API")
+	}
+	body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // stopping the array can take a while
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -238,4 +271,63 @@ func (g *Guard) notify(subject, description string) error {
 		return fmt.Errorf("Unraid API answered HTTP %d", res.StatusCode)
 	}
 	return nil
+}
+
+// ---- panic buttons ----
+
+// silenced reports whether every computer in clients was marked as expected (caller holds mu).
+func (g *Guard) silenced(clients []string, now time.Time) bool {
+	if len(clients) == 0 {
+		return g.quiet["*"].After(now)
+	}
+	for _, c := range clients {
+		if !g.quiet[c].After(now) {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *Guard) noteAction(what string) {
+	g.mu.Lock()
+	if g.cur != nil {
+		g.cur.Action = what + " at " + time.Now().Format("15:04")
+	}
+	g.mu.Unlock()
+}
+
+// StopArray stops the Unraid array: all disks are unmounted and file sharing stops, so nothing
+// more can be changed until the array is started again.
+func (g *Guard) StopArray() error {
+	if err := g.gqlFn(`mutation ArrayStop { array { setState(input: { desiredState: STOP }) { state } } }`, nil); err != nil {
+		return err
+	}
+	g.noteAction("Array stopped")
+	log.Printf("ransomware alert: array stopped from the panic button")
+	return nil
+}
+
+// Expected silences the warning for the computers of the current episode (it was a copy, sync
+// or backup someone started on purpose).
+func (g *Guard) Expected(hours int) {
+	if hours <= 0 || hours > 24 {
+		hours = 4
+	}
+	until := time.Now().Add(time.Duration(hours) * time.Hour)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.quiet == nil {
+		g.quiet = map[string]time.Time{}
+	}
+	clients := []string{"*"}
+	if g.cur != nil && len(g.cur.Clients) > 0 {
+		clients = g.cur.Clients
+	}
+	for _, c := range clients {
+		g.quiet[c] = until
+	}
+	if g.cur != nil {
+		g.cur.Active = false
+		g.cur.Action = fmt.Sprintf("Marked as expected for %d hours at %s", hours, time.Now().Format("15:04"))
+	}
 }
