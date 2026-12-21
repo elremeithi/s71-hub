@@ -183,6 +183,7 @@ func (h *Hub) routes() http.Handler {
 	h.arrdeck.routes(mux)
 	h.backups.routes(mux)
 
+	h.firewallRoutes(mux)
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)
 	return securityHeaders(mux)

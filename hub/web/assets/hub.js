@@ -56,6 +56,7 @@ const IC = {
   flowchat: '<path d="M4 5h16v11H9l-5 4z"/>',
   dialdeck: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
   arrdeck: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8.5 5 2.5-5 2.5zM8 21h8"/>',
+  shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>',
   backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V4.5a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
@@ -85,6 +86,7 @@ function route() {
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => window.ArrDeck.mount(el));
   if (kind === 'backup') return showPage('backup', pageBackup);
+  if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
 }
@@ -117,7 +119,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', firewall: 'Firewall', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -149,6 +151,7 @@ function renderNav() {
     ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device. Apps turned off in the Unraid container settings are not listed.</p>' : ''}
     <div class="spacer"></div>
     <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
+    <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   const search = $('#navSearch');
@@ -409,6 +412,86 @@ async function pageBackup(el, pg) {
   draw();
   every(pg, 1500, () => { if (b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'))) refresh(); });
   every(pg, 20000, refresh);
+}
+
+// ---------------------------------------------------------------- Firewall
+const COUNTRY_CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW T1'.split(' ');
+const countryName = (() => { let dn; try { dn = new Intl.DisplayNames(['en'], { type: 'region' }); } catch {} return (c) => (c === 'T1' ? 'Tor network (Cloudflare only)' : c === 'XK' ? 'Kosovo' : (dn && dn.of(c)) || c); })();
+const flag = (c) => (/^[A-Z]{2}$/.test(c || '') && c !== 'T1' ? String.fromCodePoint(...[...c].map((x) => 0x1f1a5 + x.charCodeAt(0))) : '🌐');
+
+async function pageFirewall(el, pg) {
+  let d = await api('GET', '/api/firewall');
+  let edit = null; // unsaved changes
+  const draw = () => {
+    const st = edit || d.settings;
+    const you = d.you, db = d.db, eg = d.edge;
+    const dirty = !!edit;
+    const youTxt = you.via === 'local' ? `your local network (${esc(you.ip)}), which is always allowed`
+      : `${flag(you.country)} ${esc(countryName(you.country) || 'unknown country')} · ${esc(you.ip)} · found ${you.via === 'cloudflare' ? 'by Cloudflare' : you.via === 'database' ? 'in the country database' : '— not found'}`;
+    const counts = Object.entries(d.blocked || {}).sort((a, b) => b[1] - a[1]);
+    el.innerHTML = `
+      <h1>Firewall</h1><p class="sub">Block visitors from some countries, or let in only the countries you choose. Covers everything the hub serves: sign-in, apps and the public page.</p>
+      ${d.disabled ? '<div class="note" style="border-color:#fce10055">The firewall is turned off in the container settings (FIREWALL=off). Settings here are kept but not used.</div>' : ''}
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Mode</b><span>Your local network and VPN (Tailscale) are always let in, so you can always fix a rule from home.</span></div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap">${[['off', 'Off'], ['block', 'Block these countries'], ['allow', 'Allow only these countries']].map(([v, t]) => `<label class="radio"><input type="radio" name="fwmode" value="${v}" ${st.mode === v ? 'checked' : ''}> ${t}</label>`).join('')}</div></div>
+        <div class="setting ${st.mode === 'off' ? 'fw-off' : ''}" style="align-items:flex-start"><div class="txt"><b>${st.mode === 'allow' ? 'Allowed countries' : 'Blocked countries'}</b><span>${st.mode === 'allow' ? 'Everyone else gets “Not available”, including visitors whose country is unknown.' : 'Visitors from these countries get “Not available”.'}</span>
+            <div class="chips">${(st.countries || []).map((c) => `<span class="chip">${flag(c)} ${esc(countryName(c))} <button class="x" data-rm="${c}" aria-label="Remove ${esc(countryName(c))}">×</button></span>`).join('') || '<span class="dim small">None yet</span>'}</div></div>
+          <div style="width:280px;max-width:100%"><input class="inp" id="fwAdd" list="fwList" placeholder="Add a country…" autocomplete="off"><datalist id="fwList">${COUNTRY_CODES.filter((c) => !(st.countries || []).includes(c)).map((c) => `<option value="${esc(countryName(c))} (${c})">`).join('')}</datalist></div></div>
+        <div class="setting" style="align-items:flex-start"><div class="txt"><b>Always allowed</b><span>Addresses or ranges let in whatever their country, one per line. For example your office, or a friend abroad.</span></div>
+          <textarea class="inp mono" id="fwIps" rows="3" style="width:280px;max-width:100%;height:auto;padding:8px 11px" placeholder="203.0.113.7&#10;198.51.100.0/24">${esc((st.allowIps || []).join('\n'))}</textarea></div>
+        <div class="setting"><div class="txt"><b>Also block at Cloudflare</b><span>${d.cloudflareToken
+          ? `Keeps the same rule as one custom WAF rule for ${d.publicHost ? '<b>' + esc(d.publicHost) + '</b>' : 'the hub’s address'} at Cloudflare, so blocked visitors never reach your server. Your other Cloudflare rules are not touched.`
+          : 'If your domain is on Cloudflare, add an API token (CLOUDFLARE_API_TOKEN, with Zone WAF Edit and Zone Read) in the container settings, and the rule is also kept at Cloudflare, so blocked visitors never reach your server.'}
+          ${d.cloudflareToken && eg.state !== 'off' ? `<br><span class="pill ${eg.state === 'ok' ? 'ok' : eg.state === 'error' ? 'bad' : 'warn'}">${eg.state === 'ok' ? 'In place' : eg.state === 'error' ? 'Problem' : 'Updating'}</span> ${esc(eg.info || '')}` : ''}</span></div>
+          <label class="switch"><input type="checkbox" id="fwCf" ${st.cloudflare ? 'checked' : ''} ${d.cloudflareToken ? '' : 'disabled'}></label></div>
+      </div>
+      <div style="display:flex;gap:8px;margin:14px 0 0;align-items:center"><button class="btn primary" id="fwSave" ${dirty ? '' : 'disabled'}>Save</button>${dirty ? '<button class="btn" id="fwUndo">Undo changes</button><span class="muted small">Not saved yet</span>' : ''}</div>
+
+      <h2>You</h2>
+      <div class="setting"><div class="txt"><b>${you.allowed ? 'You are let in' : 'You would be blocked'}</b><span>You are visiting from ${youTxt}.</span></div><span class="pill ${you.allowed ? 'ok' : 'bad'}">${you.allowed ? 'Allowed' : 'Blocked'}</span></div>
+
+      <h2>Country lookup</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Country database</b><span>${db.ranges ? `${db.ranges.toLocaleString()} address ranges${db.month ? ' · ' + esc(db.month) : ''} · updated ${ago(db.updated)}. Updated by itself every month while the firewall is on.` : 'Not downloaded yet. It is downloaded when you turn the firewall on (about 5 MB, once a month).'}
+          ${db.error ? `<br><span style="color:var(--bad)">Last update failed: ${esc(db.error)}</span>` : ''}<br><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (free, CC BY 4.0). Visitors that come through Cloudflare use Cloudflare's own country instead.</span></div>
+          <button class="btn sm" id="fwUpd">Update now</button></div>
+      </div>
+
+      <h2>Recent visitors <span class="dim small" style="font-weight:400">from the internet, while the firewall is on</span></h2>
+      ${counts.length ? `<div class="chips" style="margin:0 0 10px">${counts.map(([c, n]) => `<span class="chip bad">${flag(c)} ${esc(c ? countryName(c) : 'Unknown')} · ${n} blocked</span>`).join('')}</div>` : ''}
+      <div class="card" style="padding:4px 8px">${d.visitors?.length ? `<table class="t"><tr><th>Address</th><th>Country</th><th>Requests</th><th>Last</th><th>Last page</th><th></th></tr>
+        ${d.visitors.map((v) => `<tr><td class="mono small">${esc(v.ip)}</td><td>${flag(v.country)} ${esc(v.country ? countryName(v.country) : 'Unknown')}${v.via === 'cloudflare' ? ' <span class="dim small">via Cloudflare</span>' : ''}</td><td>${v.hits}</td><td>${ago(v.last)}</td><td class="mono small dim" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.path)}</td><td style="text-align:right"><span class="pill ${v.allowed ? 'ok' : 'bad'}">${v.allowed ? 'Let in' : 'Blocked'}</span></td></tr>`).join('')}</table>`
+        : `<p class="empty">${d.settings.mode === 'off' ? 'Turn the firewall on to see who visits from the internet.' : 'No visitors from the internet yet.'}</p>`}</div>
+      <p class="muted small">Only what goes through the hub's web port is covered. FastDAV (port 8443) and Syncking's sync port are reached directly; block those at your router or with the Cloudflare rule if they go through Cloudflare.</p>`;
+
+    const change = (fn) => { edit = JSON.parse(JSON.stringify(edit || d.settings)); fn(edit); draw(); };
+    $$('input[name=fwmode]', el).forEach((r) => { r.onchange = () => change((s) => { s.mode = r.value; }); });
+    $$('[data-rm]', el).forEach((b) => { b.onclick = () => change((s) => { s.countries = s.countries.filter((c) => c !== b.dataset.rm); }); });
+    const add = $('#fwAdd', el);
+    add.onchange = () => {
+      const v = add.value.trim(); const m = v.match(/\(([A-Z0-9]{2})\)\s*$/);
+      const code = m ? m[1] : COUNTRY_CODES.find((c) => c === v.toUpperCase() || countryName(c).toLowerCase() === v.toLowerCase());
+      if (!code) { toast('Pick a country from the list', 'bad'); return; }
+      change((s) => { s.countries = [...new Set([...(s.countries || []), code])]; });
+      setTimeout(() => $('#fwAdd', el)?.focus(), 0);
+    };
+    $('#fwIps', el).oninput = (e) => { edit = JSON.parse(JSON.stringify(edit || d.settings)); edit.allowIps = e.target.value.split(/[\s,]+/).filter(Boolean); $('#fwSave', el).disabled = false; };
+    $('#fwCf', el).onchange = (e) => change((s) => { s.cloudflare = e.target.checked; });
+    $('#fwUndo', el) && ($('#fwUndo', el).onclick = () => { edit = null; draw(); });
+    $('#fwSave', el).onclick = async () => {
+      const s = edit || d.settings;
+      if (s.mode === 'allow' && !(s.countries || []).length) { toast('Choose at least one country to allow', 'bad'); return; }
+      try { d = await api('PUT', '/api/firewall', s); edit = null; toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#fwUpd', el).onclick = async (e) => {
+      e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Downloading';
+      try { d = await api('POST', '/api/firewall/update'); toast('Country database updated'); } catch (er) { toast(er.message, 'bad'); }
+      draw();
+    };
+  };
+  draw();
+  every(pg, 15000, async () => { if (edit || $('.backdrop') || el.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return; try { d = await api('GET', '/api/firewall'); draw(); } catch {} });
 }
 
 // ---------------------------------------------------------------- Settings

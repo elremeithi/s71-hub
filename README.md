@@ -135,3 +135,15 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 - **FastDAV.** WebDAV clients connect to port 8443 directly, with FastDAV's own user and password. They don't go through the hub sign-in.
 - **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above.
+
+## Firewall (block or allow countries)
+
+**Firewall** in the menu. Choose **Block these countries** or **Allow only these countries**, pick the countries, and save. It covers everything the hub serves on its web port: the sign-in page, every app, and the public page. Blocked visitors get a plain "Not available" page.
+
+- **Your local network is always let in** (and VPN addresses such as Tailscale), so a bad rule can always be fixed from home. The hub also refuses to save a rule that would block the device you are saving it from. Locked out while away? Set `FIREWALL=off` in the container settings.
+- **Always allowed:** addresses or ranges that are let in whatever their country.
+- **Where the country comes from:** the free [DB-IP](https://db-ip.com) "IP to Country Lite" database (CC BY 4.0), about 5 MB, downloaded to `/config/hub/geoip` when you turn the firewall on and refreshed monthly. Nothing is downloaded while the firewall is off. Visitors that come through Cloudflare use Cloudflare's own country (`CF-IPCountry`), which is trusted only when the request really came from a Cloudflare address.
+- **Behind a reverse proxy or Cloudflare:** the real visitor address is taken from `X-Forwarded-For`, trusting only hops that are local proxies or Cloudflare, so a visitor can't fake their address. (Sign-in limits use the same rule when `HUB_TRUST_PROXY=true`.)
+- **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
+- **Not covered:** FastDAV (port 8443) and Syncking's sync port are reached directly, not through the hub's web port.
+- If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.

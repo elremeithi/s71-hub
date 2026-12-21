@@ -97,8 +97,10 @@ func clientIP(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	if envBool("HUB_TRUST_PROXY", false) {
-		if xff := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); xff != "" {
-			return xff
+		// The nearest public address in the proxy chain: the leftmost entry is whatever the
+		// visitor sent, so it can't be used for sign-in limits.
+		if a, _ := realClient(r, cloudflareRanges); a.IsValid() {
+			return a.String()
 		}
 	}
 	return host

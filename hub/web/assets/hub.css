@@ -116,3 +116,11 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
   .mobile-top { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--pane); }
   .page { padding: 20px 16px 40px; }
 }
+
+/* firewall */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: 14px; background: #ffffff12; border: 1px solid var(--stroke); font-size: 13px; }
+.chip.bad { background: #ff99a41f; color: var(--bad); padding-right: 10px; }
+.chip .x { all: unset; cursor: pointer; width: 20px; height: 20px; border-radius: 50%; text-align: center; line-height: 20px; color: var(--muted); }
+.chip .x:hover { background: #ffffff20; color: #fff; }
+.fw-off { opacity: .55; }

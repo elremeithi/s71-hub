@@ -143,6 +143,7 @@ type State struct {
 	MenuOrder []string      `json:"menuOrder,omitempty"`
 	Backup    BackupState   `json:"backup"`
 	DialDeck  DialDeckState `json:"dialdeck"`
+	Firewall  FirewallState `json:"firewall"`
 }
 
 type Store struct {
@@ -218,6 +219,7 @@ type Hub struct {
 	backups  *Backups
 	sampler  *Sampler
 	guard    *Guard
+	firewall *Firewall
 }
 
 func main() {
@@ -248,6 +250,7 @@ func main() {
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
 	h.guard = newGuard(h.sampler)
+	h.firewall = newFirewall(store, filepath.Join(hubDir, "geoip"))
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
 		log.Fatal(err)
 	}
@@ -260,8 +263,9 @@ func main() {
 	h.dialdeck.StartWorker()
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
+	go h.firewall.Run(context.Background())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: h.routes(), ReadHeaderTimeout: 20 * time.Second}
+	srv := &http.Server{Addr: cfg.Listen, Handler: h.firewall.Wrap(h.routes()), ReadHeaderTimeout: 20 * time.Second}
 	go func() {
 		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
