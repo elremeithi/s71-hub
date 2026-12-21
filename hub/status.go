@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -159,12 +161,15 @@ type StatusPage struct {
 	err    string
 	errAt  time.Time
 
-	hmu     sync.Mutex
-	history []pubSample
+	hmu      sync.Mutex
+	history  []pubSample
+	histPath string // where the history is kept between restarts ("" = memory only)
 }
 
-func newStatusPage(h *Hub) *StatusPage {
-	return &StatusPage{h: h, client: &http.Client{Timeout: 15 * time.Second}}
+func newStatusPage(h *Hub, histPath string) *StatusPage {
+	p := &StatusPage{h: h, client: &http.Client{Timeout: 15 * time.Second}, histPath: histPath}
+	p.loadHistory()
+	return p
 }
 
 func (p *StatusPage) settings() PublicState { return normalizePublic(p.h.store.Get().Public) }
@@ -442,7 +447,7 @@ func (p *StatusPage) build(ctx context.Context, st PublicState) map[string]any {
 				}
 			}
 			add(w, map[string]any{"cpu": met.Metrics.CPU.PercentTotal, "mem": met.Metrics.Memory.PercentTotal, "memUsed": met.Metrics.Memory.Used,
-				"rx": rx, "tx": tx, "history": p.historyPoints()}, eMetrics)
+				"rx": rx, "tx": tx, "history": p.historyPoints(), "now": time.Now().Unix()}, eMetrics)
 		case "disks":
 			add(w, disksWidget(ar.Array.Parities, ar.Array.Disks, ar.Array.Caches, w.Opts["group"], w.Opts["cache"]), eArr)
 		case "power":
@@ -942,17 +947,26 @@ func (p *StatusPage) mediaCounts(ctx context.Context) map[string]any {
 	return out
 }
 
-// ---------- 24-hour history ----------
+// ---------- load history ----------
 
-// RunHistory samples processor and memory every 5 minutes while the page is on (the Load chart).
-// It keeps the last 24 hours in memory only; after a restart the chart fills up again.
+// The Load chart shows the last 24 hours. The hub keeps 30 days of points on disk
+// (/config/hub/status-history.json, so they survive restarts and go into backups),
+// dropping the oldest as new ones come in.
+const (
+	histEvery  = 5 * time.Minute
+	histKeep   = 30 * 24 * time.Hour
+	histChart  = 24 * time.Hour
+	histMaxPts = int(histKeep / histEvery)
+)
+
+// RunHistory samples processor and memory every 5 minutes while the page is on with the Load widget.
 func (p *StatusPage) RunHistory(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
 		st := p.settings()
 		p.hmu.Lock()
-		due := len(p.history) == 0 || time.Since(p.history[len(p.history)-1].At) >= 5*time.Minute-5*time.Second
+		due := len(p.history) == 0 || time.Since(p.history[len(p.history)-1].At) >= histEvery-5*time.Second
 		p.hmu.Unlock()
 		if due && st.Enabled && slices.ContainsFunc(st.Widgets, func(w PubWidget) bool { return w.ID == "load" && w.On }) {
 			p.sampleHistory(ctx)
@@ -977,20 +991,82 @@ func (p *StatusPage) sampleHistory(ctx context.Context) {
 	if err := p.gql(c, qMetrics, &m); err != nil {
 		return
 	}
-	p.hmu.Lock()
-	defer p.hmu.Unlock()
-	p.history = append(p.history, pubSample{time.Now(), m.Metrics.CPU.PercentTotal, m.Metrics.Memory.PercentTotal})
-	cut := time.Now().Add(-24 * time.Hour)
-	i := sort.Search(len(p.history), func(i int) bool { return !p.history[i].At.Before(cut) })
-	p.history = p.history[i:]
+	p.addSample(pubSample{time.Now(), m.Metrics.CPU.PercentTotal, m.Metrics.Memory.PercentTotal})
 }
 
+func (p *StatusPage) addSample(s pubSample) {
+	p.hmu.Lock()
+	defer p.hmu.Unlock()
+	p.history = append(p.history, s)
+	p.trimLocked(s.At)
+	p.saveLocked()
+}
+
+// trimLocked drops points older than 30 days (and keeps the count bounded whatever the clock does).
+func (p *StatusPage) trimLocked(now time.Time) {
+	cut := now.Add(-histKeep)
+	i := sort.Search(len(p.history), func(i int) bool { return !p.history[i].At.Before(cut) })
+	p.history = p.history[i:]
+	if n := len(p.history) - histMaxPts - 50; n > 0 {
+		p.history = p.history[n:]
+	}
+}
+
+// On disk: {"v":1,"points":[[unix seconds, cpu %, memory %], ...]}, oldest first.
+type histFile struct {
+	V      int          `json:"v"`
+	Points [][3]float64 `json:"points"`
+}
+
+func (p *StatusPage) saveLocked() {
+	if p.histPath == "" {
+		return
+	}
+	f := histFile{V: 1, Points: make([][3]float64, 0, len(p.history))}
+	for _, s := range p.history {
+		f.Points = append(f.Points, [3]float64{float64(s.At.Unix()), round1(s.CPU), round1(s.Mem)})
+	}
+	b, _ := json.Marshal(f)
+	if err := writeFileAtomic(p.histPath, b, 0o600); err != nil {
+		log.Printf("public page: saving the load history: %v", err)
+	}
+}
+
+func (p *StatusPage) loadHistory() {
+	if p.histPath == "" {
+		return
+	}
+	b, err := os.ReadFile(p.histPath)
+	if err != nil {
+		return
+	}
+	var f histFile
+	if json.Unmarshal(b, &f) != nil {
+		log.Printf("public page: the load history file is damaged; starting a new one")
+		return
+	}
+	p.hmu.Lock()
+	defer p.hmu.Unlock()
+	p.history = p.history[:0]
+	for _, x := range f.Points {
+		p.history = append(p.history, pubSample{time.Unix(int64(x[0]), 0), x[1], x[2]})
+	}
+	sort.Slice(p.history, func(i, j int) bool { return p.history[i].At.Before(p.history[j].At) })
+	p.trimLocked(time.Now())
+}
+
+func round1(f float64) float64 { return math.Round(f*10) / 10 }
+
+// historyPoints is what the chart shows: the last 24 hours.
 func (p *StatusPage) historyPoints() [][3]float64 {
 	p.hmu.Lock()
 	defer p.hmu.Unlock()
-	out := make([][3]float64, 0, len(p.history))
+	cut := time.Now().Add(-histChart)
+	out := [][3]float64{}
 	for _, s := range p.history {
-		out = append(out, [3]float64{float64(s.At.Unix()), s.CPU, s.Mem})
+		if !s.At.Before(cut) {
+			out = append(out, [3]float64{float64(s.At.Unix()), s.CPU, s.Mem})
+		}
 	}
 	return out
 }

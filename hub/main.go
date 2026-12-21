@@ -260,7 +260,7 @@ func main() {
 	h.dialdeck = newDialDeck(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
-	h.status = newStatusPage(h)
+	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.json"))
 
 	h.apps.StartAll()
 	h.dialdeck.StartWorker()

@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A stand-in for the Unraid GraphQL API, answering the queries the status page makes.
@@ -65,7 +67,7 @@ func testStatus(t *testing.T, unraid string) (*Hub, http.Handler) {
 		t.Fatal(err)
 	}
 	h := &Hub{cfg: cfg, store: st, auth: auth, guard: &Guard{url: unraid, key: "k"}}
-	h.status = newStatusPage(h)
+	h.status = newStatusPage(h, "")
 	mux := http.NewServeMux()
 	h.statusRoutes(mux, func(w http.ResponseWriter) { _, _ = io.WriteString(w, "<html>status</html>") })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "hub") })
@@ -245,5 +247,39 @@ func TestStatusOwnDomain(t *testing.T) {
 	}
 	if c, b := get(t, hd, "hub.example.com", "/"); c != 200 || b != "hub" {
 		t.Errorf("hub domain: %d %s", c, b)
+	}
+}
+
+func TestStatusHistoryKept30Days(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "status-history.json")
+	p := newStatusPage(&Hub{}, path)
+	now := time.Now()
+	// 31 days of points, one every 5 minutes, oldest first.
+	for at := now.Add(-31 * 24 * time.Hour); !at.After(now); at = at.Add(histEvery) {
+		p.history = append(p.history, pubSample{at, 12.34, 40})
+	}
+	p.addSample(pubSample{now.Add(time.Second), 50, 41}) // trims and saves
+
+	// After a restart the points are back, minus the ones older than 30 days.
+	q := newStatusPage(&Hub{}, path)
+	if len(q.history) == 0 || q.history[0].At.Before(now.Add(-histKeep-time.Minute)) {
+		t.Fatalf("kept %d points, oldest %v", len(q.history), q.history[0].At)
+	}
+	if n := len(q.history); n < histMaxPts-2 || n > histMaxPts+2 {
+		t.Fatalf("30 days should be about %d points, got %d", histMaxPts, n)
+	}
+	if last := q.history[len(q.history)-1]; last.CPU != 50 || q.history[0].CPU != 12.3 {
+		t.Fatalf("values: first %v last %v", q.history[0], last)
+	}
+	// The chart only gets the last 24 hours.
+	if n := len(q.historyPoints()); n < 287 || n > 290 {
+		t.Fatalf("chart points: %d", n)
+	}
+	// A damaged file starts a new history instead of stopping the hub.
+	if err := os.WriteFile(path, []byte("{nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := newStatusPage(&Hub{}, path); len(r.history) != 0 {
+		t.Fatal("damaged file should give an empty history")
 	}
 }

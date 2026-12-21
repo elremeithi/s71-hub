@@ -166,5 +166,6 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
   - Network addresses and media counts are off by default.
   - Services can show just a count, or only the containers you pick.
 - **Its own domain (optional):** point a domain such as `status.example.com` at the hub and enter it on the Public page screen. That domain then serves only the status page. The sign-in, the API and the apps answer "Not found" there.
+- **Load history:** while the page is on with the Load widget, the hub records processor and memory use every 5 minutes. The chart shows the last 24 hours. The points are kept for 30 days in `/config/hub/status-history.json` (about 200 KB), so they survive restarts and are included in the hub's backup. After 30 days, the oldest points are dropped as new ones come in. Times when nothing was recorded, such as while the container was stopped, show as a break in the line.
 - **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as RaidPilot. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
 - **Firewall:** the country firewall also applies to this page.

@@ -46,12 +46,25 @@
   };
   const icon = (k) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${ICON[k] || ICON.container}</svg>`;
 
-  function spark(points, idx) {
+  // The chart always spans the last 24 hours, newest on the right. Where the hub was not
+  // recording (container restarted, page off) for over 15 minutes, the line breaks.
+  function spark(points, idx, now) {
     if (!points || points.length < 2) return ''; // the chart fills in over the first minutes
-    const t0 = points[0][0], t1 = points[points.length - 1][0], span = Math.max(1, t1 - t0);
-    const xy = points.map((p) => `${(240 * (p[0] - t0) / span).toFixed(1)} ${(42 - 40 * Math.min(100, p[idx]) / 100).toFixed(1)}`);
-    const line = 'M' + xy.join(' L');
-    return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none"><path d="${line} L240 44 L0 44Z" fill="#60cdff22"/><path d="${line}" fill="none" stroke="#60cdff" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+    const end = now || points[points.length - 1][0], start = end - 86400;
+    const X = (t) => Math.max(0, 240 * (t - start) / 86400), Y = (v) => 42 - 40 * Math.min(100, Math.max(0, v)) / 100;
+    const runs = [[]];
+    points.forEach((p, i) => {
+      if (i && p[0] - points[i - 1][0] > 900) runs.push([]);
+      runs[runs.length - 1].push([X(p[0]).toFixed(1), Y(p[idx]).toFixed(1)]);
+    });
+    let line = '', area = '';
+    for (const r of runs) {
+      if (r.length === 1) r.push([(+r[0][0] + 1).toFixed(1), r[0][1]]);
+      const d = 'M' + r.map((q) => q.join(' ')).join(' L');
+      line += d;
+      area += `${d} L${r[r.length - 1][0]} 44 L${r[0][0]} 44Z`;
+    }
+    return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none"><path d="${area}" fill="#60cdff22"/><path d="${line}" fill="none" stroke="#60cdff" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
   const W = {
@@ -96,8 +109,8 @@
     },
     load(d) {
       return title('Load', (d.history || []).length > 1 ? 'last 24 hours' : '') +
-        `<div class="row2"><div><div class="lbl"><span>Processor</span><b>${pct(d.cpu)}</b></div>${meter(d.cpu, d.cpu > 90 ? 'warn' : '')}${spark(d.history, 1)}</div>` +
-        `<div><div class="lbl"><span>Memory</span><b>${pct(d.mem)}${d.memUsed ? ' · ' + mem(d.memUsed) : ''}</b></div>${meter(d.mem, d.mem > 90 ? 'warn' : '')}${spark(d.history, 2)}</div></div>` +
+        `<div class="row2"><div><div class="lbl"><span>Processor</span><b>${pct(d.cpu)}</b></div>${meter(d.cpu, d.cpu > 90 ? 'warn' : '')}${spark(d.history, 1, d.now)}</div>` +
+        `<div><div class="lbl"><span>Memory</span><b>${pct(d.mem)}${d.memUsed ? ' · ' + mem(d.memUsed) : ''}</b></div>${meter(d.mem, d.mem > 90 ? 'warn' : '')}${spark(d.history, 2, d.now)}</div></div>` +
         `<div class="row2 mt"><div class="lbl"><span>Network in</span><b>${rate(d.rx)}</b></div><div class="lbl"><span>Network out</span><b>${rate(d.tx)}</b></div></div>`;
     },
     disks(d) {
