@@ -1,12 +1,18 @@
+# Every push to main: tests, then the Docker image on ghcr.io (latest, the commit, and VERSION).
+# When VERSION names a version that has no GitHub release yet, it also publishes release
+# v<VERSION> with the Windows app and the Unraid template. Releasing is just: change VERSION,
+# push. (Run it by hand under Actions -> build -> Run workflow too.)
 name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 permissions:
-  contents: write   # the release on a version tag
+  contents: write   # the release
   packages: write   # the image on ghcr.io
+concurrency:
+  group: build
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -24,8 +30,12 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(tr -d ' \n' < VERSION)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -37,9 +47,9 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/s71-hub
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest
+            type=raw,value=${{ steps.v.outputs.version }}
             type=sha
-            type=semver,pattern={{version}}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -47,33 +57,40 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('main-{0}', github.sha) }}
+          build-args: VERSION=${{ steps.v.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   release:
-    if: github.ref_type == 'tag'
     needs: image
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.image.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - id: have
+        run: if gh release view "v$V" >/dev/null 2>&1; then echo "done=true" >> "$GITHUB_OUTPUT"; echo "Release v$V exists - nothing to do."; fi
+      - if: steps.have.outputs.done != 'true'
+        uses: actions/setup-go@v5
         with:
           go-version: "1.26"
           cache-dependency-path: desktop/go.sum
-      - name: Build the Windows app
-        run: cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=${GITHUB_REF_NAME#v}" -o ../S71Hub.exe .
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build the Windows app and publish the release
+        if: steps.have.outputs.done != 'true'
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          set -euo pipefail
+          (cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$V" -o ../S71Hub.exe .)
           cp hub/unraid-template.xml s71-hub.xml
+          sha256sum S71Hub.exe s71-hub.xml > SHA256SUMS
+          o="${GITHUB_REPOSITORY_OWNER}"
           {
-            echo "Docker image: \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-hub:$v\` (also \`latest\`)."
+            echo "**Docker image:** \`ghcr.io/$o/s71-hub:$V\` (also \`latest\`)."
             echo
-            echo "**Unraid:** put \`s71-hub.xml\` in \`/boot/config/plugins/dockerMan/templates-user/\`, then Docker → Add Container → S71 Hub."
+            echo "**Unraid:** \`s71-hub.xml\` is the template. See [RELEASING.md](https://github.com/$GITHUB_REPOSITORY/blob/main/RELEASING.md) for adding it under Apps -> Private Apps."
             echo
-            echo "**Windows:** \`S71Hub.exe\` is the tray app (clipboard sync). The hub's Clipboard page offers it too."
+            echo "**Windows:** \`S71Hub.exe\` is the tray app (clipboard sync, one-time codes). The hub's Clipboard page offers it too."
+            echo
+            echo "**Android:** the phone side is the Shelf app: [Shelf releases](https://github.com/$o/shelf/releases)."
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" S71Hub.exe s71-hub.xml --title "S71 Hub $v" --notes-file notes.md
+          gh release create "v$V" S71Hub.exe s71-hub.xml SHA256SUMS --target "$GITHUB_SHA" --title "S71 Hub $V" --notes-file notes.md

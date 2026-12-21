@@ -16,13 +16,8 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
 
 ## Install on Unraid
 
-1. Build and push the image (`ghcr.io/elremeithi/s71-hub:latest`):
-
-   ```bash
-   docker build --build-arg VERSION=0.1.0 -t ghcr.io/elremeithi/s71-hub:latest .
-   ```
-
-2. Copy `hub/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-S71-Hub.xml` on the server. Then go to **Docker → Add container** and choose **S71 Hub**.
+1. GitHub builds the image on every push: `ghcr.io/elremeithi/s71-hub:latest`. The first time, make the package public or sign Unraid in to ghcr.io (see [RELEASING.md](RELEASING.md)).
+2. Add the template under **Apps → Private Apps** (two commands, in [RELEASING.md](RELEASING.md#2-unraid-the-app-under-private-apps)), then **Install**. Or copy `hub/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-S71-Hub.xml`, go to **Docker → Add container** and choose **S71 Hub**.
 3. Set at least **Password**. Every app has its own settings in the template: an on/off switch, plus its addresses, keys, users and ports. To change any of them later, go to **Docker → S71 Hub → Edit**.
 4. Open `http://<server>:8080`.
 
