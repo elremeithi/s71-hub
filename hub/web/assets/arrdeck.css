@@ -23,7 +23,7 @@
 .ad-list .it .grow { flex: 1; min-width: 0; }
 .ad-list .it .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ad-kind { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-.ad-kind.movie { background: #ffc230; } .ad-kind.show { background: #35c5f4; }
+.ad-kind.movie { background: #ffc230; } .ad-kind.show { background: #35c5f4; } .ad-kind.manga { background: #c58cff; }
 .ad-hero { position: relative; margin: -24px -24px 18px; min-height: 160px; background: #1a1a1a center/cover no-repeat; border-radius: 8px 8px 0 0; }
 .ad-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #2b2b2b40, #2b2b2b); border-radius: 8px 8px 0 0; }
 .ad-det { display: flex; gap: 20px; position: relative; z-index: 1; }

@@ -102,4 +102,7 @@
   <Config Name="ArrDeck: Sonarr API key" Target="SONARR_API_KEY" Default="" Description="Sonarr: Settings → General → API Key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
   <Config Name="ArrDeck: Prowlarr address" Target="PROWLARR_URL" Default="" Description="For example http://192.168.1.71:9696" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="ArrDeck: Prowlarr API key" Target="PROWLARR_API_KEY" Default="" Description="Prowlarr: Settings → General → API Key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="ArrDeck: Mangarr address" Target="MANGARR_URL" Default="" Description="For example http://192.168.1.71:8787 (Mangarr by Asion001)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="ArrDeck: Mangarr API key" Target="MANGARR_API_KEY" Default="" Description="Mangarr: Settings → General → API key (or MANGARR_API_KEY)." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="ArrDeck: which Mangarr" Target="MANGARR_FLAVOR" Default="asion|kiran" Description="asion = github.com/Asion001/mangarr (port 8787), kiran = github.com/KiranTheRam/mangarr (port 6996). Can be changed later in ArrDeck → Settings, where Test also detects it." Type="Variable" Display="advanced" Required="false" Mask="false">asion</Config>
 </Container>

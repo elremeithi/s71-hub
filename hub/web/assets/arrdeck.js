@@ -1,5 +1,5 @@
 'use strict';
-// ArrDeck web: Radarr, Sonarr and Prowlarr in the hub. Every call goes through the hub
+// ArrDeck web: Radarr, Sonarr, Prowlarr and Mangarr in the hub. Every call goes through the hub
 // (/api/arrdeck/s/<server>/<service>/...), which adds the API keys; the browser never sees them.
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -14,8 +14,8 @@
   const confirmBox = (...a) => window.hubConfirm(...a);
   const pref = (k, d) => { try { const v = localStorage.getItem('arrdeck.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const setPref = (k, v) => localStorage.setItem('arrdeck.' + k, JSON.stringify(v));
-  const SVC = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr' };
-  const VER = (svc) => (svc === 'prowlarr' ? 'v1' : 'v3');
+  const SVC = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', mangarr: 'Mangarr' };
+  const VER = (svc) => (svc === 'prowlarr' || svc === 'mangarr' ? 'v1' : 'v3');
 
   const A = { servers: [], sid: pref('sid', null), tab: pref('tab', 'search'), el: null, cache: {} };
   const srv = () => A.servers.find((s) => s.id === A.sid) || A.servers[0];
@@ -30,6 +30,7 @@
 
   // Poster/fanart: the server's own resized copy through the hub first, then the remote (TMDb/TVDb) image.
   function cover(svc, item, type = 'poster', small = true) {
+    if (svc === 'mangarr') { const u = item.coverUrl || item.metadata?.coverUrl || ''; return /^https?:/.test(u) ? [u] : /^\/?api\//.test(u) && has(svc) ? [base(svc) + u.replace(/^\//, '')] : []; }
     let local = '', remote = '';
     for (const im of item.images || []) if (im.coverType === type) { local = im.url || ''; remote = im.remoteUrl || ''; }
     if (type === 'poster' && !remote && item.remotePoster) remote = item.remotePoster;
@@ -78,7 +79,7 @@
   }
   function draw() {
     const s = srv();
-    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['indexers', 'Indexers'], ['settings', 'Settings']];
+    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['settings', 'Settings']];
     A.el.innerHTML = `
       <div class="ad-top"><h1>ArrDeck</h1>
         <div class="ad-tabs">${tabs.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
@@ -89,7 +90,7 @@
     const sel = $('#adSrv', A.el);
     if (sel) sel.onchange = () => { A.sid = sel.value; setPref('sid', A.sid); A.cache = {}; draw(); };
     const body = $('#adBody', A.el);
-    ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), indexers: tabIndexers, settings: tabSettings })[A.tab](body);
+    ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), manga: tabManga, indexers: tabIndexers, settings: tabSettings })[A.tab](body);
   }
   const needs = (body, svc) => { if (has(svc)) return false; body.innerHTML = `<div class="empty">${SVC[svc]} is not set up for this server. <a href="#" data-go-settings>Open settings</a></div>`; $('[data-go-settings]', body).onclick = (e) => { e.preventDefault(); A.tab = 'settings'; draw(); }; return true; };
 
@@ -106,7 +107,8 @@
       const jobs = [];
       if (has('radarr')) jobs.push(list('radarr', '/movie/lookup?term=' + encodeURIComponent(term)).then((a) => a.map((o) => ({ ...o, _svc: 'radarr' }))));
       if (has('sonarr')) jobs.push(list('sonarr', '/series/lookup?term=' + encodeURIComponent(term)).then((a) => a.map((o) => ({ ...o, _svc: 'sonarr' }))));
-      if (!jobs.length) { res.innerHTML = '<div class="empty">Set up Radarr or Sonarr in Settings first.</div>'; return; }
+      if (has('mangarr')) jobs.push(MGX().lookup(term).then((r) => r.results));
+      if (!jobs.length) { res.innerHTML = '<div class="empty">Set up Radarr, Sonarr or Mangarr in Settings first.</div>'; return; }
       const got = await Promise.allSettled(jobs);
       const lists = got.filter((g) => g.status === 'fulfilled').map((g) => g.value);
       const mixed = [];
@@ -115,15 +117,16 @@
       res.innerHTML = errs.map((e) => `<div class="err">${esc(e)}</div>`).join('') + (mixed.length ? mixed.map((o, i) => row(o, i)).join('') : '<div class="empty">Nothing found.</div>');
       $$('[data-i]', res).forEach((r) => { r.onclick = () => openItem(mixed[r.dataset.i]._svc, mixed[r.dataset.i]); });
     };
-    const row = (o, i) => `<div class="it" data-i="${i}">${img(cover(o._svc, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="ad-kind ${o._svc === 'radarr' ? 'movie' : 'show'}"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
+    const row = (o, i) => `<div class="it" data-i="${i}">${img(cover(o._svc, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="ad-kind ${o._svc === 'radarr' ? 'movie' : o._svc === 'mangarr' ? 'manga' : 'show'}"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
       <div class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(o.overview || '')}</div>
-      <div class="small dim">${o.id ? '<span class="pill ok">In library</span> ' : ''}${o.ratings?.imdb?.value ? 'IMDb ' + o.ratings.imdb.value + ' · ' : o.ratings?.value ? '★ ' + o.ratings.value + ' · ' : ''}${esc((o.genres || []).slice(0, 3).join(', '))}${o.network ? ' · ' + esc(o.network) : ''}</div></div></div>`;
+      <div class="small dim">${o.id || o.existingSeriesId ? '<span class="pill ok">In library</span> ' : ''}${o.ratings?.imdb?.value ? 'IMDb ' + o.ratings.imdb.value + ' · ' : o.ratings?.value ? '★ ' + o.ratings.value + ' · ' : ''}${esc((o.genres || []).slice(0, 3).join(', '))}${o.network ? ' · ' + esc(o.network) : ''}</div></div></div>`;
     $('#go', body).onclick = run;
     q.onkeydown = (e) => { if (e.key === 'Enter') run(); };
     if (A.lastQ) run();
     setTimeout(() => q.focus(), 0);
   }
   function openItem(svc, o) {
+    if (svc === 'mangarr') return o.existingSeriesId ? mangaDetail({ id: o.existingSeriesId }) : mangaAdd(o);
     if (o.id > 0) return svc === 'radarr' ? movieDetail(o) : seriesDetail(o);
     return addDialog(svc, o);
   }
@@ -471,6 +474,310 @@
     setTimeout(() => $('#pq', body).focus(), 0);
   }
 
+  // ---------------------------------------------------------------- Manga (Mangarr, github.com/Asion001/mangarr)
+  const MG = 'mangarr';
+  // a metadata lookup result, in the shape the shared search list shows; no numeric id, so it never looks like a library item
+  const mangaItem = (m) => ({ ...m, _svc: MG, id: undefined, metaId: m.id, overview: m.description, genres: m.genres || [] });
+  function mangaState(o) {
+    const st = o.stats || {};
+    if (!o.monitored) return st.chapterCount && !st.missingCount ? 'ok' : 'off';
+    if (!st.chapterCount) return 'soon';
+    return st.missingCount ? 'miss' : 'ok';
+  }
+  const chap = (n) => (n == null || n === '' ? '' : String(n));
+  const plain = (t) => { const d = document.createElement('div'); d.innerHTML = String(t || '').replace(/<br\s*\/?>/gi, '\n'); return d.textContent; };
+  const mgKey = () => MG + ':' + srv().id;
+  const mgTitle = (o) => o.displayTitle || o.title || '';
+  const MG_MONITOR = [['all', 'All chapters'], ['future', 'New chapters only'], ['latest', 'The latest 10 and new ones'], ['none', 'None']];
+  const pct = (x) => Math.max(0, Math.min(100, Math.round(x || 0)));
+
+  // Two different apps are called Mangarr. The connection says which one ("flavor", found by Test);
+  // each adapter turns its API into the same shapes, so the screens below work with either.
+  const flavor = () => srv()?.mangarr?.flavor || 'asion';
+  const kiranSeries = (o) => ({
+    id: o.id, title: o.title, displayTitle: o.english_title || o.title, sortTitle: o.title, monitored: o.monitored, status: o.status,
+    coverUrl: o.cover_url, addedAt: o.added_at, language: '', mangaupdatesId: o.mangaupdates_id, anilistId: o.anilist_id,
+    stats: { chapterCount: o.chapter_count || 0, fileCount: o.downloaded_count || 0, missingCount: o.monitored ? Math.max(0, (o.chapter_count || 0) - (o.downloaded_count || 0)) : 0 },
+    metadata: { year: o.year, description: o.description, genres: String(o.genres || '').split(/[,\n]/).map((g) => g.trim()).filter(Boolean), altTitles: String(o.alt_titles || '').split('\n').filter(Boolean),
+      links: { ...(o.mangaupdates_id ? { MangaUpdates: `https://www.mangaupdates.com/series.html?id=${o.mangaupdates_id}` } : {}), ...(o.anilist_id ? { AniList: `https://anilist.co/manga/${o.anilist_id}` } : {}) } },
+    fullPath: o.folder_name, sources: (o.effective_source_order || []).map((x) => ({ sourceName: x })),
+  });
+  const MGAPI = {
+    asion: {
+      name: 'Mangarr (Asion001)', getChapter: true, deleteFiles: true,
+      series: () => list(MG, '/series'),
+      detail: async (id) => { const [s, chs] = await Promise.all([arr(MG, 'GET', '/series/' + id), list(MG, `/series/${id}/chapters`).catch(() => [])]); return { s, chs }; },
+      searchMissing: (id, chapterIds) => arr(MG, 'POST', `/series/${id}/search`, chapterIds ? { chapterIds } : {}),
+      refresh: (id) => arr(MG, 'POST', `/series/${id}/refresh`),
+      setMonitored: (id, on) => arr(MG, 'PUT', '/series/' + id, { monitored: on }),
+      remove: (id, files) => arr(MG, 'DELETE', `/series/${id}?deleteFiles=${!!files}`),
+      recent: async () => ({ released: await list(MG, `/calendar?start=${new Date(Date.now() - 14 * 864e5).toISOString()}&end=${new Date().toISOString()}`), expected: [] }),
+      queue: async () => (await list(MG, '/queue?pageSize=100')).map((o) => ({ ...o, pct: o.live?.total ? (o.live.done / o.live.total) * 100 : o.pagesTotal ? (o.pagesDone / o.pagesTotal) * 100 : o.progress })),
+      wanted: async () => { const r = await arr(MG, 'GET', '/wanted/missing?pageSize=500'); return { items: r.items || [], total: r.total }; },
+      lookup: async (q) => { const r = await arr(MG, 'GET', '/series/lookup?q=' + encodeURIComponent(q)); return { results: (r.results || []).map(mangaItem), errors: r.errors || [], providers: r.providers }; },
+    },
+    kiran: {
+      name: 'Mangarr (KiranTheRam)', getChapter: false, deleteFiles: false,
+      series: async () => (await list(MG, '/series')).map(kiranSeries),
+      detail: async (id) => {
+        const o = await arr(MG, 'GET', '/series/' + id);
+        return { s: kiranSeries(o), chs: (o.chapters || []).filter((c) => !c.excluded).map((c) => ({ id: c.id, number: c.number, numberSort: c.number, volume: c.volume, title: c.title, monitored: c.monitored, fileId: c.downloaded ? 1 : null, state: '' })) };
+      },
+      searchMissing: (id) => arr(MG, 'POST', '/series/editor/refresh', { series_ids: [id], search_missing: true }),
+      refresh: (id) => arr(MG, 'POST', `/series/${id}/refresh`),
+      setMonitored: async (id, on) => kiranSeries(await arr(MG, 'PUT', '/series/' + id, { monitored: on })),
+      remove: (id) => arr(MG, 'DELETE', '/series/' + id),
+      recent: async () => {
+        const c = await arr(MG, 'GET', '/calendar?days_back=14&days_ahead=30');
+        return {
+          released: (c.released || []).map((o) => ({ seriesId: o.series_id, seriesTitle: o.series_title, number: o.number, title: o.title, releaseDate: o.released_at, fileId: o.downloaded ? 1 : null, monitored: o.monitored })),
+          expected: (c.expected || []).map((o) => ({ seriesId: o.series_id, seriesTitle: o.series_title, at: o.expected_at, label: o.cadence_label, late: o.overdue, next: o.last_number != null ? o.last_number + 1 : null })),
+        };
+      },
+      queue: async () => (await list(MG, '/queue')).map((o) => ({ id: o.id, seriesTitle: o.series_title, chapter: o.title, sourceName: o.source_name, status: /fail|error/i.test(o.status) ? 'failed' : o.status, error: o.error, pct: o.progress > 1 ? o.progress : o.progress * 100 })),
+      wanted: async () => { const a = await list(MG, '/wanted?limit=500'); return { items: a.map((w) => ({ seriesId: w.series_id, seriesTitle: w.series_title, number: w.number, numberSort: w.number, releases: 1 })), total: a.length }; },
+      lookup: async (q) => {
+        const [a, lib] = await Promise.all([list(MG, '/search/metadata?q=' + encodeURIComponent(q)), loadManga().catch(() => [])]);
+        const results = a.map((m) => {
+          const pid = String(m.provider_id);
+          const have = m.in_library && lib.find((x) => String(m.provider === 'anilist' ? x.anilistId : x.mangaupdatesId) === pid);
+          return { ...m, _svc: MG, id: undefined, metaId: m.provider_id, title: m.english_title || m.title, overview: m.description, coverUrl: m.cover_url, totalChapters: m.total_chapters, genres: m.genres || [], moduleName: m.provider === 'anilist' ? 'AniList' : 'MangaUpdates', existingSeriesId: have ? have.id : 0, altTitles: m.alt_titles || [] };
+        });
+        return { results, errors: [], providers: 1 };
+      },
+    },
+  };
+  const MGX = () => MGAPI[flavor()] || MGAPI.asion;
+
+  function tabManga(body) {
+    if (needs(body, MG)) return;
+    const mode = pref('gmode', 'library');
+    body.innerHTML = `<div class="ad-bar"><div class="ad-tabs">${[['library', 'Library'], ['recent', 'New chapters'], ['queue', 'Queue'], ['wanted', 'Wanted'], ['add', 'Add']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div></div><div id="lib"></div>`;
+    $$('[data-mode]', body).forEach((b) => { b.onclick = () => { setPref('gmode', b.dataset.mode); tabManga(body); }; });
+    const el = $('#lib', body);
+    ({ library: mangaLibrary, recent: mangaRecent, queue: mangaQueue, wanted: mangaWanted, add: mangaAddSearch }[mode] || mangaLibrary)(el);
+  }
+  const loadManga = async (force) => { if (force || !A.cache[mgKey()]) A.cache[mgKey()] = await MGX().series(); return A.cache[mgKey()]; };
+
+  async function mangaLibrary(el) {
+    let f = pref('gfilter', 'all'), sort = pref('gsort', 'title'), q = '';
+    el.innerHTML = `<div class="ad-bar"><input class="inp" id="lq" placeholder="Filter manga">
+      ${['all', 'missing', 'complete', 'monitored', 'unmonitored'].map((x) => `<button class="ad-chip ${f === x ? 'on' : ''}" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}
+      <select class="inp" id="ls" style="flex:0 0 auto;min-width:0;width:auto">${[['title', 'Title'], ['added', 'Recently added'], ['missing', 'Most missing'], ['size', 'Size on disk']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="btn" id="lr" title="Reload">↻</button></div><div id="lg"><div class="empty"><span class="spin"></span></div></div>`;
+    const paint = () => {
+      const items = A.cache[mgKey()] || [];
+      const names = (o) => [o.title, o.displayTitle, ...(o.metadata?.altTitles || [])].join('\n').toLowerCase();
+      let v = items.filter((o) => !q || names(o).includes(q));
+      if (f === 'missing') v = v.filter((o) => mangaState(o) === 'miss');
+      if (f === 'complete') v = v.filter((o) => mangaState(o) === 'ok');
+      if (f === 'monitored') v = v.filter((o) => o.monitored);
+      if (f === 'unmonitored') v = v.filter((o) => !o.monitored);
+      v.sort(sort === 'added' ? (a, b) => new Date(b.addedAt) - new Date(a.addedAt) : sort === 'missing' ? (a, b) => (b.stats?.missingCount || 0) - (a.stats?.missingCount || 0) : sort === 'size' ? (a, b) => (b.stats?.sizeOnDisk || 0) - (a.stats?.sizeOnDisk || 0) : (a, b) => (a.sortTitle || mgTitle(a)).localeCompare(b.sortTitle || mgTitle(b)));
+      $('#lg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="ad-grid">${v.map((o) => `<div data-id="${o.id}"><div class="ad-poster">${img(cover(MG, o))}<div class="ph" ${cover(MG, o).length ? 'style="z-index:-1"' : ''}>${esc(mgTitle(o))}</div><div class="sb ${mangaState(o)}"></div></div>
+        <div class="ad-cap">${esc(mgTitle(o))}<small>${o.stats?.fileCount || 0}/${o.stats?.chapterCount || 0} chapters${o.language ? ' · ' + esc(o.language.toUpperCase()) : ''}</small></div></div>`).join('')}</div>` : '<div class="empty">Nothing here.</div>');
+      $$('[data-id]', el).forEach((d) => { d.onclick = () => mangaDetail(items.find((x) => String(x.id) === d.dataset.id)); });
+    };
+    $('#lq', el).oninput = (e) => { q = e.target.value.trim().toLowerCase(); paint(); };
+    $$('[data-f]', el).forEach((b) => { b.onclick = () => { f = b.dataset.f; setPref('gfilter', f); $$('[data-f]', el).forEach((x) => x.classList.toggle('on', x === b)); paint(); }; });
+    $('#ls', el).onchange = (e) => { sort = e.target.value; setPref('gsort', sort); paint(); };
+    $('#lr', el).onclick = async () => { await loadManga(true).catch((e) => toast(e.message, 'bad')); paint(); };
+    try { await loadManga(); paint(); } catch (e) { $('#lg', el).innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+
+  async function mangaDetail(s0) {
+    let s = s0, chs = [], showAll = false;
+    const d = dialog('<div class="body"><div class="empty"><span class="spin"></span></div></div>', { wide: true });
+    const draw = () => {
+      const md = s.metadata || {}, st = s.stats || {};
+      const list0 = [...chs].sort((a, b) => (b.numberSort ?? 0) - (a.numberSort ?? 0));
+      const shown = showAll ? list0 : list0.slice(0, 12);
+      d.el.innerHTML = `<div class="body"><div class="ad-det flat">${img(cover(MG, s))}<div style="flex:1;min-width:0">
+          <h3>${esc(mgTitle(s))} <span class="dim">${md.year || ''}</span></h3>
+          <div class="small muted">${[s.status, md.format, (md.genres || []).slice(0, 4).join(', '), (md.authors || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
+          <p style="margin:12px 0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(md.description))}</p>
+          <div class="ad-facts">
+            <span>Status</span><span><span class="pill ${{ ok: 'ok', miss: 'bad', soon: 'accent' }[mangaState(s)] || ''}">${st.missingCount ? st.missingCount + ' missing' : st.chapterCount ? 'Up to date' : 'No chapters yet'}</span> ${s.monitored ? 'Monitored' : 'Unmonitored'}</span>
+            <span>Chapters</span><span>${st.fileCount || 0} of ${st.chapterCount || 0} downloaded${st.sizeOnDisk ? ' · ' + bytes(st.sizeOnDisk) : ''}${st.lastChapter ? ' · latest ' + chap(st.lastChapter) : ''}</span>
+            ${s.language ? `<span>Language</span><span>${esc(s.language)}</span>` : ''}
+            ${s.sources?.length ? `<span>Sources</span><span>${s.sources.map((x) => esc(x.sourceName || x.sourceId || '')).filter(Boolean).join(' → ')}</span>` : ''}
+            ${s.fullPath || s.path ? `<span>Folder</span><span class="mono small">${esc(s.fullPath || s.path)}</span>` : ''}
+          </div>
+          ${Object.keys(md.links || {}).length ? `<div class="small" style="margin-top:8px">${Object.entries(md.links).filter(([, u]) => /^https?:/.test(u)).slice(0, 5).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ')}</div>` : ''}
+        </div></div>
+        ${list0.length ? `<h2 style="margin:16px 0 6px">Chapters</h2><div class="card" style="padding:4px 8px"><table class="t"><tr><th>#</th><th>Vol.</th><th>Title</th><th>Released</th><th></th></tr>
+          ${shown.map((c) => `<tr><td>${esc(chap(c.number))}</td><td>${esc(c.volume ?? '')}</td><td>${esc(c.title || '')}</td><td class="small muted">${day(c.releaseDate)}</td><td style="text-align:right"><span class="pill ${c.fileId ? 'ok' : c.state === 'cleaned' ? '' : c.monitored ? 'bad' : ''}">${c.fileId ? 'Downloaded' : c.state === 'cleaned' ? 'Read and cleaned' : c.monitored ? 'Missing' : 'Not monitored'}</span>${!c.fileId && c.state !== 'cleaned' && MGX().getChapter ? ` <button class="btn sm" data-get="${c.id}">Get</button>` : ''}</td></tr>`).join('')}</table>
+          ${list0.length > shown.length ? `<button class="btn link sm" id="gall">Show all ${list0.length}</button>` : ''}</div>` : ''}</div>
+        <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="gsm">Search missing</button><button class="btn" id="gr">Refresh</button><button class="btn" id="gm">${s.monitored ? 'Unmonitor' : 'Monitor'}</button><button class="btn danger" id="gd">Delete…</button><div style="flex:1"></div><button class="btn" data-close>Close</button></div>`;
+      $('#gall', d.el) && ($('#gall', d.el).onclick = () => { showAll = true; draw(); });
+      $$('[data-get]', d.el).forEach((b) => { b.onclick = async () => { b.disabled = true; try { await MGX().searchMissing(s.id, [Number(b.dataset.get)]); toast('Looking for that chapter'); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } }; });
+      $('#gsm', d.el).onclick = async () => { try { await MGX().searchMissing(s.id); toast('Looking for missing chapters'); } catch (e) { toast(e.message, 'bad'); } };
+      $('#gr', d.el).onclick = async () => { try { await MGX().refresh(s.id); toast('Refreshing chapters from the sources'); } catch (e) { toast(e.message, 'bad'); } };
+      $('#gm', d.el).onclick = async () => { try { const n = await MGX().setMonitored(s.id, !s.monitored); s = { ...s, ...n, stats: n.stats || s.stats }; delete A.cache[mgKey()]; draw(); } catch (e) { toast(e.message, 'bad'); } };
+      $('#gd', d.el).onclick = () => {
+        const c = dialog(`<div class="body"><h3>Delete ${esc(mgTitle(s))}?</h3>${MGX().deleteFiles ? '<label class="switch"><input type="checkbox" id="df"><span>Also delete the chapter files from disk</span></label>' : '<p class="muted">It is removed from Mangarr. The chapter files on disk stay where they are.</p>'}</div><div class="foot"><button class="btn primary danger" id="dg">Delete</button><button class="btn" data-close>Cancel</button></div>`);
+        $('#dg', c.el).onclick = async () => { try { await MGX().remove(s.id, $('#df', c.el)?.checked); toast('Deleted'); c.close(); d.close(); delete A.cache[mgKey()]; draw0(); } catch (e) { toast(e.message, 'bad'); } };
+      };
+    };
+    try { ({ s, chs } = await MGX().detail(s0.id)); } catch (e) { if (!s0.title) { d.el.innerHTML = `<div class="body"><div class="err">${esc(e.message)}</div></div>`; return; } }
+    draw();
+  }
+
+  async function mangaRecent(el) {
+    el.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+    try {
+      const [{ released: a, expected: ex }, series] = await Promise.all([MGX().recent(), loadManga().catch(() => [])]);
+      const sById = new Map(series.map((x) => [x.id, x]));
+      a.sort((x, y) => String(y.releaseDate).localeCompare(String(x.releaseDate)));
+      ex.sort((x, y) => String(x.at).localeCompare(String(y.at)));
+      const pic = (id) => img(cover(MG, sById.get(id) || {})) || '<div class="noimg"></div>';
+      el.innerHTML = (ex.length ? `<h2 style="margin:4px 0 8px">Expected</h2><div class="ad-list">${ex.map((o, i) => `<div class="it" data-e="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
+          <div class="small muted">${o.late ? '<span class="pill warn">Late</span> ' : ''}Chapter ${o.next != null ? esc(chap(o.next)) + ' ' : ''}around ${day(o.at)}${o.label ? ' · ' + esc(o.label) : ''}</div></div></div>`).join('')}</div>` : '')
+        + (a.length ? `<h2 style="margin:${ex.length ? 18 : 4}px 0 8px">Released in the last 14 days</h2><div class="ad-list">${a.map((o, i) => `<div class="it" data-i="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b> <span class="muted">Chapter ${esc(chap(o.number))}${o.title ? ' · ' + esc(o.title) : ''}</span></div>
+          <div class="small muted">${day(o.releaseDate)} · ${o.fileId ? '<span class="pill ok">Downloaded</span>' : o.monitored ? '<span class="pill bad">Missing</span>' : 'Not monitored'}</div></div></div>`).join('')}</div>` : '')
+        || '<div class="empty">No new chapters in the last 14 days.</div>';
+      $$('[data-i]', el).forEach((r) => { r.onclick = () => mangaDetail({ id: a[r.dataset.i].seriesId }); });
+      $$('[data-e]', el).forEach((r) => { r.onclick = () => mangaDetail({ id: ex[r.dataset.e].seriesId }); });
+    } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+
+  async function mangaQueue(el) {
+    el.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+    try {
+      const a = await MGX().queue();
+      el.innerHTML = a.length ? `<div class="card" style="padding:4px 8px"><table class="t"><tr><th>Title</th><th>Source</th><th>Status</th><th>Progress</th><th></th></tr>${a.map((o, i) => `<tr>
+          <td><b>${esc(o.seriesTitle)}</b><div class="small muted">${esc(o.chapter)}${o.isUpgrade ? ' · upgrade' : ''}</div></td><td class="small">${esc(o.sourceName)}${o.scanlator ? `<div class="dim">${esc(o.scanlator)}</div>` : ''}</td>
+          <td><span class="pill ${o.status === 'failed' ? 'bad' : o.status === 'completed' ? 'ok' : o.status === 'queued' || o.status === 'paused' ? '' : 'accent'}">${esc(o.status)}</span>${o.error ? `<div class="small" style="color:var(--bad)">${esc(o.error)}</div>` : ''}</td>
+          <td style="min-width:110px"><div class="bar"><i style="width:${pct(o.pct)}%"></i></div></td>
+          <td style="text-align:right;white-space:nowrap">${o.status === 'failed' ? `<button class="btn sm" data-retry="${i}">Retry</button> ` : ''}<button class="btn sm danger" data-rm="${i}">Remove</button></td></tr>`).join('')}</table></div>`
+        : '<div class="empty">Nothing downloading.</div>';
+      $$('[data-retry]', el).forEach((b) => { b.onclick = async () => { try { await arr(MG, 'POST', `/queue/${a[b.dataset.retry].id}/retry`); mangaQueue(el); } catch (e) { toast(e.message, 'bad'); } }; });
+      $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { try { await arr(MG, 'DELETE', `/queue/${a[b.dataset.rm].id}`); mangaQueue(el); } catch (e) { toast(e.message, 'bad'); } }; });
+    } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+
+  async function mangaWanted(el) {
+    el.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+    try {
+      const r = await MGX().wanted();
+      const a = r.items;
+      const series = await loadManga().catch(() => []);
+      const sById = new Map(series.map((x) => [x.id, x]));
+      const by = new Map();
+      for (const w of a) { if (!by.has(w.seriesId)) by.set(w.seriesId, { ...w, n: [] }); by.get(w.seriesId).n.push(w); }
+      const g = [...by.values()];
+      el.innerHTML = g.length ? `<div class="muted small" style="margin-bottom:10px">${r.total ?? a.length} missing chapters in ${g.length}${(r.total ?? 0) > a.length ? '+' : ''} series</div><div class="ad-list">${g.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, sById.get(o.seriesId) || {})) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
+          <div class="small muted">${o.n.length} missing: ${o.n.sort((x, y) => (x.numberSort ?? 0) - (y.numberSort ?? 0)).slice(0, 12).map((c) => esc(chap(c.number))).join(', ')}${o.n.length > 12 ? '…' : ''}${o.n.some((c) => c.releases) ? '' : ' · <span class="dim">no source has them yet</span>'}</div></div>
+          <button class="btn sm" data-sm="${i}">Search</button></div>`).join('')}</div>`
+        : '<div class="empty">Nothing missing.</div>';
+      $$('[data-i]', el).forEach((r0) => { r0.onclick = (e) => { if (e.target.closest('[data-sm]')) return; mangaDetail({ id: g[r0.dataset.i].seriesId }); }; });
+      $$('[data-sm]', el).forEach((b) => { b.onclick = async () => { b.disabled = true; try { await MGX().searchMissing(g[b.dataset.sm].seriesId); toast('Looking for missing chapters'); } catch (e) { toast(e.message, 'bad'); b.disabled = false; } }; });
+    } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+
+  function mangaAddSearch(el) {
+    el.innerHTML = `<div class="ad-bar"><input class="inp" id="gq" placeholder="Search for a manga, manhwa or manhua" value="${esc(A.lastMq || '')}"><button class="btn primary" id="gg">Search</button></div><div id="gres" class="ad-list"></div>`;
+    const run = async () => {
+      const term = $('#gq', el).value.trim(); A.lastMq = term; if (!term) return;
+      const res = $('#gres', el); res.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+      try {
+        const r = await MGX().lookup(term);
+        const a = r.results;
+        res.innerHTML = r.errors.map((e) => `<div class="err">${esc(e)}</div>`).join('') + (!r.providers ? '<div class="empty">No metadata provider is set up in Mangarr (Settings → Metadata).</div>' : a.length ? a.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="ad-kind manga"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
+          <div class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</div>
+          <div class="small dim">${o.existingSeriesId ? '<span class="pill ok">In library</span> ' : ''}${[o.format, o.status, o.totalChapters ? o.totalChapters + ' chapters' : '', (o.genres || []).slice(0, 3).join(', '), o.moduleName].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('') : '<div class="empty">Nothing found.</div>');
+        $$('[data-i]', res).forEach((x) => { x.onclick = () => openItem(MG, a[x.dataset.i]); });
+      } catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+    };
+    $('#gg', el).onclick = run;
+    $('#gq', el).onkeydown = (e) => { if (e.key === 'Enter') run(); };
+    if (A.lastMq) run();
+    setTimeout(() => $('#gq', el).focus(), 0);
+  }
+
+  // Adding needs a source to download from: Mangarr's quick search finds the best match in your catalogs.
+  async function mangaAdd(o) {
+    if (flavor() === 'kiran') return mangaAddKiran(o);
+    const d = dialog(`<div class="body"><div class="ad-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
+        <div class="small muted">${[o.format, o.status, o.totalChapters ? o.totalChapters + ' chapters' : ''].filter(Boolean).map(esc).join(' · ')}</div>
+        <p class="small" style="display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</p></div></div>
+      <h2 style="margin:12px 0 6px">Download from</h2><div id="gsrc"><div class="muted small"><span class="spin"></span> Looking in your sources…</div></div>
+      <div id="gopt"></div></div>
+      <div class="foot"><button class="btn primary" id="ga" disabled>Add and download</button><button class="btn" id="gl" disabled>Add, download later</button><button class="btn" data-close>Cancel</button></div>`, { wide: true });
+    let roots = [], cands = [];
+    try {
+      const [qs, rf] = await Promise.all([
+        arr(MG, 'POST', '/sources/quick-search', { query: o.title, titles: [o.title, ...Object.values(o.titles || {}), ...(o.altTitles || [])].filter(Boolean).slice(0, 8) }),
+        list(MG, '/rootfolders').catch(() => []),
+      ]);
+      roots = rf;
+      const seen = new Set();
+      for (const c of [...(qs.match ? [qs.match] : []), ...(qs.top || []).sort((x, y) => y.score - x.score)]) {
+        const k = c.moduleId + '|' + c.sourceId + '|' + c.manga?.url;
+        if (!c.manga?.url || seen.has(k)) continue;
+        seen.add(k); cands.push(c);
+      }
+      cands = cands.slice(0, 8);
+    } catch (e) { $('#gsrc', d.el).innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    if (!cands.length) {
+      $('#gsrc', d.el).innerHTML = '<div class="note">None of your sources has this title. Add it in Mangarr itself, where you can search every catalog by hand.</div>';
+      return;
+    }
+    const thr = 0.88;
+    $('#gsrc', d.el).innerHTML = cands.map((c, i) => `<label class="radio" style="display:flex;gap:10px;align-items:center;margin:6px 0"><input type="radio" name="gsrc" value="${i}" ${i === 0 ? 'checked' : ''}>
+        <span style="flex:1;min-width:0"><b>${esc(c.manga.title)}</b> <span class="muted small">${esc(c.sourceName)}${c.lang ? ' · ' + esc(c.lang) : ''}${c.chapters?.count ? ' · ' + c.chapters.count + ' chapters' : c.manga.chapterCount ? ' · ' + c.manga.chapterCount + ' chapters' : ''}${c.chapters?.latestNumber ? ' · latest ' + chap(c.chapters.latestNumber) : ''}</span></span>
+        <span class="pill ${c.score >= thr ? 'ok' : ''}">${Math.round((c.score || 0) * 100)}%</span></label>`).join('');
+    const opts = (a, v) => a.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    $('#gopt', d.el).innerHTML = `<div class="row" style="margin-top:12px">${roots.length ? `<label class="f grow"><span>Library</span><select class="inp" id="gf">${opts([['0', 'The language’s default'], ...roots.map((r) => [r.id, r.name || r.path])], pref('groot', '0'))}</select></label>` : ''}
+        <label class="f grow"><span>Monitor</span><select class="inp" id="gmm">${opts(MG_MONITOR, pref('gmon', 'all'))}</select></label></div>`;
+    const add = async (now, btn) => {
+      const c = cands[Number($('input[name=gsrc]:checked', d.el).value)];
+      const root = $('#gf', d.el) ? Number($('#gf', d.el).value) : 0, mon = $('#gmm', d.el).value;
+      setPref('groot', root); setPref('gmon', mon);
+      const body = {
+        metadata: o.moduleId ? { moduleId: o.moduleId, provider: o.provider, id: String(o.metaId) } : undefined,
+        title: o.title,
+        sources: [{ moduleId: c.moduleId, sourceId: c.sourceId, url: c.manga.url, engineRef: c.manga.engineRef, title: c.manga.title, sourceName: c.sourceName, lang: c.lang }],
+        monitor: mon, latestCount: mon === 'latest' ? 10 : undefined, searchMissing: now,
+      };
+      if (root) body.rootFolderId = root;
+      if (c.lang) body.language = c.lang;
+      $$('.foot .btn', d.el).forEach((b) => { b.disabled = true; });
+      btn.innerHTML = '<span class="spin"></span> Adding';
+      try { const sr = await arr(MG, 'POST', '/series', body); toast('Added ' + mgTitle(sr)); d.close(); delete A.cache[mgKey()]; o.existingSeriesId = sr.id; }
+      catch (x) { toast(x.message, 'bad'); $$('.foot .btn', d.el).forEach((b) => { b.disabled = false; }); btn.textContent = now ? 'Add and download' : 'Add, download later'; }
+    };
+    $('#ga', d.el).disabled = false; $('#gl', d.el).disabled = false;
+    $('#ga', d.el).onclick = (e) => add(true, e.target);
+    $('#gl', d.el).onclick = (e) => add(false, e.target);
+  }
+
+  // KiranTheRam's Mangarr finds sources by itself after adding; it needs a library folder.
+  async function mangaAddKiran(o) {
+    const d = dialog('<div class="body"><div class="empty"><span class="spin"></span></div></div>');
+    let roots;
+    try { roots = await list(MG, '/rootfolders'); } catch (e) { d.el.innerHTML = `<div class="body"><div class="err">${esc(e.message)}</div></div>`; return; }
+    if (!roots.length) { d.el.innerHTML = '<div class="body"><h3>No library folder</h3><p class="muted">Add a root folder in Mangarr first.</p></div><div class="foot"><button class="btn" data-close>Close</button></div>'; return; }
+    const opts = (a, v) => a.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const MON = [['all', 'All chapters'], ['missing', 'Missing chapters'], ['future', 'New chapters only'], ['latest_volume', 'From the latest volume'], ['none', 'None']];
+    d.el.innerHTML = `<div class="body"><div class="ad-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
+        <div class="small muted">${[o.status, o.totalChapters ? o.totalChapters + ' chapters' : ''].filter(Boolean).map(esc).join(' · ')}</div>
+        <p class="small" style="display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</p></div></div>
+      <div class="row"><label class="f grow"><span>Library folder</span><select class="inp" id="gf">${opts(roots.map((r) => [r.id, r.path]), pref('kroot', roots[0].id))}</select></label>
+        <label class="f grow"><span>Monitor</span><select class="inp" id="gmm">${opts(MON, pref('kmon', 'all'))}</select></label></div>
+      <label class="switch" style="margin-top:8px"><input type="checkbox" id="gs" ${pref('ksearch', true) ? 'checked' : ''}><span>Start looking for chapters now</span></label></div>
+      <div class="foot"><button class="btn primary" id="ga">Add to Mangarr</button><button class="btn" data-close>Cancel</button></div>`;
+    $('#ga', d.el).onclick = async (e) => {
+      const root = Number($('#gf', d.el).value), mon = $('#gmm', d.el).value, now = $('#gs', d.el).checked;
+      setPref('kroot', root); setPref('kmon', mon); setPref('ksearch', now);
+      const body = { root_folder_id: root, monitored: mon !== 'none', monitor_mode: mon, search_now: now, english_title: o.english_title || '', alt_titles: o.altTitles || [] };
+      body[o.provider === 'anilist' ? 'anilist_id' : 'mangaupdates_id'] = Number(o.metaId);
+      e.target.disabled = true;
+      try { const sr = await arr(MG, 'POST', '/series', body); toast('Added ' + (sr.english_title || sr.title)); d.close(); delete A.cache[mgKey()]; o.existingSeriesId = sr.id; }
+      catch (x) { toast(x.message, 'bad'); e.target.disabled = false; }
+    };
+  }
+
   // ---------------------------------------------------------------- Settings & nzb360 import
   function tabSettings(body) {
     const servers = JSON.parse(JSON.stringify(A.servers));
@@ -479,9 +786,10 @@
       body.innerHTML = `
         <div class="ad-bar">${servers.map((s) => `<button class="ad-chip ${s === cur ? 'on' : ''}" data-s="${servers.indexOf(s)}">${esc(s.name)}</button>`).join('')}<button class="ad-chip" id="sadd">+ Add server</button></div>
         ${cur ? `<div class="card"><label class="f"><span>Server name</span><input class="inp" id="sn" value="${esc(cur.name)}"></label>
-          ${['radarr', 'sonarr', 'prowlarr'].map((svc) => { const c = cur[svc] || {}; return `<h2 style="margin-top:18px">${SVC[svc]}</h2>
-            <div class="row"><label class="f grow"><span>Address (with URL base, if any)</span><input class="inp" data-k="${svc}.url" value="${esc(c.url || '')}" placeholder="http://192.168.1.71:${svc === 'radarr' ? 7878 : svc === 'sonarr' ? 8989 : 9696}"></label>
-              <label class="f grow"><span>API key</span><input class="inp" data-k="${svc}.key" type="password" placeholder="${c.keyHint ? '…' + esc(c.keyHint) + ' (saved, leave empty to keep)' : 'Settings → General → API Key'}" autocomplete="off"></label></div>
+          ${['radarr', 'sonarr', 'prowlarr', 'mangarr'].map((svc) => { const c = cur[svc] || {}; return `<h2 style="margin-top:18px">${SVC[svc]}</h2>
+            <div class="row"><label class="f grow"><span>Address (with URL base, if any)</span><input class="inp" data-k="${svc}.url" value="${esc(c.url || '')}" placeholder="http://192.168.1.71:${{ radarr: 7878, sonarr: 8989, prowlarr: 9696, mangarr: (c.flavor === 'kiran' ? 6996 : 8787) }[svc]}"></label>
+              ${svc === 'mangarr' ? `<label class="f" style="flex:0 0 230px"><span>Which Mangarr</span><select class="inp" data-k="mangarr.flavor">${[['asion', 'Asion001 · port 8787'], ['kiran', 'KiranTheRam · port 6996']].map(([k, l]) => `<option value="${k}" ${(c.flavor || 'asion') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+              <label class="f grow"><span>API key</span><input class="inp" data-k="${svc}.key" type="password" placeholder="${c.keyHint ? '…' + esc(c.keyHint) + ' (saved, leave empty to keep)' : (svc === 'mangarr' ? 'Mangarr settings → API key' : 'Settings → General → API Key')}" autocomplete="off"></label></div>
             <div class="row"><label class="f grow"><span>Basic auth user (optional)</span><input class="inp" data-k="${svc}.user" value="${esc(c.user || '')}" autocomplete="off"></label>
               <label class="f grow"><span>Basic auth password</span><input class="inp" data-k="${svc}.pass" type="password" placeholder="${c.passSet ? '(saved)' : ''}" autocomplete="new-password"></label></div>
             <div class="row"><label class="switch"><input type="checkbox" data-k="${svc}.selfSigned" ${c.selfSigned ? 'checked' : ''}><span>Allow a self-signed certificate</span></label><div style="flex:1"></div><span class="small" data-res="${svc}"></span><button class="btn sm" data-test="${svc}">Test</button></div>`; }).join('')}
@@ -493,7 +801,7 @@
       $('#sadd', body).onclick = () => { collect(); cur = { id: '', name: 'Server ' + (servers.length + 1) }; servers.push(cur); paint(); };
       if (cur) {
         $('#ssave', body).onclick = save;
-        if ($('#sdel', body)) $('#sdel', body).onclick = async () => { if (!(await confirmBox('Delete ' + esc(cur.name) + '?', 'Its Radarr, Sonarr and Prowlarr connections are removed from the hub.', 'Delete', true))) return; servers.splice(servers.indexOf(cur), 1); cur = servers[0]; await persist(); };
+        if ($('#sdel', body)) $('#sdel', body).onclick = async () => { if (!(await confirmBox('Delete ' + esc(cur.name) + '?', 'Its connections are removed from the hub.', 'Delete', true))) return; servers.splice(servers.indexOf(cur), 1); cur = servers[0]; await persist(); };
         $$('[data-test]', body).forEach((b) => { b.onclick = () => test(b.dataset.test); });
       }
       $('#imp', body).onchange = (e) => importFile(e.target.files[0]);
@@ -502,17 +810,18 @@
     const collect = () => {
       if (!cur || !$('#sn', body)) return;
       cur.name = $('#sn', body).value.trim() || 'Server';
-      for (const svc of ['radarr', 'sonarr', 'prowlarr']) {
+      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'mangarr']) {
         const v = (k) => $(`[data-k="${svc}.${k}"]`, body);
         const c = cur[svc] || {};
         const url = v('url').value.trim();
         if (!url) { delete cur[svc]; continue; }
         cur[svc] = { ...c, url, user: v('user').value.trim(), selfSigned: v('selfSigned').checked, key: v('key').value.trim() || c.key || '', pass: v('pass').value || c.pass || '' };
+        if (svc === 'mangarr') cur[svc].flavor = v('flavor').value;
       }
     };
     const payload = () => servers.map((s) => {
       const o = { id: s.id, name: s.name };
-      for (const svc of ['radarr', 'sonarr', 'prowlarr']) if (s[svc]?.url) o[svc] = { url: s[svc].url, key: s[svc].key || '', user: s[svc].user || '', pass: s[svc].pass || '', selfSigned: !!s[svc].selfSigned };
+      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'mangarr']) if (s[svc]?.url) o[svc] = { url: s[svc].url, key: s[svc].key || '', user: s[svc].user || '', pass: s[svc].pass || '', selfSigned: !!s[svc].selfSigned, flavor: s[svc].flavor || '' };
       return o;
     });
     const persist = async () => {
@@ -535,7 +844,8 @@
       out.innerHTML = '<span class="spin"></span>';
       try {
         const r = await api('POST', '/api/arrdeck/test', { server: cur.id, svc, conn: { url: c.url, key: c.key || '', user: c.user || '', pass: c.pass || '', selfSigned: !!c.selfSigned } });
-        out.innerHTML = r.ok ? `<span class="pill ok">OK</span> ${esc(r.app || SVC[svc])} ${esc(r.version || '')}` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
+        if (r.ok && r.flavor && svc === 'mangarr') { const f = $('[data-k="mangarr.flavor"]', body); if (f && f.value !== r.flavor) { f.value = r.flavor; c.flavor = r.flavor; toast('Switched to ' + MGAPI[r.flavor].name + ': that is what answered. Save to keep it.'); } }
+        out.innerHTML = r.ok ? `<span class="pill ok">OK</span> ${esc(r.flavor ? MGAPI[r.flavor].name : r.app || SVC[svc])} ${esc(r.version || '')}` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
       } catch (e) { out.innerHTML = `<span class="pill bad">Failed</span> ${esc(e.message)}`; }
     };
     const importFile = async (file) => {

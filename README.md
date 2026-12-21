@@ -10,7 +10,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443) |
 | Flowchat | Chat, notes and file drop between devices | Menu |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
-| ArrDeck | Radarr, Sonarr and Prowlarr in the browser | Menu (built into the hub) |
+| ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (built into the hub) |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
 
@@ -68,7 +68,13 @@ The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck
 
 ## ArrDeck
 
-On the ArrDeck page, add your Radarr, Sonarr and Prowlarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
+On the ArrDeck page, add your Radarr, Sonarr, Prowlarr and Mangarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
+
+**Mangarr (manga).** The Manga tab has the library, new chapters, the download queue, wanted (missing) chapters and Add; manga also show up in ArrDeck's Search. Two different apps are called Mangarr, and their APIs differ, so pick yours under **Which Mangarr** in ArrDeck → Settings. **Test** detects it and switches for you.
+- [Asion001/mangarr](https://github.com/Asion001/mangarr) (port 8787, the default). Adding a title looks it up in your metadata providers, then lets you pick the source to download from (Mangarr's quick search shows the best matches with a score).
+- [KiranTheRam/mangarr](https://github.com/KiranTheRam/mangarr) (port 6996). Adding a title needs only the library folder; Mangarr finds the sources itself.
+
+The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In the container settings, `MANGARR_URL`, `MANGARR_API_KEY` and `MANGARR_FLAVOR` (`asion` or `kiran`) fill in the first server.
 
 ## What's happening (Home)
 

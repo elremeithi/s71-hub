@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// ArrDeck: a web client for Radarr, Sonarr and Prowlarr. Connections (address, API key, optional
+// ArrDeck: a web client for Radarr, Sonarr, Prowlarr and Mangarr. Connections (address, API key, optional
 // basic auth) are kept on the hub; the browser calls /api/arrdeck/<server>/<service>/<path> and the
 // hub adds the key, so API keys never reach the browser.
 
@@ -25,6 +25,9 @@ type ArrConn struct {
 	User       string `json:"user,omitempty"`
 	Pass       string `json:"pass,omitempty"`
 	SelfSigned bool   `json:"selfSigned,omitempty"`
+	// Flavor tells the two apps called Mangarr apart: "asion" (github.com/Asion001/mangarr, the
+	// default) or "kiran" (github.com/KiranTheRam/mangarr). Their APIs differ.
+	Flavor string `json:"flavor,omitempty"`
 }
 
 type ArrServer struct {
@@ -33,6 +36,7 @@ type ArrServer struct {
 	Radarr   *ArrConn `json:"radarr,omitempty"`
 	Sonarr   *ArrConn `json:"sonarr,omitempty"`
 	Prowlarr *ArrConn `json:"prowlarr,omitempty"`
+	Mangarr  *ArrConn `json:"mangarr,omitempty"`
 }
 
 type ArrDeck struct {
@@ -42,7 +46,15 @@ type ArrDeck struct {
 	srv  []ArrServer
 }
 
-var arrServices = []string{"radarr", "sonarr", "prowlarr"}
+var arrServices = []string{"radarr", "sonarr", "prowlarr", "mangarr"}
+
+// apiVersion is the API path each service uses.
+func apiVersion(svc string) string {
+	if svc == "prowlarr" || svc == "mangarr" {
+		return "v1"
+	}
+	return "v3"
+}
 
 func newArrDeck(h *Hub) *ArrDeck {
 	a := &ArrDeck{h: h, path: filepath.Join(h.cfg.ConfigDir, "arrdeck", "servers.json")}
@@ -65,10 +77,14 @@ func (a *ArrDeck) load() {
 		for _, svc := range arrServices {
 			u, k := env(strings.ToUpper(svc)+"_URL", ""), env(strings.ToUpper(svc)+"_API_KEY", "")
 			if u != "" && k != "" {
-				s.set(svc, &ArrConn{URL: normURL(u), Key: k})
+				c := &ArrConn{URL: normURL(u), Key: k}
+				if svc == "mangarr" {
+					c.Flavor = strings.ToLower(env("MANGARR_FLAVOR", "asion"))
+				}
+				s.set(svc, c)
 			}
 		}
-		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil {
+		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil || s.Mangarr != nil {
 			a.srv = []ArrServer{s}
 			_ = a.saveLocked()
 		}
@@ -87,6 +103,8 @@ func (s *ArrServer) get(svc string) *ArrConn {
 		return s.Sonarr
 	case "prowlarr":
 		return s.Prowlarr
+	case "mangarr":
+		return s.Mangarr
 	}
 	return nil
 }
@@ -99,6 +117,8 @@ func (s *ArrServer) set(svc string, c *ArrConn) {
 		s.Sonarr = c
 	case "prowlarr":
 		s.Prowlarr = c
+	case "mangarr":
+		s.Mangarr = c
 	}
 }
 
@@ -130,7 +150,7 @@ func (a *ArrDeck) public() []map[string]any {
 				if len(c.Key) > 4 {
 					hint = c.Key[len(c.Key)-4:]
 				}
-				m[svc] = map[string]any{"url": c.URL, "keyHint": hint, "user": c.User, "passSet": c.Pass != "", "selfSigned": c.SelfSigned}
+				m[svc] = map[string]any{"url": c.URL, "keyHint": hint, "user": c.User, "passSet": c.Pass != "", "selfSigned": c.SelfSigned, "flavor": c.Flavor}
 			}
 		}
 		out = append(out, m)
@@ -171,6 +191,9 @@ func (a *ArrDeck) apiSave(w http.ResponseWriter, r *http.Request, _ *Session) {
 				continue
 			}
 			c.URL = normURL(c.URL)
+			if svc != "mangarr" || (c.Flavor != "asion" && c.Flavor != "kiran") {
+				c.Flavor = ""
+			}
 			if had {
 				if oc := o.get(svc); oc != nil {
 					if c.Key == "" {
@@ -238,11 +261,7 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 		}
 	}
 	c.URL = normURL(c.URL)
-	ver := "v3"
-	if in.Svc == "prowlarr" {
-		ver = "v1"
-	}
-	req, err := http.NewRequest("GET", c.URL+"/api/"+ver+"/system/status", nil)
+	req, err := http.NewRequest("GET", c.URL+"/api/"+apiVersion(in.Svc)+"/system/status", nil)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "bad address"})
 		return
@@ -259,8 +278,19 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 	defer res.Body.Close()
 	var st struct {
 		AppName, Version string
+		GoVersion        string `json:"goVersion"`
+		SeriesCount      *int   `json:"series_count"`
 	}
 	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&st)
+	flavor := ""
+	if in.Svc == "mangarr" {
+		switch {
+		case st.GoVersion != "":
+			flavor = "asion"
+		case st.SeriesCount != nil:
+			flavor = "kiran"
+		}
+	}
 	if res.StatusCode != 200 {
 		msg := res.Status
 		if res.StatusCode == 401 {
@@ -269,7 +299,14 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": msg})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "app": st.AppName, "version": st.Version})
+	if st.AppName == "" && in.Svc == "mangarr" {
+		st.AppName = "Mangarr" // its status has no app name
+	}
+	if st.Version == "" {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "that address answered, but not as " + in.Svc})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "app": st.AppName, "version": st.Version, "flavor": flavor})
 }
 
 func cleanNetErr(err error) string {
@@ -312,8 +349,14 @@ func (a *ArrDeck) apiProxy(w http.ResponseWriter, r *http.Request, _ *Session) {
 		jsonErr(w, 400, err)
 		return
 	}
+	req.ContentLength = r.ContentLength // some apps (Python servers) don't read chunked bodies
 	req.Header.Set("X-Api-Key", c.Key)
-	req.Header.Set("Accept", "application/json")
+	cover := isCoverPath(rest)
+	if cover {
+		req.Header.Set("Accept", "image/*")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		req.Header.Set("Content-Type", ct)
 	}
@@ -331,11 +374,17 @@ func (a *ArrDeck) apiProxy(w http.ResponseWriter, r *http.Request, _ *Session) {
 			w.Header().Set(k, v)
 		}
 	}
-	if strings.HasPrefix(rest, "MediaCover/") {
+	if strings.HasPrefix(rest, "MediaCover/") || cover {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
 	} else {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.WriteHeader(res.StatusCode)
 	_, _ = io.Copy(w, res.Body)
+}
+
+// isCoverPath is Mangarr's series cover (api/v1/series/<id>/cover), served by Mangarr itself.
+func isCoverPath(rest string) bool {
+	p := strings.Split(rest, "/")
+	return len(p) == 5 && p[0] == "api" && p[2] == "series" && p[4] == "cover"
 }
