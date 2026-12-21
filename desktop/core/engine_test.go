@@ -95,7 +95,8 @@ func (r *recorder) get() (string, []Note) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	// 5 s: a reconnect waits 2 s first, and CI machines are slower than a desk.
+	for i := 0; i < 250; i++ {
 		if ok() {
 			return
 		}
