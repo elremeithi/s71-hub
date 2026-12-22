@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 type sealEnvelope struct {
@@ -120,8 +122,35 @@ func (rc *RelayClient) Run(ctx context.Context) {
 	}
 	L.Infof("relay", "connecting to the relay at %s", rc.url)
 	wait := 5 * time.Second
+	ws := true // the Cloudflare Worker relay; the Go relay answers 404 and is asked the old way
 	for ctx.Err() == nil {
+		if ws {
+			err := rc.socket(ctx)
+			if errors.Is(err, errNoSocket) {
+				ws = false
+				continue
+			}
+			rc.fail(err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, time.Minute)
+			continue
+		}
 		jobs, err := rc.next(ctx)
+		if errors.Is(err, errNoPoll) {
+			ws = true // a Worker relay after all, or a wrong address: try again after a pause
+			rc.fail(errors.New("nothing at that address answers as an S71 Relay"))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, time.Minute)
+			continue
+		}
 		rc.mu.Lock()
 		if err != nil {
 			if rc.err != err.Error() {
@@ -151,6 +180,112 @@ func (rc *RelayClient) Run(ctx context.Context) {
 	}
 }
 
+var (
+	errNoSocket = errors.New("the relay has no WebSocket")
+	errNoPoll   = errors.New("the relay takes only a WebSocket")
+)
+
+func (rc *RelayClient) fail(err error) {
+	if err == nil {
+		return
+	}
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.err != err.Error() {
+		L.Warnf("relay", "relay: %v", err)
+	}
+	rc.err = err.Error()
+}
+
+func (rc *RelayClient) connected() {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.err != "" {
+		L.Infof("relay", "connected to the relay again")
+	}
+	rc.err, rc.ok = "", rc.now()
+}
+
+// socket stays connected to a Worker relay over a WebSocket until it drops. Cloudflare answers
+// the keep-alive itself, so the relay sleeps (and costs nothing) while nobody sends anything.
+func (rc *RelayClient) socket(ctx context.Context) error {
+	u := "ws" + strings.TrimPrefix(rc.url, "http") + "/v1/hub/ws"
+	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	c, res, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + rc.token}}})
+	cancel()
+	if err != nil {
+		if res != nil {
+			switch res.StatusCode {
+			case 404, 405:
+				return errNoSocket
+			case 401:
+				return errors.New("the relay turned down RELAY_TOKEN: set the same on both")
+			}
+			return fmt.Errorf("the relay answered HTTP %d", res.StatusCode)
+		}
+		return errors.New("can't reach the relay")
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(1 << 20)
+	rc.connected()
+	cctx, stop := context.WithCancel(ctx)
+	defer stop()
+	pong := make(chan struct{}, 1)
+	go func() { // keep-alive: a missing pong means the connection is gone
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-cctx.Done():
+				return
+			case <-t.C:
+			}
+			if c.Write(cctx, websocket.MessageText, []byte("ping")) != nil {
+				stop()
+				return
+			}
+			select {
+			case <-pong:
+				rc.connected()
+			case <-time.After(20 * time.Second):
+				rc.fail(errors.New("the relay stopped answering"))
+				stop()
+				return
+			case <-cctx.Done():
+				return
+			}
+		}
+	}()
+	for {
+		_, b, err := c.Read(cctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return errors.New("the connection to the relay dropped")
+		}
+		if string(b) == "pong" {
+			select {
+			case pong <- struct{}{}:
+			default:
+			}
+			continue
+		}
+		var m struct {
+			Type string          `json:"type"`
+			ID   string          `json:"id"`
+			Body json.RawMessage `json:"body"`
+		}
+		if json.Unmarshal(b, &m) != nil || m.Type != "job" {
+			continue
+		}
+		go func() {
+			out, _ := json.Marshal(map[string]any{"type": "reply", "id": m.ID, "body": rc.handle(cctx, m.Body)})
+			_ = c.Write(cctx, websocket.MessageText, out)
+		}()
+	}
+}
+
 type relayJob struct {
 	ID   string          `json:"id"`
 	Body json.RawMessage `json:"body"`
@@ -174,6 +309,9 @@ func (rc *RelayClient) next(ctx context.Context) ([]relayJob, error) {
 	defer res.Body.Close()
 	if res.StatusCode == 401 {
 		return nil, errors.New("the relay turned down RELAY_TOKEN: set the same on both")
+	}
+	if res.StatusCode == 404 {
+		return nil, errNoPoll
 	}
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("the relay answered HTTP %d", res.StatusCode)

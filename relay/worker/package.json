@@ -1,0 +1,12 @@
+{
+  "name": "s71-relay-worker",
+  "private": true,
+  "description": "S71 Relay as a Cloudflare Worker",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

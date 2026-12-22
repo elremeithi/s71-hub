@@ -28,6 +28,7 @@ jobs:
       - run: cd hub && go vet ./... && go test -race ./...
       - run: cd desktop && go vet ./... && go test -race ./core && GOOS=windows go vet .
       - run: cd relay && go vet ./... && go test -race ./...
+      - run: node --check relay/worker/src/index.js
 
   relay:
     needs: test

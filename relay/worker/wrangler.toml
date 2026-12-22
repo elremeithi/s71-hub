@@ -1,0 +1,17 @@
+# S71 Relay on Cloudflare Workers (free plan). Deploy from this folder with:
+#   npx wrangler login
+#   npx wrangler secret put RELAY_TOKEN
+#   npx wrangler deploy
+name = "s71-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+# Free plan: Durable Objects must use SQLite storage (this one stores nothing)
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]

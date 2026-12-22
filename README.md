@@ -233,7 +233,25 @@ Your phone reaches the hub directly when it can: at home, over a VPN, or through
 
 The relay can't read or fake anything. Each phone shares its own key with the hub when you set it up, and everything through the relay is sealed with it (AES-256-GCM). Each answer is bound to its question, and old or repeated messages are turned away. Unlocking still takes the phone's fingerprint-locked key and your hub code.
 
-To run it, pick a long random token, for example from `openssl rand -hex 24`:
+**Free, on Cloudflare (the easiest):** `relay/worker/` is the same relay as a Cloudflare Worker. It runs on Cloudflare's free Workers plan, with no server to look after. The hub stays connected to it over a WebSocket that Cloudflare lets sleep while nothing happens, so it stays well within the free limits. You need Node.js on your PC and a free Cloudflare account. In the `relay/worker` folder of this repository:
+
+```bash
+npx wrangler login
+```
+
+```bash
+npx wrangler secret put RELAY_TOKEN
+```
+
+(paste a long random token, for example from `openssl rand -hex 24`)
+
+```bash
+npx wrangler deploy
+```
+
+It prints the relay's address, something like `https://s71-relay.<your-name>.workers.dev`. Set that as **Relay address** and the same token as **Relay token** in the hub's container settings. A `workers.dev` address is never blocked by the panic button's Cloudflare rule. To update it later, pull this repository and run `npx wrangler deploy` again.
+
+**On your own machine:** the Go relay runs anywhere outside your home with a public address (a small VPS, for example). Pick a long random token, for example from `openssl rand -hex 24`:
 
 ```bash
 docker run -d --name s71-relay --restart unless-stopped -p 80:80 -p 443:443 -v s71-relay:/data -e RELAY_TOKEN=your-token -e RELAY_DOMAIN=relay.example.com ghcr.io/elremeithi/s71-relay:latest

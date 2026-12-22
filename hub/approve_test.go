@@ -361,6 +361,8 @@ func TestRelayClientLoop(t *testing.T) {
 			var b json.RawMessage
 			_ = json.NewDecoder(r.Body).Decode(&b)
 			got <- b
+		default:
+			w.WriteHeader(404) // as the Go relay does: no WebSocket there
 		}
 	}))
 	defer srv.Close()
