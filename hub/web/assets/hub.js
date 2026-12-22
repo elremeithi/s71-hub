@@ -45,6 +45,14 @@ function confirmBox(title, text, ok = 'OK', danger = false) {
   });
 }
 window.hubDialog = dialog; window.hubConfirm = confirmBox;
+// Escape closes the top dialog, as its Cancel button would
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const bd = [...document.querySelectorAll('#dlg .backdrop')].pop();
+  if (!bd) return;
+  const c = bd.querySelector('[data-close]');
+  if (c) c.click(); else bd.remove();
+});
 
 // ---------------------------------------------------------------- icons
 const IC = {
@@ -62,6 +70,7 @@ const IC = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>',
+  power: '<path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>',
   backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V4.5a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
@@ -96,6 +105,7 @@ function route() {
   if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
+  if (kind === 'server') return showPage('server', pageServer);
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') return showPage('assistant', (el, pg) => pageAssistant(el, pg, id));
@@ -131,7 +141,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -168,6 +178,7 @@ function renderNav() {
     <div class="spacer"></div>
     <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
     <button class="nv ${cur === 'public' ? 'active' : ''}" data-go="public">${icon('globe')}Public page</button>
+    <button class="nv ${cur === 'server' ? 'active' : ''}" data-go="server">${icon('power')}Server</button>
     <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
     <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
@@ -1385,7 +1396,7 @@ function panicButtons() {
 }
 async function openPanic() {
   const saved = JSON.parse(localStorage.getItem('s71.panic') || '{}');
-  const o = { mode: 'hold', internet: true, containers: true, array: false, router: true, ...saved };
+  const o = { mode: 'hold', internet: true, shares: true, containers: true, array: false, router: true, ...saved };
   const dl = dialog(`<div class="body pn-dlg">
     <h3><span class="pn-ic">${PANIC_SHIELD}</span>Lock down the server</h3>
     <p class="muted small" style="margin:0">Use it when something looks wrong: ransomware, a break-in, a stolen password. Everything below happens at once, and a report of what was going on is saved for later.</p>
@@ -1409,6 +1420,7 @@ async function openPanic() {
     $('#pnList', el).innerHTML = [
       '<label><input type="checkbox" checked disabled><div>Lock the hub<br><span>Everyone is signed out, open pages and apps are cut off, and every app stops. Only your home network sees the unlock page.</span></div></label>',
       row('internet', o.internet, 'Cut the internet off', 'Cloudflare blocks every visitor to your domain.', d.cloudflare ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
+      row('shares', o.shares, 'Lock up file sharing (SMB, NFS)', 'Shares go off at once, so no computer can change another file, and stay off until you unlock.', d.helper ? '' : 'Needs the S71 Hub helper on the server: set it up on the Server page.'),
       row('containers', o.containers, 'Stop every container and VM', `nginx, tunnels, Plex and the rest. Their autostart stays off until you unlock.${count}`, d.unraid ? '' : 'Needs UNRAID_URL and UNRAID_API_KEY in the container settings.'),
       row('array', o.array && hold, 'Stop the array', 'File sharing stops, so no PC can change a file. The hub stops too: at home, start the array in Unraid, then unlock here.', !d.unraid ? 'Needs the Unraid API.' : hold ? '' : 'Only when locking until you unlock it: nothing could start it again by itself.'),
       row('router', o.router, 'Cut the server off at the router', 'Calls your router\u2019s lock address.', d.router ? '' : 'Set PANIC_ROUTER_LOCK_URL (and PANIC_ROUTER_UNLOCK_URL) in the container settings to use it.'),
@@ -1439,11 +1451,101 @@ async function openPanic() {
   async function fire() {
     const body = { mode: o.mode };
     $$('[data-k]', el).forEach((c) => { body[c.dataset.k] = c.checked && !c.disabled; });
-    localStorage.setItem('s71.panic', JSON.stringify({ mode: o.mode, internet: o.internet, containers: o.containers, array: o.array, router: o.router }));
+    localStorage.setItem('s71.panic', JSON.stringify({ mode: o.mode, internet: o.internet, shares: o.shares, containers: o.containers, array: o.array, router: o.router }));
     btn.disabled = true; $('span', btn).textContent = 'Locking\u2026';
     try {
       await api('POST', '/api/panic', body);
       location.href = '/';
     } catch (e) { toast(e.message, 'err'); btn.disabled = false; $('span', btn).textContent = 'Hold to lock down'; }
   }
+}
+
+// ---------- Server: power, array, file sharing ----------
+async function askCode(title, text, kind, danger = true) {
+  return new Promise((res) => {
+    const pw = kind !== 'totp';
+    const d = dialog(`<div class="body"><h3>${esc(title)}</h3><p class="muted">${text}</p>
+      <label class="f"><span>${pw ? 'Hub password' : 'Code from your authenticator app'}</span>
+      <input class="inp" id="scCode" ${pw ? 'type="password" autocomplete="current-password"' : 'inputmode="numeric" maxlength="8" autocomplete="one-time-code"'}></label></div>
+      <div class="foot"><button class="btn primary ${danger ? 'danger' : ''}" data-ok>${esc(title.replace(/\?$/, ''))}</button><button class="btn" data-close>Cancel</button></div>`);
+    const inp = $('#scCode', d.el);
+    setTimeout(() => inp.focus(), 50);
+    const ok = () => { const v = inp.value.trim(); if (!v) return inp.focus(); d.close(); res(v); };
+    $('[data-ok]', d.el).onclick = ok;
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    d.el.parentNode.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === d.el.parentNode) res(null); });
+  });
+}
+
+async function pageServer(el, pg) {
+  const ACT = {
+    reboot: ['Reboot the server?', 'Every container, VM and share stops, and the server starts again. The hub is back in a few minutes.'],
+    shutdown: ['Shut the server down?', 'Everything stops and the server turns off. To start it again you need to press its power button (or wake it over the network).'],
+    'array-stop': ['Stop the array?', 'Every share stops, and so does every container and VM on the array. The hub stops too if its data is on the array: start the array again in Unraid\u2019s page.'],
+    'array-start': ['Start the array?', 'The disks are mounted and the shares, containers and VMs that start with the array come back.'],
+    'smb-on': ['Turn SMB on?', 'Windows and Mac computers can reach the shares again.'],
+    'nfs-on': ['Turn NFS on?', 'Linux computers can reach the NFS shares again.'],
+  };
+  async function run(action, label) {
+    let code = '';
+    if (ACT[action]) {
+      code = await askCode(ACT[action][0], ACT[action][1], d.codeKind, !action.endsWith('-on') && action !== 'array-start');
+      if (code == null) return;
+    }
+    try {
+      await api('POST', '/api/server/action', { action, code });
+      toast(label);
+      setTimeout(load, 2500);
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  let d = {};
+  const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
+  async function load() {
+    try { d = await api('GET', '/api/server'); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    const help = d.helper;
+    const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
+    const arr = d.array || '';
+    const arrOn = arr === 'started';
+    const share = (k, name, on, locked, who) => `<div class="row sv-row"><div><b>${name}</b> <span class="pill ${help ? (on ? 'ok' : 'warn') : ''}">${help ? (on ? 'on' : locked ? 'off, kept off' : 'off') : 'unknown'}</span><div class="muted small">${who}</div></div>
+      <div>${help ? (on ? `<button class="btn" data-a="${k}-off" data-l="${name} is turning off">Turn off</button>`
+        : (locked ? '' : `<button class="btn" data-a="${k}-off" data-l="${name} stays off">Keep it off</button> `) + `<button class="btn" data-a="${k}-on" data-l="${name} is turning on">Turn on</button>`) : needHelper}</div></div>`;
+    el.innerHTML = `<div class="sv">
+      <div class="card"><h3 class="sv-h">Power</h3>
+        <div class="row sv-row"><div><b>Reboot</b><div class="muted small">A clean restart, the same as Unraid\u2019s Reboot button.</div></div><div>${help ? '<button class="btn" data-a="reboot" data-l="The server is rebooting">Reboot</button>' : needHelper}</div></div>
+        <div class="row sv-row"><div><b>Shut down</b><div class="muted small">A clean shut-down. It stays off until someone presses its power button.</div></div><div>${help ? '<button class="btn danger" data-a="shutdown" data-l="The server is shutting down">Shut down</button>' : needHelper}</div></div>
+      </div>
+      <div class="card"><h3 class="sv-h">Array</h3>
+        <div class="row sv-row"><div><b>The array is ${esc(arr || 'unknown')}</b><div class="muted small">${d.unraid ? 'Through the Unraid API.' : 'Set UNRAID_URL and UNRAID_API_KEY in the container settings.'}</div></div>
+        <div>${!d.unraid ? '' : arrOn ? '<button class="btn danger" data-a="array-stop" data-l="Stopping the array">Stop the array</button>' : arr === 'stopped' ? '<button class="btn" data-a="array-start" data-l="Starting the array">Start the array</button>' : ''}</div></div>
+      </div>
+      <div class="card"><h3 class="sv-h">File sharing</h3>
+        <p class="muted small" style="margin:0 0 6px">Turned off here, sharing stays off, even when the array starts again, until you turn it on. Turning it off needs no password.</p>
+        ${share('smb', 'SMB', d.smb, d.smbLocked, 'Windows and Mac computers')}
+        ${share('nfs', 'NFS', d.nfs, d.nfsLocked, 'Linux computers')}
+      </div>
+      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? '<span class="pill ok">running</span>' : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
+        <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
+        <ol class="small sv-steps">
+          <li>In Unraid, install <b>User Scripts</b> from Apps, if you haven\u2019t.</li>
+          <li>Settings \u2192 User Scripts \u2192 <b>Add new script</b>, name it <code>s71-hub-helper</code>.</li>
+          <li>Edit it, and paste in the script below in place of what\u2019s there.</li>
+          <li>Set its schedule to <b>Custom</b> with <code>* * * * *</code>, and press <b>Apply</b>.</li>
+        </ol>
+        <div class="btns"><button class="btn primary" id="svCopy">Copy the script</button> <button class="btn" id="svShow">Show it</button></div>
+        <pre class="sv-script hidden" id="svScript"></pre>
+        <p class="dim small" style="margin:8px 0 0">It reads requests from <code>${esc(d.dir || '')}</code>. Don\u2019t share the appdata folder over SMB, so no computer can leave a request there.</p>
+      </div></div>`;
+  }
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]');
+    if (b) return run(b.dataset.a, b.dataset.l);
+    if (e.target.id === 'svCopy' || e.target.id === 'svShow') {
+      let sc;
+      try { sc = await (await fetch('/api/server/helper.sh')).text(); } catch { return toast('Could not get the script', 'err'); }
+      if (e.target.id === 'svShow') { const p = $('#svScript', el); p.textContent = sc; p.classList.toggle('hidden'); return; }
+      try { await navigator.clipboard.writeText(sc); toast('Script copied'); } catch { const p = $('#svScript', el); p.textContent = sc; p.classList.remove('hidden'); toast('Select the script below and copy it'); }
+    }
+  });
+  await load();
+  pg.timers.push(setInterval(() => { if (el.isConnected && !document.querySelector('.backdrop')) load(); }, 10000));
 }

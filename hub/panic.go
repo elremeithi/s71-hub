@@ -68,6 +68,7 @@ type PanicOptions struct {
 	Containers bool   `json:"containers"`
 	Array      bool   `json:"array"`
 	Router     bool   `json:"router"`
+	Shares     bool   `json:"shares"` // turn SMB and NFS off, through the S71 Hub helper
 }
 
 type PanicState struct {
@@ -83,6 +84,8 @@ type PanicState struct {
 	Containers []PanicContainer `json:"containers,omitempty"` // as they were before
 	VMs        []PanicVM        `json:"vms,omitempty"`        // the ones that were running
 	Zones      []string         `json:"zones,omitempty"`      // Cloudflare zone ids with the rule
+	SharesWere []string         `json:"sharesWere,omitempty"` // smb, nfs: which were on (to turn on again)
+	SharesLock []string         `json:"sharesLock,omitempty"` // which the panic button locked (not already off)
 
 	Ended    int64  `json:"ended,omitempty"`
 	EndedHow string `json:"endedHow,omitempty"`
@@ -331,13 +334,39 @@ func (p *Panic) runLock(st *PanicState) {
 		}
 	}
 
-	// 4. containers and VMs
+	// 4. file sharing: off at once, so no computer can change another file
+	if st.Opts.Shares {
+		hs, alive := h.helper()
+		lockedBefore := func(k string) bool { _, err := os.Stat(filepath.Join(h.hostDir(), k+".locked")); return err == nil }
+		for k, on := range map[string]bool{"smb": hs.SMB || !alive, "nfs": hs.NFS} {
+			if !lockedBefore(k) {
+				st.SharesLock = append(st.SharesLock, k)
+				if on {
+					st.SharesWere = append(st.SharesWere, k)
+				}
+			}
+		}
+		err := h.hostRequest("smb-off")
+		if err == nil {
+			err = h.hostRequest("nfs-off")
+		}
+		switch {
+		case err != nil:
+			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "failed", err.Error())
+		case !alive:
+			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "failed", "the S71 Hub helper isn't running on the server, so SMB stays on (set it up on the Server page)")
+		default:
+			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "ok", "off within seconds, and kept off until you unlock")
+		}
+	}
+
+	// 5. containers and VMs
 	if st.Opts.Containers {
 		p.stopContainers(ctx, st)
 		p.stopVMs(ctx, st)
 	}
 
-	// 5. the array, last: the hub stops with it
+	// 6. the array, last: the hub stops with it
 	if st.Opts.Array {
 		p.step(st, "array", "Stop the array", "ok", "stopping now; the hub stops with it")
 		if err := h.guard.StopArray(); err != nil {
@@ -506,6 +535,18 @@ func (p *Panic) Unlock(restore bool, how string) error {
 				if err := h.unraidGQL(ctx, `mutation($id: PrefixedID!) { docker { start(id: $id) { state } } }`, map[string]any{"id": c.ID}, &out); err != nil {
 					problems = append(problems, "start "+c.Name+": "+err.Error())
 				}
+			}
+		}
+	}
+	if st.Opts.Shares {
+		// the lock always goes; sharing comes back on only if it was on and that was asked for
+		for _, k := range st.SharesLock {
+			if restore && slices.Contains(st.SharesWere, k) {
+				if err := h.hostRequest(k + "-on"); err != nil {
+					problems = append(problems, k+": "+err.Error())
+				}
+			} else if err := os.Remove(filepath.Join(h.hostDir(), k+".locked")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				problems = append(problems, k+": "+err.Error())
 			}
 		}
 	}
@@ -828,6 +869,7 @@ func (h *Hub) panicRoutes(mux *http.ServeMux) {
 		v := p.view(true)
 		v["cloudflare"] = h.firewall.cfToken != ""
 		v["router"] = p.lockURL != ""
+		_, v["helper"] = h.helper()
 		v["unraid"] = h.guard.url != "" && h.guard.key != ""
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()

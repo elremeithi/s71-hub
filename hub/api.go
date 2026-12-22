@@ -217,6 +217,7 @@ func (h *Hub) routes() http.Handler {
 	h.ai.routes(mux)
 	h.importRoutes(mux)
 	h.panicRoutes(mux)
+	h.serverRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.arrdeck.routes(mux)
 	h.backups.routes(mux)

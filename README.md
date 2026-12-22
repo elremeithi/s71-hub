@@ -201,6 +201,7 @@ What it does, all at once:
 - **Tells you.** It sends an Unraid notification, so your email and Discord hear about it.
 - **Saves a report** of what was going on: activity, a ransomware alert, sign-ins, visitors and the logs. It's kept in `/config/hub/panic/`.
 - **Cuts the internet off** with a block-everything rule at Cloudflare, using the firewall's `CLOUDFLARE_API_TOKEN`. By default it covers the hub's own domain; set **Panic: Cloudflare domains** for more.
+- **Locks up file sharing.** SMB and NFS go off at once and stay off, even if the array starts again, until you unlock. This needs the S71 Hub helper (see Server controls).
 - **Stops every container and VM**, nginx and tunnels included, and turns their autostart off, so a restart doesn't bring them back. The hub's own container is never stopped.
 - **Stops the array**, if you tick it (only with "until I unlock it"). File sharing ends, so no PC can change a file. The hub stops with it. At home, start the array in Unraid's page; the hub comes back still locked.
 - **Calls your router**, if you set **Panic: router lock address**.
@@ -208,6 +209,30 @@ What it does, all at once:
 **To unlock,** open the hub at home by its local address, for example `http://192.168.1.10:8080`. It shows the report and asks for your password and code. Leave **Start again what was running** off to look around first: everything stays stopped, and you start what you trust yourself. Unlocking always removes the Cloudflare rule and puts autostart back as it was.
 
 The unlock page only opens from a home address: no VPN, and nothing through Cloudflare.
+
+## Server controls
+
+The **Server** page can:
+- reboot or shut down the server, cleanly, like Unraid's own buttons;
+- stop or start the array;
+- turn SMB and NFS file sharing off and on.
+
+Everything except turning sharing off asks for your password, or for your code when two-step sign-in is on.
+
+Unraid's API can't reboot, shut down or turn sharing off, so a small helper script does those. The hub leaves a request in its own appdata folder, and the script carries it out within seconds. The hub never needs your root password.
+
+To set it up, once:
+1. Install **User Scripts** from Unraid's Apps.
+2. Add a script called `s71-hub-helper`.
+3. Paste in the script from the Server page (**Copy the script**).
+4. Set its schedule to **Custom** with `* * * * *`.
+
+The helper only knows six actions:
+- reboot and shut down;
+- SMB off and on;
+- NFS off and on.
+
+It ignores any request older than two minutes. Sharing turned off from the hub stays off until you turn it on there. Don't share the appdata folder itself over SMB.
 
 ## Firewall (block or allow countries)
 
