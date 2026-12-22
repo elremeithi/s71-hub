@@ -56,12 +56,20 @@ type AppLogin struct {
 	Path           string // the app's sign-in endpoint, answered by the hub
 	Cookie         string // the app's session cookie (its web view uses it)
 	User, Password string // internal credentials the app accepts, known only to the hub
-	AppPassword    string // optional password for phone apps (needed when two-step sign-in is on)
+	// UserEnv and PassEnv name the app's settings for them: an app moved in from its old
+	// container keeps that container's, so the tokens it gave out stay valid.
+	UserEnv, PassEnv string
+	AppPassword      string // optional password for phone apps (needed when two-step sign-in is on)
 }
 
-// internalPass derives a per-boot password an app accepts from the hub only.
+// internalPass derives the password an app accepts from the hub only. It stays the same across
+// restarts, since Shelf's tokens depend on it.
 func internalPass(cfg *Config, app string) string {
-	m := hmac.New(sha256.New, []byte(cfg.Secret))
+	key := cfg.AppKey
+	if key == "" {
+		key = cfg.Secret
+	}
+	m := hmac.New(sha256.New, []byte(key))
 	m.Write([]byte("app-login:" + app))
 	return hex.EncodeToString(m.Sum(nil))
 }
@@ -92,7 +100,7 @@ func appDefs(cfg *Config) []*AppDef {
 		{
 			ID: "shelf", Name: "Shelf", Desc: "File manager with a thumbnail gallery and a full-screen viewer.",
 			Port: 47802, Entry: "", Config: cd("shelf"), Shares: []string{"/data/shelf"},
-			AppLogin: &AppLogin{Path: "/api/login", Cookie: "shelf", User: "s71hub", Password: internalPass(cfg, "shelf"),
+			AppLogin: &AppLogin{Path: "/api/login", Cookie: "shelf", User: "s71hub", Password: internalPass(cfg, "shelf"), UserEnv: "SHELF_USER", PassEnv: "SHELF_PASSWORD",
 				AppPassword: env("SHELF_APP_PASSWORD", "")},
 			Cmd: []string{ad("shelf/shelf")},
 			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
@@ -112,7 +120,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Cmd: []string{ad("fastdav/fastdav")},
 			Env: append([]string{"LISTEN=:8443", "HTTP_LISTEN=127.0.0.1:47804", "DATA_DIR=/data/dav", "CONFIG_DIR=" + cd("fastdav"),
 				"DAV_USER=" + env("DAV_USER", cfg.User), "DAV_PASSWORD=" + env("DAV_PASSWORD", cfg.Password), "DAV_PUBLIC_PORT=" + davPort},
-				pass("TLS_HOSTS", "READ_ONLY", "MAX_LOGIN_FAILURES", "ACCESS_LOG", "CORS_ORIGINS")...),
+				pass("TLS_HOSTS", "READ_ONLY", "MAX_LOGIN_FAILURES", "ACCESS_LOG", "CORS_ORIGINS", "TRUST_PROXY", "TLS", "HTTP2")...),
 			External: []string{"WebDAV https port " + davPort},
 		},
 		{
@@ -120,7 +128,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Port: 47805, Entry: "", Config: cd("flowchat"),
 			Cmd: []string{"node", ad("flowchat/server.js")}, Dir: ad("flowchat"),
 			Env: append([]string{"PORT=47805", "HOST=127.0.0.1", "DATA_DIR=" + cd("flowchat"), "NODE_ENV=production"},
-				pass("APP_PASSWORD", "OLD_APP_PASSWORD", "CODES_PIN", "RETENTION_DAYS", "MAX_UPLOAD_MB", "WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_INCLUDE_TEXT")...),
+				pass("APP_PASSWORD", "OLD_APP_PASSWORD", "ENCRYPTION_KEY", "TOTP_SECRET", "SESSION_DAYS", "CODES_PIN", "RETENTION_DAYS", "MAX_UPLOAD_MB", "WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_INCLUDE_TEXT")...),
 		},
 	}
 	for _, d := range defs {
@@ -166,6 +174,8 @@ type Proc struct {
 }
 
 type Supervisor struct {
+	// Extra gives settings an app brought with it from its old container (see import.go).
+	Extra func(id string) map[string]string
 	cfg   *Config
 	order []string
 	procs map[string]*Proc
@@ -261,6 +271,9 @@ func (s *Supervisor) run(p *Proc) {
 		cmd := exec.Command(p.def.Cmd[0], p.def.Cmd[1:]...)
 		cmd.Dir = p.def.Dir
 		cmd.Env = p.def.Env
+		if s.Extra != nil {
+			cmd.Env = mergeEnv(p.def.Env, s.Extra(p.def.ID))
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if os.Geteuid() == 0 {
 			cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(s.cfg.PUID), Gid: uint32(s.cfg.PGID)}

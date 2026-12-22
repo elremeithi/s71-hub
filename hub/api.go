@@ -215,6 +215,7 @@ func (h *Hub) routes() http.Handler {
 
 	h.logRoutes(mux)
 	h.ai.routes(mux)
+	h.importRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.arrdeck.routes(mux)
 	h.backups.routes(mux)
@@ -224,7 +225,7 @@ func (h *Hub) routes() http.Handler {
 	h.statusRoutes(mux, func(w http.ResponseWriter) { serveFile(w, static, "status.html") })
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)
-	return securityHeaders(mux)
+	return h.appHosts(securityHeaders(mux))
 }
 
 func serveFile(w http.ResponseWriter, fsys fs.FS, name string) {

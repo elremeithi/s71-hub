@@ -48,6 +48,32 @@ Go to **Backup & restore** in the menu.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
 
+## Moving in from the separate containers
+
+Already running Shelf, FastDAV, FlowChat, RaidPilot, Syncking or the DialDeck worker as their own containers? **Backup & restore → Move in from the old containers** brings them into the hub, so everything carries on where it left off. There's no restore, and devices don't sign in again.
+
+1. In the hub's container settings, map **Old app data** (`/import`, read only) to `/mnt/user/appdata`, and **Unraid templates** to `/boot/config/plugins/dockerMan/templates-user`. The hub finds the old containers through their templates.
+2. Open the page. Each old container is listed, with what carries over and anything to check first.
+3. Press **Move in**. For each one the hub:
+   - stops the old container and turns off its autostart;
+   - copies its data in (the old copy is left untouched, so you can go back by starting it again);
+   - brings its settings along: passwords, keys and the rest.
+
+   The hub's own data for that app is kept aside in `/config/.before-import-…` first.
+
+What carries on:
+- **Shelf:** phones and PCs stay signed in. The hub runs Shelf with the old sign-in key, user and password, so the tokens it gave out stay valid. Thumbnails come along too.
+- **FastDAV:** every user and device app password, and the HTTPS certificate devices already trust. If the hub's files folder is a different one, each user's folder is adjusted to stay on the same files.
+- **FlowChat:** messages, notes, files and codes, and signed-in devices. Its data is locked with its password, which comes along. If the hub's container settings set another password, FlowChat moves the data over to it.
+- **Syncking:** the device identity, so your PCs and phones reconnect by themselves, with no pairing again. Each synced folder is pointed at the same server folder through the hub's mappings; a folder the hub can't reach is named on the page.
+- **RaidPilot:** its servers and settings.
+- **DialDeck:** the worker's Nextcloud folder, passphrase and screenshot service, so the browser extension carries on unchanged.
+- **ArrDeck:** Sonarr, Radarr and Prowlarr connect with their API keys, read from their own settings.
+
+**Old addresses.** If devices reach an app at its own address, like `shelf.example.com`, enter it under **Old addresses**. Then, in your reverse proxy, point that address at the hub's address and port. The hub serves the app there exactly as the old container did, with the app's own sign-in, so devices keep their address. This works for Shelf, FlowChat and FastDAV's web page; WebDAV itself uses the hub's WebDAV port.
+
+Settings set in the hub's own container settings always win over the ones that came with an app.
+
 ## DialDeck
 
 The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck passphrase, and the hub only ever sees the encrypted files.

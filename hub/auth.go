@@ -174,6 +174,22 @@ func (a *Auth) CheckAppPassword(r *http.Request, user, pass, appPass string) err
 	return err
 }
 
+// CheckLogin checks a user and password against one pair (an app's old sign-in), counting
+// failures like the hub's own sign-in. It reports only a match: a miss leaves the hub's own check
+// to run, which counts as well.
+func (a *Auth) CheckLogin(r *http.Request, user, pass, wantUser, wantPass string) bool {
+	a.mu.Lock()
+	f := a.fails[clientIP(r)]
+	locked := f != nil && time.Now().Before(f.until)
+	a.mu.Unlock()
+	if locked {
+		return false
+	}
+	userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(wantUser))) == 1
+	passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(wantPass)) == 1
+	return userOK && passOK
+}
+
 // throttled runs ok, counting failures per client address and locking out repeat offenders.
 func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 	ip := clientIP(r)

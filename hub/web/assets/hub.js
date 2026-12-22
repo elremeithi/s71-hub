@@ -97,6 +97,7 @@ function route() {
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
+  if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') return showPage('assistant', (el, pg) => pageAssistant(el, pg, id));
   if (kind === 'logs') return showPage('logs', (el, pg) => pageLogs(el, pg, id ? decodeURIComponent(id) : ''));
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
@@ -130,7 +131,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -360,6 +361,8 @@ async function pageBackup(el, pg) {
         <div class="setting"><div class="txt"><b>Unraid container template</b><span>${b.templateMounted ? 'Your saved template is read from the flash drive and put in every backup.' : 'Mount /boot/config/plugins/dockerMan/templates-user at /unraid-templates (read-only) to back up your exact template; otherwise one is rebuilt from the current settings.'}</span></div>
           ${b.templateMounted ? '<span class="pill ok">Found</span>' : '<span class="pill warn">Rebuilt</span>'}</div>
       </div>
+
+      <a class="card imp-link" href="#/import"><b>Move in from the old containers</b><span class="muted small">Using the separate Shelf, FastDAV, FlowChat, RaidPilot, Syncking or DialDeck containers? Bring their data and settings in, so everything carries on where it left off.</span></a>
 
       <h2>Per app</h2>
       <div class="cards">${b.parts.map((p) => `
@@ -1281,4 +1284,91 @@ async function pageAssistant(el, pg, tab) {
   const recent = v.d.chats[0];
   if (recent && Date.now() - new Date(recent.updated) < 3600e3) await openChat(recent.id); else draw();
   if (v.d.status.state === 'starting' || (v.d.download && !v.d.download.done)) poll();
+}
+
+// ---------- moving in from the old containers ----------
+async function pageImport(el, pg) {
+  let d = await api('GET', '/api/import');
+  const sel = new Set();
+  let first = true;
+  const jobHTML = (j) => {
+    if (!j.running && !j.log.length) return '';
+    const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
+    return `<div class="card" style="margin-bottom:14px"><div class="row"><b style="flex:1">${j.running ? 'Moving in ' + esc(j.app || '…') : j.error ? 'Finished, with problems' : 'Moved in'}</b>${j.running ? '<span class="spin"></span>' : j.error ? '<span class="pill bad">Check below</span>' : '<span class="pill ok">Done</span>'}</div>
+      ${j.running && j.total ? `<div class="muted small" style="margin:6px 0">${bytes(j.done)} of ${bytes(j.total)}</div><div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+      <pre class="imp-log">${esc(j.log.join('\n'))}</pre>${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}</div>`;
+  };
+  const itemHTML = (it) => {
+    const key = it.id + '|' + it.container;
+    const can = !it.blocked && !d.job.running;
+    if (first && can && !it.done) sel.add(key);
+    const state = it.state === 'running' ? '<span class="pill warn">Running: it will be stopped</span>' : it.state ? `<span class="pill">${esc(it.state)}</span>` : '';
+    return `<label class="card imp-item ${can ? '' : 'na'}">
+      <div class="row"><input type="checkbox" data-imp="${esc(key)}" ${sel.has(key) && can ? 'checked' : ''} ${can ? '' : 'disabled'}>
+        <div style="flex:1;min-width:0"><b>${esc(it.name)}</b> <span class="muted small">from ${esc(it.container)}</span></div>
+        ${it.done ? `<span class="pill ok">Moved in ${ago(it.done)}</span>` : ''}${state}</div>
+      ${it.data ? `<div class="dim small mono imp-data">${esc(it.data)} · ${bytes(it.size)} · ${it.files} files</div>` : ''}
+      <ul class="imp-list">
+        ${(it.keeps || []).map((k) => `<li class="ok">✓ ${esc(k)}</li>`).join('')}
+        ${it.settings && it.settings.length ? `<li class="muted">Settings that come with it: ${esc(it.settings.join(', '))}</li>` : ''}
+        ${(it.warnings || []).map((w) => `<li class="warn">⚠ ${esc(w)}</li>`).join('')}
+        ${it.blocked ? `<li class="bad">✕ ${esc(it.blocked)}</li>` : ''}
+      </ul></label>`;
+  };
+  const hostsHTML = () => {
+    const apps = d.hostApps.filter((id) => d.items.some((it) => it.id === id) || d.hosts[id]);
+    if (!apps.length) return '';
+    const name = { shelf: 'Shelf', flowchat: 'FlowChat', fastdav: 'FastDAV' };
+    return `<h2>Old addresses</h2>
+      <p class="muted small">If your phones and PCs reach an app at its own address, like <code class="mono">shelf.example.com</code>, enter it here. Then, in your reverse proxy (nginx), point that address at the hub's address and port instead of the old container's. The hub serves the app there exactly as before, with its own sign-in, so devices keep their address and stay signed in.</p>
+      <div class="cards">${apps.map((id) => `<div class="setting"><div class="txt"><b>${name[id] || id}</b><span>Addresses, separated by commas</span></div>
+        <input class="inp" data-host="${id}" placeholder="${id}.example.com" value="${esc((d.hosts[id] || []).join(', '))}" style="max-width:340px"></div>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="impHosts">Save addresses</button></div>`;
+  };
+  const draw = () => {
+    const running = d.job.running;
+    el.innerHTML = `<div class="pb-head"><h1>Move in from the old containers</h1></div>
+      <p class="sub">The hub finds your separate Shelf, FastDAV, FlowChat, RaidPilot, Syncking and DialDeck containers, and Sonarr, Radarr and Prowlarr for ArrDeck. It stops each one, turns off its autostart, copies its data in and brings its settings along, so everything carries on where it left off: no restore, and devices don't sign in again. The hub's own data for each app is kept aside first.</p>
+      ${d.note ? `<div class="note">${esc(d.note)}</div>` : ''}
+      <div id="impJob">${jobHTML(d.job)}</div>
+      ${d.items.length ? `<div class="imp-items">${d.items.map(itemHTML).join('')}</div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="impGo" ${running ? 'disabled' : ''}>Move in the ones ticked</button><a class="btn" href="#/backup">Back</a></div>`
+      : '<div class="card muted">No old containers found in Unraid\'s templates.</div>'}
+      ${hostsHTML()}`;
+    first = false;
+    $$('[data-imp]', el).forEach((c) => { c.onchange = () => { if (c.checked) sel.add(c.dataset.imp); else sel.delete(c.dataset.imp); }; });
+    const go = $('#impGo', el);
+    if (go) go.onclick = async () => {
+      const picked = d.items.filter((it) => sel.has(it.id + '|' + it.container) && !it.blocked);
+      const ids = [...new Set(picked.map((it) => it.id))];
+      if (!ids.length) return toast('Tick at least one', 'bad');
+      const stopping = picked.filter((it) => it.state === 'running').map((it) => it.container);
+      const ok = await confirmBox('Move in ' + picked.map((it) => it.name).join(', ') + '?',
+        (stopping.length ? `The old container${stopping.length > 1 ? 's' : ''} <b>${esc(stopping.join(', '))}</b> will be stopped and ${stopping.length > 1 ? 'their' : 'its'} autostart turned off. ` : '')
+        + 'Their data is copied in. The old copies are left as they are, so you can go back by starting the old containers again.', 'Move in');
+      if (!ok) return;
+      try { await api('POST', '/api/import', { apps: ids }); d.job.running = true; d.job.log = []; draw(); poll(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    const hs = $('#impHosts', el);
+    if (hs) hs.onclick = async () => {
+      const body = {};
+      $$('[data-host]', el).forEach((i) => { body[i.dataset.host] = i.value.split(',').map((s) => s.trim()).filter(Boolean); });
+      try { await api('PUT', '/api/import/hosts', body); toast('Saved'); d = await api('GET', '/api/import'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+  let polling = false;
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    while (el.isConnected) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const n = await api('GET', '/api/import').catch(() => null);
+      if (!n) continue;
+      d = n;
+      if (d.job.running) { const j = $('#impJob', el); if (j) j.innerHTML = jobHTML(d.job); } else { draw(); break; }
+    }
+    polling = false;
+  }
+  draw();
+  if (d.job.running) poll();
 }

@@ -59,6 +59,28 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.serveApp(w, r, p, prefix, rest, sess)
+}
+
+// appAtHost serves an app at its old address (see import.go): every path is the app's, and the
+// app checks its own sign-in, as its old container did.
+func (h *Hub) appAtHost(w http.ResponseWriter, r *http.Request, id string) {
+	p := h.apps.Get(id)
+	if p == nil || !slicesContains(hostApps, id) {
+		http.NotFound(w, r)
+		return
+	}
+	if !p.def.Enabled {
+		http.Error(w, p.def.Name+" is turned off in the container settings.", http.StatusServiceUnavailable)
+		return
+	}
+	if al := p.def.AppLogin; al != nil && r.Method == http.MethodPost && r.URL.Path == al.Path && !h.appLogin(w, r, al) {
+		return
+	}
+	h.serveApp(w, r, p, "", r.URL.Path, nil)
+}
+
+func (h *Hub) serveApp(w http.ResponseWriter, r *http.Request, p *Proc, prefix, rest string, sess *Session) {
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(p.def.Port)}
 	rp := &httputil.ReverseProxy{
 		FlushInterval: -1, // live updates (server-sent events) and video streaming
@@ -137,11 +159,17 @@ func (h *Hub) appLogin(w http.ResponseWriter, r *http.Request, al *AppLogin) boo
 		jsonErr(w, http.StatusBadRequest, errors.New("bad request"))
 		return false
 	}
-	if err := h.auth.CheckAppPassword(r, in.User, in.Password, al.AppPassword); err != nil {
+	if old := h.store.Get().Import.LoginFor[appOfLogin(h, al)]; old[1] != "" && h.auth.CheckLogin(r, in.User, in.Password, old[0], old[1]) {
+		// the user and password of the app's old container, which its phone and PC apps still have
+	} else if err := h.auth.CheckAppPassword(r, in.User, in.Password, al.AppPassword); err != nil {
 		jsonErr(w, http.StatusUnauthorized, err)
 		return false
 	}
-	b, _ := json.Marshal(map[string]string{"user": al.User, "password": al.Password})
+	user, pass := al.User, al.Password
+	if ie := h.importedEnv(appOfLogin(h, al)); ie[al.UserEnv] != "" && ie[al.PassEnv] != "" {
+		user, pass = ie[al.UserEnv], ie[al.PassEnv]
+	}
+	b, _ := json.Marshal(map[string]string{"user": user, "password": pass})
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	r.ContentLength = int64(len(b))
 	r.Header.Set("Content-Length", strconv.Itoa(len(b)))
@@ -164,4 +192,13 @@ func stripHubCookie(r *http.Request) {
 	if len(keep) > 0 {
 		r.Header.Set("Cookie", strings.Join(keep, "; "))
 	}
+}
+
+func appOfLogin(h *Hub, al *AppLogin) string {
+	for _, d := range h.apps.Defs() {
+		if d.AppLogin == al {
+			return d.ID
+		}
+	}
+	return ""
 }

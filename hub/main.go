@@ -42,6 +42,7 @@ type Config struct {
 	BackupPassword string
 	CookieSecure   bool
 	Secret         string // per boot, shared with the apps
+	AppKey         string // kept: the apps' internal sign-ins stay the same across restarts
 }
 
 func env(k, def string) string {
@@ -149,6 +150,7 @@ type State struct {
 	Clip      ClipState     `json:"clip"`
 	Logs      LogsState     `json:"logs"`
 	AI        AIState       `json:"ai"`
+	Import    ImportState   `json:"import"`
 }
 
 type Store struct {
@@ -268,6 +270,7 @@ func main() {
 		log.Fatalf("reading hub state: %v", err)
 	}
 	L.debug.Store(store.Get().Logs.Debug)
+	cfg.AppKey = loadAppKey(filepath.Join(hubDir, "app-login.key"))
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
 	h.guard = newGuard(h.sampler)
@@ -276,6 +279,7 @@ func main() {
 		log.Fatal(err)
 	}
 	h.apps = newSupervisor(cfg)
+	h.apps.Extra = h.importedEnv
 	h.dialdeck = newDialDeck(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
@@ -312,4 +316,17 @@ func main() {
 	h.ai.eng.Stop()
 	_ = srv.Close()
 	L.Infof("hub", "stopped after %s", time.Since(hubStarted).Round(time.Second))
+}
+
+// loadAppKey reads the key the apps' internal sign-ins come from, making it on the first start.
+// It is kept, so a phone app's sign-in to Shelf stays valid when the hub restarts.
+func loadAppKey(p string) string {
+	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
+		return strings.TrimSpace(string(b))
+	}
+	k := randHex(32)
+	if err := writeFileAtomic(p, []byte(k+"\n"), 0o600); err != nil {
+		log.Printf("app sign-in key: %v (phone apps sign in again after a restart)", err)
+	}
+	return k
 }
