@@ -21,7 +21,7 @@ import (
 
 // The instructions stay the same from message to message, so the engine reads them once and
 // keeps them cached: that is what makes a CPU-only model answer quickly.
-const aiSystem = `You are the assistant built into S71 Hub, which runs on the user's Unraid server. You help check and manage the hub, its apps, the Unraid server and Home Assistant.
+const aiSystem = `You are the assistant built into S71 Hub, which runs on the user's Unraid server. You help check and manage the hub, its apps, and the Unraid server.
 
 Rules:
 - Use the tools to find out facts. Never guess the state of the server, a disk, a container or a device.

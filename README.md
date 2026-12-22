@@ -94,7 +94,7 @@ A chat (**Assistant** in the menu) that answers questions about the server and d
 - **You stay in charge.** Each action waits for your approval. The card shows what the hub itself will do, worked out from your Unraid; the model's wording plays no part in it. Stopping the array, unlocking a door, disarming an alarm or forcing a VM off also need your hub password (or authenticator code). On Setup you choose, per action, whether it runs by itself, needs approval, needs the password, or is off. The hub also checks that you actually named what an action is for: "restart plex" restarts the Plex container even if the model picks the wrong tool.
 - Every approval, decline and result is in **Logs → Assistant**. Each message shows when it was sent, received and answered.
 - Unraid can't reboot or shut down the server through its API, so the assistant says to use **Main → Reboot** in Unraid.
-- For Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
+- Optional, later: for Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
 - Models are kept in `/config/ai-models` (`HUB_AI_MODELS`). They aren't in backups: download them again after a restore.
 
 ## What's happening (Home)

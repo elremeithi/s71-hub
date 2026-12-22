@@ -1133,7 +1133,7 @@ async function pageAssistant(el, pg, tab) {
       <aside class="ai-hist"><button class="btn" id="aiNew" style="width:100%">New conversation</button>
         ${v.d.chats.map((c) => `<div class="ai-hrow ${c.id === v.chat ? 'on' : ''}"><button data-chat="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || 'Conversation')}<span class="dim small">${ago(c.updated)}</span></button><button class="btn icon sm" data-del="${esc(c.id)}" aria-label="Delete conversation">✕</button></div>`).join('')}</aside>
       <section class="ai-main">
-        <div class="ai-msgs" id="aiMsgs">${v.items.length ? v.items.map(itemHTML).join('') : `<div class="ai-empty"><p class="muted">Ask about the server, the hub's apps, the logs or Home Assistant, or ask it to do something. Actions wait for your approval.</p><div class="chips">${suggestions().map((s) => `<button class="chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
+        <div class="ai-msgs" id="aiMsgs">${v.items.length ? v.items.map(itemHTML).join('') : `<div class="ai-empty"><p class="muted">Ask about the server, the hub's apps, the logs${v.d.ha ? ' or Home Assistant' : ''}, or ask it to do something. Actions wait for your approval.</p><div class="chips">${suggestions().map((s) => `<button class="chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
           ${v.streamTxt !== null ? `<div class="ai-a" id="aiLive">${v.streamTxt ? aiMd(v.streamTxt) : '<span class="ai-dots"><i></i><i></i><i></i></span>'}</div>` : ''}</div>
         <form class="ai-form" id="aiForm"><textarea id="aiIn" rows="1" placeholder="Message the assistant" aria-label="Message">${esc(v.draft)}</textarea>
           ${v.busy ? '<button class="btn" type="button" id="aiStop">Stop</button>' : '<button class="btn primary" id="aiSend">Send</button>'}</form>
@@ -1155,9 +1155,9 @@ async function pageAssistant(el, pg, tab) {
     }).join('');
     const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · your own model file</div></div>
       <div class="row">${s.model === f.file ? '' : `<button class="btn" data-use="${esc(f.file)}">Use</button>`}<button class="btn" data-rm="${esc(f.file)}">Delete</button></div></div>`).join('');
-    const groups = [...new Set(v.d.tools.map((t) => t.group))];
+    const groups = [...new Set(v.d.tools.map((t) => t.group))].filter((g) => g !== 'Home Assistant' || v.d.ha); // shown once it is set up
     const st = v.d.status, slow = st.gen && st.gen < 8 && s.model !== v.d.catalog[0].file;
-    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub, Unraid and Home Assistant. The model runs on this server: no online AI is used, and nothing you ask leaves your network.</span></div>
+    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub and Unraid${v.d.ha ? ', and Home Assistant' : ''}. The model runs on this server: no online AI is used, and nothing you ask leaves your network.</span></div>
         <label class="switch"><input type="checkbox" id="aiOn" ${s.on ? 'checked' : ''} aria-label="Assistant on"></label></div>
       <h2>Engine</h2>
       <div class="seg" role="radiogroup"><label><input type="radio" name="aiEng" value="builtin" ${ext ? '' : 'checked'}> Built into the hub</label><label><input type="radio" name="aiEng" value="external" ${ext ? 'checked' : ''}> An engine on my network (Ollama, llama.cpp, LocalAI)</label></div>
@@ -1173,7 +1173,7 @@ async function pageAssistant(el, pg, tab) {
       <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
         <p class="dim small">Only addresses on this server or your local network are accepted. Handy for a graphics card: run Ollama from Unraid's apps with the GPU, then put its address here.</p></div>
       <h2>What it may do</h2>
-      <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. Unlocking doors, disarming alarms and forcing a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
+      <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. ${v.d.ha ? 'Unlocking doors, disarming alarms and forcing' : 'Stopping the array and forcing'} a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
       ${groups.map((g) => `<div class="ai-lv-g"><b>${esc(g)}</b>${v.d.tools.filter((t) => t.group === g).map((t) => `<div class="ai-lv ${t.available ? '' : 'na'}"><span>${esc(t.title)}${t.available ? '' : `<span class="dim small"> · needs ${g === 'Home Assistant' ? 'HA_URL and HA_TOKEN' : 'UNRAID_URL and UNRAID_API_KEY'}</span>`}</span>
         <select class="inp" data-lv="${t.name}" aria-label="${esc(t.title)}">${AI_LEVELS.filter(([k]) => k === 'off' || (t.min ? ['approve', 'code'].indexOf(k) >= ['approve', 'code'].indexOf(t.min) : t.default === 'auto' || k !== 'auto')).map(([k, txt]) => `<option value="${k}" ${t.level === k ? 'selected' : ''}>${txt}${k === t.default ? ' (default)' : ''}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
       <p class="dim small">Not possible: rebooting or shutting down the server itself. Unraid's API has no way to do it, so the assistant tells you to use Unraid's own page.</p>
