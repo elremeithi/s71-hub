@@ -153,6 +153,7 @@ type State struct {
 	Import     ImportState   `json:"import"`
 	Panic      PanicState    `json:"panic"`
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
+	Approvals  ApprovalState `json:"approvals"`
 }
 
 type Store struct {
@@ -219,20 +220,22 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // ---------- main ----------
 
 type Hub struct {
-	panic    *Panic
-	cfg      *Config
-	store    *Store
-	auth     *Auth
-	apps     *Supervisor
-	dialdeck *DialDeck
-	arrdeck  *ArrDeck
-	backups  *Backups
-	sampler  *Sampler
-	guard    *Guard
-	firewall *Firewall
-	status   *StatusPage
-	clip     *Clipboard
-	ai       *Assistant
+	panic     *Panic
+	approvals *Approvals
+	relay     *RelayClient
+	cfg       *Config
+	store     *Store
+	auth      *Auth
+	apps      *Supervisor
+	dialdeck  *DialDeck
+	arrdeck   *ArrDeck
+	backups   *Backups
+	sampler   *Sampler
+	guard     *Guard
+	firewall  *Firewall
+	status    *StatusPage
+	clip      *Clipboard
+	ai        *Assistant
 }
 
 func main() {
@@ -293,6 +296,9 @@ func main() {
 	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.csv"))
 	h.ai = newAssistant(h, hubDir)
 	h.panic = newPanic(h, filepath.Join(hubDir, "panic"))
+	h.approvals = newApprovals(h)
+	h.relay = newRelayClient(h)
+	h.guard.onAlert = h.approvals.Alert
 
 	if h.panic.Locked() {
 		h.panic.Resume() // the apps stay stopped until it's unlocked
@@ -303,6 +309,7 @@ func main() {
 	}
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
+	go h.relay.Run(context.Background())
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 

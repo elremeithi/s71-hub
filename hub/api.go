@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 //go:embed web
@@ -43,6 +44,9 @@ func (h *Hub) api(fn func(w http.ResponseWriter, r *http.Request, s *Session)) h
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-S71") != "1" {
 			jsonErr(w, http.StatusForbidden, errors.New("missing X-S71 header"))
 			return
+		}
+		if !s.App || r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/clip") {
+			h.approvals.MarkActive(time.Now()) // learning your usual hours
 		}
 		fn(w, r, s)
 	}
@@ -100,7 +104,17 @@ func (h *Hub) routes() http.Handler {
 			jsonErr(w, 401, err)
 			return
 		}
-		h.auth.NewSession(w, r)
+		held, ask, away := h.approvals.SignIn(r, deviceName(r), false)
+		if held != nil {
+			L.Warnf("auth", "sign-in held for approval on the phone: %s from %s", deviceName(r), clientIP(r))
+			writeJSON(w, 403, map[string]any{"error": "This sign-in waits for your approval on your phone.", "approval": held.ID, "ticket": held.ticket, "expires": held.Expires})
+			return
+		}
+		id := h.auth.NewSession(w, r)
+		h.approvals.MarkActive(time.Now())
+		if ask {
+			h.approvals.Signed(id, deviceName(r), clientIP(r), away)
+		}
 		L.Infof("auth", "signed in on the web page: %s from %s", deviceName(r), clientIP(r))
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
@@ -192,7 +206,20 @@ func (h *Hub) routes() http.Handler {
 			jsonErr(w, 401, err)
 			return
 		}
+		dev := strings.TrimSpace(in.Device)
+		if dev == "" {
+			dev = "App"
+		}
+		held, ask, away := h.approvals.SignIn(r, dev, true)
+		if held != nil {
+			L.Warnf("auth", "app sign-in held for approval on the phone: %s from %s", dev, clientIP(r))
+			jsonErr(w, 403, errors.New("this sign-in waits for your approval on your phone: approve it, then sign in again"))
+			return
+		}
 		tok, s := h.auth.NewAppSession(r, in.Device, in.Kind)
+		if ask {
+			h.approvals.Signed(s.ID, s.Device, s.IP, away)
+		}
 		L.Infof("auth", "app signed in: %s (%s) from %s", s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
 		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
 	})
@@ -219,6 +246,7 @@ func (h *Hub) routes() http.Handler {
 	h.panicRoutes(mux)
 	h.serverRoutes(mux)
 	h.unlockKeyRoutes(mux)
+	h.approvalRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.arrdeck.routes(mux)
 	h.backups.routes(mux)

@@ -248,15 +248,17 @@ func deviceName(r *http.Request) string {
 	return browser + " on " + osName
 }
 
-func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) string {
 	tok := randHex(32)
 	now := time.Now()
+	id := randHex(6)
 	a.mu.Lock()
-	a.sessions[hashToken(tok)] = &Session{ID: randHex(6), Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now}
+	a.sessions[hashToken(tok)] = &Session{ID: id, Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now}
 	a.dirty = true
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: a.cfg.CookieSecure || isHTTPS(r), MaxAge: int(sessionTTL.Seconds())})
+	return id
 }
 
 // NewAppSession signs in a desktop or phone app and returns its bearer token.

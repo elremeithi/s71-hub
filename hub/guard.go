@@ -43,6 +43,7 @@ type GuardAlert struct {
 	Notified int64    `json:"notified,omitempty"` // ms, when the Unraid notification was sent
 	Error    string   `json:"error,omitempty"`    // why it could not be sent
 	Action   string   `json:"action,omitempty"`   // what was done about it, e.g. "Array stopped at 08:20"
+	prompted bool     // the phone was asked
 }
 
 type Guard struct {
@@ -56,6 +57,7 @@ type Guard struct {
 	cur     *GuardAlert
 	quiet   map[string]time.Time                    // computer -> silenced until (marked as expected)
 	sendFn  func(subject, description string) error // for tests
+	onAlert func(subject, description string)       // the phone prompt
 	gqlFn   func(query string, vars map[string]any) error
 }
 
@@ -192,6 +194,8 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 		g.mu.Unlock()
 		return
 	}
+	first := cur.Notified == 0 && !cur.prompted
+	cur.prompted = true
 	cur.Notified = now.UnixMilli() // set first, so a slow send is not repeated
 	snap := *cur
 	g.mu.Unlock()
@@ -218,6 +222,9 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 		log.Printf("ransomware alert: could not send the Unraid notification: %v", err)
 	} else {
 		log.Printf("ransomware alert: sent (%s)", who)
+	}
+	if g.onAlert != nil && first && err == nil {
+		g.onAlert(subject, desc) // once per alert, not for the reminders
 	}
 }
 

@@ -656,7 +656,7 @@ func (p *Panic) zoneRule(ctx context.Context, zoneID string, on bool) error {
 		}
 	}
 	rule := map[string]any{"description": panicRuleName + " (managed by S71 Hub; unlock the server in the hub to remove it)",
-		"expression": `not http.request.uri.path in {"` + unlockChallengePath + `" "` + unlockRemotePath + `"}`, "action": "block", "enabled": true}
+		"expression": panicExpression(p.h.relay.Host()), "action": "block", "enabled": true}
 	switch {
 	case !on && mine == "":
 		return nil
@@ -935,4 +935,14 @@ func (p *Panic) reports() []string {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(out)))
 	return out
+}
+
+// panicExpression blocks everything but the phone's unlock, and the relay when it's on one of
+// your domains (the hub's connection to it, and the phone's, would be blocked too).
+func panicExpression(relayHost string) string {
+	e := `not http.request.uri.path in {"` + unlockChallengePath + `" "` + unlockRemotePath + `"}`
+	if relayHost != "" {
+		e = `(` + e + `) and http.host ne "` + strings.ReplaceAll(relayHost, `"`, "") + `"`
+	}
+	return e
 }

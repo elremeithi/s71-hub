@@ -12,6 +12,7 @@ package main
 
 import (
 	"crypto/ecdsa"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -28,6 +29,7 @@ type UnlockKey struct {
 	Pub    string `json:"pub"` // base64 X.509 SubjectPublicKeyInfo, EC P-256
 	Added  int64  `json:"added"`
 	Used   int64  `json:"used,omitempty"`
+	Seal   string `json:"seal,omitempty"` // base64 AES key shared with the phone, for the relay
 }
 
 const (
@@ -101,19 +103,23 @@ func parseUnlockKey(pub string) (*ecdsa.PublicKey, error) {
 func (p *Panic) remote(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.Method == "GET" && r.URL.Path == unlockChallengePath:
-		out := map[string]any{"active": p.locked.Load()}
-		if p.locked.Load() {
-			out["nonce"] = unlockNonces.issue()
-			out["since"] = p.h.store.Get().Panic.Since
-		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, out)
+		writeJSON(w, 200, p.challenge())
 		return true
 	case r.Method == "POST" && r.URL.Path == unlockRemotePath:
 		p.remoteUnlock(w, r)
 		return true
 	}
 	return false
+}
+
+func (p *Panic) challenge() map[string]any {
+	out := map[string]any{"active": p.locked.Load()}
+	if p.locked.Load() {
+		out["nonce"] = unlockNonces.issue()
+		out["since"] = p.h.store.Get().Panic.Since
+	}
+	return out
 }
 
 func (p *Panic) remoteUnlock(w http.ResponseWriter, r *http.Request) {
@@ -125,20 +131,29 @@ func (p *Panic) remoteUnlock(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, errors.New("bad request"))
 		return
 	}
-	if !p.locked.Load() {
-		jsonErr(w, 409, errors.New("the server isn't locked"))
+	code, err := p.unlockWith(r, in.Key, in.Nonce, in.Sig, in.Code, in.Restore, "")
+	if err != nil {
+		jsonErr(w, code, err)
 		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// unlockWith checks a phone's signed unlock and the hub code, then unlocks.
+func (p *Panic) unlockWith(r *http.Request, keyID, nonce, sig, code string, restore bool, via string) (int, error) {
+	if !p.locked.Load() {
+		return 409, errors.New("the server isn't locked")
 	}
 	h := p.h
 	var key *UnlockKey
 	why := "the phone's key isn't one the hub knows"
 	err := h.auth.throttled(r, func() bool {
-		if !unlockNonces.take(in.Nonce) {
+		if !unlockNonces.take(nonce) {
 			why = "the request is too old: try again"
 			return false
 		}
 		for _, k := range h.store.Get().UnlockKeys {
-			if k.ID == in.Key {
+			if k.ID == keyID {
 				key = &k
 			}
 		}
@@ -146,26 +161,25 @@ func (p *Panic) remoteUnlock(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		pub, err := parseUnlockKey(key.Pub)
-		sig, err2 := base64.StdEncoding.DecodeString(in.Sig)
-		sum := sha256.Sum256(unlockMessage(in.Nonce, key.ID, in.Restore))
-		if err != nil || err2 != nil || !ecdsa.VerifyASN1(pub, sum[:], sig) {
+		s, err2 := base64.StdEncoding.DecodeString(sig)
+		sum := sha256.Sum256(unlockMessage(nonce, key.ID, restore))
+		if err != nil || err2 != nil || !ecdsa.VerifyASN1(pub, sum[:], s) {
 			why = "the phone's signature doesn't match"
 			return false
 		}
 		if h.auth.totpKey != nil {
 			why = "wrong code"
-			return strings.TrimSpace(in.Code) != "" && h.auth.totpOK(in.Code)
+			return strings.TrimSpace(code) != "" && h.auth.totpOK(code)
 		}
 		why = "wrong password"
-		return in.Code != "" && in.Code == h.cfg.Password
+		return code != "" && code == h.cfg.Password
 	})
 	if err != nil {
 		if !strings.HasPrefix(err.Error(), "too many") {
 			err = errors.New(why)
 		}
 		L.Warnf("panic", "unlock from a phone refused: %v (%s)", err, clientIP(r))
-		jsonErr(w, 403, err)
-		return
+		return 403, err
 	}
 	_ = h.store.Update(func(s *State) error {
 		for i := range s.UnlockKeys {
@@ -175,16 +189,19 @@ func (p *Panic) remoteUnlock(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	how := "from the phone " + key.Device + " (" + clientIP(r) + ")"
-	if in.Restore {
+	if via == "" {
+		via = "the phone " + key.Device + " (" + clientIP(r) + ")"
+	}
+	how := "from " + via
+	if restore {
 		how += ", and what was running was started again"
 	}
 	go func() {
-		if err := p.Unlock(in.Restore, how); err != nil {
+		if err := p.Unlock(restore, how); err != nil {
 			L.Errorf("panic", "unlock: %v", err)
 		}
 	}()
-	writeJSON(w, 200, map[string]any{"ok": true})
+	return 200, nil
 }
 
 func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
@@ -207,7 +224,9 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, err)
 			return
 		}
-		k := UnlockKey{ID: "k" + randHex(8), Device: s.Device, Pub: strings.TrimSpace(in.Pub), Added: time.Now().UnixMilli()}
+		seal := make([]byte, 32)
+		_, _ = rand.Read(seal)
+		k := UnlockKey{ID: "k" + randHex(8), Device: s.Device, Pub: strings.TrimSpace(in.Pub), Added: time.Now().UnixMilli(), Seal: base64.StdEncoding.EncodeToString(seal)}
 		err := h.store.Update(func(st *State) error {
 			if len(st.UnlockKeys) >= 10 {
 				return errors.New("ten phones can already unlock the server: remove one on the Server page first")
@@ -223,7 +242,11 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 		go func() {
 			_ = h.guard.sendFn("A phone can now unlock the server", s.Device+" was set up to unlock the server after the panic button. If this wasn't you, remove it on the hub's Server page.")
 		}()
-		writeJSON(w, 200, map[string]any{"id": k.ID})
+		out := map[string]any{"id": k.ID, "seal": k.Seal}
+		if h.relay.On() {
+			out["relay"] = h.relay.url
+		}
+		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("GET /api/panic/keys", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		out := []map[string]any{}

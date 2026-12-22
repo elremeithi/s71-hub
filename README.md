@@ -216,6 +216,31 @@ Without it, the server unlocks only from your home network. To unlock from anywh
 
 During a lock, Shelf tells you the server is locked; tap **Unlock**, enter the hub code, and confirm with your fingerprint. It takes all three: the phone, you, and the code. Each try uses a one-time challenge that's good for two minutes. The lock's Cloudflare rule lets only these two calls through, so the usual address works if it still reaches the hub (nginx stopped means it won't). For that case, give the phone the hub's local address, which works at home or over a VPN that runs on Unraid itself (Tailscale or WireGuard plugins keep running during a lock; the router cut-off would stop them). The phones that can unlock are listed on the **Server** page, where you can remove one.
 
+### Phone prompts
+
+The phones set up to unlock the server also get prompts with **That was me**, **Block** and **Panic**:
+
+- **New sign-ins** to the hub, on the web page or from an app (all of them, only during away hours, or none).
+- **Ransomware alerts**, next to the Unraid notification.
+
+During your **away hours** a new sign-in waits: it gets in only after you approve it on the phone with your fingerprint, face or PIN. The sign-in page says so and goes on by itself once you approve. An app sign-in (Shelf, the Windows app) gets a message instead; approve it, then sign in again within 10 minutes. Away hours are hours you set (for example 23:00 to 07:00), plus, once the hub has about two weeks of your use, the hours you're usually not on it. That's a plain count of the hours you used the web page or copied something, over the last four weeks, kept on the hub. The Server page shows it as a strip of 24 hours.
+
+With no answer in time (10 minutes unless you change it), the hub does what you chose: nothing, sign that device out, or press the panic button (internet, file sharing and containers, until you unlock). A held sign-in never gets in by itself. Change these on the **Server** page; it takes your password or code. With no phone set up, nothing is asked or held.
+
+### The relay
+
+Your phone reaches the hub directly when it can: at home, over a VPN, or through your usual address. The relay is for when it can't, which is also when the panic button has stopped nginx. It's a tiny program, `relay/` in this repository, that runs on any machine **outside your home** with a public address (a small VPS, for example). The hub keeps one outgoing connection to it; phones send to it; the hub answers. It keeps working during a panic lock, unless the router cut-off took the internet away.
+
+The relay can't read or fake anything. Each phone shares its own key with the hub when you set it up, and everything through the relay is sealed with it (AES-256-GCM). Each answer is bound to its question, and old or repeated messages are turned away. Unlocking still takes the phone's fingerprint-locked key and your hub code.
+
+To run it, pick a long random token, for example from `openssl rand -hex 24`:
+
+```bash
+docker run -d --name s71-relay --restart unless-stopped -p 80:80 -p 443:443 -v s71-relay:/data -e RELAY_TOKEN=your-token -e RELAY_DOMAIN=relay.example.com ghcr.io/elremeithi/s71-relay:latest
+```
+
+Point `relay.example.com` at that machine first; it gets its own Let's Encrypt certificate. Already have an HTTPS proxy there? Leave out `RELAY_DOMAIN` and the two ports, and proxy to port 8080. Then set **Relay address** (`RELAY_URL`) and **Relay token** (`RELAY_TOKEN`) in the hub's container settings. The Server page shows whether it's connected. If the relay's name is on one of the Cloudflare domains the panic button blocks, the block rule leaves it out. Phones learn its address the next time Shelf connects to the hub.
+
 ## Server controls
 
 The **Server** page can:

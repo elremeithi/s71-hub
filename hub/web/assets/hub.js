@@ -1477,6 +1477,66 @@ async function askCode(title, text, kind, danger = true) {
   });
 }
 
+const AP_TIMEOUT = { nothing: 'Do nothing', block: 'Sign that device out', panic: 'Press the panic button' };
+const AP_SIGNINS = { always: 'Every new sign-in', away: 'Only during away hours', off: 'Never' };
+const hh = (h) => String(h).padStart(2, '0') + ':00';
+
+function approvalsCard(ap) {
+  if (!ap) return '';
+  const st = ap.settings;
+  const strip = ap.usual.map((u, h) => `<span class="ap-h ${u ? 'on' : ''} ${h === ap.hour ? 'now' : ''}" title="${hh(h)}: ${u ? 'usually on the hub' : 'usually away'}"></span>`).join('');
+  const relay = ap.relay.on ? (ap.relay.connected ? '<span class="pill ok">relay connected</span>' : `<span class="pill warn">relay: ${esc(ap.relay.error || 'not connected')}</span>`) : '<span class="pill">no relay</span>';
+  const pend = ap.pending.map((p) => `<div class="row sv-row"><div><b>${esc(p.title)}</b><div class="muted small">${esc(p.text)}</div></div><div class="btns">
+    ${p.held ? '' : '<button class="btn" data-id="' + esc(p.id) + '" data-ans="me">That was me</button>'}
+    ${p.answers.includes('block') ? '<button class="btn" data-id="' + esc(p.id) + '" data-ans="block">Block</button>' : ''}
+    <button class="btn danger" data-id="${esc(p.id)}" data-ans="panic">Panic</button></div></div>`).join('');
+  const rec = (ap.recent || []).slice(0, 5).map((r) => `<div class="ap-rec"><div><b>${esc(r.title)}</b> <span class="pill ${r.answer === 'me' ? 'ok' : r.answer === 'timeout' ? '' : 'warn'}">${esc(r.result)}</span><div class="muted small">${esc(r.text)} · ${new Date(r.at).toLocaleString()}${r.by ? ' · ' + esc(r.by) : ''}</div></div></div>`).join('');
+  return `<div class="card"><h3 class="sv-h">Phone prompts ${ap.away ? '<span class="pill warn">away hours now</span>' : ''} ${relay}</h3>
+    <p class="muted small" style="margin:0 0 8px">The phones above get a prompt with <b>That was me</b>, <b>Block</b> and <b>Panic</b> for ${st.signIns === 'off' ? 'ransomware alerts' : st.signIns === 'away' ? 'sign-ins during away hours and ransomware alerts' : 'every new sign-in and ransomware alerts'}.
+    ${st.hold ? 'During away hours a new sign-in waits until you approve it.' : ''} With no answer in ${st.timeout} minutes: ${esc(AP_TIMEOUT[st.onTimeout].toLowerCase())}.</p>
+    ${ap.phones ? '' : '<p class="small" style="margin:0 0 8px"><b>Set up a phone first</b> (Shelf: Clipboard sync \u2192 Set up unlocking from this phone). Until then, nothing is asked or held.</p>'}
+    ${pend}
+    <div class="ap-strip" aria-label="Your usual hours">${strip}</div>
+    <div class="ap-legend dim small"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    <p class="dim small" style="margin:4px 0 8px">${st.learn ? (ap.learned ? 'Bright: the hours you usually use the hub, learned from the last four weeks. The others count as away hours.' : 'Still learning your usual hours (it takes about two weeks of use).') : 'Learning is off.'}
+    ${st.away.length ? ' Also away: ' + st.away.map((r) => hh(r.from) + ' to ' + hh(r.to)).join(', ') + '.' : ''} Times are the server\u2019s (${esc(ap.zone)}).</p>
+    <div class="btns"><button class="btn" id="apEdit">Change\u2026</button></div>
+    ${rec ? '<h4 class="small muted" style="margin:14px 0 4px">Recent prompts</h4>' + rec : ''}
+  </div>`;
+}
+
+async function editApprovals(ap, codeKind, done) {
+  const st = ap.settings;
+  const hours = (v) => Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === v ? 'selected' : ''}>${hh(h)}</option>`).join('');
+  const range = (r, i) => `<div class="row ap-range" data-i="${i}"><select class="inp" data-from>${hours(r.from)}</select> to <select class="inp" data-to>${hours(r.to)}</select> <button class="btn" data-del>Remove</button></div>`;
+  const dl = dialog(`<div class="body"><h3>Phone prompts</h3>
+    <label class="f"><span>Ask about</span><select class="inp" id="apSign">${Object.entries(AP_SIGNINS).map(([k, t]) => `<option value="${k}" ${st.signIns === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="switch" style="margin:8px 0"><input type="checkbox" id="apHold" ${st.hold ? 'checked' : ''}><span>During away hours, hold new sign-ins until I approve</span></label>
+    <label class="switch" style="margin:8px 0"><input type="checkbox" id="apAlerts" ${st.alerts ? 'checked' : ''}><span>Ask about ransomware alerts</span></label>
+    <label class="f"><span>If I don\u2019t answer within</span><select class="inp" id="apTime">${[2, 5, 10, 15, 30, 60].map((m) => `<option value="${m}" ${st.timeout === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></label>
+    <label class="f"><span>then</span><select class="inp" id="apThen">${Object.entries(AP_TIMEOUT).map(([k, t]) => `<option value="${k}" ${st.onTimeout === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <p class="dim small" style="margin:0 0 8px">A held sign-in never gets in without your answer. Panic locks the server until you unlock it: internet, file sharing and containers.</p>
+    <label class="switch" style="margin:8px 0"><input type="checkbox" id="apLearn" ${st.learn ? 'checked' : ''}><span>Learn my away hours from when I use the hub</span></label>
+    <div class="f"><span>Always away (for example at night)</span><div id="apRanges">${st.away.map(range).join('')}</div><button class="btn" id="apAdd" style="margin-top:6px">Add hours</button></div>
+    <label class="f"><span>${codeKind === 'totp' ? 'Code from your authenticator app' : 'Hub password'}</span><input class="inp" id="apCode" ${codeKind === 'totp' ? 'inputmode="numeric" maxlength="8" autocomplete="one-time-code"' : 'type="password" autocomplete="current-password"'}></label>
+    </div><div class="foot"><button class="btn primary" data-ok>Save</button><button class="btn" data-close>Cancel</button></div>`);
+  const box = $('#apRanges', dl.el);
+  dl.el.addEventListener('click', (e) => {
+    if (e.target.id === 'apAdd') { if (box.children.length < 6) box.insertAdjacentHTML('beforeend', range({ from: 23, to: 7 }, box.children.length)); return; }
+    if (e.target.closest('[data-del]')) e.target.closest('.ap-range').remove();
+  });
+  $('[data-ok]', dl.el).onclick = async () => {
+    const code = $('#apCode', dl.el).value.trim();
+    if (!code) return $('#apCode', dl.el).focus();
+    const settings = {
+      signIns: $('#apSign', dl.el).value, hold: $('#apHold', dl.el).checked, alerts: $('#apAlerts', dl.el).checked,
+      timeout: +$('#apTime', dl.el).value, onTimeout: $('#apThen', dl.el).value, learn: $('#apLearn', dl.el).checked,
+      away: [...box.querySelectorAll('.ap-range')].map((r) => ({ from: +$('[data-from]', r).value, to: +$('[data-to]', r).value })).filter((r) => r.from !== r.to),
+    };
+    try { await api('PUT', '/api/approvals/settings', { settings, code }); dl.close(); toast('Saved'); done(); } catch (err) { toast(err.message, 'err'); }
+  };
+}
+
 async function pageServer(el, pg) {
   const ACT = {
     reboot: ['Reboot the server?', 'Every container, VM and share stops, and the server starts again. The hub is back in a few minutes.'],
@@ -1501,7 +1561,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -1527,6 +1587,7 @@ async function pageServer(el, pg) {
         <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the Shelf app: Clipboard sync → Unlock the server from this phone.</p>
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
+      ${approvalsCard(d.ap)}
       <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? '<span class="pill ok">running</span>' : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">
@@ -1543,6 +1604,12 @@ async function pageServer(el, pg) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
     if (b) return run(b.dataset.a, b.dataset.l);
+    if (e.target.id === 'apEdit') return editApprovals(d.ap, d.codeKind, load);
+    const ans = e.target.closest('[data-ans]');
+    if (ans) {
+      try { const r = await api('POST', '/api/approvals/' + encodeURIComponent(ans.dataset.id), { answer: ans.dataset.ans }); toast(r.result); load(); } catch (err) { toast(err.message, 'err'); }
+      return;
+    }
     const k = e.target.closest('[data-key]');
     if (k) {
       if (!(await confirmBox('Remove ' + k.dataset.name + '?', 'It can no longer unlock the server after the panic button.', 'Remove', true))) return;

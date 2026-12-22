@@ -20,6 +20,12 @@
     <button class="btn primary" style="width:100%;height:36px;margin-top:6px">Sign in</button>
     <p class="dim small" id="ver" style="text-align:center;margin:16px 0 0"></p>
   </form>
+  <div id="wait" class="hidden" style="width:100%;max-width:340px">
+    <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">Check your phone</b><div class="muted small">This sign-in needs your approval</div></div></div>
+    <p class="muted" style="margin:0 0 10px">It's one of your away hours, so the hub asked your phone first. Approve it there with your fingerprint, face or PIN, and this page goes on by itself.</p>
+    <p class="dim small" id="waitLeft" style="margin:0 0 16px"></p>
+    <button class="btn" id="waitCancel" style="width:100%;height:36px">Cancel</button>
+  </div>
 </div>
 <script src="/assets/login.js"></script>
 </body>

@@ -489,6 +489,20 @@ func (c *Clipboard) broadcast(ev clipEvent, except string) {
 	}
 }
 
+// toPhones sends to the phone apps only (prompts from the hub).
+func (c *Clipboard) toPhones(ev clipEvent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for cl := range c.clients {
+		if cl.app && cl.kind == "android" {
+			select {
+			case cl.ch <- ev:
+			default:
+			}
+		}
+	}
+}
+
 // Kick ends the live connections of a session that was signed out.
 func (c *Clipboard) Kick(sessionID string) {
 	c.mu.Lock()
@@ -588,7 +602,11 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 
 func (c *Clipboard) snapshot(s *Session, r *http.Request) map[string]any {
 	rules := c.rules()
-	return map[string]any{"items": c.Items(), "rules": rules, "otpKeywords": otpKeywords, "devices": c.Devices(),
+	relay := ""
+	if s.App && c.h.relay.On() {
+		relay = c.h.relay.url // phones keep it for when they can't reach the hub
+	}
+	return map[string]any{"relay": relay, "items": c.Items(), "rules": rules, "otpKeywords": otpKeywords, "devices": c.Devices(),
 		"you": s.ID, "yourAddr": clientIP(r), "maxBytes": clipMaxBytes, "maxImage": clipImageMax}
 }
 
