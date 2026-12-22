@@ -32,9 +32,13 @@ func (u *impUnraid) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u.mu.Unlock()
 		_, _ = w.Write([]byte(`{"data":{"docker":{"stop":{"state":"EXITED"}}}}`))
 	case strings.Contains(in.Query, "updateAutostartConfiguration"):
-		e := in.Variables["e"].([]any)[0].(map[string]any)
+		var es []string
+		for _, x := range in.Variables["e"].([]any) {
+			e := x.(map[string]any)
+			es = append(es, e["id"].(string)+"="+strconv.FormatBool(e["autoStart"].(bool)))
+		}
 		u.mu.Lock()
-		u.muts = append(u.muts, "autostart "+e["id"].(string)+" "+strconv.FormatBool(e["autoStart"].(bool)))
+		u.muts = append(u.muts, "autostart "+strings.Join(es, ","))
 		u.mu.Unlock()
 		_, _ = w.Write([]byte(`{"data":{"docker":{"updateAutostartConfiguration":true}}}`))
 	case strings.Contains(in.Query, "containers"):
@@ -162,7 +166,7 @@ func TestImportRun(t *testing.T) {
 		t.Fatalf("job: %+v", imp.view())
 	}
 	// the running old containers stopped, and the one starting with the server no longer does
-	if strings.Join(u.muts, ";") != "stop c:shelf;autostart c:shelf false;stop c:fc" {
+	if strings.Join(u.muts, ";") != "stop c:shelf;autostart c:shelf=false,c:sync=false,c:fc=false;stop c:fc" {
 		t.Fatalf("Unraid calls: %v", u.muts)
 	}
 	cd := h.cfg.ConfigDir

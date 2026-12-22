@@ -590,10 +590,7 @@ func (h *Hub) importOne(ctx context.Context, it *importItem, running map[string]
 			}
 		}
 		if c.AutoStart {
-			var out map[string]any
-			err := h.unraidGQL(ctx, `mutation($e: [DockerAutostartEntryInput!]!) { docker { updateAutostartConfiguration(entries: $e) } }`,
-				map[string]any{"e": []map[string]any{{"id": c.ID, "autoStart": false}}}, &out)
-			if err != nil {
+			if err := h.setAutostart(ctx, map[string]bool{c.ID: false}); err != nil {
 				imp.say("Turn off autostart for %s in Unraid's Docker tab, or it starts again with the server (%v)", t.Name, err)
 			} else {
 				imp.say("Autostart is off for %s", t.Name)

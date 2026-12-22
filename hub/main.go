@@ -151,6 +151,7 @@ type State struct {
 	Logs      LogsState     `json:"logs"`
 	AI        AIState       `json:"ai"`
 	Import    ImportState   `json:"import"`
+	Panic     PanicState    `json:"panic"`
 }
 
 type Store struct {
@@ -217,6 +218,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // ---------- main ----------
 
 type Hub struct {
+	panic    *Panic
 	cfg      *Config
 	store    *Store
 	auth     *Auth
@@ -289,17 +291,23 @@ func main() {
 	}
 	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.csv"))
 	h.ai = newAssistant(h, hubDir)
+	h.panic = newPanic(h, filepath.Join(hubDir, "panic"))
 
-	h.apps.StartAll()
-	h.dialdeck.StartWorker()
-	go h.ai.eng.Apply()
+	if h.panic.Locked() {
+		h.panic.Resume() // the apps stay stopped until it's unlocked
+	} else {
+		h.apps.StartAll()
+		h.dialdeck.StartWorker()
+		go h.ai.eng.Apply()
+	}
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.firewall.Wrap(h.status.Wrap(h.routes()))), ReadHeaderTimeout: 20 * time.Second,
-		ErrorLog: log.New(L, "[http] ", 0)}
+	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.status.Wrap(h.routes())))), ReadHeaderTimeout: 20 * time.Second,
+		ConnState: h.panic.ConnState,
+		ErrorLog:  log.New(L, "[http] ", 0)}
 	go func() {
 		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

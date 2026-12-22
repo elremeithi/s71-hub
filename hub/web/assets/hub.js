@@ -145,6 +145,8 @@ function setTitle(t) { document.title = (t ? t + ' · ' : '') + 'S71 Hub'; $('#m
 // ---------------------------------------------------------------- navigation pane
 function renderNav() {
   const cur = currentKey();
+  panicButtons();
+  document.body.classList.toggle('on-home', cur === 'home' || cur === 'raidpilot');
   const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
   const st = (id) => (NATIVE[id] ? 'running' : appStatus(id)?.state || '');
   $('#side').innerHTML = `
@@ -1371,4 +1373,77 @@ async function pageImport(el, pg) {
   }
   draw();
   if (d.job.running) poll();
+}
+
+// ---------- panic button ----------
+const PANIC_SHIELD = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>';
+function panicButtons() {
+  if ($('#pnBtn')) return;
+  const mk = (id) => { const b = document.createElement('button'); b.className = 'pn-btn'; b.id = id; b.innerHTML = PANIC_SHIELD + 'Panic'; b.title = 'Lock the server down'; b.onclick = openPanic; return b; };
+  $('#main').appendChild(mk('pnBtn'));
+  $('.mobile-top')?.appendChild(mk('pnBtnM'));
+}
+async function openPanic() {
+  const saved = JSON.parse(localStorage.getItem('s71.panic') || '{}');
+  const o = { mode: 'hold', internet: true, containers: true, array: false, router: true, ...saved };
+  const dl = dialog(`<div class="body pn-dlg">
+    <h3><span class="pn-ic">${PANIC_SHIELD}</span>Lock down the server</h3>
+    <p class="muted small" style="margin:0">Use it when something looks wrong: ransomware, a break-in, a stolen password. Everything below happens at once, and a report of what was going on is saved for later.</p>
+    <div class="pn-seg">
+      <label><input type="radio" name="mode" value="10m"><b>For 10 minutes</b><span>Then everything comes back by itself</span></label>
+      <label><input type="radio" name="mode" value="hold"><b>Until I unlock it at home</b><span>Only from your home network, with your password and code</span></label>
+    </div>
+    <div class="pn-list" id="pnList"><p class="dim small">Checking the server\u2026</p></div>
+    <p class="small pn-note" id="pnNote"></p>
+    <button class="pn-hold" id="pnHold"><i></i><span>Hold to lock down</span></button>
+  </div><div class="foot"><button class="btn" data-close>Cancel</button></div>`);
+  const el = dl.el;
+  $(`input[name=mode][value="${o.mode}"]`, el).checked = true;
+  let d = {};
+  try { d = await api('GET', '/api/panic'); } catch (e) { d = {}; }
+  const items = () => {
+    const hold = o.mode === 'hold';
+    const n = d.runningNow, v = d.vmsNow;
+    const count = n == null ? '' : ` ${n} container${n === 1 ? '' : 's'}${v ? ` and ${v} VM${v === 1 ? '' : 's'}` : ''} running now.`;
+    const row = (k, on, title, text, why) => `<label class="${why ? 'off' : ''}"><input type="checkbox" data-k="${k}" ${on && !why ? 'checked' : ''} ${why ? 'disabled' : ''}><div>${title}<br><span>${why || text}</span></div></label>`;
+    $('#pnList', el).innerHTML = [
+      '<label><input type="checkbox" checked disabled><div>Lock the hub<br><span>Everyone is signed out, open pages and apps are cut off, and every app stops. Only your home network sees the unlock page.</span></div></label>',
+      row('internet', o.internet, 'Cut the internet off', 'Cloudflare blocks every visitor to your domain.', d.cloudflare ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
+      row('containers', o.containers, 'Stop every container and VM', `nginx, tunnels, Plex and the rest. Their autostart stays off until you unlock.${count}`, d.unraid ? '' : 'Needs UNRAID_URL and UNRAID_API_KEY in the container settings.'),
+      row('array', o.array && hold, 'Stop the array', 'File sharing stops, so no PC can change a file. The hub stops too: at home, start the array in Unraid, then unlock here.', !d.unraid ? 'Needs the Unraid API.' : hold ? '' : 'Only when locking until you unlock it: nothing could start it again by itself.'),
+      row('router', o.router, 'Cut the server off at the router', 'Calls your router\u2019s lock address.', d.router ? '' : 'Set PANIC_ROUTER_LOCK_URL (and PANIC_ROUTER_UNLOCK_URL) in the container settings to use it.'),
+    ].join('');
+    $('#pnNote', el).textContent = d.unraid ? 'Your email and Discord are told at once, through Unraid\u2019s notifications.' : '';
+  };
+  items();
+  el.addEventListener('change', (e) => {
+    if (e.target.name === 'mode') { o.mode = e.target.value; items(); }
+    else if (e.target.dataset.k) o[e.target.dataset.k] = e.target.checked;
+  });
+  // hold for 1.5 s, so a slip of the finger doesn't lock the server
+  const btn = $('#pnHold', el), bar = $('i', btn);
+  let t0 = 0, raf = 0;
+  const stop = () => { cancelAnimationFrame(raf); t0 = 0; bar.style.width = '0'; };
+  const tick = () => {
+    const p = Math.min(1, (performance.now() - t0) / 1500);
+    bar.style.width = p * 100 + '%';
+    if (p < 1) { raf = requestAnimationFrame(tick); return; }
+    stop(); fire();
+  };
+  const start = () => { if (!t0 && !btn.disabled) { t0 = performance.now(); raf = requestAnimationFrame(tick); } };
+  btn.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'keyup'].forEach((ev) => btn.addEventListener(ev, () => { if (t0) stop(); }));
+  btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } });
+  btn.addEventListener('click', (e) => e.preventDefault());
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  async function fire() {
+    const body = { mode: o.mode };
+    $$('[data-k]', el).forEach((c) => { body[c.dataset.k] = c.checked && !c.disabled; });
+    localStorage.setItem('s71.panic', JSON.stringify({ mode: o.mode, internet: o.internet, containers: o.containers, array: o.array, router: o.router }));
+    btn.disabled = true; $('span', btn).textContent = 'Locking\u2026';
+    try {
+      await api('POST', '/api/panic', body);
+      location.href = '/';
+    } catch (e) { toast(e.message, 'err'); btn.disabled = false; $('span', btn).textContent = 'Hold to lock down'; }
+  }
 }

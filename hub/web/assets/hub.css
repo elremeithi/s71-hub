@@ -36,7 +36,7 @@ nav.side { flex: 0 0 288px; padding: 12px 8px; background: var(--pane); display:
 .navrow.ghost { opacity: .4; }
 .grip { cursor: grab; color: var(--muted); margin: 0 -6px 0 -4px; }
 .spacer { flex: 1; min-height: 24px; }
-main.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+main.content { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .frame { flex: 1; border: 0; width: 100%; background: var(--bg); }
 .page { flex: 1; overflow-y: auto; padding: 28px 36px 48px; }
 .page h1 { font-size: 28px; font-weight: 600; margin: 0 0 4px; }
@@ -323,3 +323,46 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .imp-list .ok { color: var(--ok); } .imp-list .warn { color: var(--warn); } .imp-list .bad { color: var(--bad); }
 .imp-log { white-space: pre-wrap; font: 12px/1.5 Consolas, ui-monospace, monospace; color: var(--muted); max-height: 220px; overflow: auto; margin: 8px 0 0; }
 @media (max-width: 760px) { .imp-data, .imp-list { margin-left: 0; } }
+
+/* ---- panic button ---- */
+.pn-btn { position: absolute; top: 12px; right: 72px; z-index: 5; display: none; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 6px; border: 0; background: #c42b1c; color: #fff; font: 600 14px/1 inherit; font-family: inherit; box-shadow: 0 2px 10px #c42b1c55; cursor: pointer; }
+.pn-btn:hover { background: #d63a2a; }
+.pn-btn svg { width: 17px; height: 17px; }
+body.on-home .pn-btn { display: flex; }
+.mobile-top .pn-btn { position: static; margin-left: auto; height: 32px; padding: 0 12px; box-shadow: none; }
+.pn-dlg { max-width: 580px; }
+.pn-dlg h3 { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; }
+.pn-ic { width: 34px; height: 34px; border-radius: 50%; background: #c42b1c33; display: grid; place-items: center; color: #ff8f80; flex: none; }
+.pn-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+.pn-seg label { border: 1px solid var(--stroke); border-radius: 8px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.pn-seg input { display: none; }
+.pn-seg label:has(input:checked) { border-color: #c42b1c; background: #c42b1c1f; }
+.pn-seg b { font-size: 14px; } .pn-seg span { font-size: 12px; color: var(--muted); }
+.pn-list { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
+.pn-list label { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.pn-list label.off { opacity: .55; cursor: default; }
+.pn-list input { margin-top: 2px; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.pn-list span { color: var(--muted); }
+.pn-hold { position: relative; overflow: hidden; width: 100%; height: 46px; border: 0; border-radius: 6px; background: #c42b1c; color: #fff; font: inherit; font-weight: 600; font-size: 15px; margin-top: 10px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pn-hold i { position: absolute; inset: 0; width: 0; background: #ffffff40; }
+.pn-hold span { position: relative; }
+.pn-note { color: #ffb3a8; margin: 10px 0 0; }
+@media (max-width: 560px) { .pn-seg { grid-template-columns: 1fr; } }
+
+/* ---- locked page ---- */
+.lk-body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+.lk { max-width: 520px; width: 100%; text-align: center; }
+.lk-ic { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; background: #c42b1c33; display: grid; place-items: center; color: #ff8f80; }
+.lk h1 { margin: 0 0 6px; font-size: 28px; }
+.lk-card { text-align: left; margin-top: 16px; display: block; }
+.lk-card[hidden] { display: none; }
+.lk-f { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.lk-rep, .lk-steps { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.lk-steps li { display: flex; gap: 10px; }
+.lk-steps i { flex: none; width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: #000; font-style: normal; font-size: 12px; display: grid; place-items: center; }
+.lk-steps li.failed i { background: #c42b1c; color: #fff; }
+.lk-steps span { color: var(--muted); }
+.lk-err { color: #ff8f80; font-size: 13px; min-height: 18px; margin-top: 8px; }
+.lk-go { width: 100%; height: 40px; margin-top: 6px; }
+
+@media (max-width: 860px) { main.content > .pn-btn { display: none !important; } }

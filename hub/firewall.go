@@ -804,9 +804,9 @@ func (f *Firewall) SyncEdge(ctx context.Context) {
 	}
 }
 
-func (f *Firewall) syncEdge(ctx context.Context, expr string) (string, error) {
-	// Find the zone: CLOUDFLARE_ZONE, or the longest suffix of the hub's host that is a zone.
-	var zoneID, zoneName string
+// hubZone finds the hub's Cloudflare zone: CLOUDFLARE_ZONE, or the longest suffix of the hub's
+// host that is a zone.
+func (f *Firewall) hubZone(ctx context.Context) (id, name string, err error) {
 	names := []string{f.cfZone}
 	if f.cfZone == "" {
 		names = nil
@@ -816,17 +816,24 @@ func (f *Firewall) syncEdge(ctx context.Context, expr string) (string, error) {
 		}
 	}
 	for _, n := range names {
+		if n == "" {
+			continue
+		}
 		var zs []struct{ ID, Name string }
 		if err := f.cfDo(ctx, "GET", "/zones?name="+n, nil, &zs); err != nil {
-			return "", err
+			return "", "", err
 		}
 		if len(zs) > 0 {
-			zoneID, zoneName = zs[0].ID, zs[0].Name
-			break
+			return zs[0].ID, zs[0].Name, nil
 		}
 	}
-	if zoneID == "" {
-		return "", fmt.Errorf("Cloudflare: no zone for %s on this account (or the token can't see it)", f.cfHost)
+	return "", "", fmt.Errorf("Cloudflare: no zone for %s on this account (or the token can't see it)", f.cfHost)
+}
+
+func (f *Firewall) syncEdge(ctx context.Context, expr string) (string, error) {
+	zoneID, zoneName, err := f.hubZone(ctx)
+	if err != nil {
+		return "", err
 	}
 	type rule struct {
 		ID          string `json:"id,omitempty"`
@@ -839,7 +846,7 @@ func (f *Firewall) syncEdge(ctx context.Context, expr string) (string, error) {
 		ID    string
 		Rules []rule
 	}
-	err := f.cfDo(ctx, "GET", "/zones/"+zoneID+"/rulesets/phases/http_request_firewall_custom/entrypoint", nil, &rs)
+	err = f.cfDo(ctx, "GET", "/zones/"+zoneID+"/rulesets/phases/http_request_firewall_custom/entrypoint", nil, &rs)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return "", err
 	}

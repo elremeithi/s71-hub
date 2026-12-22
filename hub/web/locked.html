@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1c1c">
+<title>Server locked · S71 Hub</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/hub.css">
+</head>
+<body class="lk-body">
+<div class="lk">
+  <div class="lk-ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg></div>
+  <h1>Server locked</h1>
+  <p class="muted" id="lkWhen">You're on your home network, so you can unlock it here.</p>
+  <div class="card lk-card" id="lkReport" hidden><b>What was going on</b><ul class="lk-rep" id="lkSum"></ul></div>
+  <div class="card lk-card" id="lkSteps" hidden><b>What the panic button did</b><ul class="lk-steps" id="lkStepList"></ul></div>
+  <form class="card lk-card" id="lkForm" autocomplete="off">
+    <b>Unlock</b>
+    <div class="lk-f">
+      <input class="inp" name="user" value="{{user}}" autocomplete="username" aria-label="Username" placeholder="Username">
+      <input class="inp" name="password" type="password" autocomplete="current-password" placeholder="Hub password" required autofocus>
+      <input class="inp hidden" name="code" id="lkCode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="6-digit code">
+    </div>
+    <label class="switch lk-restore"><input type="checkbox" name="restore" checked><span id="lkRestore">Start again what was running</span></label>
+    <p class="small dim" style="margin:8px 0 0">Leave it off to look around first: everything stays stopped, and you start what you trust from Unraid.</p>
+    <div id="lkErr" class="lk-err"></div>
+    <button class="btn primary lk-go">Unlock</button>
+  </form>
+</div>
+<script src="/assets/locked.js"></script>
+</body>
+</html>

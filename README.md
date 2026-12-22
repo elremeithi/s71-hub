@@ -189,6 +189,26 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 - **FastDAV.** WebDAV clients connect to port 8443 directly, with FastDAV's own user and password. They don't go through the hub sign-in.
 - **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above.
 
+## Panic button
+
+The red **Panic** button at the top of Home locks the server down when something looks wrong: ransomware, a break-in, a stolen password. Hold it for a moment (a tap does nothing), then choose:
+
+- **For 10 minutes:** everything comes back by itself afterwards.
+- **Until I unlock it at home:** it stays locked until you unlock it from your home network.
+
+What it does, all at once:
+- **Locks the hub.** Everyone is signed out, open pages and apps are cut off, and every app stops. From outside your home, every address answers only "Server locked".
+- **Tells you.** It sends an Unraid notification, so your email and Discord hear about it.
+- **Saves a report** of what was going on: activity, a ransomware alert, sign-ins, visitors and the logs. It's kept in `/config/hub/panic/`.
+- **Cuts the internet off** with a block-everything rule at Cloudflare, using the firewall's `CLOUDFLARE_API_TOKEN`. By default it covers the hub's own domain; set **Panic: Cloudflare domains** for more.
+- **Stops every container and VM**, nginx and tunnels included, and turns their autostart off, so a restart doesn't bring them back. The hub's own container is never stopped.
+- **Stops the array**, if you tick it (only with "until I unlock it"). File sharing ends, so no PC can change a file. The hub stops with it. At home, start the array in Unraid's page; the hub comes back still locked.
+- **Calls your router**, if you set **Panic: router lock address**.
+
+**To unlock,** open the hub at home by its local address, for example `http://192.168.1.10:8080`. It shows the report and asks for your password and code. Leave **Start again what was running** off to look around first: everything stays stopped, and you start what you trust yourself. Unlocking always removes the Cloudflare rule and puts autostart back as it was.
+
+The unlock page only opens from a home address: no VPN, and nothing through Cloudflare.
+
 ## Firewall (block or allow countries)
 
 **Firewall** in the menu. Choose **Block these countries** or **Allow only these countries**, pick the countries, and save. It covers everything the hub serves on its web port: the sign-in page, every app, and the public page. Blocked visitors get a plain "Not available" page.
