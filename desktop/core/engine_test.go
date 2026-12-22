@@ -183,7 +183,11 @@ func TestClipboardSync(t *testing.T) {
 	f.revoked = true
 	f.mu.Unlock()
 	srv.CloseClientConnections()
-	waitFor(t, "signed out", func() bool { return !a.SignedIn() })
+	// the note can come a moment after the sign-out itself
+	waitFor(t, "signed out", func() bool {
+		_, n := rec.get()
+		return !a.SignedIn() && len(n) > 0 && strings.Contains(n[len(n)-1].Body, "signed out")
+	})
 	_, notes = rec.get()
 	if !strings.Contains(notes[len(notes)-1].Body, "signed out") {
 		t.Fatalf("last note: %+v", notes[len(notes)-1])
