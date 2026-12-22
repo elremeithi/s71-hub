@@ -1212,7 +1212,18 @@ func (h *Hub) statusRoutes(mux *http.ServeMux, page func(http.ResponseWriter)) {
 		}
 		pubHeaders(w)
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, p.Data(r.Context()))
+		out := p.Data(r.Context())
+		if out["online"] == false && h.auth.Session(r) != nil { // only a signed-in admin sees why
+			c := make(map[string]any, len(out)+1)
+			for k, v := range out {
+				c[k] = v
+			}
+			p.mu.Lock()
+			c["reason"] = p.err
+			p.mu.Unlock()
+			out = c
+		}
+		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("GET /api/public", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		h.writePublicSettings(w)

@@ -173,6 +173,7 @@
     pill.className = 'state ' + (st.level || 'ok');
     pill.querySelector('span').textContent = st.text || '';
     $('#down').hidden = data.online !== false;
+    if (data.online === false) $('#down').textContent = 'The server is not answering right now, so there is nothing to show. This page tries again by itself.' + (data.reason ? ' (Only you see this: ' + data.reason + '.)' : '');
     const grid = $('#grid');
     grid.innerHTML = (data.widgets || []).map((w) => {
       let inner;
