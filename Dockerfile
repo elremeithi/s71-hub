@@ -23,9 +23,27 @@ RUN mkdir /out \
  && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking \
  && cd /src/desktop && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui" -o /out/S71Hub.exe .
 
+# The assistant's engine: llama.cpp's server, CPU only, with a build for each CPU generation
+# (it picks the fastest one the server's CPU can run). Built without its web page and without
+# HTTPS or download support: it only ever reads model files from disk. Same base image as below,
+# so the libraries match.
+FROM node:22-alpine AS llama
+RUN apk add --no-cache build-base cmake git linux-headers
+ARG LLAMA_COMMIT=cbaade73f34790b5c1df0127cb878bc1bc81e974
+WORKDIR /src
+RUN git init -q && git remote add origin https://github.com/ggml-org/llama.cpp \
+ && git fetch -q --depth 1 origin ${LLAMA_COMMIT} && git checkout -q FETCH_HEAD
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+      -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
+      -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_APP=OFF \
+ && cmake --build build --target llama-server -j"$(nproc)" \
+ && mkdir /out && cp build/bin/llama-server /out/ && find build/bin -name '*.so*' -exec cp -P {} /out/ \; \
+ && strip --strip-unneeded /out/llama-server /out/*.so* 2>/dev/null; ls -la /out
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
-RUN apk add --no-cache ffmpeg tzdata ca-certificates \
+# libgomp: the assistant engine's threads.
+RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp \
  && mkdir -p /config /backups /data/shelf /data/sync /data/dav /opt/s71/apps
 COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
@@ -33,6 +51,7 @@ COPY --from=go /out/fastdav /opt/s71/apps/fastdav/fastdav
 COPY --from=go /out/syncking /opt/s71/apps/syncking/syncking
 # The S71 Hub app for Windows, offered for download on the Clipboard page.
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
+COPY --from=llama /out/ /opt/s71/llama/
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public

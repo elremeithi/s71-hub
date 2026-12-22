@@ -39,6 +39,8 @@ type AppDef struct {
 	Config   string    `json:"-"` // app data folder under /config (backed up)
 	Shares   []string  `json:"-"` // shares the app serves (backed up only on request)
 	External []string  `json:"external,omitempty"`
+	// LogLine, if set, reads the level from the app's own log format.
+	LogLine func(string) (lvl, msg string) `json:"-"`
 }
 
 // demo runs RaidPilot with made-up data (RAIDPILOT_DEMO=true), for trying the hub without a server.
@@ -273,6 +275,12 @@ func (s *Supervisor) run(p *Proc) {
 			for sc.Scan() {
 				line := sc.Text()
 				p.logs.add(line)
+				if p.def.LogLine != nil {
+					if lvl, msg := p.def.LogLine(line); msg != "" {
+						L.Add(p.def.ID, lvl, msg)
+					}
+					continue
+				}
 				msg := reStamp.ReplaceAllString(line, "") // the app's own time stamp: the log has one
 				L.Add(p.def.ID, guessLevel(msg), msg)
 			}
@@ -297,7 +305,11 @@ func (s *Supervisor) run(p *Proc) {
 		}
 		why := ""
 		if out := p.logs.all(); started && len(out) > 0 {
-			why = ": " + reStamp.ReplaceAllString(strings.TrimSpace(out[len(out)-1][9:]), "")
+			last := strings.TrimSpace(out[len(out)-1][9:])
+			if p.def.LogLine != nil {
+				_, last = p.def.LogLine(last)
+			}
+			why = ": " + reStamp.ReplaceAllString(last, "")
 		}
 		p.mu.Lock()
 		p.cmd = nil

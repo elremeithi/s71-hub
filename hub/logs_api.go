@@ -341,6 +341,10 @@ func requestLog(next http.Handler) http.Handler {
 
 func sizeText(n int64) string {
 	switch {
+	case n >= 1<<40:
+		return fmt.Sprintf("%.1fTB", float64(n)/(1<<40))
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1fGB", float64(n)/(1<<30))
 	case n >= 1<<20:
 		return fmt.Sprintf("%.1fMB", float64(n)/(1<<20))
 	case n >= 1<<10:

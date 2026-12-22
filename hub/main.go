@@ -148,6 +148,7 @@ type State struct {
 	Public    PublicState   `json:"public"`
 	Clip      ClipState     `json:"clip"`
 	Logs      LogsState     `json:"logs"`
+	AI        AIState       `json:"ai"`
 }
 
 type Store struct {
@@ -226,6 +227,7 @@ type Hub struct {
 	firewall *Firewall
 	status   *StatusPage
 	clip     *Clipboard
+	ai       *Assistant
 }
 
 func main() {
@@ -282,9 +284,11 @@ func main() {
 		log.Printf("clipboard images: %v", err)
 	}
 	h.status = newStatusPage(h, filepath.Join(hubDir, "status-history.csv"))
+	h.ai = newAssistant(h, hubDir)
 
 	h.apps.StartAll()
 	h.dialdeck.StartWorker()
+	go h.ai.eng.Apply()
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
 	go h.firewall.Run(context.Background())
@@ -305,6 +309,7 @@ func main() {
 	L.Infof("hub", "stopping (signal received)")
 	h.dialdeck.StopWorker()
 	h.apps.StopAll()
+	h.ai.eng.Stop()
 	_ = srv.Close()
 	L.Infof("hub", "stopped after %s", time.Since(hubStarted).Round(time.Second))
 }

@@ -85,6 +85,18 @@ The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In t
 
 Passwords, API keys and tokens are masked everywhere: on the page, in the files and in the bundle. The hub's log is kept in `/config/hub/logs` (10 MB per file, 5 files), so it survives restarts and container updates. It also goes to the container's own log (Docker → S71-Hub → Logs).
 
+## Assistant
+
+A chat (**Assistant** in the menu) that answers questions about the server and does things for you: restart a container or a hub app, start, stop or reboot a VM such as Home Assistant, start or stop the array, run a parity check, read the logs, and control Home Assistant devices.
+
+- **Offline.** The model runs inside the hub (llama.cpp, CPU only). Nothing you ask leaves your network. The only time the hub goes online for it is when you press **Download** on the Setup tab, and the file is checked against its published checksum. You can also use an engine already on your network (Ollama, llama.cpp, LocalAI); the hub only accepts private and local addresses for it.
+- **Small and quick.** The default model, Qwen3 1.7B, is a 1 GB download and uses about 1.5 GB of memory while loaded. On an older 4-core CPU it answers in a few seconds. It runs at low priority, so the mover, parity checks and transfers come first. After 30 idle minutes (you can change this) it frees the memory; the next message then takes a few seconds longer.
+- **You stay in charge.** Each action waits for your approval. The card shows what the hub itself will do, worked out from your Unraid; the model's wording plays no part in it. Stopping the array, unlocking a door, disarming an alarm or forcing a VM off also need your hub password (or authenticator code). On Setup you choose, per action, whether it runs by itself, needs approval, needs the password, or is off. The hub also checks that you actually named what an action is for: "restart plex" restarts the Plex container even if the model picks the wrong tool.
+- Every approval, decline and result is in **Logs → Assistant**. Each message shows when it was sent, received and answered.
+- Unraid can't reboot or shut down the server through its API, so the assistant says to use **Main → Reboot** in Unraid.
+- For Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
+- Models are kept in `/config/ai-models` (`HUB_AI_MODELS`). They aren't in backups: download them again after a restore.
+
 ## What's happening (Home)
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.

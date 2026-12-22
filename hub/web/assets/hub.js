@@ -67,6 +67,7 @@ const IC = {
   out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
   up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
   grip: '<circle cx="9" cy="7" r="1.3"/><circle cx="15" cy="7" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="17" r="1.3"/><circle cx="15" cy="17" r="1.3"/>',
+  ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/>',
   logs: '<path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   app: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
@@ -96,6 +97,7 @@ function route() {
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'settings') return showPage('settings', pageSettings);
+  if (kind === 'assistant') return showPage('assistant', (el, pg) => pageAssistant(el, pg, id));
   if (kind === 'logs') return showPage('logs', (el, pg) => pageLogs(el, pg, id ? decodeURIComponent(id) : ''));
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
 }
@@ -128,7 +130,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
@@ -149,6 +151,7 @@ function renderNav() {
     <label class="search">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
     <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
+    <button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
       <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
@@ -1060,3 +1063,222 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
 })();
+
+// ---------------------------------------------------------------- assistant
+const AI_STATE = { off: ['Off', ''], setup: ['Not set up', 'warn'], starting: ['Loading the model…', 'accent'], ready: ['Ready', 'ok'], sleeping: ['Ready (asleep, wakes on your message)', 'ok'], error: ['Problem', 'bad'] };
+const AI_LEVELS = [['auto', 'Runs right away'], ['approve', 'Ask me to approve'], ['code', 'Approve with my password'], ['off', 'Off (never)']];
+function aiMd(s) { // a little Markdown: bold, code, lists; everything escaped first
+  const lines = esc(s).split('\n'); let out = '', list = false;
+  for (const l of lines) {
+    const m = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+    if (m) { if (!list) { out += '<ul>'; list = true; } out += '<li>' + m[1] + '</li>'; continue; }
+    if (list) { out += '</ul>'; list = false; }
+    out += l.trim() ? '<p>' + l + '</p>' : '';
+  }
+  if (list) out += '</ul>';
+  return out.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+// aiTime shows a message's time: the clock time today, with the date on other days.
+function aiTime(ms) {
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t;
+}
+const aiTimeFull = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'full', timeStyle: 'medium' });
+
+async function pageAssistant(el, pg, tab) {
+  const v = { tab: tab === 'setup' ? 'setup' : 'chat', d: null, chat: '', items: [], busy: false, draft: '', streamTxt: null, ctrl: null };
+  async function load(warm) {
+    v.d = await api('GET', '/api/ai' + (warm ? '?warm=1' : ''));
+    if (!v.d.settings.on || v.d.status.state === 'setup') { if (!tab) v.tab = 'setup'; }
+  }
+  async function openChat(id) {
+    v.chat = id; v.items = [];
+    if (id) { const c = await api('GET', '/api/ai/chats/' + id).catch(() => null); v.items = c ? c.items : []; if (!c) v.chat = ''; }
+    let got = 0; // how long each reply took after its message arrived
+    for (const it of v.items) { if (it.k === 'user') got = it.got; else if (it.k === 'text' && it.at && got && it.at >= got) { it.took = ((it.at - got) / 1000).toFixed(1) + ' s after it arrived'; got = 0; } }
+    draw(); scrollDown();
+  }
+  const scrollDown = () => { const b = $('#aiMsgs', el); if (b) b.scrollTop = b.scrollHeight; };
+  const toolIcon = { running: '<span class="spin sm"></span>', done: '✓', error: '!', waiting: '?', declined: '✕' };
+  const lvlTxt = { auto: '', approve: 'Needs your approval', code: 'Needs your approval and ' + (v.d?.codeKind === 'totp' ? 'authenticator code' : 'password') };
+  function itemHTML(it) {
+    if (it.k === 'user') {
+      const t = [it.sent ? 'Sent ' + aiTime(it.sent) : '', it.got ? (it.sent ? 'received ' : 'Received ') + aiTime(it.got) : ''].filter(Boolean).join(' · ');
+      return `<div class="ai-u">${esc(it.v)}</div>${t ? `<div class="ai-ts r" title="${esc(aiTimeFull(it.got || it.sent))}">${t}</div>` : ''}`;
+    }
+    if (it.k === 'text') return `<div class="ai-a">${aiMd(it.v)}</div>${it.at ? `<div class="ai-ts" title="${esc(aiTimeFull(it.at))}">Replied ${aiTime(it.at)}${it.took ? ' · ' + it.took : ''}</div>` : ''}`;
+    if (it.k === 'error') return `<div class="ai-err">${esc(it.v)}</div>`;
+    const t = it.v;
+    if (t.status === 'waiting') {
+      const code = it.needCode;
+      return `<div class="ai-tool ai-ask-card" data-id="${esc(t.id)}"><div class="ai-tl"><span class="ai-ic w">?</span><b>${esc(t.label)}</b></div>
+        <p class="muted small">${code ? 'This one is protected: approve it with your ' + (it.codeKind === 'totp' ? 'authenticator code.' : 'hub password.') : 'The assistant wants to do this. Nothing happens until you approve.'}</p>
+        <div class="row">${code ? `<input class="inp" type="${it.codeKind === 'totp' ? 'text' : 'password'}" inputmode="${it.codeKind === 'totp' ? 'numeric' : 'text'}" autocomplete="off" placeholder="${it.codeKind === 'totp' ? '6-digit code' : 'Hub password'}" data-code style="width:180px">` : ''}
+        <button class="btn primary" data-ok>Approve</button><button class="btn" data-no>Decline</button></div></div>`;
+    }
+    const cls = { done: 'ok', error: 'bad', declined: '', running: 'accent' }[t.status] || '';
+    return `<div class="ai-tool st-${t.status}"><div class="ai-tl"><span class="ai-ic ${cls}">${toolIcon[t.status] || ''}</span><span>${esc(t.label)}</span>${t.status === 'declined' ? '<span class="pill">Declined</span>' : ''}${t.level !== 'auto' && t.status === 'done' ? '<span class="pill ok">Approved</span>' : ''}</div>
+      ${t.result ? `<details><summary class="dim small">${t.status === 'error' ? 'What went wrong' : 'What it found'}</summary><pre>${esc(t.result)}</pre></details>` : ''}</div>`;
+  }
+  function suggestions() {
+    const s = ['How is the server doing?', "What's using the disks right now?", 'Any errors in the logs today?', 'Which containers are stopped?'];
+    if (v.d.ha) s.push('Which lights are on?');
+    return s;
+  }
+  function chatHTML() {
+    const st = v.d.status;
+    if (!v.d.settings.on || st.state === 'off' || st.state === 'setup') return `<div class="card"><b>${st.state === 'setup' ? 'Choose a model first' : 'The assistant is off'}</b><p class="muted small" style="margin:6px 0 10px">It runs a small AI model here on your server: nothing you ask leaves your network.</p><button class="btn primary" data-tab="setup">Set it up</button></div>`;
+    return `<div class="ai-wrap">
+      <aside class="ai-hist"><button class="btn" id="aiNew" style="width:100%">New conversation</button>
+        ${v.d.chats.map((c) => `<div class="ai-hrow ${c.id === v.chat ? 'on' : ''}"><button data-chat="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || 'Conversation')}<span class="dim small">${ago(c.updated)}</span></button><button class="btn icon sm" data-del="${esc(c.id)}" aria-label="Delete conversation">✕</button></div>`).join('')}</aside>
+      <section class="ai-main">
+        <div class="ai-msgs" id="aiMsgs">${v.items.length ? v.items.map(itemHTML).join('') : `<div class="ai-empty"><p class="muted">Ask about the server, the hub's apps, the logs or Home Assistant, or ask it to do something. Actions wait for your approval.</p><div class="chips">${suggestions().map((s) => `<button class="chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
+          ${v.streamTxt !== null ? `<div class="ai-a" id="aiLive">${v.streamTxt ? aiMd(v.streamTxt) : '<span class="ai-dots"><i></i><i></i><i></i></span>'}</div>` : ''}</div>
+        <form class="ai-form" id="aiForm"><textarea id="aiIn" rows="1" placeholder="Message the assistant" aria-label="Message">${esc(v.draft)}</textarea>
+          ${v.busy ? '<button class="btn" type="button" id="aiStop">Stop</button>' : '<button class="btn primary" id="aiSend">Send</button>'}</form>
+        <p class="dim small ai-foot">${st.state === 'error' ? `<span class="bad">${esc(st.detail || 'The engine has a problem.')}</span>` : 'Runs on your server, offline.'}${st.gen ? ` · ${Math.round(st.gen)} tokens a second` : ''}</p>
+      </section></div>`;
+  }
+  function setupHTML() {
+    const s = v.d.settings, hw = v.d.hardware, dl = v.d.download, files = v.d.files;
+    const ext = s.engine === 'external';
+    const fileOf = (f) => files.find((x) => x.file === f);
+    const models = v.d.catalog.map((m) => {
+      const have = fileOf(m.file), using = have && s.model === m.file, going = dl && dl.id === m.id && !dl.done;
+      const tooBig = hw.ramFree && m.ram > hw.ramFree;
+      return `<div class="ai-model ${using ? 'on' : ''}"><div class="grow"><b>${esc(m.name)}</b> ${using ? '<span class="pill ok">In use</span>' : ''}
+        <div class="muted small">${esc(m.note)}</div><div class="dim small">${bytes(m.size)} download · about ${bytes(m.ram)} of memory while loaded${tooBig ? ' · <span class="bad">more than is free now</span>' : ''}</div>
+        ${going ? `<div class="bar"><i style="width:${dl.total ? (dl.got / dl.total * 100).toFixed(1) : 0}%"></i></div><div class="dim small">${bytes(dl.got)} of ${bytes(dl.total)}${dl.rate ? ' · ' + bytes(dl.rate) + '/s' : ''}</div>` : ''}
+        ${dl && dl.id === m.id && dl.error ? `<div class="bad small">${esc(dl.error)}</div>` : ''}</div>
+        <div class="row">${going ? '<button class="btn" id="aiCancel">Cancel</button>' : have ? `${using ? '' : `<button class="btn primary" data-use="${esc(m.file)}">Use</button>`}<button class="btn" data-rm="${esc(m.file)}">Delete</button>` : `<button class="btn ${m.id === v.d.catalog[0].id ? 'primary' : ''}" data-dl="${esc(m.id)}">Download</button>`}</div></div>`;
+    }).join('');
+    const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · your own model file</div></div>
+      <div class="row">${s.model === f.file ? '' : `<button class="btn" data-use="${esc(f.file)}">Use</button>`}<button class="btn" data-rm="${esc(f.file)}">Delete</button></div></div>`).join('');
+    const groups = [...new Set(v.d.tools.map((t) => t.group))];
+    const st = v.d.status, slow = st.gen && st.gen < 8 && s.model !== v.d.catalog[0].file;
+    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub, Unraid and Home Assistant. The model runs on this server: no online AI is used, and nothing you ask leaves your network.</span></div>
+        <label class="switch"><input type="checkbox" id="aiOn" ${s.on ? 'checked' : ''} aria-label="Assistant on"></label></div>
+      <h2>Engine</h2>
+      <div class="seg" role="radiogroup"><label><input type="radio" name="aiEng" value="builtin" ${ext ? '' : 'checked'}> Built into the hub</label><label><input type="radio" name="aiEng" value="external" ${ext ? 'checked' : ''}> An engine on my network (Ollama, llama.cpp, LocalAI)</label></div>
+      <div id="aiBuiltin" class="${ext ? 'hidden' : ''}">
+        <p class="muted small">${esc(hw.cpu || 'CPU')} · ${hw.cores} threads · ${hw.ramFree ? bytes(hw.ramFree) + ' of ' + bytes(hw.ram) + ' memory free' : ''}${v.d.builtin ? '' : ' · <span class="bad">this image has no built-in engine</span>'}</p>
+        ${st.gen ? `<p class="small">Measured speed: <b>${Math.round(st.gen)} tokens a second</b> writing${st.pp ? `, ${Math.round(st.pp)} reading` : ''}. ${st.gen >= 12 ? 'Quick.' : st.gen >= 8 ? 'Fine.' : 'Slow' + (slow ? ': the recommended model is about twice as fast.' : ': close other heavy work, or use an engine on a computer with a graphics card.')}</p>` : ''}
+        <div class="ai-models">${models}${own}</div>
+        <p class="dim small">Download is the only time the hub goes online for the assistant: the file comes from Hugging Face and is checked against its published checksum. You can also put any <code>.gguf</code> model file in the models folder (<code>${esc(v.d.modelsDir || '/config/ai-models')}</code>).</p>
+        <div class="row" style="margin-top:10px"><label class="small muted">CPU threads <select class="inp" id="aiThreads" style="width:auto"><option value="0">All cores (recommended)</option>${Array.from({ length: hw.cores }, (_, i) => i + 1).map((n) => `<option value="${n}" ${s.threads === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="small muted">Free the memory after <select class="inp" id="aiIdle" style="width:auto">${[[0, 'Never (always instant)'], [15, '15 minutes idle'], [30, '30 minutes idle'], [60, '1 hour idle'], [240, '4 hours idle']].map(([n, t]) => `<option value="${n}" ${(s.idleMin ?? 30) === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+        <p class="dim small">The engine runs at low priority, so the mover, parity checks and transfers always come first. After it frees the memory, the next message takes a few seconds longer while the model loads again.</p>
+      </div>
+      <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
+        <p class="dim small">Only addresses on this server or your local network are accepted. Handy for a graphics card: run Ollama from Unraid's apps with the GPU, then put its address here.</p></div>
+      <h2>What it may do</h2>
+      <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. Unlocking doors, disarming alarms and forcing a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
+      ${groups.map((g) => `<div class="ai-lv-g"><b>${esc(g)}</b>${v.d.tools.filter((t) => t.group === g).map((t) => `<div class="ai-lv ${t.available ? '' : 'na'}"><span>${esc(t.title)}${t.available ? '' : `<span class="dim small"> · needs ${g === 'Home Assistant' ? 'HA_URL and HA_TOKEN' : 'UNRAID_URL and UNRAID_API_KEY'}</span>`}</span>
+        <select class="inp" data-lv="${t.name}" aria-label="${esc(t.title)}">${AI_LEVELS.filter(([k]) => k === 'off' || (t.min ? ['approve', 'code'].indexOf(k) >= ['approve', 'code'].indexOf(t.min) : t.default === 'auto' || k !== 'auto')).map(([k, txt]) => `<option value="${k}" ${t.level === k ? 'selected' : ''}>${txt}${k === t.default ? ' (default)' : ''}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
+      <p class="dim small">Not possible: rebooting or shutting down the server itself. Unraid's API has no way to do it, so the assistant tells you to use Unraid's own page.</p>
+      <div class="row" style="margin-top:16px"><button class="btn primary" id="aiSave">Save</button></div>`;
+  }
+  function draw() {
+    if (pg.dead) return;
+    const st = v.d.status, [stxt, scls] = AI_STATE[st.state] || [st.state, ''];
+    el.innerHTML = `<div class="pb-head"><h1>Assistant</h1><span class="pill ${scls}" title="${esc(st.detail || '')}">${stxt}</span><div style="flex:1"></div>${v.tab === 'chat' && v.items.length ? '<button class="btn ai-new-m" data-new>New</button>' : ''}</div>
+      <div class="lg-tabs"><button class="${v.tab === 'chat' ? 'on' : ''}" data-tab="chat">Chat</button><button class="${v.tab === 'setup' ? 'on' : ''}" data-tab="setup">Setup</button></div>
+      ${v.tab === 'chat' ? chatHTML() : setupHTML()}`;
+    el.classList.toggle('ai-page', v.tab === 'chat' && $('.ai-wrap', el) !== null);
+    wire();
+  }
+  function wire() {
+    $$('[data-tab]', el).forEach((b) => { b.onclick = () => { v.tab = b.dataset.tab; history.replaceState(null, '', '#/assistant' + (v.tab === 'setup' ? '/setup' : '')); draw(); if (v.tab === 'chat') scrollDown(); }; });
+    if (v.tab === 'chat') {
+      const inp = $('#aiIn', el);
+      if (inp) {
+        const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; };
+        grow(); inp.oninput = () => { v.draft = inp.value; grow(); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#aiForm', el).requestSubmit(); } };
+        if (!v.busy && matchMedia('(pointer:fine)').matches) inp.focus();
+      }
+      $('#aiForm', el) && ($('#aiForm', el).onsubmit = (e) => { e.preventDefault(); const t = (v.draft || '').trim(); if (t && !v.busy) send(t); });
+      $('#aiStop', el) && ($('#aiStop', el).onclick = () => { api('POST', '/api/ai/stop').catch(() => {}); v.ctrl?.abort(); });
+      $$('#aiNew, [data-new]', el).forEach((b) => { b.onclick = () => { if (!v.busy) openChat(''); }; });
+      $$('[data-chat]', el).forEach((b) => { b.onclick = () => { if (!v.busy) openChat(b.dataset.chat); }; });
+      $$('[data-del]', el).forEach((b) => { b.onclick = async () => { await api('DELETE', '/api/ai/chats/' + b.dataset.del); await load(); if (v.chat === b.dataset.del) openChat(''); else draw(); }; });
+      $$('[data-sugg]', el).forEach((b) => { b.onclick = () => send(b.dataset.sugg); });
+      $$('.ai-ask-card', el).forEach((c) => {
+        const go = (ok) => { const code = $('[data-code]', c); if (ok && code && !code.value.trim()) { code.focus(); return; } approve(c.dataset.id, ok, code ? code.value : ''); };
+        $('[data-ok]', c).onclick = () => go(true); $('[data-no]', c).onclick = () => go(false);
+        const code = $('[data-code]', c); if (code) code.onkeydown = (e) => { if (e.key === 'Enter') go(true); };
+      });
+    } else {
+      $$('input[name=aiEng]', el).forEach((r) => { r.onchange = () => { const x = $('input[name=aiEng]:checked', el).value === 'external'; $('#aiBuiltin', el).classList.toggle('hidden', x); $('#aiExternal', el).classList.toggle('hidden', !x); }; });
+      $$('[data-dl]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', '/api/ai/models/' + b.dataset.dl + '/download'); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); } }; });
+      $('#aiCancel', el) && ($('#aiCancel', el).onclick = async () => { await api('POST', '/api/ai/models/cancel'); setTimeout(async () => { await load(); draw(); }, 400); });
+      $$('[data-use]', el).forEach((b) => { b.onclick = () => save({ model: b.dataset.use, on: true }); });
+      $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Delete this model file?', esc(b.dataset.rm) + ' is removed from the server. You can download it again later.', 'Delete', true))) return; await api('DELETE', '/api/ai/models/' + encodeURIComponent(b.dataset.rm)).catch((e) => toast(e.message, 'bad')); await load(); draw(); }; });
+      $('#aiSave', el).onclick = () => save({});
+    }
+  }
+  async function save(over) {
+    const s = v.d.settings, levels = { ...(s.levels || {}) };
+    $$('[data-lv]', el).forEach((x) => { const t = v.d.tools.find((t) => t.name === x.dataset.lv); if (x.value === t.default) delete levels[t.name]; else levels[t.name] = x.value; });
+    const body = { on: $('#aiOn', el).checked, engine: $('input[name=aiEng]:checked', el).value, model: s.model, url: $('#aiUrl', el).value.trim(), extModel: $('#aiExtModel', el).value.trim(),
+      threads: Number($('#aiThreads', el).value), idleMin: Number($('#aiIdle', el).value), levels, ...over };
+    try { await api('PUT', '/api/ai/settings', body); toast('Saved'); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); }
+  }
+  let polling = false;
+  async function poll() { // while a download runs or the model loads
+    if (polling) return; polling = true;
+    while (!pg.dead) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (pg.dead || v.busy) continue;
+      const before = JSON.stringify([v.d.download, v.d.status.state, v.d.files.length]);
+      await load().catch(() => {});
+      if (JSON.stringify([v.d.download, v.d.status.state, v.d.files.length]) !== before) draw();
+      if (!(v.d.download && !v.d.download.done) && v.d.status.state !== 'starting') break;
+    }
+    polling = false;
+  }
+  // stream posts to the assistant and shows its reply word by word.
+  async function stream(path, body) {
+    v.busy = true; v.streamTxt = ''; draw(); scrollDown();
+    v.ctrl = new AbortController();
+    const flush = () => { if (v.streamTxt) v.items.push({ k: 'text', v: v.streamTxt }); v.streamTxt = ''; };
+    const lastUser = () => { for (let i = v.items.length - 1; i >= 0; i--) if (v.items[i].k === 'user') return v.items[i]; return null; };
+    try {
+      const r = await fetch(path, { method: 'POST', headers: { 'X-S71': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: v.ctrl.signal });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'HTTP ' + r.status); }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (!line.startsWith('data:')) continue;
+          const ev = JSON.parse(line.slice(5));
+          if (ev.t === 'chat') v.chat = ev.v;
+          else if (ev.t === 'user') { const u = lastUser(); if (u) { u.got = ev.got; if (!ev.sent) u.sent = 0; } }
+          else if (ev.t === 'at') {
+            flush(); const it = v.items[v.items.length - 1], u = lastUser();
+            if (it && it.k === 'text') { it.at = ev.v; if (u && u.got && ev.v >= u.got && !v.items.slice(v.items.indexOf(u) + 1, -1).some((x) => x.k === 'text' && x.took)) it.took = ((ev.v - u.got) / 1000).toFixed(1) + ' s after it arrived'; }
+          }
+          else if (ev.t === 'text') { v.streamTxt += ev.v; const live = $('#aiLive', el); if (live) { live.innerHTML = aiMd(v.streamTxt); scrollDown(); } continue; }
+          else if (ev.t === 'tool' || ev.t === 'approve') {
+            flush(); const it = { k: 'tool', v: ev.v, needCode: ev.needCode, codeKind: ev.codeKind };
+            const j = v.items.findIndex((x) => x.k === 'tool' && x.v.id === ev.v.id); if (j >= 0) v.items[j] = it; else v.items.push(it);
+          } else if (ev.t === 'error') { flush(); v.items.push({ k: 'error', v: ev.v }); }
+          else if (ev.t === 'speed') { v.d.status.gen = ev.v; continue; }
+          else if (ev.t === 'done') flush();
+          draw(); scrollDown();
+        }
+      }
+    } catch (e) { if (e.name !== 'AbortError') v.items.push({ k: 'error', v: e.message }); }
+    flush(); v.streamTxt = null; v.busy = false; v.ctrl = null;
+    await load().catch(() => {}); draw(); scrollDown();
+  }
+  function send(text) { const sent = Date.now(); v.items.push({ k: 'user', v: text, sent }); v.draft = ''; stream('/api/ai/chat', { chat: v.chat, text, sent }); }
+  const approve = (id, ok, code) => stream('/api/ai/approve', { chat: v.chat, id, ok, code });
+  await load(true);
+  const recent = v.d.chats[0];
+  if (recent && Date.now() - new Date(recent.updated) < 3600e3) await openChat(recent.id); else draw();
+  if (v.d.status.state === 'starting' || (v.d.download && !v.d.download.done)) poll();
+}
