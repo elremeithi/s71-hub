@@ -59,7 +59,7 @@ COPY apps/flowchat/server.js /opt/s71/apps/flowchat/server.js
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
 COPY apps/dialdeck /opt/s71/apps/dialdeck
 ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
-EXPOSE 8080 8443 38400
+EXPOSE 8080 8443 38400 8180
 VOLUME ["/config", "/backups"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["hub", "healthcheck"]
 STOPSIGNAL SIGTERM

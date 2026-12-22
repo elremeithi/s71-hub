@@ -26,6 +26,7 @@
   <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Description="The hub: sign in here for every app." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="FastDAV WebDAV (HTTPS) port" Target="8443" Default="8443" Mode="tcp" Description="WebDAV clients (Windows, macOS, phones) connect here. Set FASTDAV_PUBLIC_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">8443</Config>
   <Config Name="Syncking sync port" Target="38400" Default="38400" Mode="tcp" Description="Peer-to-peer sync with your devices. Set SYNCKING_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">38400</Config>
+  <Config Name="Shelf port" Target="8180" Default="8180" Mode="tcp" Description="Shelf on its own, with its own sign-in, as its old container was: point a reverse proxy or Cloudflare Tunnel here. Change only this number to move it on the server. Set SHELF_PORT to the same number only if you change the container port." Type="Port" Display="always" Required="false" Mask="false">8180</Config>
 
   <!-- Folders -->
   <Config Name="App data" Target="/config" Default="/mnt/user/appdata/s71-hub" Mode="rw" Description="Settings and data of the hub and every app, one folder per app." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-hub</Config>
@@ -73,6 +74,7 @@
 
   <!-- Shelf -->
   <Config Name="Shelf: on" Target="ENABLE_SHELF" Default="true" Description="File manager with a thumbnail gallery, video playback and casting." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Shelf: own port" Target="SHELF_PORT" Default="8180" Description="The container port Shelf is served on by itself (must match the Shelf port above). off to turn it off." Type="Variable" Display="advanced" Required="false" Mask="false">8180</Config>
   <Config Name="Shelf: read only" Target="SHELF_READONLY" Default="false" Description="true to only browse and download (no upload, rename, move or delete)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Shelf: show hidden files" Target="SHELF_SHOW_HIDDEN" Default="false" Description="true to list files and folders starting with a dot." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Shelf: phone app password" Target="SHELF_APP_PASSWORD" Default="" Description="Password for the Shelf Android app (sign in with the hub username). Without it the app uses the hub password, which only works while two-step sign-in is off." Type="Variable" Display="always" Required="false" Mask="true"></Config>

@@ -39,6 +39,9 @@ type AppDef struct {
 	Config   string    `json:"-"` // app data folder under /config (backed up)
 	Shares   []string  `json:"-"` // shares the app serves (backed up only on request)
 	External []string  `json:"external,omitempty"`
+	// OwnPort, if set, is a port of the container where the hub serves the whole app on its own,
+	// with the app's own sign-in, as at an old address (see appports.go).
+	OwnPort string `json:"-"`
 	// LogLine, if set, reads the level from the app's own log format.
 	LogLine func(string) (lvl, msg string) `json:"-"`
 }
@@ -89,6 +92,14 @@ func appDefs(cfg *Config) []*AppDef {
 	}
 	davPort := env("FASTDAV_PUBLIC_PORT", "8443")
 	syncPort := env("SYNCKING_PORT", "38400")
+	shelfPort := env("SHELF_PORT", "8180")
+	if strings.EqualFold(shelfPort, "off") || shelfPort == "0" {
+		shelfPort = ""
+	}
+	var shelfExt []string
+	if shelfPort != "" {
+		shelfExt = []string{"Own port " + shelfPort}
+	}
 	defs := []*AppDef{
 		{
 			ID: "raidpilot", Name: "RaidPilot", Desc: "Docker, VMs, array, parity, disks, notifications and logs.",
@@ -106,6 +117,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
 				"SHELF_USER=s71hub", "SHELF_PASSWORD=" + internalPass(cfg, "shelf")},
 				pass("SHELF_READONLY", "SHELF_SHOW_HIDDEN")...),
+			OwnPort: shelfPort, External: shelfExt,
 		},
 		{
 			ID: "syncking", Name: "Syncking", Desc: "Private peer-to-peer file sync with your PCs and phones.",

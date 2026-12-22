@@ -5,7 +5,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 | App | What it does | In the hub |
 |---|---|---|
 | RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu) |
-| Shelf | File manager and gallery | Menu |
+| Shelf | File manager and gallery | Menu (also on its own port 8180) |
 | Syncking | Peer-to-peer file sync | Menu (sync port 38400) |
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443) |
 | Flowchat | Chat, notes and file drop between devices | Menu |
@@ -29,6 +29,7 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
   > If you lose the password, nobody can open the encrypted backups.
 - **Two-step sign-in (`HUB_TOTP_SECRET`).** A base32 secret for an authenticator app.
 - **Behind a reverse proxy (`HUB_TRUST_PROXY`).** Set to `true` only if a proxy such as SWAG or NPM sits in front of the hub. Also set `HUB_PUBLIC_URL` and `HUB_COOKIE_SECURE=true` when you use HTTPS.
+- **Shelf port (8180).** The hub also serves Shelf by itself on this port, with Shelf's own sign-in, as its old container did. Point a reverse proxy or Cloudflare Tunnel at `<server>:<Shelf port>` to give Shelf its own address, like `shelf.example.com`. To move it, change the **Shelf port** in the template; set `SHELF_PORT` (the container port) only if you also change the container side. `SHELF_PORT=off` turns it off.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
 - **PUID/PGID/UMASK.** The apps run as this user (default `99:100`, Unraid's nobody:users), so files on your shares keep normal owners.
 

@@ -322,6 +322,8 @@ func main() {
 			log.Fatal(err)
 		}
 	}()
+	appSrvs := h.appPortServers()
+	serveAppPorts(appSrvs)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
@@ -331,6 +333,9 @@ func main() {
 	h.apps.StopAll()
 	h.ai.eng.Stop()
 	_ = srv.Close()
+	for _, s := range appSrvs {
+		_ = s.Close()
+	}
 	L.Infof("hub", "stopped after %s", time.Since(hubStarted).Round(time.Second))
 }
 
