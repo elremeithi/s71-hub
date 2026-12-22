@@ -21,7 +21,7 @@ RUN mkdir /out \
  && cd /src/apps/shelf && go build -ldflags="-s -w" -o /out/shelf . \
  && cd /src/apps/fastdav && go build -ldflags="-s -w" -o /out/fastdav . \
  && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking \
- && cd /src/desktop && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui" -o /out/S71Hub.exe .
+ && cd /src/desktop && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui -X main.version=${VERSION}" -o /out/S71Hub.exe .
 
 # The assistant's engine: llama.cpp's server, CPU only, with a build for each CPU generation
 # (it picks the fastest one the server's CPU can run). Built without its web page and without

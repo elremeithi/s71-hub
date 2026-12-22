@@ -809,11 +809,15 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords, ports and which apps run are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
+        <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}${a.version ? ` <span class="dim small">${esc(a.version)}</span>` : ''}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">ENABLE_${a.id.toUpperCase()}=false</span>`}</div>`).join('')}
         ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck screenshot worker</b><span>Background screenshots for DialDeck</span></div><button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
       </div>
+      <h2>Versions</h2>
+      <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
+        ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
+        ${(me.versions || []).map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.version || '–')}</td><td class="dim small">${esc(v.note || '')}</td></tr>`).join('')}</table></div>
       <h2>Signed-in devices</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>

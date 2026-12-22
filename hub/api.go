@@ -127,7 +127,7 @@ func (h *Hub) routes() http.Handler {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": version, "session": s.ID, "menu": h.menu(),
 			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "arrdeck": map[string]any{"enabled": h.arrdeck.Enabled()},
-			"backupEncrypted": h.cfg.BackupPassword != "",
+			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
 	}))
 	mux.HandleFunc("PUT /api/menu", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

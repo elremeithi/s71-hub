@@ -446,6 +446,7 @@ type AppStatus struct {
 	State    string    `json:"state"`
 	Since    time.Time `json:"since"`
 	Restarts int       `json:"restarts"`
+	Version  string    `json:"version,omitempty"`
 }
 
 func (s *Supervisor) Status() []AppStatus {
@@ -453,7 +454,7 @@ func (s *Supervisor) Status() []AppStatus {
 	for _, id := range s.order {
 		p := s.procs[id]
 		p.mu.Lock()
-		out = append(out, AppStatus{AppDef: p.def, State: p.state, Since: p.since, Restarts: p.restarts})
+		out = append(out, AppStatus{AppDef: p.def, State: p.state, Since: p.since, Restarts: p.restarts, Version: appVersions[id]})
 		p.mu.Unlock()
 	}
 	return out
