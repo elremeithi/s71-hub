@@ -210,6 +210,12 @@ What it does, all at once:
 
 The unlock page only opens from a home address: no VPN, and nothing through Cloudflare.
 
+### Unlocking from your phone
+
+Without it, the server unlocks only from your home network. To unlock from anywhere, set up a phone first, while the server is unlocked: in the Shelf app, **Clipboard sync → Set up unlocking from this phone**. The phone makes a key in Android's key store, which signs only after your fingerprint, face or the phone's PIN, and hands the hub its public half (with your hub code).
+
+During a lock, Shelf tells you the server is locked; tap **Unlock**, enter the hub code, and confirm with your fingerprint. It takes all three: the phone, you, and the code. Each try uses a one-time challenge that's good for two minutes. The lock's Cloudflare rule lets only these two calls through, so the usual address works if it still reaches the hub (nginx stopped means it won't). For that case, give the phone the hub's local address, which works at home or over a VPN that runs on Unraid itself (Tailscale or WireGuard plugins keep running during a lock; the router cut-off would stop them). The phones that can unlock are listed on the **Server** page, where you can remove one.
+
 ## Server controls
 
 The **Server** page can:

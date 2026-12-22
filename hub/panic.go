@@ -656,7 +656,7 @@ func (p *Panic) zoneRule(ctx context.Context, zoneID string, on bool) error {
 		}
 	}
 	rule := map[string]any{"description": panicRuleName + " (managed by S71 Hub; unlock the server in the hub to remove it)",
-		"expression": "true", "action": "block", "enabled": true}
+		"expression": `not http.request.uri.path in {"` + unlockChallengePath + `" "` + unlockRemotePath + `"}`, "action": "block", "enabled": true}
 	switch {
 	case !on && mine == "":
 		return nil
@@ -791,11 +791,15 @@ const lockedOutside = `<!doctype html><html><head><meta charset="utf-8"><meta na
 // Wrap answers every request while the server is locked.
 func (p *Panic) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.remote(w, r) { // the phone's unlock, from anywhere
+			return
+		}
 		if !p.locked.Load() || r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-S71-Locked", "1") // the phone app knows to offer the unlock
 		if !p.atHome(r) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)

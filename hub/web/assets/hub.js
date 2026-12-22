@@ -1501,7 +1501,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -1523,6 +1523,10 @@ async function pageServer(el, pg) {
         ${share('smb', 'SMB', d.smb, d.smbLocked, 'Windows and Mac computers')}
         ${share('nfs', 'NFS', d.nfs, d.nfsLocked, 'Linux computers')}
       </div>
+      <div class="card"><h3 class="sv-h">Phones that can unlock the server</h3>
+        <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the Shelf app: Clipboard sync → Unlock the server from this phone.</p>
+        ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
+      </div>
       <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? '<span class="pill ok">running</span>' : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">
@@ -1539,6 +1543,12 @@ async function pageServer(el, pg) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
     if (b) return run(b.dataset.a, b.dataset.l);
+    const k = e.target.closest('[data-key]');
+    if (k) {
+      if (!(await confirmBox('Remove ' + k.dataset.name + '?', 'It can no longer unlock the server after the panic button.', 'Remove', true))) return;
+      try { await api('DELETE', '/api/panic/keys/' + encodeURIComponent(k.dataset.key)); toast('Removed'); load(); } catch (err) { toast(err.message, 'err'); }
+      return;
+    }
     if (e.target.id === 'svCopy' || e.target.id === 'svShow') {
       let sc;
       try { sc = await (await fetch('/api/server/helper.sh')).text(); } catch { return toast('Could not get the script', 'err'); }

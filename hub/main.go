@@ -142,16 +142,17 @@ type BackupState struct {
 }
 
 type State struct {
-	MenuOrder []string      `json:"menuOrder,omitempty"`
-	Backup    BackupState   `json:"backup"`
-	DialDeck  DialDeckState `json:"dialdeck"`
-	Firewall  FirewallState `json:"firewall"`
-	Public    PublicState   `json:"public"`
-	Clip      ClipState     `json:"clip"`
-	Logs      LogsState     `json:"logs"`
-	AI        AIState       `json:"ai"`
-	Import    ImportState   `json:"import"`
-	Panic     PanicState    `json:"panic"`
+	MenuOrder  []string      `json:"menuOrder,omitempty"`
+	Backup     BackupState   `json:"backup"`
+	DialDeck   DialDeckState `json:"dialdeck"`
+	Firewall   FirewallState `json:"firewall"`
+	Public     PublicState   `json:"public"`
+	Clip       ClipState     `json:"clip"`
+	Logs       LogsState     `json:"logs"`
+	AI         AIState       `json:"ai"`
+	Import     ImportState   `json:"import"`
+	Panic      PanicState    `json:"panic"`
+	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 }
 
 type Store struct {

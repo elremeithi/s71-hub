@@ -210,7 +210,7 @@ func TestPanicTenMinutes(t *testing.T) {
 	if !h.panic.Locked() || len(h.auth.List()) != 0 {
 		t.Fatal("locked, and everyone signed out")
 	}
-	for _, c := range []string{"notify", "cf add true block", "router lock", "autostart on: c:hub", "stop c:plex", "stop c:npm", "vm stop v:ha"} {
+	for _, c := range []string{"notify", "cf add " + panicExpr + " block", "router lock", "autostart on: c:hub", "stop c:plex", "stop c:npm", "vm stop v:ha"} {
 		if !s.has(c) {
 			t.Errorf("missing %q in %v", c, s.calls)
 		}
@@ -281,7 +281,7 @@ func TestPanicUntilUnlocked(t *testing.T) {
 		t.Fatalf("lock: %d %s", w.Code, w.Body)
 	}
 	waitLock(h.panic)
-	if !s.has("array stop") || s.has("cf add true block") || s.has("router lock") {
+	if !s.has("array stop") || s.has("cf add "+panicExpr+" block") || s.has("router lock") {
 		t.Fatalf("calls: %v", s.calls)
 	}
 
@@ -329,3 +329,5 @@ func TestPanicNeedsSignIn(t *testing.T) {
 		t.Fatal("locked without a sign-in")
 	}
 }
+
+var panicExpr = `not http.request.uri.path in {"/api/panic/challenge" "/api/panic/remote-unlock"}`
