@@ -54,7 +54,11 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-func (f *fakeEngine) add(r ...string) { f.mu.Lock(); f.replies = append(f.replies, r...); f.mu.Unlock() }
+func (f *fakeEngine) add(r ...string) {
+	f.mu.Lock()
+	f.replies = append(f.replies, r...)
+	f.mu.Unlock()
+}
 
 type aiUnraid struct {
 	mu   sync.Mutex

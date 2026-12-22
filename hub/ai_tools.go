@@ -76,7 +76,7 @@ type aiTool struct {
 	// Target names the argument that says what the action is for. The user must have named it:
 	// a small model sometimes picks the wrong thing late in a long conversation.
 	Target string
-	Run     func(ctx context.Context, h *Hub, a aiArgs) (string, error)
+	Run    func(ctx context.Context, h *Hub, a aiArgs) (string, error)
 }
 
 var levelRank = map[string]int{"auto": 0, "approve": 1, "code": 2}
@@ -115,7 +115,7 @@ func (h *Hub) aiTools() []*aiTool {
 	}
 	return []*aiTool{
 		{Name: "hub_status", Group: "Hub", Title: "Check the hub and its apps", Level: "auto",
-			Desc: "State of S71 Hub and its apps (running, crashed, restarts), the time, and any ransomware alert.",
+			Desc:   "State of S71 Hub and its apps (running, crashed, restarts), the time, and any ransomware alert.",
 			Params: obj(map[string]any{}), Run: aiHubStatus},
 		{Name: "server_status", Group: "Unraid", Title: "Check the server", Level: "auto", Need: "unraid",
 			Desc:   "Unraid server: array state, space, parity check, each disk (status, temperature, errors, how full), CPU and memory use.",
@@ -143,7 +143,7 @@ func (h *Hub) aiTools() []*aiTool {
 				"search": strP("Only lines with these words"),
 			}), Run: aiUnraidLog},
 		{Name: "restart_app", Group: "Hub", Title: "Restart a hub app", Level: "approve",
-			Desc: "Restart one of S71 Hub's own built-in apps (" + strings.Join(appIDs, ", ") + "). Not for Docker containers: use the container tool for those.",
+			Desc:   "Restart one of S71 Hub's own built-in apps (" + strings.Join(appIDs, ", ") + "). Not for Docker containers: use the container tool for those.",
 			Params: obj(map[string]any{"app": strP("Hub app id", appIDs...)}, "app"), Target: "app",
 			Prepare: func(ctx context.Context, h *Hub, a aiArgs) (string, string, error) {
 				id := strings.ToLower(a.str("app"))
@@ -164,12 +164,12 @@ func (h *Hub) aiTools() []*aiTool {
 				return h.appName(id) + " restarted.", nil
 			}},
 		{Name: "container", Group: "Unraid", Title: "Start, stop or restart a container", Level: "approve", Need: "unraid",
-			Desc: "Start, stop, restart, pause or unpause a Docker container on Unraid." + h.aiNames("containers"),
+			Desc:   "Start, stop, restart, pause or unpause a Docker container on Unraid." + h.aiNames("containers"),
 			Target: "name", Params: obj(map[string]any{"name": strP("Container name"),
 				"action": strP("What to do", "start", "stop", "restart", "pause", "unpause")}, "name", "action"),
 			Prepare: aiPrepContainer, Run: aiRunContainer},
 		{Name: "vm", Group: "Unraid", Title: "Start, stop or restart a VM", Level: "approve", Need: "unraid",
-			Desc: "Start, shut down, pause, resume or reboot a virtual machine. force_stop pulls the plug." + h.aiNames("vms"),
+			Desc:   "Start, shut down, pause, resume or reboot a virtual machine. force_stop pulls the plug." + h.aiNames("vms"),
 			Target: "name", Params: obj(map[string]any{"name": strP("VM name"),
 				"action": strP("What to do", "start", "stop", "pause", "resume", "reboot", "force_stop")}, "name", "action"),
 			Prepare: aiPrepVM, Run: aiRunVM},
@@ -252,8 +252,10 @@ func aiServerStatus(ctx context.Context, h *Hub, a aiArgs) (string, error) {
 	var res struct {
 		Array struct {
 			State    string
-			Capacity struct{ Kilobytes struct{ Free, Used, Total string } }
-			Parity   struct {
+			Capacity struct {
+				Kilobytes struct{ Free, Used, Total string }
+			}
+			Parity struct {
 				Status   string
 				Progress *int
 				Running  bool
@@ -361,7 +363,9 @@ func (c aiContainer) name() string {
 }
 
 func aiContainers(ctx context.Context, h *Hub) ([]aiContainer, error) {
-	var res struct{ Docker struct{ Containers []aiContainer } }
+	var res struct {
+		Docker struct{ Containers []aiContainer }
+	}
 	if err := h.unraidGQL(ctx, `query { docker { containers { id names state status isUpdateAvailable } } }`, nil, &res); err != nil {
 		return nil, err
 	}
@@ -825,7 +829,6 @@ func aiRunHA(ctx context.Context, h *Hub, a aiArgs) (string, error) {
 }
 
 func haOn() bool { u, t := haConfig(); return u != "" && t != "" }
-
 
 // aiNames lists the container or VM names for the model, so it uses the exact name. They are
 // cached for a few minutes: they are part of the prompt, which the engine keeps cached while it

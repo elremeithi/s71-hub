@@ -168,7 +168,7 @@ func (a *Assistant) run(ctx context.Context, c *aiChat, emit aiEmit) {
 		}
 		msg := chatMsg{Role: "assistant", Content: strings.TrimSpace(rep.Text), At: time.Now().UnixMilli()}
 		if len(rep.Calls) > 0 {
-			call := rep.Calls[0] // one at a time
+			call := rep.Calls[0]       // one at a time
 			call.ID = "t" + randHex(6) // engines reuse ids between turns; the page needs them unique
 			msg.ToolCalls = []toolCall{call}
 		}
