@@ -1107,14 +1107,19 @@ function aiTime(ms) {
 const aiTimeFull = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'full', timeStyle: 'medium' });
 
 async function pageAssistant(el, pg, tab) {
-  const v = { tab: tab === 'setup' ? 'setup' : 'chat', d: null, chat: '', items: [], busy: false, draft: '', streamTxt: null, ctrl: null };
+  const AI_KEY = 's71.ai.chat', AI_DRAFT = 's71.ai.draft';
+  const v = { tab: tab === 'setup' ? 'setup' : 'chat', d: null, chat: '', items: [], busy: false, draft: localStorage.getItem(AI_DRAFT) || '', streamTxt: null, ctrl: null };
+  const remember = (id) => localStorage.setItem(AI_KEY, id || ''); // '' : a new conversation
   async function load(warm) {
     v.d = await api('GET', '/api/ai' + (warm ? '?warm=1' : ''));
     if (!v.d.settings.on || v.d.status.state === 'setup') { if (!tab) v.tab = 'setup'; }
   }
   async function openChat(id) {
     v.chat = id; v.items = [];
-    if (id) { const c = await api('GET', '/api/ai/chats/' + id).catch(() => null); v.items = c ? c.items : []; if (!c) v.chat = ''; }
+    let c = null;
+    if (id) { c = await api('GET', '/api/ai/chats/' + id).catch(() => null); v.items = c ? c.items : []; if (!c) v.chat = ''; }
+    remember(v.chat);
+    if (c && c.running) { v.busy = true; v.streamTxt = c.live || ''; follow(id); } // still answering: it went on while you were away
     let got = 0; // how long each reply took after its message arrived
     for (const it of v.items) { if (it.k === 'user') got = it.got; else if (it.k === 'text' && it.at && got && it.at >= got) { it.took = ((it.at - got) / 1000).toFixed(1) + ' s after it arrived'; got = 0; } }
     draw(); scrollDown();
@@ -1157,7 +1162,7 @@ async function pageAssistant(el, pg, tab) {
           ${v.streamTxt !== null ? `<div class="ai-a" id="aiLive">${v.streamTxt ? aiMd(v.streamTxt) : '<span class="ai-dots"><i></i><i></i><i></i></span>'}</div>` : ''}</div>
         <form class="ai-form" id="aiForm"><textarea id="aiIn" rows="1" placeholder="Message the assistant" aria-label="Message">${esc(v.draft)}</textarea>
           ${v.busy ? '<button class="btn" type="button" id="aiStop">Stop</button>' : '<button class="btn primary" id="aiSend">Send</button>'}</form>
-        <p class="dim small ai-foot">${st.state === 'error' ? `<span class="bad">${esc(st.detail || 'The engine has a problem.')}</span>` : 'Runs on your server, offline.'}${st.gen ? ` · ${Math.round(st.gen)} tokens a second` : ''}</p>
+        <p class="dim small ai-foot">${st.state === 'error' ? `<span class="bad">${esc(st.detail || 'The engine has a problem.')}</span>` : st.state === 'standby' ? 'Runs on your server, offline. The model loads at your first message (a few seconds), then stays ready.' : 'Runs on your server, offline.'}${st.gen ? ` · ${Math.round(st.gen)} tokens a second` : ''}</p>
       </section></div>`;
   }
   function setupHTML() {
@@ -1187,8 +1192,9 @@ async function pageAssistant(el, pg, tab) {
         <div class="ai-models">${models}${own}</div>
         <p class="dim small">Download is the only time the hub goes online for the assistant: the file comes from Hugging Face and is checked against its published checksum. You can also put any <code>.gguf</code> model file in the models folder (<code>${esc(v.d.modelsDir || '/config/ai-models')}</code>).</p>
         <div class="row" style="margin-top:10px"><label class="small muted">CPU threads <select class="inp" id="aiThreads" style="width:auto"><option value="0">All cores (recommended)</option>${Array.from({ length: hw.cores }, (_, i) => i + 1).map((n) => `<option value="${n}" ${s.threads === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="small muted">Free the memory after <select class="inp" id="aiIdle" style="width:auto">${[[0, 'Never (always instant)'], [15, '15 minutes idle'], [30, '30 minutes idle'], [60, '1 hour idle'], [240, '4 hours idle']].map(([n, t]) => `<option value="${n}" ${(s.idleMin ?? 30) === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-        <p class="dim small">The engine runs at low priority, so the mover, parity checks and transfers always come first. After it frees the memory, the next message takes a few seconds longer while the model loads again.</p>
+          <label class="small muted">Free the memory after <select class="inp" id="aiIdle" style="width:auto">${[[0, 'Never (always instant)'], [15, '15 minutes idle'], [30, '30 minutes idle'], [60, '1 hour idle'], [240, '4 hours idle']].map(([n, t]) => `<option value="${n}" ${(s.idleMin ?? 0) === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="small muted">Load the model <select class="inp" id="aiStart" style="width:auto">${[['', 'When the hub starts (always ready)'], ['first', 'At your first message']].map(([k, t]) => `<option value="${k}" ${(s.start || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+        <p class="dim small">The engine runs at low priority, so the mover, parity checks and transfers always come first. Once loaded, it stays running in the background, with every conversation kept, whichever page you're on. With <b>Never</b>, it never unloads; otherwise the next message after it frees the memory takes a few seconds longer.</p>
       </div>
       <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
         <p class="dim small">Only addresses on this server or your local network are accepted. Handy for a graphics card: run Ollama from Unraid's apps with the GPU, then put its address here.</p></div>
@@ -1214,7 +1220,7 @@ async function pageAssistant(el, pg, tab) {
       const inp = $('#aiIn', el);
       if (inp) {
         const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; };
-        grow(); inp.oninput = () => { v.draft = inp.value; grow(); };
+        grow(); inp.oninput = () => { v.draft = inp.value; localStorage.setItem(AI_DRAFT, v.draft); grow(); };
         inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#aiForm', el).requestSubmit(); } };
         if (!v.busy && matchMedia('(pointer:fine)').matches) inp.focus();
       }
@@ -1242,7 +1248,7 @@ async function pageAssistant(el, pg, tab) {
     const s = v.d.settings, levels = { ...(s.levels || {}) };
     $$('[data-lv]', el).forEach((x) => { const t = v.d.tools.find((t) => t.name === x.dataset.lv); if (x.value === t.default) delete levels[t.name]; else levels[t.name] = x.value; });
     const body = { on: $('#aiOn', el).checked, engine: $('input[name=aiEng]:checked', el).value, model: s.model, url: $('#aiUrl', el).value.trim(), extModel: $('#aiExtModel', el).value.trim(),
-      threads: Number($('#aiThreads', el).value), idleMin: Number($('#aiIdle', el).value), levels, ...over };
+      threads: Number($('#aiThreads', el).value), idleMin: Number($('#aiIdle', el).value), start: $('#aiStart', el).value, levels, ...over };
     try { await api('PUT', '/api/ai/settings', body); toast('Saved'); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); }
   }
   let polling = false;
@@ -1275,7 +1281,7 @@ async function pageAssistant(el, pg, tab) {
           const line = buf.slice(0, i); buf = buf.slice(i + 2);
           if (!line.startsWith('data:')) continue;
           const ev = JSON.parse(line.slice(5));
-          if (ev.t === 'chat') v.chat = ev.v;
+          if (ev.t === 'chat') { v.chat = ev.v; remember(v.chat); }
           else if (ev.t === 'user') { const u = lastUser(); if (u) { u.got = ev.got; if (!ev.sent) u.sent = 0; } }
           else if (ev.t === 'at') {
             flush(); const it = v.items[v.items.length - 1], u = lastUser();
@@ -1295,11 +1301,26 @@ async function pageAssistant(el, pg, tab) {
     flush(); v.streamTxt = null; v.busy = false; v.ctrl = null;
     await load().catch(() => {}); draw(); scrollDown();
   }
-  function send(text) { const sent = Date.now(); v.items.push({ k: 'user', v: text, sent }); v.draft = ''; stream('/api/ai/chat', { chat: v.chat, text, sent }); }
+  // follow shows a reply that started before this page was opened, until it's finished.
+  async function follow(id) {
+    while (!pg.dead && v.chat === id) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (pg.dead || v.chat !== id || v.ctrl) return;
+      const c = await api('GET', '/api/ai/chats/' + id).catch(() => null);
+      if (!c) return;
+      if (!c.running) { v.busy = false; v.streamTxt = null; await load().catch(() => {}); return openChat(id); }
+      const grew = c.items.length !== v.items.length;
+      v.items = c.items;
+      if (grew || c.live !== v.streamTxt) { v.streamTxt = c.live || ''; const live = $('#aiLive', el); if (live && !grew) live.innerHTML = c.live ? aiMd(c.live) : '<span class="ai-dots"><i></i><i></i><i></i></span>'; else draw(); scrollDown(); }
+    }
+  }
+  function send(text) { const sent = Date.now(); v.items.push({ k: 'user', v: text, sent }); v.draft = ''; localStorage.removeItem(AI_DRAFT); stream('/api/ai/chat', { chat: v.chat, text, sent }); }
   const approve = (id, ok, code) => stream('/api/ai/approve', { chat: v.chat, id, ok, code });
   await load(true);
-  const recent = v.d.chats[0];
-  if (recent && Date.now() - new Date(recent.updated) < 3600e3) await openChat(recent.id); else draw();
+  // back to the conversation you had open, or the one still being answered
+  const kept = localStorage.getItem(AI_KEY), recent = v.d.chats[0];
+  const pick = v.d.running || (kept && v.d.chats.some((c) => c.id === kept) ? kept : '') || (localStorage.getItem(AI_KEY) === null && recent && Date.now() - new Date(recent.updated) < 3600e3 ? recent.id : '');
+  if (pick) await openChat(pick); else draw();
   if (v.d.status.state === 'starting' || (v.d.download && !v.d.download.done)) poll();
 }
 

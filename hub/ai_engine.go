@@ -33,12 +33,13 @@ import (
 
 type AIState struct {
 	On       bool              `json:"on"`
-	Engine   string            `json:"engine"`   // builtin | external
-	Model    string            `json:"model"`    // file in the models folder (builtin)
-	URL      string            `json:"url"`      // external engine on the local network
-	ExtModel string            `json:"extModel"` // model name on the external engine
-	Threads  int               `json:"threads"`  // 0: one per CPU core
-	IdleMin  int               `json:"idleMin"`  // unload the model after this many idle minutes; 0: never
+	Engine   string            `json:"engine"`          // builtin | external
+	Model    string            `json:"model"`           // file in the models folder (builtin)
+	URL      string            `json:"url"`             // external engine on the local network
+	ExtModel string            `json:"extModel"`        // model name on the external engine
+	Threads  int               `json:"threads"`         // 0: one per CPU core
+	IdleMin  int               `json:"idleMin"`         // unload the model after this many idle minutes; 0: never
+	Start    string            `json:"start,omitempty"` // when the model loads: "" (when the hub starts) or "first" (at the first message)
 	Levels   map[string]string `json:"levels,omitempty"`
 }
 
@@ -86,6 +87,8 @@ type Engine struct {
 	pp      float64 // prompt reading speed
 	warmAt  time.Time
 	lastErr string
+	lazy    bool // "At your first message": not loaded yet
+	used    bool // a message came since the hub started, so a lazy engine stays loaded
 }
 
 type aiDownload struct {
@@ -120,6 +123,10 @@ func (e *Engine) Apply() {
 		}
 	}
 	e.mu.Lock()
+	e.lazy = want != "" && st.Start == "first" && !e.used
+	if e.lazy {
+		want = "" // it loads at the first message (wake)
+	}
 	same := want == e.running
 	e.running = want
 	e.mu.Unlock()
@@ -162,6 +169,8 @@ func (e *Engine) command(st AIState, model string) []string {
 	return args
 }
 
+func (e *Engine) isLazy() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.lazy }
+
 func (e *Engine) Stop() { e.sup.Stop(e.proc.def.ID) }
 
 // endpoint is where chat requests go, and the model name to send.
@@ -180,9 +189,40 @@ func (e *Engine) endpoint() (string, string, error) {
 	running := e.running
 	e.mu.Unlock()
 	if running == "" {
+		e.mu.Lock()
+		lazy := e.lazy
+		e.mu.Unlock()
+		if lazy {
+			return "", "", errNotLoaded
+		}
 		return "", "", errors.New("no model yet: download one under Assistant → Setup")
 	}
 	return "http://127.0.0.1:" + strconv.Itoa(aiPort) + "/v1/chat/completions", "local", nil
+}
+
+var errNotLoaded = errors.New("the model isn't loaded yet")
+
+// wake starts the engine at the first message (setting "At your first message") and waits for
+// the model to load. From then on it stays running, as with "When the hub starts".
+func (e *Engine) wake(ctx context.Context) error {
+	e.mu.Lock()
+	e.used = true
+	e.mu.Unlock()
+	L.Infof("assistant", "loading the model for the first message")
+	e.Apply()
+	for {
+		switch e.Status(ctx).State {
+		case "ready", "sleeping":
+			return nil
+		case "error", "off", "setup":
+			return errors.New("the assistant's engine didn't start; see Logs → Assistant engine")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // localOnly refuses an engine address that is not on this server or the local network, so the
@@ -268,6 +308,9 @@ func (e *Engine) Status(ctx context.Context) EngineStatus {
 		res.Body.Close()
 		out.State = "ready"
 		return out
+	case running == "" && e.isLazy():
+		out.State = "standby" // loads at the first message
+		return out
 	case running == "":
 		out.State = "setup"
 		return out
@@ -337,6 +380,14 @@ type llmReply struct {
 // Complete sends the conversation and streams the reply's words to onText as they come.
 func (e *Engine) Complete(ctx context.Context, msgs []chatMsg, tools []map[string]any, maxTokens int, onText func(string)) (*llmReply, error) {
 	endpoint, model, err := e.endpoint()
+	if errors.Is(err, errNotLoaded) {
+		wctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		err = e.wake(wctx)
+		cancel()
+		if err == nil {
+			endpoint, model, err = e.endpoint()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

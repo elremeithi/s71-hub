@@ -64,6 +64,13 @@ type Assistant struct {
 	chats  map[string]*aiChat
 	busy   sync.Mutex
 	cancel context.CancelFunc
+	live   *aiLive // the reply being written, so a page opened later can show it
+}
+
+// aiLive is the reply being written: it keeps going when the page is left or closed.
+type aiLive struct {
+	Chat string
+	Text string
 }
 
 func newAssistant(h *Hub, dir string) *Assistant {
@@ -352,24 +359,59 @@ func (a *Assistant) stream(w http.ResponseWriter, r *http.Request, c *aiChat, fn
 		jsonErr(w, http.StatusConflict, errors.New("the assistant is busy with another message; wait a moment"))
 		return
 	}
-	defer a.busy.Unlock()
 	emit, ok := sse(w)
 	if !ok {
+		a.busy.Unlock()
 		jsonErr(w, 500, errors.New("streaming not supported"))
 		return
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	// Not tied to the page: the reply goes on when you switch pages, and Stop ends it.
+	ctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
 	a.cancel = cancel
+	a.live = &aiLive{Chat: c.ID}
 	a.mu.Unlock()
-	defer cancel()
-	emit(map[string]any{"t": "chat", "v": c.ID})
-	fn(ctx, emit)
-	a.mu.Lock()
-	c.Updated = time.Now()
-	a.mu.Unlock()
-	a.save()
-	emit(map[string]any{"t": "done"})
+	var smu sync.Mutex
+	gone := false
+	send := func(ev map[string]any) {
+		a.mu.Lock()
+		if a.live != nil {
+			switch ev["t"] {
+			case "text":
+				a.live.Text += ev["v"].(string)
+			case "at", "tool", "approve":
+				a.live.Text = "" // the words so far are now in the conversation
+			}
+		}
+		a.mu.Unlock()
+		smu.Lock()
+		defer smu.Unlock()
+		if !gone {
+			emit(ev)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer a.busy.Unlock()
+		defer cancel()
+		send(map[string]any{"t": "chat", "v": c.ID})
+		fn(ctx, send)
+		a.mu.Lock()
+		c.Updated = time.Now()
+		a.live = nil
+		a.mu.Unlock()
+		a.save()
+		send(map[string]any{"t": "done"})
+	}()
+	select {
+	case <-done:
+	case <-r.Context().Done():
+		smu.Lock()
+		gone = true
+		smu.Unlock()
+		L.Debugf("assistant", "the page was left; the reply goes on")
+	}
 }
 
 func (a *Assistant) routes(mux *http.ServeMux) {
@@ -382,6 +424,10 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 				"default": t.Level, "min": t.Min, "available": a.available(t)})
 		}
 		a.mu.Lock()
+		running := ""
+		if a.live != nil {
+			running = a.live.Chat
+		}
 		chats := []map[string]any{}
 		for _, c := range a.chats {
 			chats = append(chats, map[string]any{"id": c.ID, "title": c.Title, "updated": c.Updated})
@@ -394,7 +440,7 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"settings": st, "status": a.eng.Status(r.Context()), "catalog": aiCatalog,
 			"files": a.eng.Files(), "download": a.eng.DownloadState(), "tools": tools, "chats": chats, "hardware": hostHardware(),
-			"builtin": bin, "modelsDir": a.eng.dir, "unraid": h.guard.url != "" && h.guard.key != "", "ha": haOn(), "codeKind": a.codeKind()})
+			"builtin": bin, "modelsDir": a.eng.dir, "unraid": h.guard.url != "" && h.guard.key != "", "ha": haOn(), "codeKind": a.codeKind(), "running": running})
 		if r.URL.Query().Get("warm") == "1" {
 			_, defs := a.offered()
 			a.eng.Warm([]chatMsg{{Role: "system", Content: aiSystem}}, defs)
@@ -471,7 +517,11 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			jsonErr(w, 404, errors.New("no such conversation"))
 			return
 		}
-		writeJSON(w, 200, c.view(a.codeKind()))
+		v := c.view(a.codeKind())
+		if a.live != nil && a.live.Chat == c.ID {
+			v["running"], v["live"] = true, a.live.Text
+		}
+		writeJSON(w, 200, v)
 	}))
 	mux.HandleFunc("DELETE /api/ai/chats/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		a.mu.Lock()

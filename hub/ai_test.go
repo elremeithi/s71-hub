@@ -2,11 +2,14 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -20,6 +23,7 @@ type fakeEngine struct {
 	mu      sync.Mutex
 	replies []string
 	got     []map[string]any
+	delay   time.Duration // between words, for replies that take a while
 }
 
 func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +52,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		for _, wd := range strings.SplitAfter(rep, " ") {
 			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": wd}}}})
+			if f.delay > 0 {
+				w.(http.Flusher).Flush()
+				time.Sleep(f.delay)
+			}
 		}
 		send(map[string]any{"choices": []any{}, "timings": map[string]any{"prompt_per_second": 120.5, "predicted_per_second": 17.2, "predicted_n": 20}})
 	}
@@ -434,5 +442,94 @@ func TestThinkFilter(t *testing.T) {
 	var g thinkFilter
 	if s := g.feed("Hi") + g.feed(" <b>"); s != "Hi <b>" {
 		t.Fatalf("%q", s)
+	}
+}
+
+// Leaving the page (the request ends) doesn't stop the reply: it's finished and kept, and the
+// page opened again sees it going on.
+func TestAssistantReplyOutlivesThePage(t *testing.T) {
+	e := newAIEnv(t)
+	e.eng.delay = 120 * time.Millisecond
+	e.eng.add("one two three four five six seven eight")
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, e.srv.URL+"/api/ai/chat", strings.NewReader(`{"text":"count"}`))
+	req.Header.Set("X-S71", "1")
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(e.cookie)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(res.Body)
+	chat := ""
+	for sc.Scan() && chat == "" {
+		if l := sc.Text(); strings.HasPrefix(l, "data: ") {
+			var ev map[string]any
+			_ = json.Unmarshal([]byte(l[6:]), &ev)
+			if ev["t"] == "chat" {
+				chat = ev["v"].(string)
+			}
+		}
+	}
+	cancel() // the page is left
+	res.Body.Close()
+	get := func() map[string]any {
+		r, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/ai/chats/"+chat, nil)
+		r.AddCookie(e.cookie)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var v map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&v)
+		return v
+	}
+	time.Sleep(300 * time.Millisecond)
+	if v := get(); v["running"] != true {
+		t.Fatalf("still answering after the page was left: %v", v)
+	}
+	for i := 0; i < 50; i++ {
+		v := get()
+		if v["running"] != true {
+			b, _ := json.Marshal(v["items"])
+			if !strings.Contains(string(b), "one two three four five six seven eight") {
+				t.Fatalf("the whole reply is kept: %s", b)
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the reply never finished")
+}
+
+// "At your first message": nothing loads when the hub starts; the first message wakes it.
+func TestAssistantLoadsAtFirstMessage(t *testing.T) {
+	e := newAIEnv(t)
+	eng := e.h.ai.eng
+	_ = os.MkdirAll(eng.dir, 0o755)
+	_ = os.WriteFile(filepath.Join(eng.dir, "m.gguf"), []byte("x"), 0o644)
+	_ = e.h.store.Update(func(s *State) error {
+		s.AI = AIState{On: true, Engine: "builtin", Model: "m.gguf", Start: "first"}
+		return nil
+	})
+	eng.Apply()
+	defer eng.Stop()
+	if st := eng.Status(context.Background()); st.State != "standby" {
+		t.Fatalf("not loaded at start: %+v", st)
+	}
+	if _, _, err := eng.endpoint(); !errors.Is(err, errNotLoaded) {
+		t.Fatalf("endpoint: %v", err)
+	}
+	eng.mu.Lock()
+	eng.used = true // what the first message does
+	eng.mu.Unlock()
+	eng.Apply()
+	if eng.isLazy() || eng.running == "" {
+		t.Fatal("after the first message it runs, and stays")
+	}
+	_ = e.h.store.Update(func(s *State) error { s.AI.Start = ""; return nil })
+	if eng.Apply(); eng.isLazy() {
+		t.Fatal("when the hub starts: never lazy")
 	}
 }
