@@ -1,13 +1,16 @@
 package main
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -90,7 +93,8 @@ func arrDeckMux(a *ArrDeck, secret string) *http.ServeMux {
 		prefix := r.Header.Get("X-S71-Prefix")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(strings.ReplaceAll(arrDeckPage, "__BASE__", jsString(prefix))))
+		page := strings.ReplaceAll(arrDeckPage, "__BASE__", jsString(prefix))
+		_, _ = w.Write([]byte(strings.ReplaceAll(page, "__V__", arrDeckAssetsVersion(assets))))
 	})
 	return mux
 }
@@ -133,6 +137,25 @@ func trimTo(s string, n int) string {
 	return s
 }
 
+// arrDeckAssetsVersion is a short fingerprint of ArrDeck's files. The page asks for them with
+// it, so after an update no browser can keep running copies it stored before.
+var (
+	arrDeckVerOnce sync.Once
+	arrDeckVer     string
+)
+
+func arrDeckAssetsVersion(fsys fs.FS) string {
+	arrDeckVerOnce.Do(func() {
+		h := sha256.New()
+		for _, f := range []string{"hub.css", "arrdeck.css", "arrdeck-app.js", "arrdeck-import.js", "arrdeck.js"} {
+			b, _ := fs.ReadFile(fsys, f)
+			h.Write(b)
+		}
+		arrDeckVer = hex.EncodeToString(h.Sum(nil))[:10]
+	})
+	return arrDeckVer
+}
+
 func jsString(s string) string { return string(mustJSON(s)) }
 
 // The page uses relative addresses, so it works at /app/arrdeck/ and on its own port.
@@ -144,8 +167,8 @@ const arrDeckPage = `<!DOCTYPE html>
 <meta name="theme-color" content="#1c1c1c">
 <title>ArrDeck</title>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/hub.css">
-<link rel="stylesheet" href="assets/arrdeck.css">
+<link rel="stylesheet" href="assets/hub.css?v=__V__">
+<link rel="stylesheet" href="assets/arrdeck.css?v=__V__">
 <style>html,body{height:100%;margin:0;overflow:hidden;overflow:clip}body{display:flex}</style>
 </head>
 <body>
@@ -153,9 +176,9 @@ const arrDeckPage = `<!DOCTYPE html>
 <div id="dlg"></div>
 <div id="toast"></div>
 <script>window.ArrDeckBase = __BASE__;</script>
-<script src="assets/arrdeck-app.js"></script>
-<script src="assets/arrdeck-import.js"></script>
-<script src="assets/arrdeck.js"></script>
+<script src="assets/arrdeck-app.js?v=__V__"></script>
+<script src="assets/arrdeck-import.js?v=__V__"></script>
+<script src="assets/arrdeck.js?v=__V__"></script>
 <script>window.arrDeckStart();</script>
 </body>
 </html>

@@ -35,7 +35,7 @@ func TestArrDeckApp(t *testing.T) {
 		t.Fatalf("page without the hub: %d", w.Code)
 	}
 	w := do("GET", "/", true, "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `window.ArrDeckBase = "/app/arrdeck"`) || !strings.Contains(w.Body.String(), `src="assets/arrdeck.js"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `window.ArrDeckBase = "/app/arrdeck"`) || !strings.Contains(w.Body.String(), `src="assets/arrdeck.js?v=`) {
 		t.Fatalf("page: %d %s", w.Code, w.Body.String())
 	}
 	for _, f := range []string{"arrdeck.js", "arrdeck-app.js", "arrdeck-import.js", "hub.css", "arrdeck.css"} {
