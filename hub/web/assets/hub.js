@@ -938,7 +938,7 @@ async function pageLogs(el, pg, preset) {
     el.innerHTML = `
       <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h1>Logs</h1><p class="sub">The hub, its services and apps, and Unraid, in one place. Passwords, keys and tokens are masked.</p></div>
         <a class="btn primary" href="/api/logs/bundle" download>Download troubleshooting bundle</a></div>
-      <div class="ad-tabs lg-tabs" role="tablist">${[['hub', 'Hub & apps'], ['unraid', 'Unraid'], ['timeline', 'Timeline']].map(([k, t]) => `<button role="tab" aria-selected="${v.tab === k}" class="${v.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+      <div class="arr-tabs lg-tabs" role="tablist">${[['hub', 'Hub & apps'], ['unraid', 'Unraid'], ['timeline', 'Timeline']].map(([k, t]) => `<button role="tab" aria-selected="${v.tab === k}" class="${v.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
       ${body}`;
     wire();
     const box = $('#lgView', el);

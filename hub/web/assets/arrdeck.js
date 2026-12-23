@@ -82,22 +82,22 @@
     const s = srv();
     const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['settings', 'Settings']];
     A.el.innerHTML = `
-      <div class="ad-top"><h1>ArrDeck</h1>
-        <div class="ad-tabs">${tabs.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="arr-top"><h1>ArrDeck</h1>
+        <div class="arr-tabs">${tabs.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
         <div style="flex:1"></div>
-        ${A.servers.length > 1 ? `<select class="inp" id="adSrv" style="width:auto">${A.servers.map((x) => `<option value="${esc(x.id)}" ${x.id === s?.id ? 'selected' : ''}>⇄ ${esc(x.name)}</option>`).join('')}</select>` : s ? `<span class="pill">${esc(s.name)}</span>` : ''}
-      </div><div id="adBody"></div>`;
+        ${A.servers.length > 1 ? `<select class="inp" id="arrSrv" style="width:auto">${A.servers.map((x) => `<option value="${esc(x.id)}" ${x.id === s?.id ? 'selected' : ''}>⇄ ${esc(x.name)}</option>`).join('')}</select>` : s ? `<span class="pill">${esc(s.name)}</span>` : ''}
+      </div><div id="arrBody"></div>`;
     $$('[data-tab]', A.el).forEach((b) => { b.onclick = () => { A.tab = b.dataset.tab; setPref('tab', A.tab); draw(); }; });
-    const sel = $('#adSrv', A.el);
+    const sel = $('#arrSrv', A.el);
     if (sel) sel.onchange = () => { A.sid = sel.value; setPref('sid', A.sid); A.cache = {}; draw(); };
-    const body = $('#adBody', A.el);
+    const body = $('#arrBody', A.el);
     ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), manga: tabManga, indexers: tabIndexers, settings: tabSettings })[A.tab](body);
   }
   const needs = (body, svc) => { if (has(svc)) return false; body.innerHTML = `<div class="empty">${SVC[svc]} is not set up for this server. <a href="#" data-go-settings>Open settings</a></div>`; $('[data-go-settings]', body).onclick = (e) => { e.preventDefault(); A.tab = 'settings'; draw(); }; return true; };
 
   // ---------------------------------------------------------------- Search (Radarr + Sonarr lookup)
   function tabSearch(body) {
-    body.innerHTML = `<div class="ad-bar"><input class="inp" id="q" placeholder="Search movies and shows" value="${esc(A.lastQ || '')}"><button class="btn primary" id="go">Search</button></div><div id="res" class="ad-list"></div>`;
+    body.innerHTML = `<div class="arr-bar"><input class="inp" id="q" placeholder="Search movies and shows" value="${esc(A.lastQ || '')}"><button class="btn primary" id="go">Search</button></div><div id="res" class="arr-list"></div>`;
     const q = $('#q', body);
     const run = async () => {
       const term = q.value.trim();
@@ -118,7 +118,7 @@
       res.innerHTML = errs.map((e) => `<div class="err">${esc(e)}</div>`).join('') + (mixed.length ? mixed.map((o, i) => row(o, i)).join('') : '<div class="empty">Nothing found.</div>');
       $$('[data-i]', res).forEach((r) => { r.onclick = () => openItem(mixed[r.dataset.i]._svc, mixed[r.dataset.i]); });
     };
-    const row = (o, i) => `<div class="it" data-i="${i}">${img(cover(o._svc, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="ad-kind ${o._svc === 'radarr' ? 'movie' : o._svc === 'mangarr' ? 'manga' : 'show'}"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
+    const row = (o, i) => `<div class="it" data-i="${i}">${img(cover(o._svc, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="arr-kind ${o._svc === 'radarr' ? 'movie' : o._svc === 'mangarr' ? 'manga' : 'show'}"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
       <div class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(o.overview || '')}</div>
       <div class="small dim">${o.id || o.existingSeriesId ? '<span class="pill ok">In library</span> ' : ''}${o.ratings?.imdb?.value ? 'IMDb ' + o.ratings.imdb.value + ' · ' : o.ratings?.value ? '★ ' + o.ratings.value + ' · ' : ''}${esc((o.genres || []).slice(0, 3).join(', '))}${o.network ? ' · ' + esc(o.network) : ''}</div></div></div>`;
     $('#go', body).onclick = run;
@@ -138,8 +138,8 @@
     const movies = svc === 'radarr';
     const k = movies ? 'm' : 's';
     const mode = pref(k + 'mode', 'library');
-    body.innerHTML = `<div class="ad-bar">
-        <div class="ad-tabs">${[['library', 'Library'], ['upcoming', 'Upcoming'], ['queue', 'Queue'], ['add', 'Add']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div>
+    body.innerHTML = `<div class="arr-bar">
+        <div class="arr-tabs">${[['library', 'Library'], ['upcoming', 'Upcoming'], ['queue', 'Queue'], ['add', 'Add']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div>
       </div><div id="lib"></div>`;
     $$('[data-mode]', body).forEach((b) => { b.onclick = () => { setPref(k + 'mode', b.dataset.mode); tabLibrary(body, svc); }; });
     const lib = $('#lib', body);
@@ -152,8 +152,8 @@
     const movies = svc === 'radarr';
     const k = movies ? 'm' : 's';
     let f = pref(k + 'filter', 'all'), sort = pref(k + 'sort', 'title'), q = '';
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="lq" placeholder="Filter ${movies ? 'movies' : 'shows'}">
-      ${['all', 'missing', 'downloaded', 'monitored', 'unmonitored'].map((x) => `<button class="ad-chip ${f === x ? 'on' : ''}" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="lq" placeholder="Filter ${movies ? 'movies' : 'shows'}">
+      ${['all', 'missing', 'downloaded', 'monitored', 'unmonitored'].map((x) => `<button class="arr-chip ${f === x ? 'on' : ''}" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}
       <select class="inp" id="ls" style="flex:0 0 auto;min-width:0;width:auto">${[['title', 'Title'], ['added', 'Recently added'], ['year', 'Year'], ['size', 'Size on disk'], ['rating', 'Rating']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn" id="lr" title="Reload">↻</button></div><div id="lg"><div class="empty"><span class="spin"></span></div></div>`;
     const key = svc + ':' + srv().id;
@@ -169,8 +169,8 @@
       const size = (o) => (movies ? o.sizeOnDisk || o.movieFile?.size || 0 : o.statistics?.sizeOnDisk || 0);
       const rating = (o) => o.ratings?.imdb?.value || o.ratings?.tmdb?.value || o.ratings?.value || 0;
       v.sort(sort === 'added' ? (a, b) => new Date(b.added) - new Date(a.added) : sort === 'year' ? (a, b) => (b.year || 0) - (a.year || 0) : sort === 'size' ? (a, b) => size(b) - size(a) : sort === 'rating' ? (a, b) => rating(b) - rating(a) : (a, b) => (a.sortTitle || a.title).localeCompare(b.sortTitle || b.title));
-      $('#lg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="ad-grid">${v.map((o) => `<div data-id="${o.id}"><div class="ad-poster">${img(cover(svc, o))}<div class="ph" ${cover(svc, o).length ? 'style="z-index:-1"' : ''}>${esc(o.title)}</div><div class="sb ${(movies ? movieState : showState)(o)}"></div></div>
-        <div class="ad-cap">${esc(o.title)}<small>${o.year || ''}${movies ? (o.hasFile ? ' · ' + esc(o.movieFile?.quality?.quality?.name || '') : '') : ` · ${o.statistics?.episodeFileCount || 0}/${o.statistics?.episodeCount || 0} episodes`}</small></div></div>`).join('')}</div>` : '<div class="empty">Nothing here.</div>');
+      $('#lg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="arr-grid">${v.map((o) => `<div data-id="${o.id}"><div class="arr-poster">${img(cover(svc, o))}<div class="ph" ${cover(svc, o).length ? 'style="z-index:-1"' : ''}>${esc(o.title)}</div><div class="sb ${(movies ? movieState : showState)(o)}"></div></div>
+        <div class="arr-cap">${esc(o.title)}<small>${o.year || ''}${movies ? (o.hasFile ? ' · ' + esc(o.movieFile?.quality?.quality?.name || '') : '') : ` · ${o.statistics?.episodeFileCount || 0}/${o.statistics?.episodeCount || 0} episodes`}</small></div></div>`).join('')}</div>` : '<div class="empty">Nothing here.</div>');
       $$('[data-id]', el).forEach((d) => { d.onclick = () => { const o = items.find((x) => String(x.id) === d.dataset.id); movies ? movieDetail(o) : seriesDetail(o); }; });
     };
     $('#lq', el).oninput = (e) => { q = e.target.value.trim().toLowerCase(); paint(); };
@@ -187,7 +187,7 @@
       const a = await list(svc, `/calendar?start=${iso(-864e5)}&end=${iso((movies ? 90 : 21) * 864e5)}${movies ? '' : '&includeSeries=true'}`);
       const when = (o) => (movies ? ['inCinemas', 'digitalRelease', 'physicalRelease'].map((k) => o[k]).filter((d) => d && new Date(d) > Date.now() - 864e5).sort()[0] : o.airDateUtc) || '';
       a.sort((x, y) => String(when(x)).localeCompare(String(when(y))));
-      el.innerHTML = a.length ? `<div class="ad-list">${a.map((o, i) => {
+      el.innerHTML = a.length ? `<div class="arr-list">${a.map((o, i) => {
         const s = movies ? o : o.series || {};
         const label = movies ? ['inCinemas', 'digitalRelease', 'physicalRelease'].find((k) => o[k] === when(o)) : '';
         return `<div class="it" data-i="${i}">${img(cover(svc, s)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><b>${esc(s.title)}</b>${movies ? '' : ` <span class="muted">S${String(o.seasonNumber).padStart(2, '0')}E${String(o.episodeNumber).padStart(2, '0')} · ${esc(o.title)}</span>`}</div>
@@ -219,7 +219,7 @@
   }
   function addSearch(el, svc) {
     const movies = svc === 'radarr';
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="aq" placeholder="Search ${movies ? 'TMDb for a movie' : 'TVDb for a show'}"><button class="btn primary" id="ag">Search</button></div><div id="ar" class="ad-list"></div>`;
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="aq" placeholder="Search ${movies ? 'TMDb for a movie' : 'TVDb for a show'}"><button class="btn primary" id="ag">Search</button></div><div id="ar" class="arr-list"></div>`;
     const run = async () => {
       const t = $('#aq', el).value.trim();
       if (!t) return;
@@ -243,7 +243,7 @@
   async function addDialog(svc, o) {
     const movies = svc === 'radarr';
     const k = movies ? 'm' : 's';
-    const d = dialog(`<div class="body"><div class="ad-det">${img(cover(svc, o, 'poster', false), 'style="margin-top:0;width:120px"')}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
+    const d = dialog(`<div class="body"><div class="arr-det">${img(cover(svc, o, 'poster', false), 'style="margin-top:0;width:120px"')}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
         <p class="muted small" style="max-height:120px;overflow:auto">${esc(o.overview || '')}</p>${links(svc, o)}</div></div>
         <div id="af" style="margin-top:16px"><div class="empty"><span class="spin"></span></div></div></div>
       <div class="foot"><button class="btn primary" id="aAdd" disabled>Add</button><button class="btn" data-close>Cancel</button></div>`, { wide: true });
@@ -314,13 +314,13 @@
     const draw = () => {
       const fan = cover(svc, m, 'fanart');
       const f = m.movieFile;
-      d.el.innerHTML = `<div class="body">${fan.length ? `<div class="ad-hero" style="background-image:url('${fan[0].replace(/'/g, '%27')}')"></div>` : ''}
-        <div class="ad-det ${fan.length ? '' : 'flat'}">${img(cover(svc, m, 'poster', false))}<div style="flex:1;min-width:0">
+      d.el.innerHTML = `<div class="body">${fan.length ? `<div class="arr-hero" style="background-image:url('${fan[0].replace(/'/g, '%27')}')"></div>` : ''}
+        <div class="arr-det ${fan.length ? '' : 'flat'}">${img(cover(svc, m, 'poster', false))}<div style="flex:1;min-width:0">
           <h3>${esc(m.title)} <span class="dim">${m.year || ''}</span></h3>
           <div class="small muted">${[m.certification, m.runtime ? m.runtime + ' min' : '', (m.genres || []).join(', '), m.studio].filter(Boolean).map(esc).join(' · ')}</div>
           <div class="small" style="margin-top:6px">${esc(ratings(m))}</div>
           <p style="margin:12px 0">${esc(m.overview || '')}</p>
-          <div class="ad-facts">
+          <div class="arr-facts">
             <span>Status</span><span><span class="pill ${movieState(m) === 'ok' ? 'ok' : movieState(m) === 'miss' ? 'bad' : movieState(m) === 'soon' ? 'accent' : ''}">${m.hasFile ? 'Downloaded' : m.isAvailable === false ? 'Not released yet' : 'Missing'}</span> ${m.monitored ? 'Monitored' : 'Unmonitored'}</span>
             ${m.inCinemas ? `<span>In cinemas</span><span>${day(m.inCinemas)}</span>` : ''}${m.digitalRelease ? `<span>Digital</span><span>${day(m.digitalRelease)}</span>` : ''}${m.physicalRelease ? `<span>Physical</span><span>${day(m.physicalRelease)}</span>` : ''}
             <span>Path</span><span class="mono small">${esc(m.path || '')}</span>
@@ -352,22 +352,22 @@
     const draw = () => {
       const fan = cover(svc, s, 'fanart');
       const seasons = [...(s.seasons || [])].sort((a, b) => b.seasonNumber - a.seasonNumber);
-      d.el.innerHTML = `<div class="body">${fan.length ? `<div class="ad-hero" style="background-image:url('${fan[0].replace(/'/g, '%27')}')"></div>` : ''}
-        <div class="ad-det ${fan.length ? '' : 'flat'}">${img(cover(svc, s, 'poster', false))}<div style="flex:1;min-width:0">
+      d.el.innerHTML = `<div class="body">${fan.length ? `<div class="arr-hero" style="background-image:url('${fan[0].replace(/'/g, '%27')}')"></div>` : ''}
+        <div class="arr-det ${fan.length ? '' : 'flat'}">${img(cover(svc, s, 'poster', false))}<div style="flex:1;min-width:0">
           <h3>${esc(s.title)} <span class="dim">${s.year || ''}</span></h3>
           <div class="small muted">${[s.network, s.status, s.runtime ? s.runtime + ' min' : '', (s.genres || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
           <div class="small" style="margin-top:6px">${esc(ratings(s))}</div>
           <p style="margin:12px 0">${esc(s.overview || '')}</p>
-          <div class="ad-facts"><span>Episodes</span><span>${s.statistics?.episodeFileCount || 0} of ${s.statistics?.episodeCount || 0} · ${bytes(s.statistics?.sizeOnDisk)}</span>
+          <div class="arr-facts"><span>Episodes</span><span>${s.statistics?.episodeFileCount || 0} of ${s.statistics?.episodeCount || 0} · ${bytes(s.statistics?.sizeOnDisk)}</span>
             <span>Monitored</span><span>${s.monitored ? 'Yes' : 'No'}</span><span>Path</span><span class="mono small">${esc(s.path || '')}</span>
             ${s.nextAiring ? `<span>Next airing</span><span>${day(s.nextAiring)}</span>` : ''}</div>${links(svc, s)}</div></div>
         <h2 style="margin:20px 0 8px">Seasons</h2>
-        <div class="ad-seasons">${seasons.map((se) => {
+        <div class="arr-seasons">${seasons.map((se) => {
           const list = eps.filter((e) => e.seasonNumber === se.seasonNumber).sort((a, b) => b.episodeNumber - a.episodeNumber);
           const st = se.statistics || {};
           return `<details data-sn="${se.seasonNumber}" ${open.has(se.seasonNumber) ? 'open' : ''}><summary><b style="flex:1">${se.seasonNumber === 0 ? 'Specials' : 'Season ' + se.seasonNumber}</b><span class="small dim">${st.episodeFileCount || 0}/${st.episodeCount || st.totalEpisodeCount || 0}</span>
               <button class="btn sm" data-smon="${se.seasonNumber}">${se.monitored ? 'Monitored' : 'Unmonitored'}</button><button class="btn sm" data-ssearch="${se.seasonNumber}">Search</button><button class="btn sm" data-sint="${se.seasonNumber}">Interactive</button></summary>
-            ${list.map((e) => `<div class="ad-ep"><span class="mono small dim">${ep(e)}</span><div class="grow"><div>${esc(e.title || '')}</div><div class="small dim">${e.airDateUtc ? day(e.airDateUtc) : 'TBA'}${e.hasFile ? ' · ' + esc(e.episodeFile?.quality?.quality?.name || 'Downloaded') : ''}</div></div>
+            ${list.map((e) => `<div class="arr-ep"><span class="mono small dim">${ep(e)}</span><div class="grow"><div>${esc(e.title || '')}</div><div class="small dim">${e.airDateUtc ? day(e.airDateUtc) : 'TBA'}${e.hasFile ? ' · ' + esc(e.episodeFile?.quality?.quality?.name || 'Downloaded') : ''}</div></div>
               ${e.hasFile ? '<span class="pill ok">✓</span>' : e.airDateUtc && new Date(e.airDateUtc) < Date.now() && e.monitored ? '<span class="pill bad">Missing</span>' : ''}
               <button class="btn sm" data-emon="${e.id}">${e.monitored ? 'Monitored' : 'Unmonitored'}</button><button class="btn sm" data-esearch="${e.id}">Search</button><button class="btn sm" data-eint="${e.id}">Interactive</button></div>`).join('')}</details>`;
         }).join('')}</div></div>
@@ -427,8 +427,8 @@
   async function tabIndexers(body) {
     if (needs(body, 'prowlarr')) return;
     let cat = pref('pcat', ''), proto = pref('pproto', 'torrent'), sort = pref('psort', 'seeders'), chosen = pref('pidx', []), results = A.presults || [];
-    body.innerHTML = `<div class="ad-bar"><input class="inp" id="pq" placeholder="Search all indexers" value="${esc(A.pq || '')}"><button class="btn primary" id="pg">Search</button></div>
-      <div class="ad-bar"><select class="inp" id="pc" style="flex:0 0 auto;width:auto;min-width:0">${opts(CATS, cat)}</select>
+    body.innerHTML = `<div class="arr-bar"><input class="inp" id="pq" placeholder="Search all indexers" value="${esc(A.pq || '')}"><button class="btn primary" id="pg">Search</button></div>
+      <div class="arr-bar"><select class="inp" id="pc" style="flex:0 0 auto;width:auto;min-width:0">${opts(CATS, cat)}</select>
         <select class="inp" id="pp" style="flex:0 0 auto;width:auto;min-width:0">${opts([['', 'Torrents and Usenet'], ['torrent', 'Torrents only'], ['usenet', 'Usenet only']], proto)}</select>
         <select class="inp" id="ps" style="flex:0 0 auto;width:auto;min-width:0">${opts([['seeders', 'Most seeders'], ['size', 'Largest'], ['age', 'Newest'], ['grabs', 'Most grabs']], sort)}</select>
         <button class="btn" id="pi">Indexers…</button><span class="small muted" id="pn"></span></div><div id="pr"></div>`;
@@ -455,7 +455,7 @@
     };
     const result = (o) => {
       const link = o.magnetUrl || o.downloadUrl || '';
-      const d = dialog(`<div class="body"><h3 style="word-break:break-word">${esc(o.title)}</h3><div class="ad-facts"><span>Indexer</span><span>${esc(o.indexer)}</span><span>Size</span><span>${bytes(o.size)}</span>${o.protocol === 'torrent' ? `<span>Seeders / leechers</span><span>${o.seeders ?? '?'} / ${o.leechers ?? '?'}</span>` : ''}<span>Published</span><span>${day(o.publishDate)}</span></div></div>
+      const d = dialog(`<div class="body"><h3 style="word-break:break-word">${esc(o.title)}</h3><div class="arr-facts"><span>Indexer</span><span>${esc(o.indexer)}</span><span>Size</span><span>${bytes(o.size)}</span>${o.protocol === 'torrent' ? `<span>Seeders / leechers</span><span>${o.seeders ?? '?'} / ${o.leechers ?? '?'}</span>` : ''}<span>Published</span><span>${day(o.publishDate)}</span></div></div>
         <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="rs">Send to download client</button>${o.magnetUrl ? `<a class="btn" href="${esc(o.magnetUrl)}">Open magnet</a>` : ''}${link ? '<button class="btn" id="rc">Copy link</button>' : ''}${o.infoUrl ? `<a class="btn" href="${esc(o.infoUrl)}" target="_blank" rel="noopener noreferrer">Indexer page</a>` : ''}<button class="btn" data-close>Close</button></div>`);
       $('#rs', d.el).onclick = async (e) => { e.target.disabled = true; try { await arr('prowlarr', 'POST', '/search', { guid: o.guid, indexerId: o.indexerId }); toast('Sent to the download client'); d.close(); } catch (x) { toast(x.message, 'bad'); e.target.disabled = false; } };
       if ($('#rc', d.el)) $('#rc', d.el).onclick = () => navigator.clipboard?.writeText(link).then(() => toast('Copied'));
@@ -555,7 +555,7 @@
     const both = has(MG) && has(MH);
     let app = both ? pref('mgapp', MG) : has(MH) ? MH : MG;
     if (both) {
-      body.innerHTML = `<div class="ad-bar"><span class="small muted">Manga with</span>${[[MG, 'Mangarr'], [MH, 'MangaHarbor']].map(([k, l]) => `<button class="ad-chip ${app === k ? 'on' : ''}" data-mgapp="${k}">${l}</button>`).join('')}</div><div id="mgb"></div>`;
+      body.innerHTML = `<div class="arr-bar"><span class="small muted">Manga with</span>${[[MG, 'Mangarr'], [MH, 'MangaHarbor']].map(([k, l]) => `<button class="arr-chip ${app === k ? 'on' : ''}" data-mgapp="${k}">${l}</button>`).join('')}</div><div id="mgb"></div>`;
       const outer = body;
       $$('[data-mgapp]', outer).forEach((b) => { b.onclick = () => { setPref('mgapp', b.dataset.mgapp); tabManga(outer); }; });
       body = $('#mgb', outer);
@@ -563,7 +563,7 @@
     if (app === MH) return tabHarbor(body);
     if (needs(body, MG)) return;
     const mode = pref('gmode', 'library');
-    body.innerHTML = `<div class="ad-bar"><div class="ad-tabs">${[['library', 'Library'], ['recent', 'New chapters'], ['queue', 'Queue'], ['wanted', 'Wanted'], ['add', 'Add']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div></div><div id="lib"></div>`;
+    body.innerHTML = `<div class="arr-bar"><div class="arr-tabs">${[['library', 'Library'], ['recent', 'New chapters'], ['queue', 'Queue'], ['wanted', 'Wanted'], ['add', 'Add']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`).join('')}</div></div><div id="lib"></div>`;
     $$('[data-mode]', body).forEach((b) => { b.onclick = () => { setPref('gmode', b.dataset.mode); tabManga(body); }; });
     const el = $('#lib', body);
     ({ library: mangaLibrary, recent: mangaRecent, queue: mangaQueue, wanted: mangaWanted, add: mangaAddSearch }[mode] || mangaLibrary)(el);
@@ -575,20 +575,20 @@
   const mhCover = (q) => base(MH) + 'api/cover?' + new URLSearchParams(q);
   // the folder name MangaHarbor saves a series under (as its own "Download all" does)
   const mhFolder = (source, title) => (source === 'mangapill' ? title : '[' + source + '] ' + title);
-  const mhPoster = (url, title, attrs = '') => `<div class="ad-poster" ${attrs}><img loading="lazy" src="${esc(url)}" alt="" onerror="this.style.visibility='hidden'"><div class="ph" style="z-index:-1">${esc(title)}</div></div>`;
+  const mhPoster = (url, title, attrs = '') => `<div class="arr-poster" ${attrs}><img loading="lazy" src="${esc(url)}" alt="" onerror="this.style.visibility='hidden'"><div class="ph" style="z-index:-1">${esc(title)}</div></div>`;
   let mhSources = null;
   const mhSrcs = async () => (mhSources ||= (await mh('GET', 'sources')).sources);
 
   function tabHarbor(el) {
     const mode = pref('hmode', 'search');
-    el.innerHTML = `<div class="ad-bar"><div class="ad-tabs">${[['search', 'Search'], ['library', 'Library'], ['jobs', 'Downloads']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-hmode="${m}">${l}</button>`).join('')}</div></div><div id="hb"></div>`;
+    el.innerHTML = `<div class="arr-bar"><div class="arr-tabs">${[['search', 'Search'], ['library', 'Library'], ['jobs', 'Downloads']].map(([m, l]) => `<button class="${mode === m ? 'on' : ''}" data-hmode="${m}">${l}</button>`).join('')}</div></div><div id="hb"></div>`;
     $$('[data-hmode]', el).forEach((b) => { b.onclick = () => { setPref('hmode', b.dataset.hmode); tabHarbor(el); }; });
     ({ search: harborSearch, library: harborLibrary, jobs: harborJobs }[mode] || harborSearch)($('#hb', el));
   }
 
   // Search every source at once; each source's results show as it answers.
   function harborSearch(el) {
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="hq" placeholder="Search manga on all sources" value="${esc(A.mhQ || '')}"><button class="btn primary" id="hgo">Search</button></div><div id="hres"></div>`;
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="hq" placeholder="Search manga on all sources" value="${esc(A.mhQ || '')}"><button class="btn primary" id="hgo">Search</button></div><div id="hres"></div>`;
     const q = $('#hq', el);
     let run = 0;
     const go = async () => {
@@ -607,7 +607,7 @@
           const list = await mh('GET', 'search?' + new URLSearchParams({ source: s.id, q: term }));
           if (me !== run) return;
           n.textContent = list.length + ' found';
-          box.innerHTML = list.length ? `<div class="ad-grid">${list.slice(0, 60).map((o, i) => `<div>${mhPoster(mhCover({ source: s.id, series: o.id }), o.title, `data-h="${i}"`)}<div class="ad-cap">${esc(o.title)}</div></div>`).join('')}</div>` : '<div class="dim small">Nothing found.</div>';
+          box.innerHTML = list.length ? `<div class="arr-grid">${list.slice(0, 60).map((o, i) => `<div>${mhPoster(mhCover({ source: s.id, series: o.id }), o.title, `data-h="${i}"`)}<div class="arr-cap">${esc(o.title)}</div></div>`).join('')}</div>` : '<div class="dim small">Nothing found.</div>';
           $$('[data-h]', box).forEach((d) => { d.onclick = () => harborSeries(s, list[d.dataset.h]); });
         } catch (e) { if (me === run) { n.textContent = ''; box.innerHTML = `<div class="err">${esc(e.message)}</div>`; } }
       }));
@@ -628,14 +628,14 @@
     const title = det?.title || o.title;
     const paint = () => {
       const shown = showAll ? chs : chs.slice(0, 15);
-      d.el.innerHTML = `<div class="body"><div class="ad-det flat"><img src="${esc(mhCover(p))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0">
+      d.el.innerHTML = `<div class="body"><div class="arr-det flat"><img src="${esc(mhCover(p))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0">
           <h3>${esc(title)}</h3>
           <div class="small muted">${esc(src.name)} · ${chs.length} chapters</div>
           ${det?.japanese_title ? `<div class="small">Japanese: ${esc(det.japanese_title)}</div>` : ''}
           ${det?.alternate_titles?.length ? `<div class="small dim">Also known as: ${esc(det.alternate_titles.slice(0, 8).join(' · '))}</div>` : ''}
           <div class="row" style="margin-top:10px"><button class="btn primary" id="hall" ${chs.length ? '' : 'disabled'}>Download all chapters</button></div>
           <p class="small dim">Saved as CBZ files in MangaHarbor's library folder (for Komga). Chapters already saved or queued are skipped.</p></div></div>
-        <table class="ad-tbl" style="width:100%;margin-top:14px">${shown.map((c, i) => `<tr><td>${esc(c.title)}</td><td style="text-align:right"><button class="btn sm" data-dl="${i}">Download</button></td></tr>`).join('')}</table>
+        <table class="arr-tbl" style="width:100%;margin-top:14px">${shown.map((c, i) => `<tr><td>${esc(c.title)}</td><td style="text-align:right"><button class="btn sm" data-dl="${i}">Download</button></td></tr>`).join('')}</table>
         ${chs.length > 15 && !showAll ? `<button class="btn sm" id="hmore">Show all ${chs.length}</button>` : ''}</div>
         <div class="foot"><button class="btn" data-close>Close</button></div>`;
       $('#hall', d.el).onclick = async (e) => {
@@ -656,12 +656,12 @@
   // What's saved: one folder per series, with its CBZ chapters.
   async function harborLibrary(el) {
     let q = '';
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="hlq" placeholder="Filter saved manga"><button class="btn" id="hlr" title="Reload">↻</button></div><div id="hlg"><div class="empty"><span class="spin"></span></div></div>`;
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="hlq" placeholder="Filter saved manga"><button class="btn" id="hlr" title="Reload">↻</button></div><div id="hlg"><div class="empty"><span class="spin"></span></div></div>`;
     const k = MH + ':' + srv().id;
     const paint = () => {
       const items = A.cache[k] || [];
       const v = items.filter((o) => !q || o.title.toLowerCase().includes(q));
-      $('#hlg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="ad-grid">${v.map((o, i) => `<div>${mhPoster(mhCover({ series: o.id }), o.title, `data-l="${items.indexOf(o)}"`)}<div class="ad-cap">${esc(o.title)}</div></div>`).join('')}</div>` : '<div class="empty">Nothing saved yet.</div>');
+      $('#hlg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="arr-grid">${v.map((o, i) => `<div>${mhPoster(mhCover({ series: o.id }), o.title, `data-l="${items.indexOf(o)}"`)}<div class="arr-cap">${esc(o.title)}</div></div>`).join('')}</div>` : '<div class="empty">Nothing saved yet.</div>');
       $$('[data-l]', el).forEach((d) => { d.onclick = () => harborSaved(items[d.dataset.l]); });
     };
     const load = async (force) => { if (force || !A.cache[k]) A.cache[k] = await mh('GET', 'library'); };
@@ -673,8 +673,8 @@
     const d = dialog('<div class="body"><div class="empty"><span class="spin"></span></div></div>', { wide: true });
     try {
       const chs = await mh('GET', 'library/chapters?' + new URLSearchParams({ series: o.id }));
-      d.el.innerHTML = `<div class="body"><div class="ad-det flat"><img src="${esc(mhCover({ series: o.id }))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0"><h3>${esc(o.title)}</h3><div class="small muted">${chs.length} chapters saved</div></div></div>
-        <table class="ad-tbl" style="width:100%;margin-top:14px">${chs.map((c) => `<tr><td>${esc(c.title)}</td></tr>`).join('')}</table></div><div class="foot"><button class="btn" data-close>Close</button></div>`;
+      d.el.innerHTML = `<div class="body"><div class="arr-det flat"><img src="${esc(mhCover({ series: o.id }))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0"><h3>${esc(o.title)}</h3><div class="small muted">${chs.length} chapters saved</div></div></div>
+        <table class="arr-tbl" style="width:100%;margin-top:14px">${chs.map((c) => `<tr><td>${esc(c.title)}</td></tr>`).join('')}</table></div><div class="foot"><button class="btn" data-close>Close</button></div>`;
     } catch (e) { d.el.innerHTML = `<div class="body"><div class="err">${esc(e.message)}</div></div><div class="foot"><button class="btn" data-close>Close</button></div>`; }
   }
 
@@ -691,7 +691,7 @@
         const n = (st) => jobs.filter((j) => j.status === st).length;
         const v = [...jobs].sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4)).slice(0, 200);
         $('#hj', el).innerHTML = jobs.length ? `<div class="muted small" style="margin-bottom:10px">${n('downloading')} downloading · ${n('queued')} queued · ${n('complete')} complete · ${n('failed')} failed</div>
-          <table class="ad-tbl" style="width:100%;margin-top:14px">${v.map((j) => `<tr><td>${esc(j.title)}</td><td class="small muted">${esc(j.progress || '')}</td><td style="text-align:right"><span class="pill ${j.status === 'complete' ? 'ok' : j.status === 'failed' ? 'bad' : ''}">${esc(j.status)}</span></td></tr>`).join('')}</table>` : '<div class="empty">No downloads since MangaHarbor last started.</div>';
+          <table class="arr-tbl" style="width:100%;margin-top:14px">${v.map((j) => `<tr><td>${esc(j.title)}</td><td class="small muted">${esc(j.progress || '')}</td><td style="text-align:right"><span class="pill ${j.status === 'complete' ? 'ok' : j.status === 'failed' ? 'bad' : ''}">${esc(j.status)}</span></td></tr>`).join('')}</table>` : '<div class="empty">No downloads since MangaHarbor last started.</div>';
       } catch (e) { $('#hj', el).innerHTML = `<div class="err">${esc(e.message)}</div>`; }
       setTimeout(tick, 2000);
     };
@@ -702,8 +702,8 @@
 
   async function mangaLibrary(el) {
     let f = pref('gfilter', 'all'), sort = pref('gsort', 'title'), q = '';
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="lq" placeholder="Filter manga">
-      ${['all', 'missing', 'complete', 'monitored', 'unmonitored'].map((x) => `<button class="ad-chip ${f === x ? 'on' : ''}" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="lq" placeholder="Filter manga">
+      ${['all', 'missing', 'complete', 'monitored', 'unmonitored'].map((x) => `<button class="arr-chip ${f === x ? 'on' : ''}" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}
       <select class="inp" id="ls" style="flex:0 0 auto;min-width:0;width:auto">${[['title', 'Title'], ['added', 'Recently added'], ['missing', 'Most missing'], ['size', 'Size on disk']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn" id="lr" title="Reload">↻</button></div><div id="lg"><div class="empty"><span class="spin"></span></div></div>`;
     const paint = () => {
@@ -715,8 +715,8 @@
       if (f === 'monitored') v = v.filter((o) => o.monitored);
       if (f === 'unmonitored') v = v.filter((o) => !o.monitored);
       v.sort(sort === 'added' ? (a, b) => new Date(b.addedAt) - new Date(a.addedAt) : sort === 'missing' ? (a, b) => (b.stats?.missingCount || 0) - (a.stats?.missingCount || 0) : sort === 'size' ? (a, b) => (b.stats?.sizeOnDisk || 0) - (a.stats?.sizeOnDisk || 0) : (a, b) => (a.sortTitle || mgTitle(a)).localeCompare(b.sortTitle || mgTitle(b)));
-      $('#lg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="ad-grid">${v.map((o) => `<div data-id="${o.id}"><div class="ad-poster">${img(cover(MG, o))}<div class="ph" ${cover(MG, o).length ? 'style="z-index:-1"' : ''}>${esc(mgTitle(o))}</div><div class="sb ${mangaState(o)}"></div></div>
-        <div class="ad-cap">${esc(mgTitle(o))}<small>${o.stats?.fileCount || 0}/${o.stats?.chapterCount || 0} chapters${o.language ? ' · ' + esc(o.language.toUpperCase()) : ''}</small></div></div>`).join('')}</div>` : '<div class="empty">Nothing here.</div>');
+      $('#lg', el).innerHTML = `<div class="muted small" style="margin-bottom:10px">${v.length} of ${items.length}</div>` + (v.length ? `<div class="arr-grid">${v.map((o) => `<div data-id="${o.id}"><div class="arr-poster">${img(cover(MG, o))}<div class="ph" ${cover(MG, o).length ? 'style="z-index:-1"' : ''}>${esc(mgTitle(o))}</div><div class="sb ${mangaState(o)}"></div></div>
+        <div class="arr-cap">${esc(mgTitle(o))}<small>${o.stats?.fileCount || 0}/${o.stats?.chapterCount || 0} chapters${o.language ? ' · ' + esc(o.language.toUpperCase()) : ''}</small></div></div>`).join('')}</div>` : '<div class="empty">Nothing here.</div>');
       $$('[data-id]', el).forEach((d) => { d.onclick = () => mangaDetail(items.find((x) => String(x.id) === d.dataset.id)); });
     };
     $('#lq', el).oninput = (e) => { q = e.target.value.trim().toLowerCase(); paint(); };
@@ -733,11 +733,11 @@
       const md = s.metadata || {}, st = s.stats || {};
       const list0 = [...chs].sort((a, b) => (b.numberSort ?? 0) - (a.numberSort ?? 0));
       const shown = showAll ? list0 : list0.slice(0, 12);
-      d.el.innerHTML = `<div class="body"><div class="ad-det flat">${img(cover(MG, s))}<div style="flex:1;min-width:0">
+      d.el.innerHTML = `<div class="body"><div class="arr-det flat">${img(cover(MG, s))}<div style="flex:1;min-width:0">
           <h3>${esc(mgTitle(s))} <span class="dim">${md.year || ''}</span></h3>
           <div class="small muted">${[s.status, md.format, (md.genres || []).slice(0, 4).join(', '), (md.authors || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
           <p style="margin:12px 0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(md.description))}</p>
-          <div class="ad-facts">
+          <div class="arr-facts">
             <span>Status</span><span><span class="pill ${{ ok: 'ok', miss: 'bad', soon: 'accent' }[mangaState(s)] || ''}">${st.missingCount ? st.missingCount + ' missing' : st.chapterCount ? 'Up to date' : 'No chapters yet'}</span> ${s.monitored ? 'Monitored' : 'Unmonitored'}</span>
             <span>Chapters</span><span>${st.fileCount || 0} of ${st.chapterCount || 0} downloaded${st.sizeOnDisk ? ' · ' + bytes(st.sizeOnDisk) : ''}${st.lastChapter ? ' · latest ' + chap(st.lastChapter) : ''}</span>
             ${s.language ? `<span>Language</span><span>${esc(s.language)}</span>` : ''}
@@ -772,9 +772,9 @@
       a.sort((x, y) => String(y.releaseDate).localeCompare(String(x.releaseDate)));
       ex.sort((x, y) => String(x.at).localeCompare(String(y.at)));
       const pic = (id) => img(cover(MG, sById.get(id) || {})) || '<div class="noimg"></div>';
-      el.innerHTML = (ex.length ? `<h2 style="margin:4px 0 8px">Expected</h2><div class="ad-list">${ex.map((o, i) => `<div class="it" data-e="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
+      el.innerHTML = (ex.length ? `<h2 style="margin:4px 0 8px">Expected</h2><div class="arr-list">${ex.map((o, i) => `<div class="it" data-e="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
           <div class="small muted">${o.late ? '<span class="pill warn">Late</span> ' : ''}Chapter ${o.next != null ? esc(chap(o.next)) + ' ' : ''}around ${day(o.at)}${o.label ? ' · ' + esc(o.label) : ''}</div></div></div>`).join('')}</div>` : '')
-        + (a.length ? `<h2 style="margin:${ex.length ? 18 : 4}px 0 8px">Released in the last 14 days</h2><div class="ad-list">${a.map((o, i) => `<div class="it" data-i="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b> <span class="muted">Chapter ${esc(chap(o.number))}${o.title ? ' · ' + esc(o.title) : ''}</span></div>
+        + (a.length ? `<h2 style="margin:${ex.length ? 18 : 4}px 0 8px">Released in the last 14 days</h2><div class="arr-list">${a.map((o, i) => `<div class="it" data-i="${i}">${pic(o.seriesId)}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b> <span class="muted">Chapter ${esc(chap(o.number))}${o.title ? ' · ' + esc(o.title) : ''}</span></div>
           <div class="small muted">${day(o.releaseDate)} · ${o.fileId ? '<span class="pill ok">Downloaded</span>' : o.monitored ? '<span class="pill bad">Missing</span>' : 'Not monitored'}</div></div></div>`).join('')}</div>` : '')
         || '<div class="empty">No new chapters in the last 14 days.</div>';
       $$('[data-i]', el).forEach((r) => { r.onclick = () => mangaDetail({ id: a[r.dataset.i].seriesId }); });
@@ -807,7 +807,7 @@
       const by = new Map();
       for (const w of a) { if (!by.has(w.seriesId)) by.set(w.seriesId, { ...w, n: [] }); by.get(w.seriesId).n.push(w); }
       const g = [...by.values()];
-      el.innerHTML = g.length ? `<div class="muted small" style="margin-bottom:10px">${r.total ?? a.length} missing chapters in ${g.length}${(r.total ?? 0) > a.length ? '+' : ''} series</div><div class="ad-list">${g.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, sById.get(o.seriesId) || {})) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
+      el.innerHTML = g.length ? `<div class="muted small" style="margin-bottom:10px">${r.total ?? a.length} missing chapters in ${g.length}${(r.total ?? 0) > a.length ? '+' : ''} series</div><div class="arr-list">${g.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, sById.get(o.seriesId) || {})) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><b>${esc(o.seriesTitle)}</b></div>
           <div class="small muted">${o.n.length} missing: ${o.n.sort((x, y) => (x.numberSort ?? 0) - (y.numberSort ?? 0)).slice(0, 12).map((c) => esc(chap(c.number))).join(', ')}${o.n.length > 12 ? '…' : ''}${o.n.some((c) => c.releases) ? '' : ' · <span class="dim">no source has them yet</span>'}</div></div>
           <button class="btn sm" data-sm="${i}">Search</button></div>`).join('')}</div>`
         : '<div class="empty">Nothing missing.</div>';
@@ -817,14 +817,14 @@
   }
 
   function mangaAddSearch(el) {
-    el.innerHTML = `<div class="ad-bar"><input class="inp" id="gq" placeholder="Search for a manga, manhwa or manhua" value="${esc(A.lastMq || '')}"><button class="btn primary" id="gg">Search</button></div><div id="gres" class="ad-list"></div>`;
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="gq" placeholder="Search for a manga, manhwa or manhua" value="${esc(A.lastMq || '')}"><button class="btn primary" id="gg">Search</button></div><div id="gres" class="arr-list"></div>`;
     const run = async () => {
       const term = $('#gq', el).value.trim(); A.lastMq = term; if (!term) return;
       const res = $('#gres', el); res.innerHTML = '<div class="empty"><span class="spin"></span></div>';
       try {
         const r = await MGX().lookup(term);
         const a = r.results;
-        res.innerHTML = r.errors.map((e) => `<div class="err">${esc(e)}</div>`).join('') + (!r.providers ? '<div class="empty">No metadata provider is set up in Mangarr (Settings → Metadata).</div>' : a.length ? a.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="ad-kind manga"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
+        res.innerHTML = r.errors.map((e) => `<div class="err">${esc(e)}</div>`).join('') + (!r.providers ? '<div class="empty">No metadata provider is set up in Mangarr (Settings → Metadata).</div>' : a.length ? a.map((o, i) => `<div class="it" data-i="${i}">${img(cover(MG, o)) || '<div class="noimg"></div>'}<div class="grow"><div class="t"><span class="arr-kind manga"></span><b>${esc(o.title)}</b> <span class="dim">${o.year || ''}</span></div>
           <div class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</div>
           <div class="small dim">${o.existingSeriesId ? '<span class="pill ok">In library</span> ' : ''}${[o.format, o.status, o.totalChapters ? o.totalChapters + ' chapters' : '', (o.genres || []).slice(0, 3).join(', '), o.moduleName].filter(Boolean).map(esc).join(' · ')}</div></div></div>`).join('') : '<div class="empty">Nothing found.</div>');
         $$('[data-i]', res).forEach((x) => { x.onclick = () => openItem(MG, a[x.dataset.i]); });
@@ -839,7 +839,7 @@
   // Adding needs a source to download from: Mangarr's quick search finds the best match in your catalogs.
   async function mangaAdd(o) {
     if (flavor() === 'kiran') return mangaAddKiran(o);
-    const d = dialog(`<div class="body"><div class="ad-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
+    const d = dialog(`<div class="body"><div class="arr-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
         <div class="small muted">${[o.format, o.status, o.totalChapters ? o.totalChapters + ' chapters' : ''].filter(Boolean).map(esc).join(' · ')}</div>
         <p class="small" style="display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</p></div></div>
       <h2 style="margin:12px 0 6px">Download from</h2><div id="gsrc"><div class="muted small"><span class="spin"></span> Looking in your sources…</div></div>
@@ -901,7 +901,7 @@
     if (!roots.length) { d.el.innerHTML = '<div class="body"><h3>No library folder</h3><p class="muted">Add a root folder in Mangarr first.</p></div><div class="foot"><button class="btn" data-close>Close</button></div>'; return; }
     const opts = (a, v) => a.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
     const MON = [['all', 'All chapters'], ['missing', 'Missing chapters'], ['future', 'New chapters only'], ['latest_volume', 'From the latest volume'], ['none', 'None']];
-    d.el.innerHTML = `<div class="body"><div class="ad-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
+    d.el.innerHTML = `<div class="body"><div class="arr-det flat">${img(cover(MG, o))}<div style="flex:1;min-width:0"><h3>${esc(o.title)} <span class="dim">${o.year || ''}</span></h3>
         <div class="small muted">${[o.status, o.totalChapters ? o.totalChapters + ' chapters' : ''].filter(Boolean).map(esc).join(' · ')}</div>
         <p class="small" style="display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden">${esc(plain(o.description))}</p></div></div>
       <div class="row"><label class="f grow"><span>Library folder</span><select class="inp" id="gf">${opts(roots.map((r) => [r.id, r.path]), pref('kroot', roots[0].id))}</select></label>
@@ -925,7 +925,7 @@
     let cur = servers.find((s) => s.id === A.sid) || servers[0];
     const paint = () => {
       body.innerHTML = `
-        <div class="ad-bar">${servers.map((s) => `<button class="ad-chip ${s === cur ? 'on' : ''}" data-s="${servers.indexOf(s)}">${esc(s.name)}</button>`).join('')}<button class="ad-chip" id="sadd">+ Add server</button></div>
+        <div class="arr-bar">${servers.map((s) => `<button class="arr-chip ${s === cur ? 'on' : ''}" data-s="${servers.indexOf(s)}">${esc(s.name)}</button>`).join('')}<button class="arr-chip" id="sadd">+ Add server</button></div>
         ${cur ? `<div class="card"><label class="f"><span>Server name</span><input class="inp" id="sn" value="${esc(cur.name)}"></label>
           ${['radarr', 'sonarr', 'prowlarr', 'mangarr', 'mangaharbor'].map((svc) => { const c = cur[svc] || {}; return `<h2 style="margin-top:18px">${SVC[svc]}</h2>
             <div class="row"><label class="f grow"><span>Address (with URL base, if any)</span><input class="inp" data-k="${svc}.url" value="${esc(c.url || '')}" placeholder="http://192.168.1.71:${{ radarr: 7878, sonarr: 8989, prowlarr: 9696, mangarr: (c.flavor === 'kiran' ? 6996 : 8787), mangaharbor: 3000 }[svc]}"></label>

@@ -155,8 +155,8 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
   table.t td[data-l]::before { content: attr(data-l); flex: 0 0 34%; color: var(--dim); font-size: 12px; }
   table.t td:empty { display: none; }
   table.t td:not([data-l]) { justify-content: flex-start; padding-top: 8px; }
-  .ad-tabs { overflow-x: auto; scrollbar-width: none; }
-  .ad-tabs button { flex: none; height: 36px; }
+  .arr-tabs { overflow-x: auto; scrollbar-width: none; }
+  .arr-tabs button { flex: none; height: 36px; }
 }
 
 /* firewall */
