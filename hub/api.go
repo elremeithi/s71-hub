@@ -249,6 +249,7 @@ func (h *Hub) routes() http.Handler {
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)
 	h.dialdeck.routes(mux)
+	h.shareRoutes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
