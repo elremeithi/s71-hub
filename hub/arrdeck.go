@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // ArrDeck: a web client for Radarr, Sonarr, Prowlarr and Mangarr. Connections (address, API key, optional
@@ -162,7 +163,14 @@ func (s *ArrServer) set(svc string, c *ArrConn) {
 }
 
 func normURL(u string) string {
-	u = strings.TrimSpace(u)
+	// drop spaces and invisible characters (zero-width spaces, byte order marks...) that come
+	// along when an address is copied from a web page or a chat, so it never fails unseen
+	u = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, u)
 	if u != "" && !strings.Contains(u, "://") {
 		u = "http://" + u
 	}
