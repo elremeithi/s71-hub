@@ -612,7 +612,7 @@ async function folderDialog(f) {
 ` : ''}
       <label class="check"><input type="checkbox" id="sel" ${c.selective ? 'checked' : ''}> Selective sync (files stay online-only until downloaded)</label>
       <label class="check"><input type="checkbox" id="arc" ${c.archive ? 'checked' : ''}> Keep deleted and changed files in Archive</label>
-      <label>Archive retention (days)<input id="ad" type="number" min="1" value="${c.archiveDays}"></label>
+      <label>Archive retention (days)<input id="arcDays" type="number" min="1" value="${c.archiveDays}"></label>
       <p>${f.level ? '<button id="rescan">Rescan now</button>' : ''} <button id="pause">${c.paused ? 'Resume' : 'Pause'}</button>
       ${f.level === 'ro' ? `<button id="ow">Overwrite changed files${f.modified ? ` (${f.modified})` : ''}</button>` : ''}
       ${Android ? '' : '<button id="open">Open folder</button>'}</p>
@@ -653,7 +653,7 @@ async function folderDialog(f) {
     }));
     $('#sv', d).onclick = async () => {
       const body = {
-        name: $('#nm', d).value, selective: $('#sel', d).checked, archive: $('#arc', d).checked, archiveDays: +$('#ad', d).value,
+        name: $('#nm', d).value, selective: $('#sel', d).checked, archive: $('#arc', d).checked, archiveDays: +$('#arcDays', d).value,
         useLan: $('#lan', d).checked, useTracker: $('#trk', d).checked, useRelay: $('#rly', d).checked, sendOnly: $('#so', d).checked,
         keepDeletes: $('#kd', d).checked, hosts: $('#hosts', d).value.split('\n'), rescanSecs: +$('#rs', d).value
       };

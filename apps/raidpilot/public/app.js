@@ -342,15 +342,15 @@ function attentionCard(o) {
   const pc = o.ArraySummary?.array?.parityCheckStatus;
   const stopped = o.ArraySummary?.array && o.ArraySummary.array.state !== 'STARTED';
   const rows = [];
-  if (stopped) rows.push(`<div class="adv-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start" data-confirm="Start array?">Start</button></div>`);
-  if (pc?.errors && !pc.running) rows.push(`<div class="adv-row"><span class="pill bad">parity</span><div class="grow">Last check found ${pc.errors} errors</div><button class="btn sm" data-act="nav" data-to="storage">View</button></div>`);
+  if (stopped) rows.push(`<div class="act-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start" data-confirm="Start array?">Start</button></div>`);
+  if (pc?.errors && !pc.running) rows.push(`<div class="act-row"><span class="pill bad">parity</span><div class="grow">Last check found ${pc.errors} errors</div><button class="btn sm" data-act="nav" data-to="storage">View</button></div>`);
   for (const c of upd.slice(0, 5)) {
     const n = cname(c);
     const job = jobStatusOf(n);
-    rows.push(`<div class="adv-row"><span class="pill accent">update</span><div class="grow ellipsis">${esc(n)}</div>${job ? '<span class="spin"></span>' : `<button class="btn sm" data-act="c-update" data-name="${esc(n)}" data-confirm="Update?">Update</button>`}</div>`);
+    rows.push(`<div class="act-row"><span class="pill accent">update</span><div class="grow ellipsis">${esc(n)}</div>${job ? '<span class="spin"></span>' : `<button class="btn sm" data-act="c-update" data-name="${esc(n)}" data-confirm="Update?">Update</button>`}</div>`);
   }
-  if (upd.length > 5) rows.push(`<div class="adv-row"><div class="grow muted">and ${upd.length - 5} more</div><button class="btn sm" data-act="nav" data-to="docker">View all</button></div>`);
-  for (const a of alerts) rows.push(`<div class="adv-row"><span class="pill ${a.importance === 'ALERT' ? 'bad' : 'warn'}">${a.importance === 'ALERT' ? 'alert' : 'warn'}</span><div class="grow"><div class="ellipsis">${esc(a.subject || a.title)}</div><div class="muted small ellipsis">${esc(a.description)}</div></div><button class="qbtn" data-act="n-archive" data-id="${esc(a.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button></div>`);
+  if (upd.length > 5) rows.push(`<div class="act-row"><div class="grow muted">and ${upd.length - 5} more</div><button class="btn sm" data-act="nav" data-to="docker">View all</button></div>`);
+  for (const a of alerts) rows.push(`<div class="act-row"><span class="pill ${a.importance === 'ALERT' ? 'bad' : 'warn'}">${a.importance === 'ALERT' ? 'alert' : 'warn'}</span><div class="grow"><div class="ellipsis">${esc(a.subject || a.title)}</div><div class="muted small ellipsis">${esc(a.description)}</div></div><button class="qbtn" data-act="n-archive" data-id="${esc(a.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button></div>`);
   if (!rows.length) return '';
   return `<div class="card attention" style="margin-bottom:12px"><h3>Needs attention ${upd.length > 1 ? `<button class="btn sm primary" data-act="docker-update-all" data-confirm="Update ${upd.length}?">Update all ${upd.length}</button>` : ''}</h3>${rows.join('')}</div>`;
 }
@@ -497,7 +497,7 @@ function containerSheet(name) {
       ${c.isUpdateAvailable ? a('c-update', I.update, 'Update', 'primary', 'data-confirm="Update now?"') : ''}
       ${a('c-force', I.bolt, 'Force update', c.isUpdateAvailable ? '' : 'primary', 'data-confirm="Re-pull now?"')}
     </div>
-    <div class="adv-row"><div class="grow"><b>Autostart</b><div class="muted small">Start with the array</div></div>
+    <div class="act-row"><div class="grow"><b>Autostart</b><div class="muted small">Start with the array</div></div>
       <label class="switch"><input type="checkbox" data-act="c-autostart" data-id="${esc(c.id)}" ${c.autoStart ? 'checked' : ''}><i></i></label></div>
     <dl class="kv small" style="margin:6px 0 12px">
       <dt>Update</dt><dd>${c.isUpdateAvailable ? '<span class="pill accent">available</span>' : c.isUpdateAvailable === false ? 'up to date' : 'unknown'}</dd>
@@ -621,7 +621,7 @@ async function jobSheet(id) {
   const s = openSheet(`<h2 id="jt">Loading…</h2><div class="progress-list" id="ji" style="margin-top:10px"></div><pre class="console mono" id="jo"></pre>`, { wide: true, onClose: () => unsub() });
   const draw = (j, output) => {
     $('#jt', s).innerHTML = `${j.done ? '' : '<span class="spin"></span> '}${esc(j.title)}`;
-    $('#ji', s).innerHTML = j.items.map((it) => `<div class="adv-row"><span class="grow">${esc(it.name)}</span><span class="pill ${{ done: 'ok', failed: 'bad', running: 'info' }[it.status] || ''}">${it.status === 'running' ? '<span class="spin" style="width:12px;height:12px"></span> ' : ''}${esc(it.status)}</span></div>`).join('');
+    $('#ji', s).innerHTML = j.items.map((it) => `<div class="act-row"><span class="grow">${esc(it.name)}</span><span class="pill ${{ done: 'ok', failed: 'bad', running: 'info' }[it.status] || ''}">${it.status === 'running' ? '<span class="spin" style="width:12px;height:12px"></span> ' : ''}${esc(it.status)}</span></div>`).join('');
     const pre = $('#jo', s);
     pre.textContent = output;
     pre.scrollTop = pre.scrollHeight;
