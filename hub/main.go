@@ -233,6 +233,7 @@ type Hub struct {
 	apps      *Supervisor
 	dialdeck  *DialDeck
 	downloads *Downloads
+	podcasts  *Podcasts
 	arrdeck   *ArrDeck
 	backups   *Backups
 	sampler   *Sampler
@@ -297,6 +298,7 @@ func main() {
 	h.apps.Extra = h.importedEnv
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
+	h.podcasts = newPodcasts(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)

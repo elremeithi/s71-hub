@@ -80,12 +80,13 @@ const IC = {
   logs: '<path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   app: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+  podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -100,15 +101,17 @@ function route() {
   document.body.classList.remove('menu-open');
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
+  if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
   if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'server') return showPage('server', pageServer);
+  if (kind === 'settings' && id === 'assistant') return showPage('settings', (el, pg) => pageAssistant(el, pg, 'setup'));
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
-  if (kind === 'assistant') return showPage('assistant', (el, pg) => pageAssistant(el, pg, id));
+  if (kind === 'assistant') { if (id === 'setup' || !S.me.assistant?.on) { location.replace('#/settings/assistant'); return; } return showPage('assistant', (el, pg) => pageAssistant(el, pg, 'chat')); }
   if (kind === 'logs') return showPage('logs', (el, pg) => pageLogs(el, pg, id ? decodeURIComponent(id) : ''));
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
 }
@@ -141,7 +144,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -170,7 +173,7 @@ function renderNav() {
     <label class="search">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
     <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
-    <button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>
+    ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
       <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
@@ -842,6 +845,8 @@ async function pageSettings(el, pg) {
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">ENABLE_${a.id.toUpperCase()}=false</span>`}</div>`).join('')}
         <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync and one-time codes from your phone, in a pop-up by the tray.</span></div>
           ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
+        <div class="setting"><span style="color:var(--muted)">${icon('ai', 22)}</span><div class="txt"><b>Assistant</b><span>A chat that runs a small AI model on this server to check and manage the hub and Unraid. It shows in the menu while it's on.</span></div>
+          <span class="pill ${me.assistant?.on ? 'ok' : ''}">${me.assistant?.on ? 'On' : 'Off'}</span><a class="btn sm" href="#/settings/assistant">Assistant settings</a></div>
         ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck</b><span>Speed-dial sync, and background screenshots for it</span></div>${getApp('dialdeck-android', 'Android app')}<button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
       </div>
       <h2>Versions</h2>
@@ -861,10 +866,183 @@ async function pageSettings(el, pg) {
   every(pg, 10000, () => { if (!$('.backdrop')) draw(); });
 }
 
+// ---------------------------------------------------------------- podcasts
+// Your podcasts, synced with AntennaPod (Nextcloud or gpodder.net sign-in), and a player that
+// keeps playing while you move around the hub and saves where you stopped.
+const fmtDur = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+const Pod = {
+  states: {},
+  ep: null, el: null, lastSave: 0,
+  src(u) { return location.protocol === 'https:' && u.startsWith('http:') ? '/api/podcasts/media?url=' + encodeURIComponent(u) : u; },
+  save(force) {
+    const a = Pod.el?.querySelector('audio');
+    if (!a || !Pod.ep || !isFinite(a.currentTime)) return;
+    if (!force && Date.now() - Pod.lastSave < 15000) return;
+    Pod.lastSave = Date.now();
+    const total = Math.round(isFinite(a.duration) ? a.duration : Pod.ep.duration || 0);
+    const position = a.ended ? total : Math.round(a.currentTime);
+    Pod.states[Pod.ep.url] = { position, total, played: total > 0 && position >= total - 30 };
+    api('POST', '/api/podcasts/play', { podcast: Pod.ep.podcast, episode: Pod.ep.url, guid: Pod.ep.guid || '', started: Math.round(Pod.ep.startedAt || 0), position, total }).catch(() => {});
+  },
+  play(ep) {
+    if (Pod.ep) Pod.save(true);
+    Pod.ep = ep;
+    if (!Pod.el) {
+      Pod.el = document.createElement('div');
+      Pod.el.className = 'pc-player';
+      document.body.appendChild(Pod.el);
+      document.body.classList.add('has-player');
+      window.addEventListener('beforeunload', () => Pod.save(true));
+    }
+    Pod.el.innerHTML = `${ep.image ? `<img src="${esc(ep.image)}" alt="">` : `<span class="pc-noimg">${icon('podcasts', 22)}</span>`}
+      <div class="pc-now"><b>${esc(ep.title)}</b><span class="dim small">${esc(ep.podcastTitle || '')}</span></div>
+      <button class="btn sm" data-skip="-15" title="Back 15 seconds">−15</button><audio controls preload="metadata"></audio><button class="btn sm" data-skip="30" title="Forward 30 seconds">+30</button>
+      <select class="inp pc-speed" aria-label="Speed">${[0.8, 1, 1.2, 1.5, 1.75, 2].map((v) => `<option value="${v}" ${v === Number(localStorage.podSpeed || 1) ? 'selected' : ''}>${v}×</option>`).join('')}</select>
+      <button class="btn icon" data-close aria-label="Close the player">×</button>`;
+    const a = Pod.el.querySelector('audio');
+    a.src = Pod.src(ep.url);
+    a.playbackRate = Number(localStorage.podSpeed || 1);
+    const st = Pod.states[ep.url];
+    a.addEventListener('loadedmetadata', () => { if (st && !st.played && st.position > 5) a.currentTime = st.position; }, { once: true });
+    a.addEventListener('play', () => { Pod.ep.startedAt = a.currentTime; });
+    a.addEventListener('timeupdate', () => Pod.save(false));
+    a.addEventListener('pause', () => Pod.save(true));
+    a.addEventListener('ended', () => { Pod.save(true); $$('.pc-ep').forEach((r) => { if (r.dataset.url === ep.url) r.classList.add('played'); }); });
+    a.addEventListener('error', () => toast("This episode can't be played here", 'bad'));
+    $$('[data-skip]', Pod.el).forEach((b) => { b.onclick = () => { a.currentTime = Math.max(0, a.currentTime + Number(b.dataset.skip)); }; });
+    Pod.el.querySelector('.pc-speed').onchange = (e) => { localStorage.podSpeed = e.target.value; a.playbackRate = Number(e.target.value); };
+    Pod.el.querySelector('[data-close]').onclick = () => { Pod.save(true); a.pause(); Pod.el.remove(); Pod.el = null; Pod.ep = null; document.body.classList.remove('has-player'); };
+    a.play().catch(() => {});
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: ep.title, artist: ep.podcastTitle || '', artwork: ep.image ? [{ src: ep.image }] : [] });
+  },
+};
+
+async function pagePodcasts(el, pg, sub) {
+  let tab = sub === 'sync' ? 'sync' : sub === 'subs' ? 'subs' : 'latest';
+  let ov = await api('GET', '/api/podcasts');
+  let feedUrl = null;
+  const progress = (e) => {
+    const s = Pod.states[e.url];
+    if (!s) return '';
+    if (s.played) return '<span class="pill ok">Played</span>';
+    const tot = s.total || e.duration;
+    return tot ? `<span class="pc-bar" title="${fmtDur(s.position)} of ${fmtDur(tot)}"><i style="width:${Math.min(100, (s.position / tot) * 100)}%"></i></span><span class="dim small">${fmtDur(tot - s.position)} left</span>` : `<span class="dim small">at ${fmtDur(s.position)}</span>`;
+  };
+  const epRow = (e, showPodcast) => `<div class="pc-ep ${Pod.states[e.url]?.played ? 'played' : ''}" data-url="${esc(e.url)}">
+      ${showPodcast && e.podcastImage ? `<img src="${esc(e.podcastImage)}" alt="" loading="lazy">` : ''}
+      <div class="pc-txt"><b>${esc(e.title)}</b><span class="dim small">${showPodcast ? esc(e.podcastTitle) + ' · ' : ''}${e.date && !e.date.startsWith('0001') ? new Date(e.date).toLocaleDateString(undefined, { dateStyle: 'medium' }) : ''}${e.duration ? ' · ' + fmtDur(e.duration) : ''}</span>
+        ${e.summary ? `<span class="small muted pc-sum">${esc(e.summary)}</span>` : ''}</div>
+      <div class="pc-prog">${progress(e)}</div>
+      <button class="btn sm primary" data-play="${esc(e.url)}">${Pod.states[e.url] && !Pod.states[e.url].played ? 'Resume' : 'Play'}</button>
+      <button class="btn sm" data-done="${esc(e.url)}" title="Mark as played">✓</button></div>`;
+  let eps = [];
+  const wire = (podcast, podcastTitle, podcastImage) => {
+    $$('[data-play]', el).forEach((b) => { b.onclick = () => { const e = eps.find((x) => x.url === b.dataset.play); Pod.play({ ...e, podcast: e.podcast || podcast, podcastTitle: e.podcastTitle || podcastTitle, image: e.image || e.podcastImage || podcastImage }); }; });
+    $$('[data-done]', el).forEach((b) => { b.onclick = async () => {
+      const e = eps.find((x) => x.url === b.dataset.done); const tot = e.duration || Pod.states[e.url]?.total || 1;
+      await api('POST', '/api/podcasts/play', { podcast: e.podcast || podcast, episode: e.url, guid: e.guid || '', started: 0, position: tot, total: tot }).catch((x) => toast(x.message, 'bad'));
+      Pod.states[e.url] = { position: tot, total: tot, played: true }; draw();
+    }; });
+  };
+  const tabs = () => `<div class="lg-tabs">${[['latest', 'Latest'], ['subs', `Subscriptions (${ov.subs.length})`], ['sync', 'Apps, sync & import']].map(([k, t]) => `<button class="${tab === k && !feedUrl ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const head = `<h1>Podcasts</h1><p class="sub">Listen here or in AntennaPod: subscriptions and where you stopped stay in step on every device.</p>`;
+  const draw = async () => {
+    if (pg.dead) return;
+    if (feedUrl) {
+      el.innerHTML = head + tabs() + '<div class="card"><span class="spin"></span> Reading the feed…</div>';
+      wireTabs();
+      const r = await api('GET', '/api/podcasts/feed?url=' + encodeURIComponent(feedUrl)).catch((e) => ({ error: e.message }));
+      if (pg.dead || !feedUrl) return;
+      if (r.error) { el.innerHTML = head + tabs() + `<div class="card">${esc(r.error)}</div>`; wireTabs(); return; }
+      Object.assign(Pod.states, r.states);
+      const f = r.feed; eps = f.episodes.map((e) => ({ ...e, podcast: f.url }));
+      el.innerHTML = head + tabs() + `<div class="pc-head">${f.image ? `<img src="${esc(f.image)}" alt="">` : ''}<div><h2 style="margin:0">${esc(f.title)}</h2><div class="dim small">${esc(f.author || '')} · ${f.episodes.length} episodes${f.error ? ' · <span class="pill warn">' + esc(f.error) + '</span>' : ''}</div>
+          <p class="small muted">${esc(f.summary || '')}</p><div class="row"><button class="btn sm" id="pcBack">← All podcasts</button><button class="btn sm" id="pcRefresh">Check for new episodes</button>
+          ${r.subscribed ? '<button class="btn sm danger" id="pcUnsub">Unsubscribe</button>' : '<button class="btn sm primary" id="pcSub">Subscribe</button>'}</div></div></div>
+        <div class="card pc-list">${eps.map((e) => epRow(e, false)).join('') || '<div class="empty">No episodes.</div>'}</div>`;
+      wireTabs(); wire(f.url, f.title, f.image);
+      $('#pcBack').onclick = () => { feedUrl = null; tab = 'subs'; draw(); };
+      $('#pcRefresh').onclick = async () => { await api('GET', '/api/podcasts/feed?refresh=1&url=' + encodeURIComponent(f.url)).catch(() => {}); draw(); };
+      if ($('#pcUnsub')) $('#pcUnsub').onclick = async () => { if (!(await confirmBox('Unsubscribe from ' + esc(f.title) + '?', 'It is removed on your other devices too.', 'Unsubscribe', true))) return; await api('DELETE', '/api/podcasts/subscribe?url=' + encodeURIComponent(f.url)); ov = await api('GET', '/api/podcasts'); feedUrl = null; tab = 'subs'; draw(); };
+      if ($('#pcSub')) $('#pcSub').onclick = async () => { await api('POST', '/api/podcasts/subscribe', { url: f.url }); ov = await api('GET', '/api/podcasts'); draw(); };
+      return;
+    }
+    if (tab === 'latest') {
+      el.innerHTML = head + tabs() + (ov.subs.length ? '<div class="card"><span class="spin"></span> Checking your podcasts for new episodes…</div>' : `<div class="empty">No podcasts yet. Subscribe under <b>Subscriptions</b>, sign in from AntennaPod, or move in from Nextcloud or a gPodder server under <b>Apps, sync &amp; import</b>.</div>`);
+      wireTabs();
+      if (!ov.subs.length) return;
+      const r = await api('GET', '/api/podcasts/latest').catch((e) => ({ error: e.message, episodes: [] }));
+      if (pg.dead || tab !== 'latest' || feedUrl) return;
+      Object.assign(Pod.states, r.states || {});
+      eps = r.episodes;
+      el.innerHTML = head + tabs() + `<div class="card pc-list">${eps.map((e) => epRow(e, true)).join('') || '<div class="empty">No episodes.</div>'}</div>`;
+      wireTabs(); wire();
+      return;
+    }
+    if (tab === 'subs') {
+      el.innerHTML = head + tabs() + `<div class="row" style="margin-bottom:12px"><input class="inp grow" id="pcUrl" placeholder="Feed address, e.g. https://example.com/podcast.xml"><button class="btn primary" id="pcAdd">Subscribe</button></div>
+        <div class="pc-grid">${ov.subs.map((s) => `<button class="pc-card" data-feed="${esc(s.url)}">${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : `<span class="pc-noimg">${icon('podcasts', 40)}</span>`}<b>${esc(s.title)}</b><span class="dim small">${s.count != null ? s.count + ' episodes' : 'Not read yet'}${s.latest ? ' · ' + ago(s.latest) : ''}</span>${s.error ? '<span class="pill warn">Feed problem</span>' : ''}</button>`).join('')}</div>
+        ${ov.subs.length ? '' : '<div class="empty">No subscriptions yet.</div>'}`;
+      wireTabs();
+      $$('[data-feed]', el).forEach((b) => { b.onclick = () => { feedUrl = b.dataset.feed; draw(); }; });
+      $('#pcAdd').onclick = async () => {
+        const url = $('#pcUrl').value.trim(); if (!url) return;
+        $('#pcAdd').disabled = true;
+        try { const r = await api('POST', '/api/podcasts/subscribe', { url }); toast('Subscribed to ' + r.title); ov = await api('GET', '/api/podcasts'); draw(); } catch (e) { toast(e.message, 'bad'); $('#pcAdd').disabled = false; }
+      };
+      $('#pcUrl').onkeydown = (e) => { if (e.key === 'Enter') $('#pcAdd').click(); };
+      return;
+    }
+    // apps, sync & import
+    el.innerHTML = head + tabs() + `
+      <h2>AntennaPod</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Sign in as a Nextcloud server (easiest)</b><span>AntennaPod: Settings → Synchronization → Choose a provider → <b>Nextcloud</b>. Enter this address, then allow it in the browser page that opens. It gets its own password, listed below.</span></div><code class="mono">${esc(ov.origin)}</code><button class="btn sm" data-copy="${esc(ov.origin)}">Copy</button></div>
+        <div class="setting"><div class="txt"><b>Or as a gpodder.net server</b><span>For AntennaPod's gpodder.net provider and other apps that speak the gPodder API (gPodder, Kasts…): choose a custom server, enter this address, the username <b>${esc(ov.user)}</b> and a podcast password made here. Never your hub password.</span></div><button class="btn" id="pcPw">Create a podcast password</button></div>
+      </div>
+      <h2>Signed-in podcast apps</h2>
+      <div class="card" style="padding:4px 8px">${ov.devices.length ? `<table class="t"><tr><th>App</th><th>Sign-in</th><th>Password</th><th>Last used</th><th></th></tr>${ov.devices.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.kind === 'nextcloud' ? 'Nextcloud' : 'gPodder'}</td><td class="mono small">…${esc(d.hint)}</td><td>${ago(d.lastUsed)}</td><td style="text-align:right"><button class="btn sm danger" data-rmdev="${esc(d.id)}">Remove</button></td></tr>`).join('')}</table>` : '<div class="empty">None yet.</div>'}</div>
+      <h2>Move in</h2>
+      <div class="card">
+        <p class="muted small" style="margin-top:0">Copy your subscriptions and what you've played (and where) from your current server. Nothing is changed there.</p>
+        <div class="row"><label class="f" style="flex:0 0 220px"><span>From</span><select class="inp" id="imKind"><option value="nextcloud">Nextcloud (gPodder Sync app)</option><option value="gpodder">A gPodder server (gpodder.net, oPodSync…)</option></select></label>
+          <label class="f grow"><span>Server address</span><input class="inp" id="imUrl" placeholder="https://cloud.example.com"></label></div>
+        <div class="row"><label class="f grow"><span>Username</span><input class="inp" id="imUser" autocomplete="off"></label>
+          <label class="f grow"><span>Password (for Nextcloud, an app password)</span><input class="inp" id="imPass" type="password" autocomplete="new-password"></label>
+          <button class="btn primary" id="imGo" style="align-self:flex-end">Move in</button></div>
+        <div class="row" style="margin-top:14px"><label class="btn"><input type="file" id="imOpml" class="hidden" accept=".opml,.xml,text/xml">Import an OPML file…</label><a class="btn" href="/api/podcasts/export.opml" download>Export OPML</a>
+          <span class="muted small">OPML is the list of podcasts every podcast app can export and import.</span></div>
+      </div>`;
+    wireTabs();
+    $$('[data-copy]', el).forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied')); });
+    $('#pcPw').onclick = async () => {
+      const name = prompt('Name it after the app or device, e.g. "Kasts on laptop"', 'Podcast app'); if (name == null) return;
+      try {
+        const r = await api('POST', '/api/podcasts/devices', { name });
+        dialog(`<div class="body"><h3>Podcast password</h3><p class="muted">Enter it in the app now: it is shown only once.</p>
+          <div class="cards"><div class="setting"><div class="txt"><b>Server</b></div><code class="mono">${esc(ov.origin)}</code></div><div class="setting"><div class="txt"><b>Username</b></div><code class="mono">${esc(r.user)}</code></div>
+          <div class="setting"><div class="txt"><b>Password</b></div><code class="mono">${esc(r.password)}</code><button class="btn sm" id="cpPw">Copy</button></div></div></div><div class="foot"><button class="btn" data-close>Done</button></div>`).el.querySelector('#cpPw').onclick = () => navigator.clipboard?.writeText(r.password).then(() => toast('Copied'));
+        ov = await api('GET', '/api/podcasts'); draw();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    $$('[data-rmdev]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this podcast app?', 'It stops syncing until it signs in again.', 'Remove', true))) return; await api('DELETE', '/api/podcasts/devices/' + b.dataset.rmdev); ov = await api('GET', '/api/podcasts'); draw(); }; });
+    $('#imGo').onclick = async () => {
+      $('#imGo').disabled = true;
+      try { const r = await api('POST', '/api/podcasts/import', { kind: $('#imKind').value, url: $('#imUrl').value.trim(), user: $('#imUser').value.trim(), password: $('#imPass').value }); toast(`Moved in ${r.subs} podcasts and ${r.actions} played episodes`); ov = await api('GET', '/api/podcasts'); tab = 'subs'; draw(); } catch (e) { toast(e.message, 'bad'); $('#imGo').disabled = false; }
+    };
+    $('#imOpml').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const r = await api('POST', '/api/podcasts/import/opml', undefined, f); toast(`Imported ${r.subs} podcasts`); ov = await api('GET', '/api/podcasts'); tab = 'subs'; draw(); } catch (x) { toast(x.message, 'bad'); }
+    };
+  };
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { feedUrl = null; tab = b.dataset.tab; history.replaceState(null, '', '#/podcasts/' + tab); draw(); }; });
+  await draw();
+}
+
 // ---------------------------------------------------------------- logs
 // One place to troubleshoot: the hub, its services and apps (live), Unraid's own logs, and both on
 // one timeline. "Download troubleshooting bundle" gets everything in one zip, secrets masked.
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck' };
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
@@ -1142,7 +1320,6 @@ async function pageAssistant(el, pg, tab) {
   const remember = (id) => localStorage.setItem(AI_KEY, id || ''); // '' : a new conversation
   async function load(warm) {
     v.d = await api('GET', '/api/ai' + (warm ? '?warm=1' : ''));
-    if (!v.d.settings.on || v.d.status.state === 'setup') { if (!tab) v.tab = 'setup'; }
   }
   async function openChat(id) {
     v.chat = id; v.items = [];
@@ -1183,7 +1360,7 @@ async function pageAssistant(el, pg, tab) {
   }
   function chatHTML() {
     const st = v.d.status;
-    if (!v.d.settings.on || st.state === 'off' || st.state === 'setup') return `<div class="card"><b>${st.state === 'setup' ? 'Choose a model first' : 'The assistant is off'}</b><p class="muted small" style="margin:6px 0 10px">It runs a small AI model here on your server: nothing you ask leaves your network.</p><button class="btn primary" data-tab="setup">Set it up</button></div>`;
+    if (!v.d.settings.on || st.state === 'off' || st.state === 'setup') return `<div class="card"><b>${st.state === 'setup' ? 'Choose a model first' : 'The assistant is off'}</b><p class="muted small" style="margin:6px 0 10px">It runs a small AI model here on your server: nothing you ask leaves your network.</p><a class="btn primary" href="#/settings/assistant">Set it up</a></div>`;
     return `<div class="ai-wrap">
       <aside class="ai-hist"><button class="btn" id="aiNew" style="width:100%">New conversation</button>
         ${v.d.chats.map((c) => `<div class="ai-hrow ${c.id === v.chat ? 'on' : ''}"><button data-chat="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || 'Conversation')}<span class="dim small">${ago(c.updated)}</span></button><button class="btn icon sm" data-del="${esc(c.id)}" aria-label="Delete conversation">✕</button></div>`).join('')}</aside>
@@ -1238,9 +1415,15 @@ async function pageAssistant(el, pg, tab) {
   function draw() {
     if (pg.dead) return;
     const st = v.d.status, [stxt, scls] = AI_STATE[st.state] || [st.state, ''];
+    if (v.tab === 'setup') {
+      el.innerHTML = `<div class="pb-head"><h1>Assistant</h1><span class="pill ${scls}" title="${esc(st.detail || '')}">${stxt}</span><div style="flex:1"></div><a class="btn" href="#/settings">← Settings</a>${v.d.settings.on ? '<a class="btn" href="#/assistant">Open the chat</a>' : ''}</div>
+        <p class="sub">Turn it on to add Assistant to the menu.</p>${setupHTML()}`;
+      el.classList.remove('ai-page');
+      wire();
+      return;
+    }
     el.innerHTML = `<div class="pb-head"><h1>Assistant</h1><span class="pill ${scls}" title="${esc(st.detail || '')}">${stxt}</span><div style="flex:1"></div>${v.tab === 'chat' && v.items.length ? '<button class="btn ai-new-m" data-new>New</button>' : ''}</div>
-      <div class="lg-tabs"><button class="${v.tab === 'chat' ? 'on' : ''}" data-tab="chat">Chat</button><button class="${v.tab === 'setup' ? 'on' : ''}" data-tab="setup">Setup</button></div>
-      ${v.tab === 'chat' ? chatHTML() : setupHTML()}`;
+      ${chatHTML()}<p class="dim small" style="margin-top:6px"><a href="#/settings/assistant">Assistant settings</a></p>`;
     el.classList.toggle('ai-page', v.tab === 'chat' && $('.ai-wrap', el) !== null);
     wire();
   }
@@ -1282,7 +1465,7 @@ async function pageAssistant(el, pg, tab) {
     $$('[data-lv]', el).forEach((x) => { const t = v.d.tools.find((t) => t.name === x.dataset.lv); if (x.value === t.default) delete levels[t.name]; else levels[t.name] = x.value; });
     const body = { on: $('#aiOn', el).checked, engine: $('input[name=aiEng]:checked', el).value, model: s.model, url: $('#aiUrl', el).value.trim(), extModel: $('#aiExtModel', el).value.trim(),
       threads: Number($('#aiThreads', el).value), idleMin: Number($('#aiIdle', el).value), start: $('#aiStart', el).value, levels, ...over };
-    try { await api('PUT', '/api/ai/settings', body); toast('Saved'); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); }
+    try { await api('PUT', '/api/ai/settings', body); toast('Saved'); await load(); if (!!S.me.assistant?.on !== !!body.on) { S.me = await loadMe(); renderNav(); } draw(); poll(); } catch (e) { toast(e.message, 'bad'); }
   }
   let polling = false;
   async function poll() { // while a download runs or the model loads

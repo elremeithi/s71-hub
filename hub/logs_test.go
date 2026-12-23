@@ -233,6 +233,7 @@ func testHub(t *testing.T) *Hub {
 	h.apps = newSupervisor(cfg)
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
+	h.podcasts = newPodcasts(h)
 	h.arrdeck = newArrDeck(h)
 	return h
 }
