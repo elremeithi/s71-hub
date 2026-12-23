@@ -44,7 +44,7 @@ type ApprovalSettings struct {
 
 func (s ApprovalSettings) norm() ApprovalSettings {
 	if !s.Set {
-		return ApprovalSettings{Set: true, SignIns: "always", Hold: true, Alerts: true, Timeout: 10, OnTimeout: "nothing", Learn: true}
+		return ApprovalSettings{Set: true, SignIns: "always", Hold: true, Alerts: true, Timeout: 10, OnTimeout: "nothing", Learn: true, Away: []AwayRange{}}
 	}
 	if !slices.Contains([]string{"always", "away", "off"}, s.SignIns) {
 		s.SignIns = "always"
@@ -53,7 +53,7 @@ func (s ApprovalSettings) norm() ApprovalSettings {
 		s.OnTimeout = "nothing"
 	}
 	s.Timeout = max(1, min(s.Timeout, 120))
-	var away []AwayRange
+	away := []AwayRange{} // never null in JSON: the Server page lists them
 	for _, r := range s.Away {
 		if r.From >= 0 && r.From < 24 && r.To >= 0 && r.To < 24 && r.From != r.To && len(away) < 6 {
 			away = append(away, r)

@@ -387,3 +387,12 @@ func TestRelayClientLoop(t *testing.T) {
 		t.Fatalf("the relay passes the Cloudflare rule: %s", e)
 	}
 }
+
+// The Server page reads these lists: they must never be null, even before anything is set.
+func TestApprovalListsNeverNull(t *testing.T) {
+	for _, s := range []ApprovalSettings{{}, {Set: true}, {Set: true, Away: []AwayRange{{From: 5, To: 5}}}} {
+		if b, _ := json.Marshal(s.norm()); strings.Contains(string(b), `"away":null`) {
+			t.Fatalf("away is null: %s", b)
+		}
+	}
+}

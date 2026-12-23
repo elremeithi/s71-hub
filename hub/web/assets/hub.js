@@ -729,7 +729,13 @@ async function pagePublic(el, pg) {
 
 // ---------------------------------------------------------------- Firewall
 const COUNTRY_CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW T1'.split(' ');
-const countryName = (() => { let dn; try { dn = new Intl.DisplayNames(['en'], { type: 'region' }); } catch {} return (c) => (c === 'T1' ? 'Tor network (Cloudflare only)' : c === 'XK' ? 'Kosovo' : (dn && dn.of(c)) || c); })();
+// The browser throws on anything that isn't a region code (an empty one, GeoIP's A1/A2/O1, …):
+// those show as they are, and one odd address never stops the page from loading.
+const countryName = (() => {
+  let dn; try { dn = new Intl.DisplayNames(['en'], { type: 'region' }); } catch {}
+  const special = { T1: 'Tor network (Cloudflare only)', XK: 'Kosovo', A1: 'Anonymous proxy', A2: 'Satellite provider', O1: 'Other', XX: 'Unknown', ZZ: 'Unknown' };
+  return (c) => { if (!c) return 'Unknown'; if (special[c]) return special[c]; try { return (dn && dn.of(c)) || c; } catch { return c; } };
+})();
 const flag = (c) => (/^[A-Z]{2}$/.test(c || '') && c !== 'T1' ? String.fromCodePoint(...[...c].map((x) => 0x1f1a5 + x.charCodeAt(0))) : '🌐');
 
 async function pageFirewall(el, pg) {
@@ -1518,9 +1524,9 @@ const hh = (h) => String(h).padStart(2, '0') + ':00';
 function approvalsCard(ap) {
   if (!ap) return '';
   const st = ap.settings;
-  const strip = ap.usual.map((u, h) => `<span class="ap-h ${u ? 'on' : ''} ${h === ap.hour ? 'now' : ''}" title="${hh(h)}: ${u ? 'usually on the hub' : 'usually away'}"></span>`).join('');
+  const strip = (ap.usual || []).map((u, h) => `<span class="ap-h ${u ? 'on' : ''} ${h === ap.hour ? 'now' : ''}" title="${hh(h)}: ${u ? 'usually on the hub' : 'usually away'}"></span>`).join('');
   const relay = ap.relay.on ? (ap.relay.connected ? '<span class="pill ok">relay connected</span>' : `<span class="pill warn">relay: ${esc(ap.relay.error || 'not connected')}</span>`) : '<span class="pill">no relay</span>';
-  const pend = ap.pending.map((p) => `<div class="row sv-row"><div><b>${esc(p.title)}</b><div class="muted small">${esc(p.text)}</div></div><div class="btns">
+  const pend = (ap.pending || []).map((p) => `<div class="row sv-row"><div><b>${esc(p.title)}</b><div class="muted small">${esc(p.text)}</div></div><div class="btns">
     ${p.held ? '' : '<button class="btn" data-id="' + esc(p.id) + '" data-ans="me">That was me</button>'}
     ${p.answers.includes('block') ? '<button class="btn" data-id="' + esc(p.id) + '" data-ans="block">Block</button>' : ''}
     <button class="btn danger" data-id="${esc(p.id)}" data-ans="panic">Panic</button></div></div>`).join('');
@@ -1533,7 +1539,7 @@ function approvalsCard(ap) {
     <div class="ap-strip" aria-label="Your usual hours">${strip}</div>
     <div class="ap-legend dim small"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
     <p class="dim small" style="margin:4px 0 8px">${st.learn ? (ap.learned ? 'Bright: the hours you usually use the hub, learned from the last four weeks. The others count as away hours.' : 'Still learning your usual hours (it takes about two weeks of use).') : 'Learning is off.'}
-    ${st.away.length ? ' Also away: ' + st.away.map((r) => hh(r.from) + ' to ' + hh(r.to)).join(', ') + '.' : ''} Times are the server\u2019s (${esc(ap.zone)}).</p>
+    ${(st.away || []).length ? ' Also away: ' + st.away.map((r) => hh(r.from) + ' to ' + hh(r.to)).join(', ') + '.' : ''} Times are the server\u2019s (${esc(ap.zone)}).</p>
     <div class="btns"><button class="btn" id="apEdit">Change\u2026</button></div>
     ${rec ? '<h4 class="small muted" style="margin:14px 0 4px">Recent prompts</h4>' + rec : ''}
   </div>`;
