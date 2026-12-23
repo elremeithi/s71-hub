@@ -28,6 +28,9 @@ import (
 
 var version = "dev"
 
+// build is the commit and date the image was built from (set by the Docker build).
+var build = ""
+
 type Config struct {
 	Listen         string
 	ConfigDir      string

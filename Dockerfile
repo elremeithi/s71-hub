@@ -16,8 +16,9 @@ COPY apps/fastdav apps/fastdav
 COPY apps/syncking apps/syncking
 COPY desktop desktop
 ARG VERSION=dev
+ARG BUILD=
 RUN mkdir /out \
- && cd /src/hub && go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/hub . \
+ && cd /src/hub && go build -ldflags="-s -w -X main.version=${VERSION} -X 'main.build=${BUILD}'" -o /out/hub . \
  && cd /src/apps/shelf && go build -ldflags="-s -w" -o /out/shelf . \
  && cd /src/apps/fastdav && go build -ldflags="-s -w" -o /out/fastdav . \
  && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking \
