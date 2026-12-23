@@ -79,7 +79,40 @@ func (h *Hub) ownPortHandler(id string) http.Handler {
 			h.appAtHost(w, r, id)
 			return
 		}
+		if id == "arrdeck" {
+			h.pagePortHandler("app/arrdeck").ServeHTTP(w, r)
+			return
+		}
 		h.appBehindHubLogin(w, r, id)
+	})
+}
+
+// pagePortHandler serves the whole hub on an app's own port (ArrDeck's): everything is the hub
+// as usual, its sign-in included, but it opens at that page instead of Home. So an address
+// pointed at this port works for the hub too, as it did when ArrDeck was a page of the hub.
+func (h *Hub) pagePortHandler(page string) http.Handler {
+	hub := securityHeaders(h.mux)
+	open := `<script>if(!location.hash)location.hash='#/` + page + `'</script>`
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" || r.Method != http.MethodGet {
+			hub.ServeHTTP(w, r)
+			return
+		}
+		if h.auth.Session(r) == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		b, err := fs.ReadFile(webFS, "web/index.html")
+		if err != nil {
+			http.Error(w, "missing page", 500)
+			return
+		}
+		html := strings.Replace(string(b), `<script src="/assets/hub.js">`, open+`<script src="/assets/hub.js">`, 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		_, _ = w.Write([]byte(html))
 	})
 }
 
