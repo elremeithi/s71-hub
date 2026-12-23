@@ -154,3 +154,39 @@ func TestOwnPortHubLogin(t *testing.T) {
 		t.Fatal("off")
 	}
 }
+
+// ArrDeck is a page of the hub: its own port is the hub, behind its sign-in, opening at ArrDeck.
+func TestArrDeckPort(t *testing.T) {
+	h, mux, _, _, _ := approvalEnv(t)
+	h.mux = mux
+	srv := h.pagePortHandler("arrdeck")
+	get := func(path, cookie string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://server:8185"+path, nil)
+		if cookie != "" {
+			r.Header.Set("Cookie", cookie)
+		}
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		return w
+	}
+	if w := get("/", ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatalf("not signed in: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := get("/api/arrdeck/servers", ""); w.Code == http.StatusOK {
+		t.Fatalf("api without sign-in: %d", w.Code)
+	}
+	rec := httptest.NewRecorder()
+	h.auth.NewSession(rec, httptest.NewRequest("POST", "/api/login", nil))
+	ck := rec.Result().Cookies()[0]
+	w := get("/", ck.Name+"="+ck.Value)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `location.hash='#/arrdeck'</script><script src="/assets/hub.js">`) {
+		t.Fatalf("signed in: %d %s", w.Code, w.Body.String())
+	}
+	if ownPortSetting("arrdeck") != "8185" {
+		t.Fatal("default port")
+	}
+	t.Setenv("ARRDECK_PORT", "off")
+	if ownPortSetting("arrdeck") != "" {
+		t.Fatal("off")
+	}
+}
