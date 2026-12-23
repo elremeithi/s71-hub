@@ -24,10 +24,10 @@ var (
 type Settings struct {
 	NoSend        bool `json:"noSend"`        // don't send what is copied on this PC
 	NoReceive     bool `json:"noReceive"`     // don't put text from other devices on this PC's clipboard
-	AutoCopyCodes bool `json:"autoCopyCodes"` // put one-time codes on the clipboard at once (otherwise: notification with Copy)
+	AutoCopyCodes bool `json:"autoCopyCodes"` // no longer used: codes are always copied at once
 	Autostart     bool `json:"autostart"`
 	NoHistory     bool `json:"noHistory"`   // don't keep a history of synced items on this PC
-	NoCodePopup   bool `json:"noCodePopup"` // don't pop up one-time codes (they still go in the history)
+	NoCodePopup   bool `json:"noCodePopup"` // don't open the pop-up for one-time codes (still copied, and in the history)
 	PopText       bool `json:"popText"`     // pop up text from other devices too
 	PopImages     bool `json:"popImages"`   // pop up pictures from other devices too
 }

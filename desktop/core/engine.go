@@ -16,14 +16,16 @@ import (
 	"time"
 )
 
-// Note is a notification for the Windows shell to show.
+// Note is something to tell the person: the Windows shell opens the app's pop-up window next
+// to the tray with it at the top (no Windows notifications).
 type Note struct {
 	Title, Body string
-	CopyID      string // set: the notification gets a Copy button for this item
+	CopyID      string // set: the pop-up offers Copy for this item
 	CopyLabel   string
-	// A one-time code delivered from another device: shown as a code delivery, which stays
-	// on screen until it is copied or dismissed.
+	// A one-time code delivered from another device, already on the clipboard when Copied.
 	Code, From string
+	Copied     bool
+	At         time.Time
 }
 
 // Platform is what the Windows shell provides.
@@ -58,6 +60,7 @@ type App struct {
 	imgSent   string    // hash of the picture this app last sent or put on the clipboard
 	imgAt     time.Time
 	imgCache  map[string][]byte // recently fetched pictures, for the window
+	note      Note              // the last thing the pop-up was opened for
 	imgOrder  []string
 	cancel    context.CancelFunc
 	runID     int
@@ -170,6 +173,10 @@ func firstNonEmpty(s ...string) string {
 }
 
 func (a *App) notify(n Note) {
+	n.At = a.now()
+	a.mu.Lock()
+	a.note = n
+	a.mu.Unlock()
 	if a.P.Notify != nil {
 		a.P.Notify(n)
 	}
@@ -237,17 +244,13 @@ func (a *App) onRemote(it Item) {
 		return
 	}
 	if it.Kind == "otp" {
-		if s.AutoCopyCodes && !s.NoReceive {
-			if a.apply(it.Code) == nil && !s.NoCodePopup {
-				a.notify(Note{Title: "Code " + it.Code + " copied", Body: "From " + from + ". Paste it where it's asked for."})
-				return
-			}
-		}
+		// A code goes on the clipboard at once, ready to paste, and the pop-up shows it.
+		copied := !s.NoReceive && a.apply(it.Code) == nil
 		if s.NoCodePopup {
 			return
 		}
 		a.notify(Note{Title: "Code " + it.Code, Body: "From " + from + " · " + short(it.Text, 120), CopyID: it.ID, CopyLabel: "Copy code",
-			Code: it.Code, From: from})
+			Code: it.Code, From: from, Copied: copied})
 		return
 	}
 	// Text goes quietly into the history (double-click the tray icon) and on the clipboard,
@@ -582,5 +585,5 @@ func (a *App) State() map[string]any {
 	}
 	return map[string]any{"signedIn": a.Cfg.Token() != "", "server": server, "user": user, "device": firstNonEmpty(device, DefaultDeviceName()),
 		"connected": a.connected, "error": a.lastErr, "others": others, "items": items, "settings": s,
-		"hubOff": a.rules.Off, "version": a.Version, "you": a.you}
+		"hubOff": a.rules.Off, "version": a.Version, "you": a.you, "note": a.note}
 }

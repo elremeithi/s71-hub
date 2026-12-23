@@ -1,8 +1,9 @@
 'use strict';
-// The S71 Hub app's window: sign-in, clipboard sync status and settings.
+// The S71 Hub app's pop-up by the tray: sign-in, clipboard sync, history and settings.
 const hashArgs = new URLSearchParams(location.hash.slice(1));
 const key = hashArgs.get('k') || '';
-let tab = hashArgs.get('tab') === 'settings' ? 'settings' : 'history'; // the tray's double-click opens the history
+let tab = hashArgs.get('tab') === 'settings' ? 'settings' : 'history';
+let banner = window.s71First && (window.s71First.Title || window.s71First.Code) ? window.s71First : null; // what the pop-up was opened for (a code, a notice), shown at the top
 let search = '';
 window.addEventListener('hashchange', () => { const t = new URLSearchParams(location.hash.slice(1)).get('tab'); if (t) { tab = t === 'settings' ? 'settings' : 'history'; draw(); } });
 const day = (t) => { const d = new Date(t), n = new Date(); const y = new Date(n); y.setDate(n.getDate() - 1);
@@ -19,6 +20,21 @@ async function api(method, path, body) {
 }
 function toast(msg, kind = '') { const d = document.createElement('div'); d.className = kind; d.textContent = msg; $('#toast').appendChild(d); setTimeout(() => d.remove(), 3500); }
 
+// The app opens the pop-up with what it's for: a note (a code, a notice), or nothing for a click
+// on the tray icon. Esc closes it.
+window.s71Open = (note) => { banner = note && (note.Title || note.Code) ? note : null; tab = 'history'; search = ''; refresh().then(() => { $('#main').scrollTop = 0; }); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('#f')) api('POST', '/api/hide').catch(() => {}); });
+function bannerView() {
+  const n = banner;
+  if (!n) return '';
+  if (n.Code) return `<div class="note code"><div class="badge">One-time code${n.Copied ? ' · copied' : ''}</div>
+    <div class="big">${esc(spaced(n.Code))}</div><div class="m">From ${esc(n.From || 'another device')}${n.Copied ? ' · on the clipboard, ready to paste' : ''}</div>
+    <div class="row"><button class="btn primary" data-copy="${esc(n.CopyID)}">${n.Copied ? 'Copy again' : 'Copy code'}</button><div style="flex:1"></div><button class="btn link" id="nb">Dismiss</button></div></div>`;
+  return `<div class="note"><b>${esc(n.Title)}</b>${n.Body ? `<div class="muted small">${esc(n.Body)}</div>` : ''}
+    <div class="row">${n.CopyID ? `<button class="btn primary" data-copy="${esc(n.CopyID)}">${esc(n.CopyLabel || 'Copy')}</button>` : ''}<div style="flex:1"></div><button class="btn link" id="nb">Dismiss</button></div></div>`;
+}
+const spaced = (c) => c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c;
+
 let st = null, needCode = false, busy = false, form = {}, typed = '';
 
 function draw() {
@@ -28,10 +44,11 @@ function draw() {
   pill.textContent = st.connected ? 'Connected' : 'Connecting…';
   const s = st.settings;
   const focus = document.activeElement?.id;
-  const banner = `${st.hubOff ? '<div class="card" style="border:1px solid #fce10055">Clipboard sync is turned off on the hub (Clipboard page → Rules).</div>' : ''}
+  const warn = `${st.hubOff ? '<div class="card" style="border:1px solid #fce10055">Clipboard sync is turned off on the hub (Clipboard page → Rules).</div>' : ''}
     ${!st.connected && st.error ? `<div class="card" style="border:1px solid #ff99a455">${esc(st.error)}. Trying again by itself.</div>` : ''}`;
   const tabs = `<nav class="tabs"><button data-tab="history" class="${tab === 'history' ? 'on' : ''}">History</button><button data-tab="settings" class="${tab === 'settings' ? 'on' : ''}">Settings</button></nav>`;
-  $('#main').innerHTML = banner + tabs + (tab === 'history' ? historyView(s) : settingsView(s));
+  $('#main').innerHTML = (tab === 'history' ? bannerView() : '') + warn + tabs + (tab === 'history' ? historyView(s) : settingsView(s));
+  if ($('#nb')) $('#nb').onclick = () => { banner = null; draw(); };
   if (focus && $('#' + focus)) $('#' + focus).focus();
   document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
   if (tab === 'history') wireHistory(); else wireSettings();
@@ -67,14 +84,13 @@ function settingsView(s) {
   return `<h2>This PC</h2>
     ${[['noSend', true, 'Send what I copy', 'Text and pictures (PrintScreen, Snipping Tool, “Copy image”) copied in any program go to your other devices. Copied files are not sent, and nothing copied from a password manager is.'],
        ['noReceive', true, 'Receive from my other devices', 'Text and pictures copied on your phone or another PC go on this PC\'s clipboard, ready to paste.'],
-       ['noCodePopup', true, 'Pop up one-time codes', 'A code from your phone shows at once, with Copy code. Off: codes only go in the history.'],
-       ['autoCopyCodes', false, 'Copy one-time codes straight away', 'Off: you press Copy code in the pop-up.'],
-       ['popText', false, 'Pop up text', 'Off: text goes on the clipboard and in the history quietly.'],
-       ['popImages', false, 'Pop up pictures', 'Off: pictures go on the clipboard and in the history quietly.'],
-       ['noHistory', true, 'Keep a history on this PC', 'Everything synced, for 30 days. Double-click the tray icon to see it.'],
+       ['noCodePopup', true, 'Open for one-time codes', 'A code from your phone is copied at once, ready to paste, and this pop-up opens with it. Off: codes are still copied, quietly.'],
+       ['popText', false, 'Open for text', 'Off: text goes on the clipboard and in the history quietly.'],
+       ['popImages', false, 'Open for pictures', 'Off: pictures go on the clipboard and in the history quietly.'],
+       ['noHistory', true, 'Keep a history on this PC', 'Everything synced, for 30 days. Click the tray icon to see it.'],
        ['autostart', false, 'Start with Windows', 'Starts in the tray when you sign in to Windows.']].map(([k, inv, t, d]) =>
       `<div class="setting"><div class="txt">${t}<span>${d}</span></div><input type="checkbox" class="switch" data-set="${k}" data-inv="${inv}" ${(inv ? !s[k] : s[k]) ? 'checked' : ''} aria-label="${t}"></div>`).join('')}
-    <div class="row"><span class="dim small" style="flex:1">Pop-ups: codes, text and pictures</span><button class="btn" data-pops="1">Show all</button><button class="btn" data-pops="0">Hide all</button></div>
+    <div class="row"><span class="dim small" style="flex:1">Open the pop-up for codes, text and pictures</span><button class="btn" data-pops="1">Show all</button><button class="btn" data-pops="0">Hide all</button></div>
     <div class="row"><button class="btn" id="openHub">Open the Clipboard page on the hub</button><div style="flex:1"></div><button class="btn link" id="signout">Sign out</button></div>
     <p class="dim small">S71 Hub for Windows ${esc(st.version)}. More hub services will join this app later.</p>`;
 }

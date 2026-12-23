@@ -24,6 +24,8 @@ type UI struct {
 	Addr string
 	// Show brings the window to the front (a second start of the app asks for it).
 	Show func()
+	// Hide closes the pop-up (Esc on the page).
+	Hide func()
 	// Protocol handles an s71hub: link from a notification's button.
 	Protocol func(link string)
 }
@@ -157,6 +159,12 @@ func (u *UI) handler() http.Handler {
 	api("POST /api/show", func(r *http.Request) (any, error) {
 		if u.Show != nil {
 			go u.Show()
+		}
+		return nil, nil
+	})
+	api("POST /api/hide", func(r *http.Request) (any, error) {
+		if u.Hide != nil {
+			go u.Hide()
 		}
 		return nil, nil
 	})

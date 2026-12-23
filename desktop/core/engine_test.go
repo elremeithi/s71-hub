@@ -149,16 +149,23 @@ func TestClipboardSync(t *testing.T) {
 		t.Fatal("received text was sent back")
 	}
 
-	// A code pops up with a Copy button; the button copies the code alone.
+	// A code goes on the clipboard at once, and the pop-up opens for it.
 	f.events <- "event: clip\ndata: {\"id\":\"o1\",\"text\":\"Your code is 482913\",\"kind\":\"otp\",\"code\":\"482913\",\"from\":\"Pixel\",\"fromId\":\"ph\"}\n\n"
 	waitFor(t, "code note", func() bool { _, n := rec.get(); return len(n) == 1 })
 	_, notes := rec.get()
-	if notes[0].CopyID != "o1" || notes[0].Title != "Code 482913" {
+	if notes[0].CopyID != "o1" || notes[0].Code != "482913" || !notes[0].Copied {
 		t.Fatalf("note: %+v", notes[0])
 	}
-	if c, _ := rec.get(); c != "from the phone" {
-		t.Fatal("a code should not replace the clipboard unless asked")
+	if c, _ := rec.get(); c != "482913" {
+		t.Fatalf("code not copied: %q", c)
 	}
+	if n, _ := a.State()["note"].(Note); n.Code != "482913" {
+		t.Fatalf("state note: %+v", a.State()["note"])
+	}
+	// Copy in the pop-up copies the code alone, again.
+	rec.mu.Lock()
+	rec.clip = ""
+	rec.mu.Unlock()
 	if err := a.CopyItem("o1"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,10 +173,14 @@ func TestClipboardSync(t *testing.T) {
 		t.Fatalf("copy button: %q", c)
 	}
 
-	// With "copy codes straight away", the code goes on the clipboard at once.
-	cfg.Update(func(c *Config) { c.Settings.AutoCopyCodes = true })
+	// With the code pop-up off, codes are still copied, quietly.
+	cfg.Update(func(c *Config) { c.Settings.NoCodePopup = true })
 	f.events <- "event: clip\ndata: {\"id\":\"o2\",\"text\":\"OTP 771100\",\"kind\":\"otp\",\"code\":\"771100\",\"from\":\"Pixel\",\"fromId\":\"ph\"}\n\n"
-	waitFor(t, "auto copy", func() bool { c, _ := rec.get(); return c == "771100" })
+	waitFor(t, "quiet copy", func() bool { c, _ := rec.get(); return c == "771100" })
+	if _, n := rec.get(); len(n) != 1 {
+		t.Fatalf("pop-up opened with codes off: %+v", n)
+	}
+	cfg.Update(func(c *Config) { c.Settings.NoCodePopup = false })
 
 	// Items this PC sent itself are ignored when they come back.
 	f.events <- "event: clip\ndata: {\"id\":\"m1\",\"text\":\"echo\",\"kind\":\"text\",\"fromId\":\"me\"}\n\n"

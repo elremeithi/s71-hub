@@ -1,6 +1,6 @@
 // S71 Hub for Windows: a tray app that signs in to your S71 Hub. It starts with clipboard sync
-// (copy here, paste on your phone, and the other way; one-time codes pop up with a Copy button);
-// more hub services join it later.
+// (copy here, paste on your phone, and the other way; one-time codes are copied at once and
+// shown in its pop-up by the tray); more hub services join it later.
 package main
 
 import (
@@ -36,7 +36,6 @@ var (
 	setForegnd   = user32.NewProc("SetForegroundWindow")
 	messageBoxW  = user32.NewProc("MessageBoxW")
 	showWindowFn = user32.NewProc("ShowWindow")
-	getDblClick  = user32.NewProc("GetDoubleClickTime")
 )
 
 func init() { runtime.LockOSThread() } // the window lives on the main thread
@@ -49,6 +48,13 @@ type shell struct {
 	mu     sync.Mutex
 	w      webview2.WebView
 	showCh chan struct{}
+	// the pop-up (popup_windows.go)
+	visible           bool
+	shownAt, hiddenAt time.Time
+	trayAt            point
+	trayKnown         bool
+	pending           *core.Note // what to show once the window exists
+	pendingActive     bool
 }
 
 func main() {
@@ -89,7 +95,7 @@ func main() {
 	s.app.P = core.Platform{
 		SetClipboard:      setClipboard,
 		SetClipboardImage: setClipboardImage,
-		Notify:            notify,
+		Notify:            func(n core.Note) { s.popup(&n, false) }, // the pop-up, not Windows notifications
 		Status:            func(t string) { systray.SetTooltip(t) },
 		SetAutostart:      setAutostart,
 		OpenURL:           openURL,
@@ -101,7 +107,15 @@ func main() {
 		messageBox("S71 Hub", "Cannot start: "+err.Error())
 		return
 	}
-	s.ui.Show = func() { s.open() }
+	s.ui.Show = func() { s.popup(nil, true) }
+	s.ui.Hide = func() {
+		s.mu.Lock()
+		wv := s.w
+		s.mu.Unlock()
+		if wv != nil {
+			wv.Dispatch(s.hideNow)
+		}
+	}
 	s.ui.Protocol = s.ui.HandleLink
 	// Lets a second start of the app (or a notification button) find this one.
 	os.WriteFile(filepath.Join(data, "running.json"), mustJSON(map[string]string{"addr": s.ui.Addr, "key": s.ui.Key}), 0o600)
@@ -110,25 +124,15 @@ func main() {
 	s.app.Start()
 	go s.runTray()
 
-	first := !*tray || (!s.app.SignedIn() && link == "") // not signed in yet: show the sign-in
+	if !*tray || (!s.app.SignedIn() && link == "") { // not signed in yet: show the sign-in
+		s.popup(nil, true)
+	}
 	if link != "" {
 		go s.ui.HandleLink(link)
 	}
-	for {
-		if first {
-			s.window()
-		}
-		first = true
-		<-s.showCh
-	}
-}
-
-func doubleClickTime() time.Duration {
-	ms, _, _ := getDblClick.Call()
-	if ms == 0 || ms > 5000 {
-		ms = 500
-	}
-	return time.Duration(ms) * time.Millisecond
+	// The window is made the first time the pop-up opens, then kept (hidden) for good.
+	<-s.showCh
+	s.window()
 }
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -158,50 +162,36 @@ func forwardToRunning(data, link string) bool {
 	return res.StatusCode == 200
 }
 
-// open shows the window.
-func (s *shell) open() {
-	s.mu.Lock()
-	w := s.w
-	s.mu.Unlock()
-	if w == nil {
-		select {
-		case s.showCh <- struct{}{}:
-		default:
-		}
-		return
-	}
-	w.Dispatch(func() {
-		w.Eval(`location.hash = new URLSearchParams(location.hash.slice(1)).get('k') ? 'k=' + new URLSearchParams(location.hash.slice(1)).get('k') + '&tab=history' : location.hash`)
-		hwnd := uintptr(w.Window())
-		showWindowFn.Call(hwnd, 9) // SW_RESTORE
-		setForegnd.Call(hwnd)
-	})
-}
-
-// window shows the app's page and returns when it is closed; sync and the tray carry on.
+// window makes the pop-up's window and runs it; it is hidden and shown from then on.
 func (s *shell) window() {
 	local, _ := os.UserCacheDir()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
 		DataPath:  filepath.Join(local, "S71Hub", "WebView2"),
 		WindowOptions: webview2.WindowOptions{
-			Title: "S71 Hub", Width: 820, Height: 860, IconId: 1, Center: true,
+			Title: "S71 Hub", Width: popupW, Height: popupH, IconId: 1,
 		},
 	})
 	if w == nil {
-		// No WebView2 runtime: the same page in the default browser.
-		openURL(s.ui.URL())
-		return
+		// No WebView2 runtime: the same page in the default browser, opened on each request.
+		for {
+			openURL(s.ui.URL())
+			<-s.showCh
+		}
 	}
+	hwnd := uintptr(w.Window())
+	showWindowFn.Call(hwnd, swHide)
+	s.makePopup(hwnd)
 	s.mu.Lock()
 	s.w = w
+	n, active := s.pending, s.pendingActive
 	s.mu.Unlock()
+	if n != nil {
+		w.Init(`window.s71First = ` + string(mustJSON(n)))
+	}
 	w.Navigate(s.ui.URL())
+	s.showNow(n, active)
 	w.Run()
-	s.mu.Lock()
-	s.w = nil
-	s.mu.Unlock()
-	w.Destroy()
 }
 
 func (s *shell) runTray() {
@@ -210,19 +200,9 @@ func (s *shell) runTray() {
 		systray.SetIcon(trayIcon)
 		systray.SetTitle("S71 Hub")
 		systray.SetTooltip("S71 Hub")
-		// Double-click opens the window on the history; a single click does nothing (the
-		// tray only reports clicks, so two within the system's double-click time count).
-		var lastTap time.Time
-		systray.SetOnTapped(func() {
-			now := time.Now()
-			if now.Sub(lastTap) <= doubleClickTime() {
-				lastTap = time.Time{}
-				s.open()
-				return
-			}
-			lastTap = now
-		})
-		open := systray.AddMenuItem("Show history", "Everything synced, and the settings")
+		// A click opens or closes the pop-up; the right button shows this menu.
+		systray.SetOnTapped(s.trayClicked)
+		open := systray.AddMenuItem("Open S71 Hub", "Codes, everything synced, and the settings")
 		hub := systray.AddMenuItem("Open the hub in the browser", "Your hub's web page")
 		systray.AddSeparator()
 		pause := systray.AddMenuItemCheckbox("Pause sending copies", "Don't send what you copy on this PC", false)
@@ -232,12 +212,12 @@ func (s *shell) runTray() {
 			for {
 				select {
 				case <-open.ClickedCh:
-					s.open()
+					s.popup(nil, true)
 				case <-hub.ClickedCh:
 					if server, _, _, _ := s.app.Cfg.Get(); server != "" {
 						openURL(server + "/")
 					} else {
-						s.open()
+						s.popup(nil, true)
 					}
 				case <-pause.ClickedCh:
 					on := !pause.Checked()

@@ -39,7 +39,7 @@ func setupRegistry(iconPath string) error {
 	if err != nil {
 		return err
 	}
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+appID, registry.SET_VALUE)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\S71Hub`, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}

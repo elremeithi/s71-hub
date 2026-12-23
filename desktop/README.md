@@ -4,12 +4,13 @@ A tray app that signs in to your S71 Hub. It starts with clipboard sync; file sy
 
 - **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Ctrl+C on one picture file in File Explorer (PNG, JPEG, GIF or BMP) sends that picture. Other files are not sent, and a copy of two or more files or pictures is ignored as a whole: at most one picture is synced at a time.
 - **Receiving:** text and pictures copied on your phone go on this PC's clipboard, ready to paste.
-- **One-time codes:** a code from your phone pops up at once as a "One-time code delivered" notification, with the code in large type and a **Copy code** button. It stays on screen until you copy or dismiss it. You can choose to have codes copied straight away instead.
-- **Pop-ups:** codes pop up; text and pictures go quietly onto the clipboard and into the history. In Settings each kind has its own switch (codes, text, pictures), with **Show all** and **Hide all**.
-- **History:** double-click the tray icon to see everything synced, by day, with search, Copy and (for pictures) Save. It is kept on this PC for 30 days, sealed for your Windows user; codes and pictures leave when they expire on the hub. It can be turned off in Settings.
+- **The pop-up:** the app is a pop-up by the tray, like Windows' own flyouts: a click on the tray icon opens and closes it, and it closes by itself when you click anywhere else or press Esc. It doesn't use Windows notifications.
+- **One-time codes:** a code from your phone goes on the clipboard at once, ready to paste, and the pop-up opens with the code in large type (with **Copy again**). It opens without taking the keyboard from where you're typing.
+- **What opens it:** codes open the pop-up; text and pictures go quietly onto the clipboard and into the history. In Settings each kind has its own switch (codes, text, pictures), with **Show all** and **Hide all**. With the code switch off, codes are still copied, quietly.
+- **History:** click the tray icon to see everything synced, by day, with search, Copy and (for pictures) Save. It is kept on this PC for 30 days, sealed for your Windows user; codes and pictures leave when they expire on the hub. It can be turned off in Settings.
 - **Password managers:** text they copy is never sent. They mark it as private for clipboard tools, and the app respects that.
 - **Sign-in:** the app has its own sign-in to the hub, sealed for your Windows user (DPAPI). You can sign it out at any time under the hub's Settings, and it stops at once.
-- **Tray menu:** Show history, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
+- **Tray menu** (right-click): Open S71 Hub, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
 
 The window uses the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, the same page opens in your browser.
 
@@ -31,5 +32,5 @@ The hub's container image builds this app too and offers it on the Clipboard pag
 |---|---|
 | `core/` | Settings, the hub connection, sync rules and the window page. Plain Go, tested on any system. |
 | `clipboard_windows.go` | Watches the clipboard (`AddClipboardFormatListener`) and writes to it: text, and pictures as PNG and bitmap (DIB). |
-| `toast_windows.go` | Windows notifications, with a Copy button that opens an `s71hub:copy?id=…` link. |
-| `registry_windows.go` | The app's name for notifications, the `s71hub:` link handler, and start with Windows. All in `HKEY_CURRENT_USER`. |
+| `popup_windows.go` | The pop-up by the tray: no title bar or taskbar button, placed by the taskbar, closes on a click elsewhere. |
+| `registry_windows.go` | The app's name, the `s71hub:` link handler, and start with Windows. All in `HKEY_CURRENT_USER`. |
