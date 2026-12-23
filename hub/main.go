@@ -243,6 +243,10 @@ type Hub struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "arrdeck" {
+		runArrDeckApp()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		r, err := http.Get("http://127.0.0.1" + env("HUB_LISTEN", ":8080") + "/healthz")
 		if err != nil || r.StatusCode != 200 {

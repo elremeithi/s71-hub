@@ -85,7 +85,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, arrdeck: 1 };
+const NATIVE = { dialdeck: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -100,7 +100,7 @@ function route() {
   document.body.classList.remove('menu-open');
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
-  if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => { if (!window.ArrDeck) throw new Error("ArrDeck's script didn't load"); return window.ArrDeck.mount(el); });
+  if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
   if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);

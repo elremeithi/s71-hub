@@ -915,6 +915,7 @@ func (p *StatusPage) mediaCounts(ctx context.Context) map[string]any {
 	if a == nil {
 		return map[string]any{}
 	}
+	a.fresh()
 	a.mu.Lock()
 	var srv *ArrServer
 	if len(a.srv) > 0 {

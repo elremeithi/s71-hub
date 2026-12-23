@@ -20,7 +20,8 @@
   const A = { servers: [], sid: pref('sid', null), tab: pref('tab', 'search'), el: null, cache: {} };
   const srv = () => A.servers.find((s) => s.id === A.sid) || A.servers[0];
   const has = (svc) => !!srv()?.[svc];
-  const base = (svc) => `/api/arrdeck/s/${encodeURIComponent(srv().id)}/${svc}/`;
+  const B = window.ArrDeckBase || '';
+  const base = (svc) => `${B}/api/arrdeck/s/${encodeURIComponent(srv().id)}/${svc}/`;
   async function arr(svc, method, path, body) {
     if (!has(svc)) throw new Error(`Set up ${SVC[svc]} in ArrDeck settings first`);
     const r = await api(method, base(svc) + 'api/' + VER(svc) + path, body);

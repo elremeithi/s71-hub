@@ -172,51 +172,7 @@ func (h *Hub) appPortServers() []*http.Server {
 		}
 		L.Infof(d.ID, "also served on its own port %s, %s", d.OwnPort, how)
 	}
-	// ArrDeck is a page of the hub, not an app of its own: its port is the hub, opening at ArrDeck.
-	if port := ownPortSetting("arrdeck"); port != "" && h.arrdeck.Enabled() {
-		if err := ownPortErr(port, taken); err != nil {
-			L.Errorf("arrdeck", "own port not opened: %v. Change it in the container settings.", err)
-		} else {
-			taken[port] = "ArrDeck"
-			out = append(out, &http.Server{
-				Addr:              ":" + port,
-				Handler:           requestLog(h.panic.Wrap(h.firewall.Wrap(h.pagePortHandler("arrdeck")))),
-				ReadHeaderTimeout: 20 * time.Second,
-				ConnState:         h.panic.ConnState,
-				ErrorLog:          log.New(L, "[http arrdeck] ", 0),
-			})
-			L.Infof("arrdeck", "also served on its own port %s, behind the hub's sign-in", port)
-		}
-	}
 	return out
-}
-
-// pagePortHandler serves the hub on a page's own port: everything is the hub as usual (its
-// sign-in included), but it opens at that page instead of Home.
-func (h *Hub) pagePortHandler(page string) http.Handler {
-	hub := securityHeaders(h.mux)
-	open := `<script>if(!location.hash)location.hash='#/` + page + `'</script>`
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" || r.Method != http.MethodGet {
-			hub.ServeHTTP(w, r)
-			return
-		}
-		if h.auth.Session(r) == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		b, err := fs.ReadFile(webFS, "web/index.html")
-		if err != nil {
-			http.Error(w, "missing page", 500)
-			return
-		}
-		html := strings.Replace(string(b), `<script src="/assets/hub.js">`, open+`<script src="/assets/hub.js">`, 1)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-		_, _ = w.Write([]byte(html))
-	})
 }
 
 // serveAppPorts starts the apps' own ports.

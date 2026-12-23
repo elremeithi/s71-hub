@@ -40,10 +40,12 @@ type ArrServer struct {
 }
 
 type ArrDeck struct {
-	h    *Hub
 	path string
 	mu   sync.Mutex
 	srv  []ArrServer
+	mod  time.Time // the file's time when read; the hub (Move in) and the ArrDeck app both write it
+	uid  int       // owner of the file when the hub (root) writes it, so the app can read it
+	gid  int
 }
 
 var arrServices = []string{"radarr", "sonarr", "prowlarr", "mangarr"}
@@ -57,12 +59,30 @@ func apiVersion(svc string) string {
 }
 
 func newArrDeck(h *Hub) *ArrDeck {
-	a := &ArrDeck{h: h, path: filepath.Join(h.cfg.ConfigDir, "arrdeck", "servers.json")}
+	a := &ArrDeck{path: filepath.Join(h.cfg.ConfigDir, "arrdeck", "servers.json"), uid: h.cfg.PUID, gid: h.cfg.PGID}
 	a.load()
 	return a
 }
 
-func (a *ArrDeck) Enabled() bool { return envBool("ENABLE_ARRDECK", true) }
+func newArrDeckAt(path string) *ArrDeck {
+	a := &ArrDeck{path: path}
+	a.load()
+	return a
+}
+
+// fresh reads the servers again when the other process changed the file.
+func (a *ArrDeck) fresh() {
+	fi, err := os.Stat(a.path)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	same := fi.ModTime().Equal(a.mod)
+	a.mu.Unlock()
+	if !same {
+		a.load()
+	}
+}
 
 func (a *ArrDeck) load() {
 	a.mu.Lock()
@@ -70,6 +90,9 @@ func (a *ArrDeck) load() {
 	a.srv = nil
 	if b, err := os.ReadFile(a.path); err == nil {
 		_ = json.Unmarshal(b, &a.srv)
+	}
+	if fi, err := os.Stat(a.path); err == nil {
+		a.mod = fi.ModTime()
 	}
 	// first start: seed from the container settings
 	if len(a.srv) == 0 {
@@ -92,7 +115,16 @@ func (a *ArrDeck) load() {
 }
 
 func (a *ArrDeck) saveLocked() error {
-	return writeFileAtomic(a.path, mustJSON(a.srv), 0o600)
+	_ = os.MkdirAll(filepath.Dir(a.path), 0o700)
+	err := writeFileAtomic(a.path, mustJSON(a.srv), 0o600)
+	if err == nil && os.Geteuid() == 0 && a.uid > 0 {
+		_ = os.Lchown(a.path, a.uid, a.gid)
+		_ = os.Lchown(filepath.Dir(a.path), a.uid, a.gid)
+	}
+	if fi, e := os.Stat(a.path); e == nil {
+		a.mod = fi.ModTime()
+	}
+	return err
 }
 
 func (s *ArrServer) get(svc string) *ArrConn {
@@ -130,11 +162,16 @@ func normURL(u string) string {
 	return strings.TrimRight(u, "/")
 }
 
-func (a *ArrDeck) routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/arrdeck/servers", a.h.api(a.apiList))
-	mux.HandleFunc("PUT /api/arrdeck/servers", a.h.api(a.apiSave))
-	mux.HandleFunc("POST /api/arrdeck/test", a.h.api(a.apiTest))
-	mux.HandleFunc("/api/arrdeck/s/{sid}/{svc}/{rest...}", a.h.api(a.apiProxy))
+// routes are served by the ArrDeck app (arrdeck_app.go); wrap checks the request came from the
+// hub for a signed-in user.
+func (a *ArrDeck) routes(mux *http.ServeMux, wrap func(func(http.ResponseWriter, *http.Request, *Session)) http.HandlerFunc) {
+	fresh := func(fn func(http.ResponseWriter, *http.Request, *Session)) http.HandlerFunc {
+		return wrap(func(w http.ResponseWriter, r *http.Request, s *Session) { a.fresh(); fn(w, r, s) })
+	}
+	mux.HandleFunc("GET /api/arrdeck/servers", fresh(a.apiList))
+	mux.HandleFunc("PUT /api/arrdeck/servers", fresh(a.apiSave))
+	mux.HandleFunc("POST /api/arrdeck/test", fresh(a.apiTest))
+	mux.HandleFunc("/api/arrdeck/s/{sid}/{svc}/{rest...}", fresh(a.apiProxy))
 }
 
 // public view: keys are replaced by their last 4 characters

@@ -261,7 +261,7 @@ func (h *Hub) bundleState() map[string]any {
 	return map[string]any{
 		"version": version, "go": runtime.Version(), "host": host, "time": time.Now(), "started": hubStarted,
 		"uptime": time.Since(hubStarted).Round(time.Second).String(), "apps": h.apps.Status(),
-		"dialdeck": h.dialdeck.Enabled(), "arrdeck": h.arrdeck.Enabled(), "unraidLogs": h.unraidLogSource(),
+		"dialdeck": h.dialdeck.Enabled(), "arrdeck": h.apps.Get("arrdeck").def.Enabled, "unraidLogs": h.unraidLogSource(),
 		"unraidAPI": h.guard.url != "" && h.guard.key != "", "firewallMode": st.Firewall.Mode,
 		"settings": set, "otherSettingsSet": other, "secretsSet": secret, "disk": disk, "logSources": L.Sources(), "detailedLogging": L.debug.Load(),
 	}

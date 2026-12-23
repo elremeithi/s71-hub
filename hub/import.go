@@ -738,6 +738,7 @@ func (h *Hub) importArr(it *importItem) (int, error) {
 		ip = u.Hostname()
 	}
 	a := h.arrdeck
+	a.fresh()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.srv) == 0 {

@@ -10,7 +10,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
-| ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (built into the hub) |
+| ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
 
@@ -30,7 +30,7 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
 - **Two-step sign-in (`HUB_TOTP_SECRET`).** A base32 secret for an authenticator app.
 - **Behind a reverse proxy (`HUB_TRUST_PROXY`).** Set to `true` only if a proxy such as SWAG or NPM sits in front of the hub. Also set `HUB_PUBLIC_URL` and `HUB_COOKIE_SECURE=true` when you use HTTPS.
 - **Each app's own port.** The hub also serves each app by itself on a port of its own, as its old container did: Shelf 8180, RaidPilot 8181, Syncking's web page 8182, FastDAV's web page 8183, Flowchat 8184 and ArrDeck 8185. Set each one to the port its old container used, and bookmarks, the apps on your devices, a reverse proxy or a Cloudflare Tunnel keep working at the same address (like `shelf.example.com`).
-  - Shelf, Flowchat and FastDAV check their own sign-in there, as before. RaidPilot and Syncking never had one, so their own ports ask for the hub's sign-in first. ArrDeck is a page of the hub, so its port is the hub, behind its sign-in, opening at ArrDeck.
+  - Shelf, Flowchat and FastDAV check their own sign-in there, as before. RaidPilot, Syncking and ArrDeck have none, so their own ports ask for the hub's sign-in first.
   - To move one, change only its port (for example **Shelf port**) in the template. Change the matching variable (`SHELF_PORT`, `RAIDPILOT_PORT`, `SYNCKING_WEB_PORT`, `FASTDAV_WEB_PORT`, `FLOWCHAT_PORT`, `ARRDECK_PORT`: the container side) only if you also change the container port. Set the variable to `off` to turn one off.
   - Installed before these ports existed? In **Docker → S71-Hub → Edit**, use **Add another Path, Port, Variable**: choose *Port*, set **Container Port** to the app's number above and **Host Port** to the one you want.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
@@ -93,7 +93,7 @@ The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck
 
 ## ArrDeck
 
-On the ArrDeck page, add your Radarr, Sonarr, Prowlarr and Mangarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
+ArrDeck runs as an app of its own inside the container, like the others: it has its own row under Settings → Apps (status, version, **Logs**, **Restart**), and its problems show in its own log, including anything that stops its page from loading in the browser. On the ArrDeck page, add your Radarr, Sonarr, Prowlarr and Mangarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
 
 **Mangarr (manga).** The Manga tab has the library, new chapters, the download queue, wanted (missing) chapters and Add; manga also show up in ArrDeck's Search. Two different apps are called Mangarr, and their APIs differ, so pick yours under **Which Mangarr** in ArrDeck → Settings. **Test** detects it and switches for you.
 - [Asion001/mangarr](https://github.com/Asion001/mangarr) (port 8787, the default). Adding a title looks it up in your metadata providers, then lets you pick the source to download from (Mangarr's quick search shows the best matches with a score).
@@ -105,7 +105,7 @@ The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In t
 
 **Logs** in the menu puts everything needed for troubleshooting in one place:
 
-- **Hub & apps:** a live view of the hub and every service in it: sign-in, requests, firewall, backups, clipboard, ransomware alert, public page, the Unraid API, DialDeck, ArrDeck, and the output of each app (RaidPilot, Shelf, Syncking, FastDAV, Flowchat). Each line has a time, a source and a level. You can filter by source and level, and search. Each source shows its error and warning counts for the last day. An app's **Logs** button under Settings opens it here.
+- **Hub & apps:** a live view of the hub and every service in it: sign-in, requests, firewall, backups, clipboard, ransomware alert, public page, the Unraid API, DialDeck, ArrDeck, and the output of each app (RaidPilot, Shelf, Syncking, FastDAV, Flowchat, ArrDeck). Each line has a time, a source and a level. You can filter by source and level, and search. Each source shows its error and warning counts for the last day. An app's **Logs** button under Settings opens it here.
   - Apps starting, answering, crashing (with their last words, which usually say why), restarting and stopping are all logged.
   - Sign-ins (and failed ones), sign-outs and settings changes are logged too.
   - Server errors and slow requests are always logged. **Detailed logging** adds every request, plus each clipboard item's kind and size (never its text or code). Turn it on while chasing a problem.

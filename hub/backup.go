@@ -58,8 +58,7 @@ func (b *Backups) parts() []Part {
 		p := Part{ID: d.ID, Name: d.Name, Dir: d.Config, App: d.ID, Shares: d.Shares}
 		ps = append(ps, p)
 	}
-	ps = append(ps, Part{ID: "dialdeck", Name: "DialDeck", Dir: cd("dialdeck"), Skip: []string{"worker-status.json"}},
-		Part{ID: "arrdeck", Name: "ArrDeck", Dir: cd("arrdeck")})
+	ps = append(ps, Part{ID: "dialdeck", Name: "DialDeck", Dir: cd("dialdeck"), Skip: []string{"worker-status.json"}})
 	return ps
 }
 

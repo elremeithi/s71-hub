@@ -136,6 +136,16 @@ func appDefs(cfg *Config) []*AppDef {
 				pass("APP_PASSWORD", "OLD_APP_PASSWORD", "ENCRYPTION_KEY", "TOTP_SECRET", "SESSION_DAYS", "CODES_PIN", "RETENTION_DAYS", "MAX_UPLOAD_MB", "WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_INCLUDE_TEXT")...),
 			OwnPort: ownPortSetting("flowchat"),
 		},
+		{
+			// ArrDeck is the hub's own program started in its "arrdeck" mode, so it runs, logs
+			// and restarts on its own like the other apps (arrdeck_app.go).
+			ID: "arrdeck", Name: "ArrDeck", Desc: "Radarr, Sonarr, Prowlarr and Mangarr in one place.",
+			Port: 47806, Entry: "", Config: cd("arrdeck"),
+			Cmd: []string{selfPath(), "arrdeck"}, Dir: "/",
+			Env: append([]string{"PORT=47806", "ARRDECK_DATA=" + cd("arrdeck")},
+				pass("RADARR_URL", "RADARR_API_KEY", "SONARR_URL", "SONARR_API_KEY", "PROWLARR_URL", "PROWLARR_API_KEY", "MANGARR_URL", "MANGARR_API_KEY", "MANGARR_FLAVOR")...),
+			OwnPort: ownPortSetting("arrdeck"), LogLine: arrDeckLogLine,
+		},
 	}
 	for _, d := range defs {
 		d.Enabled = envBool("ENABLE_"+strings.ToUpper(d.ID), true)
@@ -451,7 +461,7 @@ func (s *Supervisor) Status() []AppStatus {
 	for _, id := range s.order {
 		p := s.procs[id]
 		p.mu.Lock()
-		out = append(out, AppStatus{AppDef: p.def, State: p.state, Since: p.since, Restarts: p.restarts, Version: appVersions[id]})
+		out = append(out, AppStatus{AppDef: p.def, State: p.state, Since: p.since, Restarts: p.restarts, Version: appVersion(id)})
 		p.mu.Unlock()
 	}
 	return out

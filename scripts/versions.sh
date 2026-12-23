@@ -10,8 +10,9 @@ syncking=$(q 's/^var Version = "\([^"]*\)".*/\1/p' apps/syncking/internal/node/n
 fastdav=$(tr -d ' \n' < apps/fastdav/VERSION)
 flowchat=$(q "s/^const SERVER_VERSION = '\([^']*\)'.*/\1/p" apps/flowchat/server.js)
 dialdeck=$(q 's/.*"version": *"\([^"]*\)".*/\1/p' apps/dialdeck/package.json)
+arrdeck=$(q 's/^const arrDeckVersion = "\([^"]*\)".*/\1/p' hub/arrdeck_app.go)
 llama=$(q 's/^ARG LLAMA_COMMIT=\(.......\).*/\1/p' Dockerfile)
-for v in "$raidpilot" "$shelf" "$syncking" "$fastdav" "$flowchat" "$dialdeck" "$llama"; do
+for v in "$raidpilot" "$shelf" "$syncking" "$fastdav" "$flowchat" "$dialdeck" "$arrdeck" "$llama"; do
   [ -n "$v" ] || { echo "versions.sh: an app's version can't be read" >&2; exit 1; }
 done
 cat <<EOF
@@ -22,6 +23,7 @@ cat <<EOF
   "fastdav": "$fastdav",
   "flowchat": "$flowchat",
   "dialdeck": "$dialdeck",
+  "arrdeck": "$arrdeck",
   "llama.cpp": "$llama"
 }
 EOF
