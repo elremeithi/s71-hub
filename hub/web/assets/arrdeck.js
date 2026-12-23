@@ -97,7 +97,7 @@
 
   // ---------------------------------------------------------------- Search (Radarr + Sonarr lookup)
   function tabSearch(body) {
-    body.innerHTML = `<div class="ad-bar"><input class="inp" id="q" placeholder="Search movies and shows" value="${esc(A.lastQ || '')}" autofocus><button class="btn primary" id="go">Search</button></div><div id="res" class="ad-list"></div>`;
+    body.innerHTML = `<div class="ad-bar"><input class="inp" id="q" placeholder="Search movies and shows" value="${esc(A.lastQ || '')}"><button class="btn primary" id="go">Search</button></div><div id="res" class="ad-list"></div>`;
     const q = $('#q', body);
     const run = async () => {
       const term = q.value.trim();
@@ -124,7 +124,7 @@
     $('#go', body).onclick = run;
     q.onkeydown = (e) => { if (e.key === 'Enter') run(); };
     if (A.lastQ) run();
-    setTimeout(() => q.focus(), 0);
+    setTimeout(() => q.focus({ preventScroll: true }), 0);
   }
   function openItem(svc, o) {
     if (svc === 'mangarr') return o.existingSeriesId ? mangaDetail({ id: o.existingSeriesId }) : mangaAdd(o);
@@ -232,7 +232,7 @@
     };
     $('#ag', el).onclick = run;
     $('#aq', el).onkeydown = (e) => { if (e.key === 'Enter') run(); };
-    setTimeout(() => $('#aq', el).focus(), 0);
+    setTimeout(() => $('#aq', el).focus({ preventScroll: true }), 0);
   }
 
   // ---------------------------------------------------------------- Add
@@ -472,7 +472,7 @@
     };
     label();
     paint();
-    setTimeout(() => $('#pq', body).focus(), 0);
+    setTimeout(() => $('#pq', body).focus({ preventScroll: true }), 0);
   }
 
   // ---------------------------------------------------------------- Manga (Mangarr, github.com/Asion001/mangarr)
@@ -615,7 +615,7 @@
     $('#hgo', el).onclick = go;
     q.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     if (A.mhQ) go();
-    setTimeout(() => q.focus(), 0);
+    setTimeout(() => q.focus({ preventScroll: true }), 0);
   }
 
   // A series on a source: its names, cover and chapters, to download one or all.
@@ -833,7 +833,7 @@
     $('#gg', el).onclick = run;
     $('#gq', el).onkeydown = (e) => { if (e.key === 'Enter') run(); };
     if (A.lastMq) run();
-    setTimeout(() => $('#gq', el).focus(), 0);
+    setTimeout(() => $('#gq', el).focus({ preventScroll: true }), 0);
   }
 
   // Adding needs a source to download from: Mangarr's quick search finds the best match in your catalogs.

@@ -146,7 +146,7 @@ const arrDeckPage = `<!DOCTYPE html>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/hub.css">
 <link rel="stylesheet" href="assets/arrdeck.css">
-<style>html,body{height:100%;margin:0}body{display:flex}</style>
+<style>html,body{height:100%;margin:0;overflow:hidden;overflow:clip}body{display:flex}</style>
 </head>
 <body>
 <div class="page" id="main"><div class="muted" style="padding:24px"><span class="spin"></span> Loading ArrDeck…</div></div>
