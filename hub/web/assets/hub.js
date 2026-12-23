@@ -100,7 +100,7 @@ function route() {
   document.body.classList.remove('menu-open');
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
-  if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => window.ArrDeck.mount(el));
+  if (kind === 'arrdeck' && S.me.arrdeck.enabled) return showPage('arrdeck', (el) => { if (!window.ArrDeck) throw new Error("ArrDeck's script didn't load"); return window.ArrDeck.mount(el); });
   if (kind === 'backup') return showPage('backup', pageBackup);
   if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);
@@ -143,7 +143,13 @@ function showPage(key, render) {
   S.page = { key, el, timers: [] };
   setTitle({ dialdeck: 'DialDeck', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
-  Promise.resolve(render(el, S.page)).catch((e) => { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+  // a spinner until the page draws, and its error instead of a blank page if it fails
+  el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
+  const pg = S.page;
+  Promise.resolve().then(() => render(el, pg)).catch((e) => {
+    console.error(key, e);
+    if (!pg.dead) el.innerHTML = `<div class="err">This page didn't load: ${esc(e.message || String(e))}. Try reloading (Ctrl+F5); if it stays, see Logs.</div>`;
+  });
 }
 function stopPage() {
   if (S.page) { S.page.timers.forEach(clearInterval); S.page.dead = true; S.page.onLeave?.(); }
@@ -369,7 +375,7 @@ async function pageBackup(el, pg) {
           <label class="switch"><input type="checkbox" id="nightly" ${st.nightly ? 'checked' : ''}></label></div>
         <div class="setting"><div class="txt"><b>Time and copies</b><span>When to run, and how many full backups to keep.</span></div>
           <input class="inp" id="at" type="time" value="${esc(st.at)}" style="width:120px"><input class="inp" id="keep" type="number" min="1" max="365" value="${st.keep}" style="width:90px"></div>
-        <div class="setting"><div class="txt"><b>Include shared folders</b><span>Also copy the shares the apps serve (Shelf, Syncking and FastDAV folders): ${bytes(b.sharesBytes)} now. They are usually backed up elsewhere, so this is off by default.</span></div>
+        <div class="setting"><div class="txt"><b>Include shared folders</b><span>Also copy the shares the apps serve (Shelf, Syncking and FastDAV folders): ${b.sharesBytes == null ? 'counting' : bytes(b.sharesBytes) + ' now'}. They are usually backed up elsewhere, so this is off by default.</span></div>
           <label class="switch"><input type="checkbox" id="shares" ${st.includeShares ? 'checked' : ''}></label></div>
         <div class="setting"><div class="txt"><b>Unraid container template</b><span>${b.templateMounted ? 'Your saved template is read from the flash drive and put in every backup.' : 'Mount /boot/config/plugins/dockerMan/templates-user at /unraid-templates (read-only) to back up your exact template; otherwise one is rebuilt from the current settings.'}</span></div>
           ${b.templateMounted ? '<span class="pill ok">Found</span>' : '<span class="pill warn">Rebuilt</span>'}</div>
@@ -379,7 +385,7 @@ async function pageBackup(el, pg) {
 
       <h2>Per app</h2>
       <div class="cards">${b.parts.map((p) => `
-        <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
+        <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${p.size == null ? 'Counting the size…' : bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
           <button class="btn sm" data-backup="${esc(p.id)}" ${running ? 'disabled' : ''}>Back up</button>
           <button class="btn sm" data-restorepart="${esc(p.id)}" ${running ? 'disabled' : ''}>Restore…</button></div>`).join('')}
       </div>

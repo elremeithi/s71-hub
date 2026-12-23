@@ -112,6 +112,48 @@ type Backups struct {
 	mu      sync.Mutex
 	job     *Job
 	lastRun string // date of the last nightly run
+
+	// Folder sizes take a while on big libraries, so they are counted in the background and
+	// the page shows the last count; infos are read once per zip.
+	sizes   map[string]int64 // part id, and "shares"
+	sizedAt time.Time
+	sizing  bool
+	infos   map[string]cachedInfo
+}
+
+type cachedInfo struct {
+	mod  time.Time
+	size int64
+	info *BackupInfo
+}
+
+// countSizes counts the folder sizes again in the background, at most once a minute.
+func (b *Backups) countSizes() {
+	b.mu.Lock()
+	if b.sizing || time.Since(b.sizedAt) < time.Minute {
+		b.mu.Unlock()
+		return
+	}
+	b.sizing = true
+	b.mu.Unlock()
+	go func() {
+		out := map[string]int64{}
+		var shares int64
+		for _, p := range b.parts() {
+			if p.App != "" && !b.h.apps.Get(p.App).def.Enabled {
+				continue
+			}
+			out[p.ID], _ = dirSize(p.Dir, p.Skip)
+			for _, s := range p.Shares {
+				n, _ := dirSize(s, nil)
+				shares += n
+			}
+		}
+		out["shares"] = shares
+		b.mu.Lock()
+		b.sizes, b.sizedAt, b.sizing = out, time.Now(), false
+		b.mu.Unlock()
+	}()
 }
 
 func newBackups(h *Hub) *Backups {
@@ -152,7 +194,20 @@ func (b *Backups) list() []listed {
 			continue
 		}
 		l := listed{Name: de.Name(), Size: fi.Size(), Modified: fi.ModTime()}
-		l.Info, _ = readInfo(filepath.Join(b.h.cfg.BackupDir, de.Name()))
+		b.mu.Lock()
+		c, ok := b.infos[de.Name()]
+		b.mu.Unlock()
+		if ok && c.mod.Equal(fi.ModTime()) && c.size == fi.Size() {
+			l.Info = c.info
+		} else {
+			l.Info, _ = readInfo(filepath.Join(b.h.cfg.BackupDir, de.Name()))
+			b.mu.Lock()
+			if b.infos == nil {
+				b.infos = map[string]cachedInfo{}
+			}
+			b.infos[de.Name()] = cachedInfo{fi.ModTime(), fi.Size(), l.Info}
+			b.mu.Unlock()
+		}
 		out = append(out, l)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Modified.After(out[j].Modified) })
@@ -189,39 +244,36 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 		j := *b.job
 		job = &j
 	}
+	sizes := b.sizes
 	b.mu.Unlock()
+	b.countSizes()
+	list := b.list()
+	size := func(id string) any { // null while the first count runs
+		if n, ok := sizes[id]; ok {
+			return n
+		}
+		return nil
+	}
 	parts := []map[string]any{}
 	for _, p := range b.parts() {
 		if p.App != "" && !b.h.apps.Get(p.App).def.Enabled {
 			continue
 		}
-		sz, _ := dirSize(p.Dir, p.Skip)
-		parts = append(parts, map[string]any{"id": p.ID, "name": p.Name, "size": sz, "last": b.lastOf(p.ID)})
-	}
-	var shareBytes int64
-	for _, p := range b.parts() {
-		for _, s := range p.Shares {
-			if p.App != "" && b.h.apps.Get(p.App).def.Enabled {
-				n, _ := dirSize(s, nil)
-				shareBytes += n
+		var last *time.Time
+		for _, l := range list {
+			if l.Info != nil && slices.Contains(l.Info.Parts, p.ID) {
+				t := l.Info.Created
+				last = &t
+				break
 			}
 		}
+		parts = append(parts, map[string]any{"id": p.ID, "name": p.Name, "size": size(p.ID), "last": last})
 	}
 	writeJSON(w, 200, map[string]any{
 		"settings": b.h.store.Get().Backup, "encrypted": b.h.cfg.BackupPassword != "", "dir": b.h.cfg.BackupDir,
-		"backups": b.list(), "job": job, "parts": parts, "sharesBytes": shareBytes,
+		"backups": list, "job": job, "parts": parts, "sharesBytes": size("shares"),
 		"templateMounted": b.unraidTemplateFile() != "",
 	})
-}
-
-func (b *Backups) lastOf(part string) *time.Time {
-	for _, l := range b.list() {
-		if l.Info != nil && slices.Contains(l.Info.Parts, part) {
-			t := l.Info.Created
-			return &t
-		}
-	}
-	return nil
 }
 
 func dirSize(dir string, skip []string) (int64, int) {
