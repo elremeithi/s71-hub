@@ -66,6 +66,7 @@ func securityHeaders(next http.Handler) http.Handler {
 
 func (h *Hub) routes() http.Handler {
 	mux := http.NewServeMux()
+	h.mux = mux
 	static, _ := fs.Sub(webFS, "web")
 	files := http.FileServerFS(static)
 

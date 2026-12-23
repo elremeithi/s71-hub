@@ -1,6 +1,8 @@
 'use strict';
+// On an app's own port the hub's sign-in lives under /.s71/, out of the app's way.
+const B = location.pathname.startsWith('/.s71/') ? '/.s71' : '';
 const f = document.getElementById('f');
-fetch('/api/config').then((r) => r.json()).then((c) => {
+fetch(B + '/api/config').then((r) => r.json()).then((c) => {
   if (c.totp) document.getElementById('codeRow').classList.remove('hidden');
   document.getElementById('ver').textContent = 'Version ' + c.version;
 }).catch(() => {});
@@ -32,7 +34,7 @@ function waitForPhone(id, ticket, expires) {
     const mins = Math.max(0, Math.ceil((expires - Date.now()) / 60000));
     left.textContent = mins > 0 ? 'Waiting up to ' + mins + ' more minute' + (mins === 1 ? '' : 's') + '.' : '';
     try {
-      const r = await fetch('/api/login/wait', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify({ id, ticket }) });
+      const r = await fetch(B + '/api/login/wait', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify({ id, ticket }) });
       const j = await r.json();
       if (j.state === 'approved') return go();
       if (j.state !== 'waiting') {
@@ -53,7 +55,7 @@ f.onsubmit = async (e) => {
   const btn = f.querySelector('button');
   btn.disabled = true;
   try {
-    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify(d) });
+    const r = await fetch(B + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify(d) });
     const j = await r.json().catch(() => ({}));
     if (r.status === 403 && j.approval) return waitForPhone(j.approval, j.ticket, j.expires);
     if (!r.ok) throw new Error(j.error || 'Sign-in failed');

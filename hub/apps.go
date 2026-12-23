@@ -92,14 +92,6 @@ func appDefs(cfg *Config) []*AppDef {
 	}
 	davPort := env("FASTDAV_PUBLIC_PORT", "8443")
 	syncPort := env("SYNCKING_PORT", "38400")
-	shelfPort := env("SHELF_PORT", "8180")
-	if strings.EqualFold(shelfPort, "off") || shelfPort == "0" {
-		shelfPort = ""
-	}
-	var shelfExt []string
-	if shelfPort != "" {
-		shelfExt = []string{"Own port " + shelfPort}
-	}
 	defs := []*AppDef{
 		{
 			ID: "raidpilot", Name: "RaidPilot", Desc: "Docker, VMs, array, parity, disks, notifications and logs.",
@@ -107,6 +99,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Cmd: []string{"node", ad("raidpilot/src/server.js")}, Dir: ad("raidpilot"),
 			Env: append([]string{"PORT=47801", "HOST=127.0.0.1", "DATA_DIR=" + cd("raidpilot"), "NODE_ENV=production"},
 				append(pass("UNRAID_URL", "UNRAID_API_KEY", "UNRAID_NAME"), demo()...)...),
+			OwnPort: ownPortSetting("raidpilot"),
 		},
 		{
 			ID: "shelf", Name: "Shelf", Desc: "File manager with a thumbnail gallery and a full-screen viewer.",
@@ -117,14 +110,14 @@ func appDefs(cfg *Config) []*AppDef {
 			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
 				"SHELF_USER=s71hub", "SHELF_PASSWORD=" + internalPass(cfg, "shelf")},
 				pass("SHELF_READONLY", "SHELF_SHOW_HIDDEN")...),
-			OwnPort: shelfPort, External: shelfExt,
+			OwnPort: ownPortSetting("shelf"),
 		},
 		{
 			ID: "syncking", Name: "Syncking", Desc: "Private peer-to-peer file sync with your PCs and phones.",
 			Port: 47803, Entry: "", Config: cd("syncking"), Shares: []string{"/data/sync"},
 			Cmd:      []string{ad("syncking/syncking"), "-headless", "-home", cd("syncking"), "-gui", "127.0.0.1:47803"},
 			Env:      append([]string{"SYNCKING_PORT=" + syncPort, "SYNCKING_DATA=" + env("SYNCKING_DATA", "/data/sync")}, pass("SYNCKING_ADDRESS")...),
-			External: []string{"Sync port " + syncPort},
+			External: []string{"Sync port " + syncPort}, OwnPort: ownPortSetting("syncking"),
 		},
 		{
 			ID: "fastdav", Name: "FastDAV", Desc: "WebDAV server with per-device app passwords.",
@@ -133,7 +126,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Env: append([]string{"LISTEN=:8443", "HTTP_LISTEN=127.0.0.1:47804", "DATA_DIR=/data/dav", "CONFIG_DIR=" + cd("fastdav"),
 				"DAV_USER=" + env("DAV_USER", cfg.User), "DAV_PASSWORD=" + env("DAV_PASSWORD", cfg.Password), "DAV_PUBLIC_PORT=" + davPort},
 				pass("TLS_HOSTS", "READ_ONLY", "MAX_LOGIN_FAILURES", "ACCESS_LOG", "CORS_ORIGINS", "TRUST_PROXY", "TLS", "HTTP2")...),
-			External: []string{"WebDAV https port " + davPort},
+			External: []string{"WebDAV https port " + davPort}, OwnPort: ownPortSetting("fastdav"),
 		},
 		{
 			ID: "flowchat", Name: "Flowchat", Desc: "Chat, notes and file drop between your devices.",
@@ -141,11 +134,15 @@ func appDefs(cfg *Config) []*AppDef {
 			Cmd: []string{"node", ad("flowchat/server.js")}, Dir: ad("flowchat"),
 			Env: append([]string{"PORT=47805", "HOST=127.0.0.1", "DATA_DIR=" + cd("flowchat"), "NODE_ENV=production"},
 				pass("APP_PASSWORD", "OLD_APP_PASSWORD", "ENCRYPTION_KEY", "TOTP_SECRET", "SESSION_DAYS", "CODES_PIN", "RETENTION_DAYS", "MAX_UPLOAD_MB", "WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_INCLUDE_TEXT")...),
+			OwnPort: ownPortSetting("flowchat"),
 		},
 	}
 	for _, d := range defs {
 		d.Enabled = envBool("ENABLE_"+strings.ToUpper(d.ID), true)
 		d.Env = append(append([]string{}, base...), d.Env...)
+		if d.OwnPort != "" {
+			d.External = append(d.External, "Own port "+d.OwnPort)
+		}
 	}
 	return defs
 }

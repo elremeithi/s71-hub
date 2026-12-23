@@ -4,11 +4,11 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 
 | App | What it does | In the hub |
 |---|---|---|
-| RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu) |
+| RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu); own port 8181 |
 | Shelf | File manager and gallery | Menu (also on its own port 8180) |
-| Syncking | Peer-to-peer file sync | Menu (sync port 38400) |
-| FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443) |
-| Flowchat | Chat, notes and file drop between devices | Menu |
+| Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182 |
+| FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
+| Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (built into the hub) |
 
@@ -29,7 +29,10 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
   > If you lose the password, nobody can open the encrypted backups.
 - **Two-step sign-in (`HUB_TOTP_SECRET`).** A base32 secret for an authenticator app.
 - **Behind a reverse proxy (`HUB_TRUST_PROXY`).** Set to `true` only if a proxy such as SWAG or NPM sits in front of the hub. Also set `HUB_PUBLIC_URL` and `HUB_COOKIE_SECURE=true` when you use HTTPS.
-- **Shelf port (8180).** The hub also serves Shelf by itself on this port, with Shelf's own sign-in, as its old container did. Point a reverse proxy or Cloudflare Tunnel at `<server>:<Shelf port>` to give Shelf its own address, like `shelf.example.com`. To move it, change the **Shelf port** in the template; set `SHELF_PORT` (the container port) only if you also change the container side. `SHELF_PORT=off` turns it off.
+- **Each app's own port.** The hub also serves each app by itself on a port of its own, as its old container did: Shelf 8180, RaidPilot 8181, Syncking's web page 8182, FastDAV's web page 8183 and Flowchat 8184. Set each one to the port its old container used, and bookmarks, the apps on your devices, a reverse proxy or a Cloudflare Tunnel keep working at the same address (like `shelf.example.com`).
+  - Shelf, Flowchat and FastDAV check their own sign-in there, as before. RaidPilot and Syncking never had one, so their own ports ask for the hub's sign-in first.
+  - To move one, change only its port (for example **Shelf port**) in the template. Change the matching variable (`SHELF_PORT`, `RAIDPILOT_PORT`, `SYNCKING_WEB_PORT`, `FASTDAV_WEB_PORT`, `FLOWCHAT_PORT`: the container side) only if you also change the container port. Set the variable to `off` to turn one off.
+  - Installed before these ports existed? In **Docker → S71-Hub → Edit**, use **Add another Path, Port, Variable**: choose *Port*, set **Container Port** to the app's number above and **Host Port** to the one you want.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
 - **PUID/PGID/UMASK.** The apps run as this user (default `99:100`, Unraid's nobody:users), so files on your shares keep normal owners.
 

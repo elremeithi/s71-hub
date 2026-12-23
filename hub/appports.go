@@ -3,18 +3,46 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// An app's own port: the hub also serves an app (Shelf) on a port of its own, set in the container
-// settings (SHELF_PORT). Every path there is the app's, and the app checks its own sign-in, as at
-// an old address (see appAtHost). A reverse proxy or tunnel can then point straight at that port,
-// as it did at the app's old container.
+// An app's own port: the hub also serves each app on a port of its own, set in the container
+// settings, so a reverse proxy, a tunnel or a bookmark can point straight at it, as at the app's
+// old container. Every path there is the app's. Apps with their own sign-in (Shelf, Flowchat,
+// FastDAV) check it themselves, as at an old address (see appAtHost). RaidPilot and Syncking never
+// had one: there the hub's sign-in comes first, served under /.s71/ so it can't clash with the app.
+
+// ownPorts are each app's setting (the container port) and its default.
+var ownPorts = map[string][2]string{
+	"shelf":     {"SHELF_PORT", "8180"},
+	"raidpilot": {"RAIDPILOT_PORT", "8181"},
+	"syncking":  {"SYNCKING_WEB_PORT", "8182"},
+	"fastdav":   {"FASTDAV_WEB_PORT", "8183"},
+	"flowchat":  {"FLOWCHAT_PORT", "8184"},
+}
+
+// ownPortSetting is an app's own container port, or "" when it's turned off (off or 0).
+func ownPortSetting(id string) string {
+	s, ok := ownPorts[id]
+	if !ok {
+		return ""
+	}
+	v := strings.TrimSpace(env(s[0], s[1]))
+	if v == "" || strings.EqualFold(v, "off") || v == "0" {
+		return ""
+	}
+	return v
+}
+
+// hubLoginPrefix is where the hub's sign-in is served on the own port of an app without one.
+const hubLoginPrefix = "/.s71"
 
 // ownPortErr reports why an app's own port can't be used, or nil.
 func ownPortErr(port string, taken map[string]string) error {
@@ -46,8 +74,69 @@ func (h *Hub) ownPortHandler(id string) http.Handler {
 			_, _ = w.Write([]byte("ok"))
 			return
 		}
-		h.appAtHost(w, r, id)
+		if slicesContains(hostApps, id) {
+			h.appAtHost(w, r, id)
+			return
+		}
+		h.appBehindHubLogin(w, r, id)
 	})
+}
+
+// appBehindHubLogin serves an app without a sign-in of its own (RaidPilot, Syncking) on its own
+// port: signed in to the hub, the whole site is the app; otherwise the hub's sign-in page.
+func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id string) {
+	if rest, ok := strings.CutPrefix(r.URL.Path, hubLoginPrefix+"/"); ok {
+		switch {
+		case r.Method == http.MethodGet && rest == "login":
+			if h.auth.Session(r) != nil {
+				http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
+				return
+			}
+			h.ownPortLogin(w)
+		case strings.HasPrefix(rest, "assets/") || rest == "api/config" || rest == "api/login" || rest == "api/login/wait":
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/" + rest
+			r2.URL.RawPath = ""
+			h.mux.ServeHTTP(w, r2)
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
+	p := h.apps.Get(id)
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !p.def.Enabled {
+		http.Error(w, p.def.Name+" is turned off in the container settings.", http.StatusServiceUnavailable)
+		return
+	}
+	s := h.auth.Session(r)
+	if s == nil || s.App {
+		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
+			http.Redirect(w, r, hubLoginPrefix+"/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+			return
+		}
+		http.Error(w, "Sign in to S71 Hub first.", http.StatusUnauthorized)
+		return
+	}
+	h.approvals.MarkActive(time.Now())
+	h.serveApp(w, r, p, "", r.URL.Path, s)
+}
+
+// ownPortLogin is the hub's sign-in page, with its files under /.s71/.
+func (h *Hub) ownPortLogin(w http.ResponseWriter) {
+	b, err := fs.ReadFile(webFS, "web/login.html")
+	if err != nil {
+		http.Error(w, "missing page", 500)
+		return
+	}
+	page := strings.ReplaceAll(string(b), `"/assets/`, `"`+hubLoginPrefix+`/assets/`)
+	page = strings.ReplaceAll(page, `<link rel="manifest" href="/manifest.webmanifest">`, "")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(page))
 }
 
 // appPortServers makes the servers for the apps' own ports. A port that can't be used is logged
@@ -76,7 +165,11 @@ func (h *Hub) appPortServers() []*http.Server {
 			ConnState:         h.panic.ConnState,
 			ErrorLog:          log.New(L, "[http "+d.ID+"] ", 0),
 		})
-		L.Infof(d.ID, "also served on its own port %s, with its own sign-in", d.OwnPort)
+		how := "with its own sign-in"
+		if !slicesContains(hostApps, d.ID) {
+			how = "behind the hub's sign-in"
+		}
+		L.Infof(d.ID, "also served on its own port %s, %s", d.OwnPort, how)
 	}
 	return out
 }

@@ -93,3 +93,64 @@ func TestOwnPortServesTheApp(t *testing.T) {
 		t.Fatalf("turned off: %d", w.Code)
 	}
 }
+
+// RaidPilot and Syncking have no sign-in of their own: on their own port the hub's comes first.
+func TestOwnPortHubLogin(t *testing.T) {
+	h, mux, _, _, _ := approvalEnv(t)
+	if h.apps == nil {
+		h.apps = newSupervisor(h.cfg)
+	}
+	h.mux = mux
+	var seen *http.Request
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Clone(r.Context())
+		_, _ = w.Write([]byte("raidpilot"))
+	}))
+	defer app.Close()
+	u, _ := url.Parse(app.URL)
+	port, _ := strconv.Atoi(u.Port())
+	h.apps.Get("raidpilot").def.Port = port
+	h.apps.Get("raidpilot").def.Enabled = true
+	srv := h.ownPortHandler("raidpilot")
+	do := func(method, path, cookie string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://server:8181"+path, strings.NewReader("{}"))
+		r.Header.Set("X-S71", "1")
+		r.Header.Set("Content-Type", "application/json")
+		if cookie != "" {
+			r.Header.Set("Cookie", cookie)
+		}
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		return w
+	}
+	if w := do("GET", "/docker?x=1", ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/.s71/login?next=%2Fdocker%3Fx%3D1" || seen != nil {
+		t.Fatalf("not signed in: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := do("GET", "/api/containers", ""); w.Code != http.StatusUnauthorized || seen != nil {
+		t.Fatalf("api without sign-in: %d", w.Code)
+	}
+	if w := do("GET", "/.s71/login", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"/.s71/assets/login.js"`) || strings.Contains(w.Body.String(), `"/assets/`) {
+		t.Fatalf("login page: %d %s", w.Code, w.Body.String())
+	}
+	if w := do("GET", "/.s71/settings", ""); w.Code != 404 {
+		t.Fatalf("only the sign-in is served under /.s71/: %d", w.Code)
+	}
+	w := do("POST", "/.s71/api/login", "")
+	ck := w.Result().Cookies()
+	if w.Code != 200 || len(ck) == 0 {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body.String())
+	}
+	if w := do("GET", "/docker", ck[0].Name+"="+ck[0].Value); w.Body.String() != "raidpilot" || seen == nil {
+		t.Fatalf("signed in: %d %s", w.Code, w.Body.String())
+	}
+	if seen.URL.Path != "/docker" || seen.Header.Get("X-S71-Hub") != h.cfg.Secret || seen.Header.Get("X-S71-Prefix") != "" {
+		t.Fatalf("the app gets the hub's sign-in at its root: %s %v", seen.URL, seen.Header)
+	}
+	if ownPortSetting("raidpilot") != "8181" {
+		t.Fatal("default port")
+	}
+	t.Setenv("RAIDPILOT_PORT", "off")
+	if ownPortSetting("raidpilot") != "" {
+		t.Fatal("off")
+	}
+}
