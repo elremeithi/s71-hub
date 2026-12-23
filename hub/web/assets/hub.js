@@ -1168,7 +1168,7 @@ async function pageAssistant(el, pg, tab) {
           ${v.streamTxt !== null ? `<div class="ai-a" id="aiLive">${v.streamTxt ? aiMd(v.streamTxt) : '<span class="ai-dots"><i></i><i></i><i></i></span>'}</div>` : ''}</div>
         <form class="ai-form" id="aiForm"><textarea id="aiIn" rows="1" placeholder="Message the assistant" aria-label="Message">${esc(v.draft)}</textarea>
           ${v.busy ? '<button class="btn" type="button" id="aiStop">Stop</button>' : '<button class="btn primary" id="aiSend">Send</button>'}</form>
-        <p class="dim small ai-foot">${st.state === 'error' ? `<span class="bad">${esc(st.detail || 'The engine has a problem.')}</span>` : st.state === 'standby' ? 'Runs on your server, offline. The model loads at your first message (a few seconds), then stays ready.' : 'Runs on your server, offline.'}${st.gen ? ` · ${Math.round(st.gen)} tokens a second` : ''}</p>
+        <p class="dim small ai-foot">${st.state === 'error' ? `<span class="bad">${esc(st.detail || 'The engine has a problem.')}</span>` : st.state === 'standby' ? 'Runs on your server, offline. The model loads at your next message (a few seconds), then stays ready.' : 'Runs on your server, offline.'}${st.gen ? ` · ${Math.round(st.gen)} tokens a second` : ''}${v.d.settings.engine !== 'external' && ['ready', 'sleeping', 'starting'].includes(st.state) ? '<button class="btn sm" style="float:right;margin:-4px 0 0 8px" type="button" id="aiUnload" title="Stop the assistant and free the memory it uses. It loads again at your next message.">Stop the assistant and free memory</button>' : ''}</p>
       </section></div>`;
   }
   function setupHTML() {
@@ -1231,6 +1231,9 @@ async function pageAssistant(el, pg, tab) {
         if (!v.busy && matchMedia('(pointer:fine)').matches) inp.focus();
       }
       $('#aiForm', el) && ($('#aiForm', el).onsubmit = (e) => { e.preventDefault(); const t = (v.draft || '').trim(); if (t && !v.busy) send(t); });
+      $('#aiUnload', el) && ($('#aiUnload', el).onclick = async () => {
+        try { v.ctrl?.abort(); const r = await api('POST', '/api/ai/unload'); v.d.status = r.status; draw(); toast('Assistant stopped, memory freed. It loads again at your next message.'); } catch (e) { toast(e.message, 'bad'); }
+      });
       $('#aiStop', el) && ($('#aiStop', el).onclick = () => { api('POST', '/api/ai/stop').catch(() => {}); v.ctrl?.abort(); });
       $$('#aiNew, [data-new]', el).forEach((b) => { b.onclick = () => { if (!v.busy) openChat(''); }; });
       $$('[data-chat]', el).forEach((b) => { b.onclick = () => { if (!v.busy) openChat(b.dataset.chat); }; });

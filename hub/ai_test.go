@@ -533,3 +533,34 @@ func TestAssistantLoadsAtFirstMessage(t *testing.T) {
 		t.Fatal("when the hub starts: never lazy")
 	}
 }
+
+// The Stop button frees the model's memory; it loads again at the next message, even when it
+// is set to load when the hub starts.
+func TestAssistantUnload(t *testing.T) {
+	e := newAIEnv(t)
+	eng := e.h.ai.eng
+	_ = os.MkdirAll(eng.dir, 0o755)
+	_ = os.WriteFile(filepath.Join(eng.dir, "m.gguf"), []byte("x"), 0o644)
+	_ = e.h.store.Update(func(s *State) error {
+		s.AI = AIState{On: true, Engine: "builtin", Model: "m.gguf", Start: "hub"}
+		return nil
+	})
+	eng.Apply()
+	defer eng.Stop()
+	if eng.isLazy() || eng.running == "" {
+		t.Fatal("loads when the hub starts")
+	}
+	eng.Unload()
+	if !eng.isLazy() || eng.running != "" {
+		t.Fatal("after Stop it is unloaded and waits")
+	}
+	if st := eng.Status(context.Background()); st.State != "standby" {
+		t.Fatalf("status after Stop: %+v", st)
+	}
+	eng.mu.Lock()
+	eng.used = true // the next message
+	eng.mu.Unlock()
+	if eng.Apply(); eng.isLazy() || eng.running == "" {
+		t.Fatal("the next message loads it again")
+	}
+}

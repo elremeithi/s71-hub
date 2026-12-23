@@ -538,6 +538,16 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		a.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
+	mux.HandleFunc("POST /api/ai/unload", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		a.mu.Lock()
+		if a.cancel != nil {
+			a.cancel() // a reply on its way stops first
+		}
+		a.mu.Unlock()
+		a.eng.Unload()
+		L.Infof("assistant", "stopped by %s: the model's memory is freed until the next message", who(s))
+		writeJSON(w, 200, map[string]any{"ok": true, "status": a.eng.Status(r.Context())})
+	}))
 	mux.HandleFunc("POST /api/ai/chat", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
 			Chat, Text string

@@ -89,6 +89,7 @@ type Engine struct {
 	lastErr string
 	lazy    bool // "At your first message": not loaded yet
 	used    bool // a message came since the hub started, so a lazy engine stays loaded
+	parked  bool // stopped with the Stop button: it waits for the next message, whatever the setting
 }
 
 type aiDownload struct {
@@ -123,7 +124,7 @@ func (e *Engine) Apply() {
 		}
 	}
 	e.mu.Lock()
-	e.lazy = want != "" && st.Start != "hub" && !e.used
+	e.lazy = want != "" && (st.Start != "hub" || e.parked) && !e.used
 	if e.lazy {
 		want = "" // it loads at the first message (wake)
 	}
@@ -167,6 +168,14 @@ func (e *Engine) command(st AIState, model string) []string {
 		args = append([]string{n, "-n", "10"}, args...)
 	}
 	return args
+}
+
+// Unload stops the built-in engine and frees its memory. It loads again at the next message.
+func (e *Engine) Unload() {
+	e.mu.Lock()
+	e.used, e.parked = false, true
+	e.mu.Unlock()
+	e.Apply()
 }
 
 func (e *Engine) isLazy() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.lazy }
