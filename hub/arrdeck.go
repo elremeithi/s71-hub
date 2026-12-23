@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,8 @@ type ArrServer struct {
 	Sonarr   *ArrConn `json:"sonarr,omitempty"`
 	Prowlarr *ArrConn `json:"prowlarr,omitempty"`
 	Mangarr  *ArrConn `json:"mangarr,omitempty"`
+	// MangaHarbor: a manga downloader with no login or API key; only its address is used.
+	MangaHarbor *ArrConn `json:"mangaharbor,omitempty"`
 }
 
 type ArrDeck struct {
@@ -48,7 +51,7 @@ type ArrDeck struct {
 	gid  int
 }
 
-var arrServices = []string{"radarr", "sonarr", "prowlarr", "mangarr"}
+var arrServices = []string{"radarr", "sonarr", "prowlarr", "mangarr", "mangaharbor"}
 
 // apiVersion is the API path each service uses.
 func apiVersion(svc string) string {
@@ -99,7 +102,7 @@ func (a *ArrDeck) load() {
 		s := ArrServer{ID: randHex(4), Name: "Home"}
 		for _, svc := range arrServices {
 			u, k := env(strings.ToUpper(svc)+"_URL", ""), env(strings.ToUpper(svc)+"_API_KEY", "")
-			if u != "" && k != "" {
+			if u != "" && (k != "" || svc == "mangaharbor") {
 				c := &ArrConn{URL: normURL(u), Key: k}
 				if svc == "mangarr" {
 					c.Flavor = strings.ToLower(env("MANGARR_FLAVOR", "asion"))
@@ -107,7 +110,7 @@ func (a *ArrDeck) load() {
 				s.set(svc, c)
 			}
 		}
-		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil || s.Mangarr != nil {
+		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil || s.Mangarr != nil || s.MangaHarbor != nil {
 			a.srv = []ArrServer{s}
 			_ = a.saveLocked()
 		}
@@ -137,6 +140,8 @@ func (s *ArrServer) get(svc string) *ArrConn {
 		return s.Prowlarr
 	case "mangarr":
 		return s.Mangarr
+	case "mangaharbor":
+		return s.MangaHarbor
 	}
 	return nil
 }
@@ -151,6 +156,8 @@ func (s *ArrServer) set(svc string, c *ArrConn) {
 		s.Prowlarr = c
 	case "mangarr":
 		s.Mangarr = c
+	case "mangaharbor":
+		s.MangaHarbor = c
 	}
 }
 
@@ -298,6 +305,10 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 		}
 	}
 	c.URL = normURL(c.URL)
+	if in.Svc == "mangaharbor" {
+		writeJSON(w, 200, testMangaHarbor(c))
+		return
+	}
 	req, err := http.NewRequest("GET", c.URL+"/api/"+apiVersion(in.Svc)+"/system/status", nil)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "bad address"})
@@ -346,6 +357,32 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 	writeJSON(w, 200, map[string]any{"ok": true, "app": st.AppName, "version": st.Version, "flavor": flavor})
 }
 
+// testMangaHarbor checks a MangaHarbor address: it has no status page, so it asks for its sources.
+func testMangaHarbor(c ArrConn) map[string]any {
+	req, err := http.NewRequest("GET", c.URL+"/api/sources", nil)
+	if err != nil {
+		return map[string]any{"ok": false, "error": "bad address"}
+	}
+	if c.User != "" {
+		req.SetBasicAuth(c.User, c.Pass)
+	}
+	res, err := client(c.SelfSigned, 12*time.Second).Do(req)
+	if err != nil {
+		return map[string]any{"ok": false, "error": cleanNetErr(err)}
+	}
+	defer res.Body.Close()
+	var st struct {
+		Sources []struct{ ID, Name string }
+	}
+	if res.StatusCode != 200 {
+		return map[string]any{"ok": false, "error": res.Status}
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&st) != nil || len(st.Sources) == 0 {
+		return map[string]any{"ok": false, "error": "that address answered, but not as MangaHarbor"}
+	}
+	return map[string]any{"ok": true, "app": "MangaHarbor", "version": strconv.Itoa(len(st.Sources)) + " sources"}
+}
+
 func cleanNetErr(err error) string {
 	s := err.Error()
 	switch {
@@ -387,8 +424,10 @@ func (a *ArrDeck) apiProxy(w http.ResponseWriter, r *http.Request, _ *Session) {
 		return
 	}
 	req.ContentLength = r.ContentLength // some apps (Python servers) don't read chunked bodies
-	req.Header.Set("X-Api-Key", c.Key)
-	cover := isCoverPath(rest)
+	if c.Key != "" {
+		req.Header.Set("X-Api-Key", c.Key)
+	}
+	cover := isCoverPath(rest) || (svc == "mangaharbor" && (rest == "api/cover" || rest == "api/read/page"))
 	if cover {
 		req.Header.Set("Accept", "image/*")
 	} else {

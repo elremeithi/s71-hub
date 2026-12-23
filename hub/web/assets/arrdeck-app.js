@@ -9,7 +9,8 @@
     const opt = { method, headers: { 'X-S71': '1' }, credentials: 'same-origin' };
     if (raw !== undefined) opt.body = raw;
     else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
-    const r = await fetch(B + path, opt);
+    // service calls already carry the app's place (they share it with poster addresses)
+    const r = await fetch(B && path.startsWith(B + '/') ? path : B + path, opt);
     if (r.status === 401) { (window.top || window).location.href = '/login?next=' + encodeURIComponent((window.top || window).location.pathname + (window.top || window).location.hash); throw new Error('Signed out'); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);

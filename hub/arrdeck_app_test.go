@@ -72,3 +72,35 @@ func TestArrDeckApp(t *testing.T) {
 		t.Fatal("version or port")
 	}
 }
+
+// MangaHarbor has no status page or key: Test asks for its sources, and the proxy passes calls on.
+func TestArrDeckMangaHarbor(t *testing.T) {
+	mh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/sources":
+			_, _ = w.Write([]byte(`{"sources":[{"id":"mangapill","name":"MangaPill"},{"id":"mangaread","name":"MangaRead"}]}`))
+		case "/api/library":
+			_, _ = w.Write([]byte(`[{"id":"Berserk","title":"Berserk"}]`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer mh.Close()
+	if r := testMangaHarbor(ArrConn{URL: mh.URL}); r["ok"] != true || r["version"] != "2 sources" {
+		t.Fatalf("test: %v", r)
+	}
+	if r := testMangaHarbor(ArrConn{URL: mh.URL + "/nothing"}); r["ok"] == true {
+		t.Fatalf("a wrong address passed: %v", r)
+	}
+	a := newArrDeckAt(filepath.Join(t.TempDir(), "servers.json"))
+	a.srv = []ArrServer{{ID: "s1", Name: "Home", MangaHarbor: &ArrConn{URL: mh.URL}}}
+	mux := http.NewServeMux()
+	a.routes(mux, func(fn func(http.ResponseWriter, *http.Request, *Session)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { fn(w, r, &Session{}) }
+	})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/arrdeck/s/s1/mangaharbor/api/library", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Berserk") {
+		t.Fatalf("proxy: %d %s", rec.Code, rec.Body.String())
+	}
+}
