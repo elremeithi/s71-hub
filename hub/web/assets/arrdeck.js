@@ -1064,7 +1064,7 @@
           <div class="row" style="margin-top:18px"><button class="btn primary" id="ssave">Save</button>${servers.length > 1 || cur.id ? '<button class="btn danger" id="sdel">Delete server</button>' : ''}</div></div>` : '<div class="empty">No servers yet. Add one, or import an nzb360 backup.</div>'}
         <h2>Import an nzb360 backup</h2>
         <div class="card"><p class="muted small" style="margin-top:0">Pick the backup file from nzb360 (Settings → Backup). It is read here in your browser: JSON, Android settings, zip, gzip, base64 and nzb360's own format. You then choose which connections to use.</p>
-          <label class="btn"><input type="file" id="imp" class="hidden">Choose backup file…</label></div>`;
+          <div class="row"><label class="btn"><input type="file" id="imp" class="hidden">Choose backup file…</label><button class="btn" id="impSrv">From the backups folder…</button></div></div>`;
       $$('[data-s]', body).forEach((b) => { b.onclick = () => { collect(); cur = servers[b.dataset.s]; paint(); }; });
       $('#sadd', body).onclick = () => { collect(); cur = { id: '', name: 'Server ' + (servers.length + 1) }; servers.push(cur); paint(); };
       if (cur) {
@@ -1073,6 +1073,7 @@
         $$('[data-test]', body).forEach((b) => { b.onclick = () => test(b.dataset.test); });
       }
       $('#imp', body).onchange = (e) => importFile(e.target.files[0]);
+      $('#impSrv', body).onclick = pickServerFile;
     };
     // copy form fields into cur
     const collect = () => {
@@ -1115,6 +1116,24 @@
         if (r.ok && r.flavor && svc === 'mangarr') { const f = $('[data-k="mangarr.flavor"]', body); if (f && f.value !== r.flavor) { f.value = r.flavor; c.flavor = r.flavor; toast('Switched to ' + MGAPI[r.flavor].name + ': that is what answered. Save to keep it.'); } }
         out.innerHTML = r.ok ? `<span class="pill ok">OK</span> ${esc(r.flavor ? MGAPI[r.flavor].name : r.app || SVC[svc])} ${esc(r.version || '')}` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
       } catch (e) { out.innerHTML = `<span class="pill bad">Failed</span> ${esc(e.message)}`; }
+    };
+    // a file copied into the hub's backups folder, so it needn't be uploaded from this device
+    const pickServerFile = async () => {
+      let r;
+      try { r = await api('GET', '/api/arrdeck/backup-files'); } catch (e) { return toast(e.message, 'bad'); }
+      if (!r.files.length) return toast(`No files in ${r.dir} yet. Copy the nzb360 backup there, then try again.`, 'bad');
+      const d = dialog(`<div class="body"><h3>Backups folder</h3><p class="muted small">Files in <code class="mono">${esc(r.dir)}</code>, newest first.</p>
+        <div class="cards" style="margin:12px 0">${r.files.map((f, i) => `<label class="setting radio" style="min-height:44px;justify-content:flex-start;gap:12px;cursor:pointer"><input type="radio" name="bpick" value="${i}" ${i ? '' : 'checked'}><span class="mono small" style="word-break:break-all">${esc(f.path)}<br><span class="dim">${new Date(f.modified).toLocaleString()} · ${Math.max(1, Math.round(f.size / 1024))} KB</span></span></label>`).join('')}</div></div>
+        <div class="foot"><button class="btn primary" id="bgo">Read it</button><button class="btn" data-close>Cancel</button></div>`, { wide: true });
+      $('#bgo', d.el).onclick = async () => {
+        const f = r.files[+($('input[name=bpick]:checked', d.el)?.value || 0)];
+        try {
+          const res = await fetch(B + '/api/arrdeck/backup-files/file?path=' + encodeURIComponent(f.path), { credentials: 'same-origin' });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
+          d.close();
+          importFile(new File([await res.blob()], f.path.split('/').pop()));
+        } catch (e) { toast('Could not read the file: ' + e.message, 'bad'); }
+      };
     };
     const importFile = async (file) => {
       if (!file) return;

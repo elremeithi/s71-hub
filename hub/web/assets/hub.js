@@ -407,9 +407,16 @@ async function pageBackup(el, pg) {
     $$('[data-restore]', el).forEach((x) => { x.onclick = () => restoreDialog(x.dataset.restore); });
     $$('[data-restorepart]', el).forEach((x) => {
       x.onclick = () => {
-        const f = b.backups.find((k) => k.info?.parts.includes(x.dataset.restorepart));
-        if (!f) return toast('No backup contains ' + partName(x.dataset.restorepart) + ' yet', 'bad');
-        restoreDialog(f.name, x.dataset.restorepart);
+        const part = x.dataset.restorepart;
+        const have = b.backups.filter((k) => k.info?.parts.includes(part));
+        if (!have.length) return toast(`No backup in ${b.dir} contains ${partName(part)} yet. Put a backup zip there (or upload one below), then try again.`, 'bad');
+        // every backup in the folder that holds this app: its own backups, full ones, and zips put there by hand
+        const d = dialog(`<div class="body"><h3>Restore ${esc(partName(part))}</h3>
+          <p class="muted small">Backups in <code class="mono">${esc(b.dir)}</code> that contain it, newest first. Zips you copy into that folder show up here too.</p>
+          <div class="cards" style="margin:12px 0">${have.map((f, i) => `<label class="setting radio" style="min-height:48px;justify-content:flex-start;gap:12px;cursor:pointer"><input type="radio" name="rpick" value="${esc(f.name)}" ${i ? '' : 'checked'}>
+            <span><b>${when(f.info.created || f.modified)}</b> · ${f.info.kind === 'full' ? 'full backup' : f.info.parts.length === 1 ? 'this app only' : esc(f.info.parts.map(partName).join(', '))} · ${bytes(f.size)}${f.info.encrypted ? ' 🔒' : ''}<br><span class="dim small mono">${esc(f.name)}</span></span></label>`).join('')}</div>
+          </div><div class="foot"><button class="btn primary" id="rnext">Next</button><button class="btn" data-close>Cancel</button></div>`, { wide: true });
+        $('#rnext', d.el).onclick = () => { const v = $('input[name=rpick]:checked', d.el)?.value; d.close(); if (v) restoreDialog(v, part); };
       };
     });
     $('#up').onchange = async (e) => {

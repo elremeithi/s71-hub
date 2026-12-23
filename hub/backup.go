@@ -269,7 +269,7 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 		parts = append(parts, map[string]any{"id": p.ID, "name": p.Name, "size": size(p.ID), "last": last})
 	}
 	writeJSON(w, 200, map[string]any{
-		"settings": b.h.store.Get().Backup, "encrypted": b.h.cfg.BackupPassword != "", "dir": b.h.cfg.BackupDir,
+		"settings": b.h.store.Get().Backup, "encrypted": b.h.cfg.BackupPassword != "", "dir": backupHostPath(b.h.cfg.BackupDir),
 		"backups": list, "job": job, "parts": parts, "sharesBytes": size("shares"),
 		"templateMounted": b.unraidTemplateFile() != "",
 	})

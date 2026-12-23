@@ -191,6 +191,15 @@ func (a *ArrDeck) routes(mux *http.ServeMux, wrap func(func(http.ResponseWriter,
 		return wrap(func(w http.ResponseWriter, r *http.Request, s *Session) { a.fresh(); fn(w, r, s) })
 	}
 	mux.HandleFunc("GET /api/arrdeck/servers", fresh(a.apiList))
+	// files copied into the hub's backups folder (e.g. an nzb360 backup), to import without uploading
+	mux.HandleFunc("GET /api/arrdeck/backup-files", wrap(func(w http.ResponseWriter, r *http.Request, _ *Session) {
+		dir := env("HUB_BACKUP_DIR", "/backups")
+		files := otherBackupFiles(dir)
+		writeJSON(w, 200, map[string]any{"files": files, "dir": env("HUB_BACKUP_HOST", dir)})
+	}))
+	mux.HandleFunc("GET /api/arrdeck/backup-files/file", wrap(func(w http.ResponseWriter, r *http.Request, _ *Session) {
+		serveFileFrom(w, r, env("HUB_BACKUP_DIR", "/backups"), r.URL.Query().Get("path"), otherBackupMax, isOtherBackup)
+	}))
 	mux.HandleFunc("PUT /api/arrdeck/servers", fresh(a.apiSave))
 	mux.HandleFunc("POST /api/arrdeck/test", fresh(a.apiTest))
 	mux.HandleFunc("/api/arrdeck/s/{sid}/{svc}/{rest...}", fresh(a.apiProxy))

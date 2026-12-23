@@ -142,7 +142,7 @@ func appDefs(cfg *Config) []*AppDef {
 			ID: "arrdeck", Name: "ArrDeck", Desc: "Radarr, Sonarr, Prowlarr and Mangarr in one place.",
 			Port: 47806, Entry: "", Config: cd("arrdeck"),
 			Cmd: []string{selfPath(), "arrdeck"}, Dir: "/",
-			Env: append([]string{"PORT=47806", "ARRDECK_DATA=" + cd("arrdeck")},
+			Env: append([]string{"PORT=47806", "ARRDECK_DATA=" + cd("arrdeck"), "HUB_BACKUP_DIR=" + cfg.BackupDir, "HUB_BACKUP_HOST=" + backupHostPath(cfg.BackupDir)}, // nzb360 backups can be picked from the backups folder
 				pass("RADARR_URL", "RADARR_API_KEY", "SONARR_URL", "SONARR_API_KEY", "PROWLARR_URL", "PROWLARR_API_KEY", "MANGARR_URL", "MANGARR_API_KEY", "MANGARR_FLAVOR", "MANGAHARBOR_URL")...),
 			OwnPort: ownPortSetting("arrdeck"), LogLine: arrDeckLogLine,
 		},
