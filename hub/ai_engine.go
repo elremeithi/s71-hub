@@ -39,7 +39,7 @@ type AIState struct {
 	ExtModel string            `json:"extModel"`        // model name on the external engine
 	Threads  int               `json:"threads"`         // 0: one per CPU core
 	IdleMin  int               `json:"idleMin"`         // unload the model after this many idle minutes; 0: never
-	Start    string            `json:"start,omitempty"` // when the model loads: "" (when the hub starts) or "first" (at the first message)
+	Start    string            `json:"start,omitempty"` // when the model loads: "" or "first" (at the first message, then it stays loaded) or "hub" (when the hub starts)
 	Levels   map[string]string `json:"levels,omitempty"`
 }
 
@@ -123,7 +123,7 @@ func (e *Engine) Apply() {
 		}
 	}
 	e.mu.Lock()
-	e.lazy = want != "" && st.Start == "first" && !e.used
+	e.lazy = want != "" && st.Start != "hub" && !e.used
 	if e.lazy {
 		want = "" // it loads at the first message (wake)
 	}
@@ -202,8 +202,8 @@ func (e *Engine) endpoint() (string, string, error) {
 
 var errNotLoaded = errors.New("the model isn't loaded yet")
 
-// wake starts the engine at the first message (setting "At your first message") and waits for
-// the model to load. From then on it stays running, as with "When the hub starts".
+// wake starts the engine at the first message (the default, "At your first message") and waits
+// for the model to load. From then on it stays running until the hub stops.
 func (e *Engine) wake(ctx context.Context) error {
 	e.mu.Lock()
 	e.used = true

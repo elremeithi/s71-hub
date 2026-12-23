@@ -503,14 +503,14 @@ func TestAssistantReplyOutlivesThePage(t *testing.T) {
 	t.Fatal("the reply never finished")
 }
 
-// "At your first message": nothing loads when the hub starts; the first message wakes it.
+// The default, "At your first message": nothing loads when the hub starts; the first message wakes it.
 func TestAssistantLoadsAtFirstMessage(t *testing.T) {
 	e := newAIEnv(t)
 	eng := e.h.ai.eng
 	_ = os.MkdirAll(eng.dir, 0o755)
 	_ = os.WriteFile(filepath.Join(eng.dir, "m.gguf"), []byte("x"), 0o644)
 	_ = e.h.store.Update(func(s *State) error {
-		s.AI = AIState{On: true, Engine: "builtin", Model: "m.gguf", Start: "first"}
+		s.AI = AIState{On: true, Engine: "builtin", Model: "m.gguf"}
 		return nil
 	})
 	eng.Apply()
@@ -528,7 +528,7 @@ func TestAssistantLoadsAtFirstMessage(t *testing.T) {
 	if eng.isLazy() || eng.running == "" {
 		t.Fatal("after the first message it runs, and stays")
 	}
-	_ = e.h.store.Update(func(s *State) error { s.AI.Start = ""; return nil })
+	_ = e.h.store.Update(func(s *State) error { s.AI.Start = "hub"; return nil })
 	if eng.Apply(); eng.isLazy() {
 		t.Fatal("when the hub starts: never lazy")
 	}
