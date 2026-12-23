@@ -232,6 +232,7 @@ func testHub(t *testing.T) *Hub {
 	h := &Hub{cfg: cfg, store: st, guard: &Guard{}}
 	h.apps = newSupervisor(cfg)
 	h.dialdeck = newDialDeck(h)
+	h.downloads = newDownloads(h)
 	h.arrdeck = newArrDeck(h)
 	return h
 }

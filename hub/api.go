@@ -250,6 +250,7 @@ func (h *Hub) routes() http.Handler {
 	h.approvalRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
+	h.downloads.routes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)

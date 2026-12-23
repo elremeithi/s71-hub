@@ -258,6 +258,7 @@ async function pageDialDeck(el, pg) {
       <h2>Connect a browser</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Sign in from DialDeck</b><span>In DialDeck: Settings → Sync → <b>S71 Hub account</b>. Enter this address and your hub username and password. The browser gets its own device password, listed below.</span></div><code class="mono">${esc(location.origin)}</code><button class="btn sm" data-copy="${esc(location.origin)}">Copy</button></div>
+        <div class="setting"><div class="txt"><b>On a phone</b><span>Install the DialDeck Android app from here (open this page on the phone), then sign in the same way. Sharing a link to S71 Hub in the Shelf app can also add it as a speed dial.</span></div><a class="btn sm" href="/api/downloads/dialdeck-android" download>Download the Android app</a></div>
         <div class="setting"><div class="txt"><b>Or set it up by hand</b><span>Create a device password and enter the WebDAV address, username and password in DialDeck's WebDAV fields (also works for other WebDAV clients).</span></div><button class="btn" id="newDev">Create device password</button></div>
       </div>
 
@@ -497,7 +498,7 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
         <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes are copied at once and shown in its pop-up by the tray. Click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
         <div class="row"><b style="flex:1">Pop-ups in this browser</b><span class="muted small">At the bottom right of any hub page. Off: items only join the list here.</span>
           <button class="btn sm" id="popAllOn">Show all</button><button class="btn sm" id="popAllOff">Hide all</button></div>
         ${Codes.kinds.map(([k, t, dsc]) => `<div class="setting"><div class="txt"><b>${t}</b><span>${dsc}</span></div>
@@ -822,6 +823,13 @@ async function pageFirewall(el, pg) {
 
 // ---------------------------------------------------------------- Settings
 async function pageSettings(el, pg) {
+  let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
+  api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
+  const getApp = (id, label) => {
+    const x = dl?.[id];
+    if (dl && !x?.version) return `<span class="dim small" title="${esc(x?.error || '')}">${esc(label)}: not available</span>`;
+    return `<a class="btn sm" href="/api/downloads/${id}" download title="Install it on a phone: open this page there and tap it">${esc(label)}${x?.version ? ' ' + esc(x.version) : ''}</a>`;
+  };
   const draw = async () => {
     const [me, ss] = await Promise.all([loadMe(), api('GET', '/api/sessions')]);
     el.innerHTML = `
@@ -830,8 +838,11 @@ async function pageSettings(el, pg) {
       <div class="cards">${me.apps.map((a) => `
         <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}${a.version ? ` <span class="dim small">${esc(a.version)}</span>` : ''}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
+          ${a.id === 'shelf' ? getApp('shelf-android', 'Android app') : a.id === 'dialdeck' ? getApp('dialdeck-android', 'Android app') : ''}
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">ENABLE_${a.id.toUpperCase()}=false</span>`}</div>`).join('')}
-        ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck screenshot worker</b><span>Background screenshots for DialDeck</span></div><button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync and one-time codes from your phone, in a pop-up by the tray.</span></div>
+          ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
+        ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck</b><span>Speed-dial sync, and background screenshots for it</span></div>${getApp('dialdeck-android', 'Android app')}<button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
       </div>
       <h2>Versions</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
