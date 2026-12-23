@@ -46,8 +46,9 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}
 
 <section class="card">
   <h2>Connect</h2>
-  <p class="sub">Use this address in your WebDAV client with your username and an app password.</p>
+  <p class="sub" id="connSub">Use this address in your WebDAV client with your username and an app password.</p>
   <div class="url"><code id="davurl"></code><button class="sm" onclick="copy(davurl.textContent,this)">Copy</button></div>
+  <p class="sub hidden" id="lanUrl" style="margin-top:8px"></p>
   <details style="margin-top:12px"><summary>Client tips</summary><div class="help">
     <p><b>Windows Explorer:</b> install the CA certificate below, then Map network drive → paste the https:// URL above.</p>
     <p><b>macOS Finder:</b> Go → Connect to Server (⌘K) → paste the URL.</p>
@@ -135,7 +136,14 @@ let me=null;
 async function load(){
   const res=await api('me');me=res.user;renderEnc(res.tls,res.conn);
   $('who').textContent='· '+me.username+(me.admin?' (admin)':'');
-  $('davurl').textContent=res.hub&&res.public_port?'https://'+location.hostname+':'+res.public_port+'/':location.origin+(base||'')+'/';
+  const local=res.hub&&res.public_port?'https://'+location.hostname+':'+res.public_port+'/':location.origin+(base||'')+'/';
+  const pub=(res.public_url||'').trim();
+  $('davurl').textContent=pub?(pub.endsWith('/')?pub:pub+'/'):local;
+  if(pub){
+    $('connSub').innerHTML='<b>Clients need to connect to this address</b>, with your username and an app password.';
+    $('lanUrl').textContent='At home you can also use '+local+' (it needs the CA certificate below).';
+    $('lanUrl').classList.remove('hidden');
+  }
   if(res.hub)$('logout').classList.add('hidden');
   $('appOnlyNote').textContent=me.app_passwords_only?'This account requires app passwords for WebDAV.':'';
   if(me.env_managed){$('pwSub').textContent='This password is set by DAV_PASSWORD in the container settings.';document.querySelector('#pwCard form').classList.add('hidden')}

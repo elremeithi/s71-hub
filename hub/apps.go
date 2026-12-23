@@ -124,7 +124,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Port: 47804, Entry: ".fastdav/", Allow: []string{"/.fastdav/"}, Config: cd("fastdav"), Shares: []string{"/data/dav"},
 			Cmd: []string{ad("fastdav/fastdav")},
 			Env: append([]string{"LISTEN=:8443", "HTTP_LISTEN=127.0.0.1:47804", "DATA_DIR=/data/dav", "CONFIG_DIR=" + cd("fastdav"),
-				"DAV_USER=" + env("DAV_USER", cfg.User), "DAV_PASSWORD=" + env("DAV_PASSWORD", cfg.Password), "DAV_PUBLIC_PORT=" + davPort},
+				"DAV_USER=" + env("DAV_USER", cfg.User), "DAV_PASSWORD=" + env("DAV_PASSWORD", cfg.Password), "DAV_PUBLIC_PORT=" + davPort, "DAV_PUBLIC_URL=" + env("FASTDAV_PUBLIC_URL", "")},
 				pass("TLS_HOSTS", "READ_ONLY", "MAX_LOGIN_FAILURES", "ACCESS_LOG", "CORS_ORIGINS", "TRUST_PROXY", "TLS", "HTTP2")...),
 			External: []string{"WebDAV https port " + davPort}, OwnPort: ownPortSetting("fastdav"),
 		},

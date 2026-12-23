@@ -97,6 +97,7 @@
   <!-- FastDAV -->
   <Config Name="FastDAV: on" Target="ENABLE_FASTDAV" Default="true" Description="WebDAV server with per-device app passwords." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="FastDAV: public port" Target="FASTDAV_PUBLIC_PORT" Default="8443" Description="The WebDAV port as seen from your network (the host port above). Shown to you as the address to connect with." Type="Variable" Display="advanced" Required="false" Mask="false">8443</Config>
+  <Config Name="FastDAV: address for clients" Target="FASTDAV_PUBLIC_URL" Default="" Description="The address WebDAV clients should connect to, e.g. https://dav.example.com/ through a Cloudflare Tunnel or your proxy. The FastDAV page shows it as the address to use. Empty: the page shows this server's address and port." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="FastDAV: user" Target="DAV_USER" Default="" Description="WebDAV account. Empty = the hub username." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="FastDAV: password" Target="DAV_PASSWORD" Default="" Description="WebDAV password. Empty = the hub password." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
   <Config Name="FastDAV: certificate names" Target="TLS_HOSTS" Default="" Description="Extra names or addresses for the self-made HTTPS certificate, comma separated (for example tower.local,192.168.1.71)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>

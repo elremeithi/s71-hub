@@ -199,7 +199,9 @@ func (u *uiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			jerr(w, 404, errors.New("user not found"))
 			return
 		}
-		out := map[string]any{"user": toAPIUser(cu), "tls": nil, "conn": connInfo(r)}
+		out := map[string]any{"user": toAPIUser(cu), "tls": nil, "conn": connInfo(r),
+			// the address WebDAV clients should use, if set (e.g. through a tunnel or proxy)
+			"public_url": strings.TrimSpace(os.Getenv("DAV_PUBLIC_URL"))}
 		if fromHub(r) {
 			// Inside S71 Hub the page is served over the hub; WebDAV clients use the TLS port.
 			out["hub"] = true
