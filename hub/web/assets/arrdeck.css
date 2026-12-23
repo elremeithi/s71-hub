@@ -40,3 +40,27 @@
 .rel-rej { opacity: .62; }
 table.t td.num { text-align: right; white-space: nowrap; }
 @media (max-width: 700px) { .arr-det { flex-direction: column; } .arr-det > img { margin-top: -60px; width: 110px; } }
+
+/* MangaHarbor search, laid out as on MangaHarbor's own page */
+.mh-size { display: flex; align-items: center; gap: 12px; max-width: 380px; margin: 4px 0 12px; color: var(--muted); font-size: 13px; }
+.mh-size input { flex: 1; accent-color: var(--accent); }
+.mh-selbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.mh-selbar[hidden] { display: none; }
+.mh-group { margin-top: 22px; }
+.mh-group h3 { margin: 0 0 6px; }
+.mh-status { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.mh-bad { color: #ffb4ac !important; }
+.mh-grid { --cover-size: 150px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cover-size)), 1fr)); }
+.mh-card { position: relative; overflow: hidden; border-radius: 10px; background: #2b2b2b; }
+.mh-card img { display: block; width: 100%; aspect-ratio: 2/3; object-fit: cover; }
+.mh-pick { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 7px; background: rgba(16, 19, 29, .92); color: #fff; font-size: 13px; cursor: pointer; }
+.mh-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.mh-acts { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 7px; padding: 28px 8px 8px; background: linear-gradient(transparent, rgba(8, 11, 21, .94) 30%); }
+.mh-acts .btn { justify-content: center; text-align: center; white-space: normal; line-height: 1.2; }
+.mh-title { display: block; margin-top: 7px; overflow-wrap: anywhere; font-size: 13.5px; }
+.mh-src { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+@media (max-width: 640px) { .mh-grid { gap: 12px; } }
+.mh-job { display: flex; align-items: center; gap: 12px; justify-content: space-between; border-top: 1px solid var(--line, #333); padding: 11px 0; }
+.mh-job:first-child { border-top: 0; }
+.mh-job span { overflow-wrap: anywhere; }
+.mh-job span:last-child { text-align: right; }

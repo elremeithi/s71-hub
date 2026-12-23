@@ -587,33 +587,151 @@
   }
 
   // Search every source at once; each source's results show as it answers.
+  // Counts what one screen queued: the jobs that weren't in MangaHarbor's list before its first
+  // download. show() repaints the progress; alive() stops the polling once the screen is gone.
+  function mhTracker(show, alive) {
+    const q = { before: null, n: 0, done: 0, failed: 0, timer: null };
+    q.html = () => {
+      if (!q.n) return '';
+      const fin = q.done + q.failed >= q.n;
+      return `<span class="pill ${fin ? (q.failed ? 'bad' : 'ok') : 'accent'}">${fin ? 'Finished' : 'Queued for download'}</span> <b>${q.done}/${q.n}</b> downloaded${q.failed ? ` · ${q.failed} failed` : ''}${fin ? '' : ' <span class="spin"></span>'}`;
+    };
+    q.snapshot = async () => { if (!q.before) q.before = new Set((await mh('GET', 'jobs').catch(() => [])).map((j) => j.id)); };
+    q.add = (n) => {
+      q.n += n;
+      toast(`Queued for download · ${q.done}/${q.n}`);
+      show();
+      if (q.timer) return;
+      const tick = async () => {
+        q.timer = null;
+        if (!alive()) return;
+        try {
+          const mine = (await mh('GET', 'jobs')).filter((j) => !q.before.has(j.id));
+          q.done = mine.filter((j) => j.status === 'complete').length;
+          q.failed = mine.filter((j) => j.status === 'failed').length;
+          show();
+          if (q.done + q.failed >= q.n) { toast(`Downloaded ${q.done}/${q.n}${q.failed ? `, ${q.failed} failed` : ''}`, q.failed ? 'bad' : undefined); return; }
+        } catch { /* try again on the next tick */ }
+        q.timer = setTimeout(tick, 2000);
+      };
+      q.timer = setTimeout(tick, 1000);
+    };
+    return q;
+  }
+
+  // Search, as on MangaHarbor's own page: every source at once, grouped by source, covers with
+  // Select, Download all chapters and View chapters, a cover size slider, Download selected, and
+  // the downloads below.
   function harborSearch(el) {
-    el.innerHTML = `<div class="arr-bar"><input class="inp" id="hq" placeholder="Search manga on all sources" value="${esc(A.mhQ || '')}"><button class="btn primary" id="hgo">Search</button></div><div id="hres"></div>`;
-    const q = $('#hq', el);
-    let run = 0;
+    const size = Number(pref('hsize', '150')) || 150;
+    el.innerHTML = `<div class="arr-bar"><input class="inp" id="hq" placeholder="Search manga" value="${esc(A.mhQ || '')}"><button class="btn primary" id="hgo">Search</button></div>
+      <div class="mh-size"><label for="hsz">Cover size</label><input id="hsz" type="range" min="130" max="280" step="10" value="${size}"></div>
+      <div id="hmsg" class="small muted" role="status" aria-live="polite"></div>
+      <div id="hprog" class="small" style="margin-top:6px"></div>
+      <div class="mh-selbar" id="hsel" hidden><span id="hselc">0 selected</span><button class="btn primary sm" id="hdls" disabled>Download selected</button><button class="btn sm" id="hclr" disabled>Clear selection</button></div>
+      <div id="hbulk" class="small" role="status" aria-live="polite"></div>
+      <div id="hres"></div>
+      <h2 style="margin:28px 0 4px">Downloads</h2><p class="small dim" style="margin:0 0 6px">Jobs are cleared when MangaHarbor restarts. Completed files remain in your library.</p><div id="hjobs"></div>`;
+    const q = $('#hq', el), msg = $('#hmsg', el), res = $('#hres', el);
+    const say = (t, bad) => { msg.textContent = t; msg.classList.toggle('mh-bad', !!bad); };
+    const picked = new Map(), busy = new Set();
+    let run = 0, bulk = false;
+    const key = (src, id) => JSON.stringify([src, id]);
+    const track = mhTracker(() => { const x = $('#hprog', el); if (x) x.innerHTML = track.html(); }, () => el.isConnected);
+    const sel = () => {
+      $('#hselc', el).textContent = `${picked.size} selected`;
+      $('#hdls', el).disabled = bulk || !picked.size;
+      $('#hclr', el).disabled = bulk || !picked.size;
+      $$('[data-pick]', el).forEach((c) => { c.checked = picked.has(c.dataset.pick); c.disabled = bulk; });
+    };
+    // queue every chapter of a series; quiet when it's part of Download selected
+    const queueSeries = async (src, o, btn, quiet) => {
+      const k = key(src.id, o.id);
+      if (busy.has(k)) return { ok: false, error: 'Already being queued' };
+      busy.add(k);
+      if (btn) btn.disabled = true;
+      if (!quiet) say('Queuing chapters…');
+      try {
+        await track.snapshot();
+        const r = await mh('POST', 'download-all', { source: src.id, series: o.id, series_title: o.title });
+        if (!quiet) { say(`Queued ${r.queued} chapter(s); ${r.skipped} already saved or queued.`); if (r.queued) track.add(r.queued); }
+        return { ok: true, ...r };
+      } catch (e) {
+        if (!quiet) say(e.message, true);
+        return { ok: false, error: e.message };
+      } finally { busy.delete(k); if (btn) btn.disabled = false; }
+    };
+    const card = (src, o) => {
+      const k = key(src.id, o.id);
+      return `<article style="min-width:0"><div class="mh-card"><img loading="lazy" src="${esc(mhCover({ source: src.id, series: o.id }))}" alt="${esc(o.title)} cover" onerror="this.style.visibility='hidden'">
+        <label class="mh-pick"><input type="checkbox" data-pick="${esc(k)}" aria-label="Select ${esc(o.title)} from ${esc(src.name)}" ${bulk ? 'disabled' : ''}>Select</label>
+        <div class="mh-acts"><button class="btn primary sm" data-all>Download all chapters</button><button class="btn sm" data-view>View chapters</button></div></div>
+        <strong class="mh-title">${esc(o.title)}</strong><span class="mh-src">${esc(src.name)}</span></article>`;
+    };
     const go = async () => {
       const term = q.value.trim();
       A.mhQ = term;
-      if (!term) return;
-      const me = ++run, res = $('#hres', el);
-      res.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+      if (!term || bulk) return;
+      const me = ++run;
+      picked.clear(); sel(); $('#hsel', el).hidden = true; $('#hbulk', el).textContent = '';
+      res.innerHTML = '';
       let sources;
-      try { sources = await mhSrcs(); } catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+      try { sources = await mhSrcs(); } catch (e) { say(e.message, true); return; }
       if (me !== run) return;
-      res.innerHTML = sources.map((s) => `<h2 style="margin:16px 0 8px">${esc(s.name)} <span class="dim small" data-n="${esc(s.id)}"><span class="spin sm"></span></span></h2><div data-src="${esc(s.id)}"></div>`).join('');
+      if (!sources.length) { say('No sources are configured in MangaHarbor.', true); return; }
+      let left = sources.length, total = 0, failed = 0;
+      say(`Searching ${left} sources…`);
+      const sz = $('#hsz', el).value;
+      res.innerHTML = sources.map((s) => `<section class="mh-group" data-src="${esc(s.id)}"><h3>${esc(s.name)}</h3><p class="mh-status">Searching…</p><div class="mh-grid" style="--cover-size:${sz}px"></div></section>`).join('');
       await Promise.all(sources.map(async (s) => {
-        const box = $(`[data-src="${CSS.escape(s.id)}"]`, res), n = $(`[data-n="${CSS.escape(s.id)}"]`, res);
+        const sec = $(`[data-src="${CSS.escape(s.id)}"]`, res), st = $('.mh-status', sec), grid = $('.mh-grid', sec);
         try {
           const list = await mh('GET', 'search?' + new URLSearchParams({ source: s.id, q: term }));
           if (me !== run) return;
-          n.textContent = list.length + ' found';
-          box.innerHTML = list.length ? `<div class="arr-grid">${list.slice(0, 60).map((o, i) => `<div>${mhPoster(mhCover({ source: s.id, series: o.id }), o.title, `data-h="${i}"`)}<div class="arr-cap">${esc(o.title)}</div></div>`).join('')}</div>` : '<div class="dim small">Nothing found.</div>';
-          $$('[data-h]', box).forEach((d) => { d.onclick = () => harborSeries(s, list[d.dataset.h]); });
-        } catch (e) { if (me === run) { n.textContent = ''; box.innerHTML = `<div class="err">${esc(e.message)}</div>`; } }
+          st.textContent = list.length ? `${list.length} result(s)` : 'No results found.';
+          total += list.length;
+          grid.innerHTML = list.map((o) => card(s, o)).join('');
+          [...grid.children].forEach((art, i) => {
+            const o = list[i], k = key(s.id, o.id);
+            $('[data-pick]', art).onchange = (e) => { if (e.target.checked) picked.set(k, { s, o }); else picked.delete(k); sel(); };
+            $('[data-all]', art).onclick = async (e) => {
+              const had = picked.get(k);
+              const r = await queueSeries(s, o, e.target);
+              if (r.ok && had && picked.get(k) === had) { picked.delete(k); sel(); }
+            };
+            $('[data-view]', art).onclick = () => harborSeries(s, o);
+          });
+          if (list.length) $('#hsel', el).hidden = false;
+        } catch (e) {
+          if (me !== run) return;
+          failed++; st.classList.add('mh-bad'); st.textContent = 'Search failed: ' + (e.message || 'source unavailable');
+        } finally {
+          if (me === run) { left--; say(left ? `Searching… ${left} source(s) remaining.` : `${total} result(s)${failed ? `; ${failed} source(s) unavailable` : ''}.`); }
+        }
       }));
+    };
+    $('#hsz', el).oninput = (e) => { setPref('hsize', e.target.value); $$('.mh-grid', el).forEach((g) => g.style.setProperty('--cover-size', e.target.value + 'px')); };
+    $('#hclr', el).onclick = () => { picked.clear(); sel(); };
+    $('#hdls', el).onclick = async () => {
+      if (bulk || !picked.size) return;
+      const chosen = [...picked.entries()];
+      bulk = true; $('#hgo', el).disabled = true; sel();
+      let n = 0, queued = 0, skipped = 0;
+      const fails = [];
+      for (const [k, { s, o }] of chosen) {
+        $('#hbulk', el).textContent = `Queuing ${n + 1} of ${chosen.length}: ${o.title} (${s.name})…`;
+        const r = await queueSeries(s, o, null, true);
+        n++;
+        if (r.ok) { queued += r.queued; skipped += r.skipped; picked.delete(k); } else fails.push(`${o.title} (${s.name}): ${r.error}`);
+        sel();
+      }
+      bulk = false; $('#hgo', el).disabled = false; sel();
+      $('#hbulk', el).textContent = `Queued ${queued} chapter(s); ${skipped} already saved or queued.` + (fails.length ? ` Failed: ${fails.join('; ')}` : '');
+      if (queued) track.add(queued);
     };
     $('#hgo', el).onclick = go;
     q.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    harborJobs($('#hjobs', el));
     if (A.mhQ) go();
     setTimeout(() => q.focus({ preventScroll: true }), 0);
   }
@@ -626,34 +744,7 @@
     try { [chs, det] = await Promise.all([mh('GET', 'chapters?' + new URLSearchParams(p)), mh('GET', 'details?' + new URLSearchParams(p)).catch(() => null)]); }
     catch (e) { d.el.innerHTML = `<div class="body"><div class="err">${esc(e.message)}</div></div><div class="foot"><button class="btn" data-close>Close</button></div>`; return; }
     const title = det?.title || o.title;
-    // What this window queued: the jobs that weren't in MangaHarbor's list before the first click.
-    const q = { before: null, n: 0, done: 0, failed: 0, timer: null };
-    const progress = () => {
-      if (!q.n) return '';
-      const fin = q.done + q.failed >= q.n;
-      return `<span class="pill ${fin ? (q.failed ? 'bad' : 'ok') : 'accent'}">${fin ? 'Finished' : 'Queued for download'}</span> <b>${q.done}/${q.n}</b> downloaded${q.failed ? ` · ${q.failed} failed` : ''}${fin ? '' : ' <span class="spin"></span>'}`;
-    };
-    const showProgress = () => { const x = $('#hprog', d.el); if (x) x.innerHTML = progress(); };
-    const snapshot = async () => { if (!q.before) q.before = new Set((await mh('GET', 'jobs').catch(() => [])).map((j) => j.id)); };
-    const follow = (n) => {
-      q.n += n;
-      toast(`Queued for download · ${q.done}/${q.n}`);
-      showProgress();
-      if (q.timer) return;
-      const tick = async () => {
-        q.timer = null;
-        if (!d.el.isConnected) return;
-        try {
-          const mine = (await mh('GET', 'jobs')).filter((j) => !q.before.has(j.id));
-          q.done = mine.filter((j) => j.status === 'complete').length;
-          q.failed = mine.filter((j) => j.status === 'failed').length;
-          showProgress();
-          if (q.done + q.failed >= q.n) { toast(`Downloaded ${q.done}/${q.n}${q.failed ? `, ${q.failed} failed` : ''}`, q.failed ? 'bad' : undefined); return; }
-        } catch { /* try again on the next tick */ }
-        q.timer = setTimeout(tick, 2000);
-      };
-      q.timer = setTimeout(tick, 1000);
-    };
+    const q = mhTracker(() => { const x = $('#hprog', d.el); if (x) x.innerHTML = q.html(); }, () => d.el.isConnected);
     const paint = () => {
       const shown = showAll ? chs : chs.slice(0, 15);
       d.el.innerHTML = `<div class="body"><div class="arr-det flat"><img src="${esc(mhCover(p))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0">
@@ -662,7 +753,7 @@
           ${det?.japanese_title ? `<div class="small">Japanese: ${esc(det.japanese_title)}</div>` : ''}
           ${det?.alternate_titles?.length ? `<div class="small dim">Also known as: ${esc(det.alternate_titles.slice(0, 8).join(' · '))}</div>` : ''}
           <div class="row" style="margin-top:10px"><button class="btn primary" id="hall" ${chs.length ? '' : 'disabled'}>Download all chapters</button></div>
-          <div id="hprog" class="small" style="margin-top:8px">${progress()}</div>
+          <div id="hprog" class="small" style="margin-top:8px">${q.html()}</div>
           <p class="small dim">Saved as CBZ files in MangaHarbor's library folder (for Komga). Chapters already saved or queued are skipped.</p></div></div>
         <table class="arr-tbl" style="width:100%;margin-top:14px">${shown.map((c, i) => `<tr><td>${esc(c.title)}</td><td style="text-align:right"><button class="btn sm" data-dl="${i}">Download</button></td></tr>`).join('')}</table>
         ${chs.length > 15 && !showAll ? `<button class="btn sm" id="hmore">Show all ${chs.length}</button>` : ''}</div>
@@ -670,16 +761,16 @@
       $('#hall', d.el).onclick = async (e) => {
         e.target.disabled = true;
         try {
-          await snapshot();
+          await q.snapshot();
           const r = await mh('POST', 'download-all', { source: src.id, series: o.id, series_title: title });
-          if (r.queued) follow(r.queued);
+          if (r.queued) q.add(r.queued);
           else toast(`Nothing new to download${r.skipped ? `: ${r.skipped} already saved or queued` : ''}`);
         }
         catch (x) { toast(x.message, 'bad'); e.target.disabled = false; }
       };
       $$('[data-dl]', d.el).forEach((b) => { b.onclick = async () => {
         b.disabled = true;
-        try { await snapshot(); await mh('POST', 'download', { source: src.id, series_title: mhFolder(src.id, title), chapter: shown[b.dataset.dl] }); b.textContent = 'Queued'; follow(1); }
+        try { await q.snapshot(); await mh('POST', 'download', { source: src.id, series_title: mhFolder(src.id, title), chapter: shown[b.dataset.dl] }); b.textContent = 'Queued'; q.add(1); }
         catch (x) { toast(x.message, 'bad'); b.disabled = false; }
       }; });
       if ($('#hmore', d.el)) $('#hmore', d.el).onclick = () => { showAll = true; paint(); };
@@ -716,16 +807,17 @@
   // memory, so it starts empty after MangaHarbor restarts.
   async function harborJobs(el) {
     el.innerHTML = '<div id="hj"><div class="empty"><span class="spin"></span></div></div>';
-    const order = { downloading: 0, failed: 1, queued: 2, complete: 3 };
+    const order = { downloading: 0, failed: 1, complete: 2, queued: 3 };
     const tick = async () => {
       if (!el.isConnected) return;
       try {
         const jobs = await mh('GET', 'jobs');
         if (!el.isConnected) return;
         const n = (st) => jobs.filter((j) => j.status === st).length;
-        const v = [...jobs].sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4)).slice(0, 200);
-        $('#hj', el).innerHTML = jobs.length ? `<div class="muted small" style="margin-bottom:10px">${n('downloading')} downloading · ${n('queued')} queued · ${n('complete')} complete · ${n('failed')} failed</div>
-          <table class="arr-tbl" style="width:100%;margin-top:14px">${v.map((j) => `<tr><td>${esc(j.title)}</td><td class="small muted">${esc(j.progress || '')}</td><td style="text-align:right"><span class="pill ${j.status === 'complete' ? 'ok' : j.status === 'failed' ? 'bad' : ''}">${esc(j.status)}</span></td></tr>`).join('')}</table>` : '<div class="empty">No downloads since MangaHarbor last started.</div>';
+        // as on MangaHarbor's page: downloading first, then failed, complete and queued
+        const v = [...jobs].sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4)).slice(0, 100);
+        $('#hj', el).innerHTML = jobs.length ? `<p class="small muted" style="margin:0 0 6px">${n('downloading')} downloading · ${n('queued')} queued · ${n('complete')} complete · ${n('failed')} failed${jobs.length > v.length ? ` · showing ${v.length} of ${jobs.length}` : ''}</p>
+          <div class="mh-jobs">${v.map((j) => `<div class="mh-job"><span>${esc(j.title)}</span><span class="small ${j.status === 'failed' ? 'mh-bad' : 'muted'}">${esc(j.status)}${j.progress ? ' · ' + esc(j.progress) : ''}</span></div>`).join('')}</div>` : '<div class="muted small">No downloads yet.</div>';
       } catch (e) { $('#hj', el).innerHTML = `<div class="err">${esc(e.message)}</div>`; }
       setTimeout(tick, 2000);
     };
