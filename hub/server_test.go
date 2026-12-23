@@ -152,7 +152,7 @@ func TestHelperScript(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(d, "req-old.json"), []byte(old+"\n"), 0o644)
 	run := func() {
 		cmd := exec.Command("bash", scr)
-		cmd.Env = append(os.Environ(), "S71_HELPER_SECONDS=1", "S71_RC_SAMBA="+stub("samba"), "S71_RC_NFSD="+stub("nfsd"), "S71_POWERDOWN="+stub("powerdown"))
+		cmd.Env = append(os.Environ(), "S71_HELPER_SECONDS=1", "S71_RC_SAMBA="+stub("samba"), "S71_RC_NFSD="+stub("nfsd"), "S71_POWERDOWN="+stub("powerdown"), "S71_UNLOCK_BIN="+filepath.Join(dir, "s71-unlock"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}

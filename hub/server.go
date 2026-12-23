@@ -78,6 +78,11 @@ func (h *Hub) helperScript() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	unlock, err := webFS.ReadFile("web/s71-unlock.php")
+	if err != nil {
+		return "", err
+	}
+	b = bytes.Replace(b, []byte("__S71_UNLOCK__\n"), unlock, 1)
 	dir := h.hostDirOnServer()
 	if dir == "" {
 		return "", errors.New("the hub can't tell where /config is on the server")
@@ -129,7 +134,7 @@ func (h *Hub) serverRoutes(mux *http.ServeMux) {
 		defer cancel()
 		_, smbLocked := os.Stat(filepath.Join(h.hostDir(), "smb.locked"))
 		_, nfsLocked := os.Stat(filepath.Join(h.hostDir(), "nfs.locked"))
-		out := map[string]any{"helper": ok, "smb": st.SMB, "nfs": st.NFS, "smbLocked": smbLocked == nil, "nfsLocked": nfsLocked == nil,
+		out := map[string]any{"helper": ok, "helperVersion": st.Version, "smb": st.SMB, "nfs": st.NFS, "smbLocked": smbLocked == nil, "nfsLocked": nfsLocked == nil,
 			"unraid": h.guard.url != "" && h.guard.key != "", "codeKind": map[bool]string{true: "totp", false: "password"}[h.auth.totpKey != nil],
 			"dir": h.hostDirOnServer()}
 		if st.At > 0 {

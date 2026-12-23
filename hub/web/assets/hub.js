@@ -1592,7 +1592,7 @@ async function pageServer(el, pg) {
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
-      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? '<span class="pill ok">running</span>' : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
+      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 2 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">
           <li>In Unraid, install <b>User Scripts</b> from Apps, if you haven\u2019t.</li>
@@ -1602,6 +1602,7 @@ async function pageServer(el, pg) {
         </ol>
         <div class="btns"><button class="btn primary" id="svCopy">Copy the script</button> <button class="btn" id="svShow">Show it</button></div>
         <pre class="sv-script hidden" id="svScript"></pre>
+        <p class="small" style="margin:8px 0 0"><b>If the hub can\u2019t unlock the server</b> after the panic button (Docker or the hub won\u2019t start), the helper also gives Unraid an <code>s71-unlock</code> command. In the Unraid terminal, at home or over your VPN, run <code>s71-unlock</code>, or <code>s71-unlock --restore</code> to also start again what was running. It takes the Cloudflare rule down, calls the router\u2019s unlock address, lets file sharing back on and puts autostart back, and the hub starts unlocked.</p>
         <p class="dim small" style="margin:8px 0 0">It reads requests from <code>${esc(d.dir || '')}</code>. Don\u2019t share the appdata folder over SMB, so no computer can leave a request there.</p>
       </div></div>`;
   }

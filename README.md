@@ -212,6 +212,20 @@ What it does, all at once:
 
 **To unlock,** open the hub at home by its local address, for example `http://192.168.1.10:8080`. It shows the report and asks for your password and code. Leave **Start again what was running** off to look around first: everything stays stopped, and you start what you trust yourself. Unlocking always removes the Cloudflare rule and puts autostart back as it was.
 
+**If the hub can't unlock it** (Docker or the hub won't start), unlock from Unraid itself. The S71 Hub helper (Server page) installs an `s71-unlock` command, which needs neither Docker nor the hub. In the Unraid terminal, at home or over your VPN:
+
+```bash
+s71-unlock
+```
+
+It takes the Cloudflare rule down, calls the router's unlock address, lets file sharing back on, puts the containers' autostart back and tells the hub, which then starts unlocked. To also start again the containers and VMs that were running:
+
+```bash
+s71-unlock --restore
+```
+
+It reads the Cloudflare token and router address from the hub's template on the flash drive, and what the lock changed from the hub's appdata folder. If the array is stopped, it does Cloudflare and the router, and asks you to run it again once the array is started.
+
 The unlock page only opens from a home address: no VPN, and nothing through Cloudflare.
 
 ### Unlocking from your phone

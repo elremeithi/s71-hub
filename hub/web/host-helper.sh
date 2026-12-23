@@ -1,15 +1,25 @@
 #!/bin/bash
 #name=S71 Hub helper
-#description=Lets S71 Hub reboot or shut down the server and turn file sharing (SMB, NFS) off and on. Schedule it Custom: * * * * *
+#description=Lets S71 Hub reboot or shut down the server and turn file sharing (SMB, NFS) off and on, and installs s71-unlock. Schedule it Custom: * * * * *
 #
 # Unraid's API can't do these, so the hub leaves a request in its own appdata folder and this
 # script, run by the User Scripts plugin every minute, carries it out. The hub never needs the
 # root password. Only these actions exist, and a request older than two minutes is ignored.
 #
 # While the panic button holds file sharing off, this script keeps it off (Unraid starts SMB
-# again with the array, for example) until the server is unlocked in the hub.
+# again with the array, for example) until the server is unlocked in the hub, or with s71-unlock
+# in the Unraid terminal when the hub can't (Docker down, for example).
 
 D="__DIR__"
+
+# s71-unlock: undoes the panic lock from the server itself, even with Docker or the array down.
+# Installed again every run, since /usr/local/bin is cleared at every boot.
+U=${S71_UNLOCK_BIN:-/usr/local/bin/s71-unlock}
+cat > "$U.new" <<'S71_UNLOCK_EOF'
+__S71_UNLOCK__
+S71_UNLOCK_EOF
+if cmp -s "$U.new" "$U"; then rm -f "$U.new"; else chmod 755 "$U.new" && mv -f "$U.new" "$U"; fi
+
 [ -d "$D" ] || exit 0
 end=$((SECONDS + ${S71_HELPER_SECONDS:-57}))
 SAMBA=${S71_RC_SAMBA:-/etc/rc.d/rc.samba}
@@ -60,6 +70,6 @@ while [ $SECONDS -lt $end ]; do
   s=false; n=false
   smb_on && s=true
   nfs_on && n=true
-  printf '{"at":%s,"version":1,"smb":%s,"nfs":%s}\n' "$(date +%s)" "$s" "$n" > "$D/helper.json.tmp" && mv -f "$D/helper.json.tmp" "$D/helper.json"
+  printf '{"at":%s,"version":2,"smb":%s,"nfs":%s}\n' "$(date +%s)" "$s" "$n" > "$D/helper.json.tmp" && mv -f "$D/helper.json.tmp" "$D/helper.json"
   sleep 2
 done

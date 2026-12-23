@@ -242,6 +242,55 @@ func (p *Panic) step(st *PanicState, key, name, state, info string) {
 	}
 	cp := *st
 	_ = p.h.store.Update(func(s *State) error { s.Panic = cp; return nil })
+	p.writeHostCopy(cp)
+}
+
+// ---------- unlocking from the server itself (s71-unlock) ----------
+
+// writeHostCopy keeps what the lock changed next to the helper's files, so s71-unlock can undo it
+// from the Unraid terminal when the hub can't (Docker down, for example).
+func (p *Panic) writeHostCopy(st PanicState) {
+	st.Steps, st.Summary, st.Report = nil, nil, ""
+	if err := os.MkdirAll(p.h.hostDir(), 0o755); err != nil {
+		return
+	}
+	if err := writeFileAtomic(filepath.Join(p.h.hostDir(), "panic.json"), mustJSON(st), 0o644); err != nil {
+		L.Warnf("panic", "can't keep the lock details for s71-unlock: %v", err)
+	}
+}
+
+// hostUnlocked reports whether s71-unlock was run since the lock began, and clears its note.
+func (p *Panic) hostUnlocked() bool {
+	f := filepath.Join(p.h.hostDir(), "unlocked.json")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return false
+	}
+	_ = os.Remove(f)
+	var m struct{ At int64 }
+	if json.Unmarshal(b, &m) != nil {
+		return false
+	}
+	return p.locked.Load() && m.At >= p.h.store.Get().Panic.Since/1000 // whole seconds
+}
+
+// watchHost finishes an unlock done with s71-unlock: at start, and every few seconds while locked.
+func (p *Panic) watchHost(ctx context.Context) {
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		if p.hostUnlocked() {
+			// s71-unlock did the rest; this puts autostart back too, in case Docker was down then
+			if err := p.Unlock(false, "from the server's terminal (s71-unlock)"); err != nil {
+				L.Errorf("panic", "finishing the unlock from s71-unlock: %v", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // Lock locks the server down. The slow steps run in the background; the hub is locked at once.
@@ -565,6 +614,7 @@ func (p *Panic) Unlock(restore bool, how string) error {
 	if err := h.store.Update(func(s *State) error { s.Panic = st; return nil }); err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(h.hostDir(), "panic.json"))
 	p.locked.Store(false)
 	h.apps.StartAll()
 	if h.dialdeck != nil {
