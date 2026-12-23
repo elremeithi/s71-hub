@@ -9,6 +9,14 @@ func TestNormURLInvisible(t *testing.T) {
 			t.Errorf("%q -> %q", in, got)
 		}
 	}
+	for _, in := range []string{"https:://mangaharbor.example.com", "https:/mangaharbor.example.com", "https:///mangaharbor.example.com/", "HTTPS://mangaharbor.example.com", "https//mangaharbor.example.com"} {
+		if got := normURL(in); got != "https://mangaharbor.example.com" {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+	if normURL("http:://192.168.1.71:3000") != "http://192.168.1.71:3000" {
+		t.Error("http")
+	}
 	if normURL("192.168.1.71:3000/") != "http://192.168.1.71:3000" {
 		t.Error("plain address")
 	}

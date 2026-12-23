@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -162,6 +163,8 @@ func (s *ArrServer) set(svc string, c *ArrConn) {
 	}
 }
 
+var reScheme = regexp.MustCompile(`(?i)^(https?)[:/]+`)
+
 func normURL(u string) string {
 	// drop spaces and invisible characters (zero-width spaces, byte order marks...) that come
 	// along when an address is copied from a web page or a chat, so it never fails unseen
@@ -171,6 +174,10 @@ func normURL(u string) string {
 		}
 		return r
 	}, u)
+	// typos in the scheme: https:://, https:/, https///, HTTPS://
+	if m := reScheme.FindStringSubmatch(u); m != nil {
+		u = strings.ToLower(m[1]) + "://" + u[len(m[0]):]
+	}
 	if u != "" && !strings.Contains(u, "://") {
 		u = "http://" + u
 	}
