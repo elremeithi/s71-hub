@@ -626,6 +626,34 @@
     try { [chs, det] = await Promise.all([mh('GET', 'chapters?' + new URLSearchParams(p)), mh('GET', 'details?' + new URLSearchParams(p)).catch(() => null)]); }
     catch (e) { d.el.innerHTML = `<div class="body"><div class="err">${esc(e.message)}</div></div><div class="foot"><button class="btn" data-close>Close</button></div>`; return; }
     const title = det?.title || o.title;
+    // What this window queued: the jobs that weren't in MangaHarbor's list before the first click.
+    const q = { before: null, n: 0, done: 0, failed: 0, timer: null };
+    const progress = () => {
+      if (!q.n) return '';
+      const fin = q.done + q.failed >= q.n;
+      return `<span class="pill ${fin ? (q.failed ? 'bad' : 'ok') : 'accent'}">${fin ? 'Finished' : 'Queued for download'}</span> <b>${q.done}/${q.n}</b> downloaded${q.failed ? ` · ${q.failed} failed` : ''}${fin ? '' : ' <span class="spin"></span>'}`;
+    };
+    const showProgress = () => { const x = $('#hprog', d.el); if (x) x.innerHTML = progress(); };
+    const snapshot = async () => { if (!q.before) q.before = new Set((await mh('GET', 'jobs').catch(() => [])).map((j) => j.id)); };
+    const follow = (n) => {
+      q.n += n;
+      toast(`Queued for download · ${q.done}/${q.n}`);
+      showProgress();
+      if (q.timer) return;
+      const tick = async () => {
+        q.timer = null;
+        if (!d.el.isConnected) return;
+        try {
+          const mine = (await mh('GET', 'jobs')).filter((j) => !q.before.has(j.id));
+          q.done = mine.filter((j) => j.status === 'complete').length;
+          q.failed = mine.filter((j) => j.status === 'failed').length;
+          showProgress();
+          if (q.done + q.failed >= q.n) { toast(`Downloaded ${q.done}/${q.n}${q.failed ? `, ${q.failed} failed` : ''}`, q.failed ? 'bad' : undefined); return; }
+        } catch { /* try again on the next tick */ }
+        q.timer = setTimeout(tick, 2000);
+      };
+      q.timer = setTimeout(tick, 1000);
+    };
     const paint = () => {
       const shown = showAll ? chs : chs.slice(0, 15);
       d.el.innerHTML = `<div class="body"><div class="arr-det flat"><img src="${esc(mhCover(p))}" alt="" onerror="this.style.visibility='hidden'"><div style="flex:1;min-width:0">
@@ -634,18 +662,24 @@
           ${det?.japanese_title ? `<div class="small">Japanese: ${esc(det.japanese_title)}</div>` : ''}
           ${det?.alternate_titles?.length ? `<div class="small dim">Also known as: ${esc(det.alternate_titles.slice(0, 8).join(' · '))}</div>` : ''}
           <div class="row" style="margin-top:10px"><button class="btn primary" id="hall" ${chs.length ? '' : 'disabled'}>Download all chapters</button></div>
+          <div id="hprog" class="small" style="margin-top:8px">${progress()}</div>
           <p class="small dim">Saved as CBZ files in MangaHarbor's library folder (for Komga). Chapters already saved or queued are skipped.</p></div></div>
         <table class="arr-tbl" style="width:100%;margin-top:14px">${shown.map((c, i) => `<tr><td>${esc(c.title)}</td><td style="text-align:right"><button class="btn sm" data-dl="${i}">Download</button></td></tr>`).join('')}</table>
         ${chs.length > 15 && !showAll ? `<button class="btn sm" id="hmore">Show all ${chs.length}</button>` : ''}</div>
         <div class="foot"><button class="btn" data-close>Close</button></div>`;
       $('#hall', d.el).onclick = async (e) => {
         e.target.disabled = true;
-        try { const r = await mh('POST', 'download-all', { source: src.id, series: o.id, series_title: title }); toast(`Queued ${r.queued} chapter(s)${r.skipped ? `, ${r.skipped} already saved or queued` : ''}`); }
+        try {
+          await snapshot();
+          const r = await mh('POST', 'download-all', { source: src.id, series: o.id, series_title: title });
+          if (r.queued) follow(r.queued);
+          else toast(`Nothing new to download${r.skipped ? `: ${r.skipped} already saved or queued` : ''}`);
+        }
         catch (x) { toast(x.message, 'bad'); e.target.disabled = false; }
       };
       $$('[data-dl]', d.el).forEach((b) => { b.onclick = async () => {
         b.disabled = true;
-        try { await mh('POST', 'download', { source: src.id, series_title: mhFolder(src.id, title), chapter: shown[b.dataset.dl] }); b.textContent = 'Queued'; }
+        try { await snapshot(); await mh('POST', 'download', { source: src.id, series_title: mhFolder(src.id, title), chapter: shown[b.dataset.dl] }); b.textContent = 'Queued'; follow(1); }
         catch (x) { toast(x.message, 'bad'); b.disabled = false; }
       }; });
       if ($('#hmore', d.el)) $('#hmore', d.el).onclick = () => { showAll = true; paint(); };
