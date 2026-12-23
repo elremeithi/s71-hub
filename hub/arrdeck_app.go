@@ -80,8 +80,7 @@ func arrDeckMux(a *ArrDeck, secret string) *http.ServeMux {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-cache")
-		http.StripPrefix("/assets", files).ServeHTTP(w, r)
+		assetCache(assets, http.StripPrefix("/assets", files)).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		if !fromHub(r) {

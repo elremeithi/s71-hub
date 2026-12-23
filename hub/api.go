@@ -71,7 +71,7 @@ func (h *Hub) routes() http.Handler {
 	files := http.FileServerFS(static)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.Handle("GET /assets/", files)
+	mux.Handle("GET /assets/", assetCache(static, files))
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		if h.auth.Session(r) != nil {
 			http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)

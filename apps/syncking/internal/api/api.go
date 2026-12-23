@@ -86,6 +86,15 @@ func (s *Server) hasSession(r *http.Request) bool {
 	return ok && time.Now().Before(v.(time.Time))
 }
 
+// fromHub reports whether the request came through S71 Hub, which has already signed the user
+// in (even when this config keeps a web UI password from an old container). The hub gives this
+// process a per-boot secret in S71_HUB_SECRET and sends it in X-S71-Hub on loopback.
+func fromHub(r *http.Request) bool {
+	sec := os.Getenv("S71_HUB_SECRET")
+	h := r.Header.Get("X-S71-Hub")
+	return sec != "" && isLoopback(r) && len(h) == len(sec) && subtle.ConstantTimeCompare([]byte(h), []byte(sec)) == 1
+}
+
 func isLoopback(r *http.Request) bool {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	ip := net.ParseIP(host)
@@ -94,6 +103,9 @@ func isLoopback(r *http.Request) bool {
 
 func (s *Server) authorized(r *http.Request) bool {
 	if s.validKey(r.Header.Get("X-API-Key")) {
+		return true
+	}
+	if fromHub(r) {
 		return true
 	}
 	if s.hasSession(r) {
