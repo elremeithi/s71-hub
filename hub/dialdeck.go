@@ -63,6 +63,7 @@ func (d *DialDeck) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/dialdeck/devices", d.h.api(d.apiNewDevice))
 	mux.HandleFunc("DELETE /api/dialdeck/devices/{id}", d.h.api(d.apiDeleteDevice))
 	mux.HandleFunc("POST /api/dialdeck/test-shots", d.h.api(d.apiTestShots))
+	d.backupRoutes(mux)
 }
 
 // cors allows the browser extension and the Android app (other origins) to call the endpoint.
