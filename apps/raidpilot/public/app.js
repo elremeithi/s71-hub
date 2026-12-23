@@ -709,7 +709,7 @@ function activityRows({ api, hub }) {
   for (const x of g('container')) {
     const c = (S.data.containers || []).find((c) => String(c.id).split(':').pop().startsWith(x.ref.slice(0, 12)));
     const name = c ? c.names?.[0]?.replace(/^\//, '') : x.name;
-    out.push({ icon: I.docker, level: '', title: `Container: ${name}`, sub: activitySub(x) });
+    out.push({ icon: I.docker, level: '', title: `Container: ${name}`, sub: activitySub(x, containerDoing(x, name, c?.image)) });
   }
   for (const x of g('vm')) out.push({ icon: I.vm, level: '', title: `VM: ${x.ref || 'virtual machine'}`, sub: activitySub(x) });
   for (const x of g('array')) if (!p?.running && x.read + x.write > 5 * MB) out.push({ icon: I.disk, level: '', title: 'Array busy', sub: `Unraid's array driver: ${activitySub(x)}` });
@@ -742,11 +742,25 @@ function activityRows({ api, hub }) {
   return out;
 }
 
-function activitySub(x) {
-  const bits = [];
+// containerDoing names the busy program inside a container and what that usually means.
+function containerDoing(x, name, image) {
+  const prog = String(x.name || ''), p = prog.toLowerCase(), app = (String(name || '') + ' ' + String(image || '')).toLowerCase();
+  const media = /jellyfin|plex|emby/.test(app);
+  let what = '';
+  if (/^(ffmpeg|ffprobe|jellyfin-ffmpe|plex transcoder)/.test(p)) what = media ? 'transcoding video, or making previews and chapter images' : 'converting video';
+  else if (/plex media scan|media scanner/.test(p)) what = 'scanning libraries';
+  else if (media && /^(jellyfin|emby|plex media serv)/.test(p) && x.read + x.write < MB && x.calls >= 4 * MB) what = 'probably a library scan or another scheduled task';
+  else if (/^(par2|unrar|7z|7za|unzip)/.test(p)) what = 'checking or unpacking downloads';
+  else if (/^(rclone|rsync|restic|borg|duplicacy|kopia)/.test(p)) what = 'syncing or backing up files';
+  else if (/^(handbrake|ghb)/.test(p)) what = 'converting video';
+  return prog ? (what ? `${what} (${prog})` : prog) : '';
+}
+
+function activitySub(x, doing) {
+  const bits = doing ? [doing] : [];
   if (x.read >= MB) bits.push(`reading ${rate(x.read)}`);
   if (x.write >= MB) bits.push(`writing ${rate(x.write)}`);
-  if (!bits.length && x.calls >= 4 * MB) bits.push(`transferring about ${rate(x.calls / 2)}`);
+  if (x.read + x.write < MB && x.calls >= 4 * MB) bits.push(`moving about ${rate(x.calls / 2)}, mostly in memory (not the disks)`);
   if (x.cpu >= 1) bits.push(`${x.cpu.toFixed(0)}% CPU`);
   return bits.join(' · ') || 'active';
 }

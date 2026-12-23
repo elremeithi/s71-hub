@@ -149,7 +149,7 @@ func (s *Sampler) Sample() (*Activity, error) {
 		t.Read += g.Read
 		t.Write += g.Write
 		t.Calls += g.Calls
-		if score := g.Read + g.Write + g.CPU*1e6; t.Name == "" || score > best[key] {
+		if score := g.Read + g.Write + g.Calls/4 + g.CPU*1e6; t.Name == "" || score > best[key] {
 			t.Name, best[key] = in.name, score
 		}
 	}
