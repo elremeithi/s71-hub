@@ -343,6 +343,9 @@ func (p *Panic) runLock(st *PanicState) {
 	if h.dialdeck != nil {
 		h.dialdeck.StopWorker()
 	}
+	if h.phones != nil {
+		h.phones.Stop()
+	}
 	if h.ai != nil {
 		h.ai.eng.Stop()
 	}
@@ -619,6 +622,9 @@ func (p *Panic) Unlock(restore bool, how string) error {
 	h.apps.StartAll()
 	if h.dialdeck != nil {
 		h.dialdeck.StartWorker()
+	}
+	if h.phones != nil {
+		go h.phones.Apply()
 	}
 	if h.ai != nil {
 		go h.ai.eng.Apply()

@@ -86,13 +86,14 @@ const IC = {
   sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>',
   slides: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 17v3M8 21h8"/>',
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
+  pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -108,6 +109,7 @@ function route() {
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
+  if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -1974,4 +1976,175 @@ async function pageServer(el, pg) {
   });
   await load();
   pg.timers.push(setInterval(() => { if (el.isConnected && !document.querySelector('.backdrop')) load(); }, 10000));
+}
+
+// ---------------------------------------------------------------- Pi-hole and phones
+const fmtSize = (n) => !n ? '0 B' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+const fmtNum = (n) => (n ?? 0).toLocaleString();
+
+async function pagePihole(el, pg, sub) {
+  let tab = ['lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
+  let ov = await api('GET', '/api/pihole');
+  let ph = await api('GET', '/api/phones').catch(() => ({ phones: [] }));
+  let onlyBlocked = false;
+  if (!ov.url) tab = 'settings';
+  const phoneName = (ip) => ph.phones.find((p) => p.ip === ip)?.name;
+  const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
+  const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere through the hub's own WireGuard tunnel.</p>`;
+  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
+  const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
+  const wireDomainActs = () => {
+    $$('[data-allow],[data-deny]', el).forEach((b) => { b.onclick = async () => {
+      const allow = 'allow' in b.dataset, d = allow ? b.dataset.allow : b.dataset.deny;
+      try { await api('POST', '/api/pihole/domains', { domain: d, type: allow ? 'allow' : 'deny' }); toast(allow ? d + ' is allowed' : d + ' is blocked'); b.disabled = true; } catch (e) { toast(e.message, 'bad'); }
+    }; });
+  };
+
+  const draw = async () => {
+    if (pg.dead) return;
+    if (tab === 'overview') {
+      if (ov.error) { el.innerHTML = head + tabs() + `<div class="card"><span class="pill bad">Can't reach Pi-hole</span> <span class="muted">${esc(ov.error)}</span></div>`; wireTabs(); return; }
+      const s = ov.summary || {}, q = s.queries || {}, b = ov.blocking || {};
+      const on = b.blocking === 'enabled';
+      el.innerHTML = head + tabs() + `
+        <div class="setting"><div class="txt"><b>Blocking <span class="pill ${on ? 'ok' : 'warn'}">${on ? 'On' : b.blocking === 'disabled' ? 'Paused' : esc(b.blocking || '…')}</span></b>
+          <span>${on ? 'Ads and trackers are blocked.' : b.timer ? 'Back on in ' + Math.ceil(b.timer / 60) + ' min.' : 'Nothing is blocked until you turn it back on.'}</span></div>
+          ${on ? '<button class="btn" data-pause="5">Pause 5 min</button><button class="btn" data-pause="60">Pause 1 hour</button><button class="btn danger" data-pause="0">Turn off</button>' : '<button class="btn primary" id="phOn">Turn on</button>'}</div>
+        <div class="grid" style="margin:12px 0">
+          ${[['Lookups today', fmtNum(q.total)], ['Blocked', fmtNum(q.blocked)], ['Share blocked', (q.percent_blocked ?? 0).toFixed(1) + '%'], ['Devices using it', fmtNum(s.clients?.active)], ['Domains on blocklists', fmtNum(s.gravity?.domains_being_blocked)]].map(([k, v]) => `<div class="card"><div class="dim small">${k}</div><div style="font-size:26px;font-weight:600">${v}</div></div>`).join('')}
+        </div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+          <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Most blocked</h3><table class="t">${(ov.topBlocked?.domains || []).map((d) => `<tr><td class="mono small">${esc(d.domain)}</td><td class="dim small">${fmtNum(d.count)}</td><td style="text-align:right">${domainAct(d.domain, true)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>'}</table></div>
+          <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Busiest devices</h3><table class="t">${(ov.topClients?.clients || []).map((c) => `<tr><td>${who(c)}</td><td class="mono small dim">${esc(c.ip)}</td><td class="dim small">${fmtNum(c.count)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>'}</table></div>
+        </div>`;
+      wireTabs(); wireDomainActs();
+      $$('[data-pause]', el).forEach((x) => { x.onclick = async () => { await api('POST', '/api/pihole/blocking', { on: false, minutes: +x.dataset.pause }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); }; });
+      if ($('#phOn')) $('#phOn').onclick = async () => { await api('POST', '/api/pihole/blocking', { on: true }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); };
+      return;
+    }
+    if (tab === 'lookups') {
+      el.innerHTML = head + tabs() + '<div class="card"><span class="spin"></span> Loading…</div>';
+      wireTabs();
+      let r;
+      try { r = await api('GET', '/api/pihole/queries' + (onlyBlocked ? '?blocked=1' : '')); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
+      if (pg.dead || tab !== 'lookups') return;
+      el.innerHTML = head + tabs() + `<label class="switch" style="margin-bottom:10px"><input type="checkbox" id="phBlk" ${onlyBlocked ? 'checked' : ''}><span>Only blocked</span></label>
+        <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Time</th><th>Device</th><th>Domain</th><th></th><th></th></tr>
+        ${r.queries.map((x) => `<tr><td class="small dim">${new Date(x.time * 1000).toLocaleTimeString()}</td><td class="small">${who(x.client)}</td><td class="mono small" style="word-break:break-all">${esc(x.domain)}</td><td>${x.blocked ? '<span class="pill bad">Blocked</span>' : '<span class="pill">Allowed</span>'}</td><td style="text-align:right">${domainAct(x.domain, x.blocked)}</td></tr>`).join('') || '<tr><td class="dim">No lookups.</td></tr>'}</table></div>`;
+      wireTabs(); wireDomainActs();
+      $('#phBlk').onchange = (e) => { onlyBlocked = e.target.checked; draw(); };
+      return;
+    }
+    if (tab === 'lists') {
+      el.innerHTML = head + tabs() + '<div class="card"><span class="spin"></span> Loading…</div>';
+      wireTabs();
+      let d, l;
+      try { [d, l] = await Promise.all([api('GET', '/api/pihole/domains'), api('GET', '/api/pihole/lists')]); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
+      if (pg.dead || tab !== 'lists') return;
+      const doms = (t) => (d.domains || []).filter((x) => x.type === t);
+      const domTable = (t) => `<table class="t">${doms(t).map((x) => `<tr><td class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}</td><td style="text-align:right"><button class="btn sm" data-rmdom="${esc(t)}|${esc(x.kind)}|${esc(x.domain)}">Remove</button></td></tr>`).join('') || '<tr><td class="dim">None.</td></tr>'}</table>`;
+      const have = new Set((l.lists || []).map((x) => x.address));
+      el.innerHTML = head + tabs() + `
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+          <div class="card"><h3 style="margin-top:0">Always allowed</h3><div class="row"><input class="inp grow" id="phAllowIn" placeholder="e.g. login.example.com"><button class="btn" data-adddom="allow">Allow</button></div>${domTable('allow')}</div>
+          <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable('deny')}</div>
+        </div>
+        <h2>Blocklists</h2>
+        <div class="cards">${(l.lists || []).filter((x) => x.type === 'block').map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
+        <h3>Add a well-kept list</h3>
+        <div class="cards">${ov.suggested.map((x) => `<div class="setting"><div class="txt"><b>${esc(x.name)}</b><span class="mono">${esc(x.url)}</span></div>${have.has(x.url) ? '<span class="pill ok">Added</span>' : `<button class="btn sm" data-addlist="${esc(x.url)}" data-name="${esc(x.name)}">Add</button>`}</div>`).join('')}
+          <div class="setting"><div class="row grow"><input class="inp grow" id="phListIn" placeholder="Another list's address, https://…"><button class="btn" id="phListAdd">Add</button></div></div></div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="phGravity">Update blocklists now</button><span class="dim small">Pi-hole also updates them every week on its own. New lists start working after an update.</span></div>
+        <pre class="card mono small hidden" id="phGravOut" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>`;
+      wireTabs();
+      $$('[data-adddom]', el).forEach((b) => { b.onclick = async () => {
+        const t = b.dataset.adddom, inp = $(t === 'allow' ? '#phAllowIn' : '#phDenyIn');
+        try { await api('POST', '/api/pihole/domains', { domain: inp.value, type: t }); draw(); } catch (e) { toast(e.message, 'bad'); }
+      }; });
+      $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, dm] = b.dataset.rmdom.split('|'); await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
+      $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).catch((e) => toast(e.message, 'bad')); draw(); }; });
+      const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); toast('Added. It works after the next update.'); draw(); } catch (e) { toast(e.message, 'bad'); } };
+      $$('[data-addlist]', el).forEach((b) => { b.onclick = () => addList(b.dataset.addlist, b.dataset.name); });
+      $('#phListAdd').onclick = () => addList($('#phListIn').value.trim(), '');
+      $('#phGravity').onclick = async (e) => {
+        e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Updating…';
+        const out = $('#phGravOut'); out.classList.remove('hidden'); out.textContent = 'This can take a minute or two…';
+        try { const r = await api('POST', '/api/pihole/gravity'); out.textContent = r.lines.join('\n'); toast('Blocklists updated'); } catch (x) { out.textContent = x.message; }
+        e.target.disabled = false; e.target.textContent = 'Update blocklists now';
+      };
+      return;
+    }
+    if (tab === 'phones') {
+      ph = await api('GET', '/api/phones').catch(() => ph);
+      if (pg.dead || tab !== 'phones') return;
+      el.innerHTML = head + tabs() + `
+        <div class="setting"><div class="txt"><b>Tunnel ${ph.running ? '<span class="pill ok">Running</span>' : ph.error ? '<span class="pill bad">Stopped</span>' : '<span class="pill">Off until you add a phone</span>'}</b>
+          <span>${ph.error ? esc(ph.error) : `WireGuard on UDP port ${ph.listenPort} of the hub container. Phones' lookups go to Pi-hole at ${esc(ph.dns || 'its address')}.`}</span></div></div>
+        <div class="card" style="margin:8px 0">
+          <div class="row"><label class="grow"><span class="dim small">Name or address phones reach S71 at</span><input class="inp" id="wgEnd" value="${esc(ph.endpoint || '')}" placeholder="vpn.example.com"></label>
+          <label style="width:150px"><span class="dim small">Port on your router</span><input class="inp" id="wgPort" type="number" min="1" max="65535" value="${ph.port || ''}" placeholder="${ph.listenPort}"></label>
+          <button class="btn" id="wgSave" style="align-self:flex-end">Save</button></div>
+          <p class="dim small" style="margin-bottom:0">On your router, forward UDP port ${ph.port || ph.listenPort} to the Unraid server. The container setting “WireGuard port” must map it to port ${ph.listenPort}.</p></div>
+        <div class="row" style="margin:14px 0 8px"><h2 style="margin:0" class="grow">Phones</h2><button class="btn primary" id="wgAdd" ${ph.endpoint ? '' : 'disabled title="Save the address first"'}>Add a phone</button></div>
+        <div class="cards">${ph.phones.map((p) => `<div class="setting"><span style="color:var(--muted)">${icon('pihole', 22)}</span><div class="txt"><b>${esc(p.name)} <span class="mono small dim">${esc(p.ip)}</span></b>
+            <span>${p.seen && !String(p.seen).startsWith('0001') ? 'Last connected ' + ago(p.seen) + ' · ' + fmtSize(p.rx + p.tx) : 'Not connected yet'}</span></div>
+            <select class="inp" data-mode="${esc(p.id)}" style="width:auto"><option value="dns" ${p.all ? '' : 'selected'}>DNS only</option><option value="all" ${p.all ? 'selected' : ''}>Everything through S71</option></select>
+            <button class="btn sm" data-qr="${esc(p.id)}">QR code</button><button class="btn sm danger" data-rm="${esc(p.id)}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
+        <h3>On the phone</h3>
+        <div class="card muted small" style="line-height:1.6">
+          1. Install <b>WG Tunnel</b> (F-Droid, IzzyOnDroid or Google Play) or the official <b>WireGuard</b> app, and scan the phone's QR code.<br>
+          2. With Shizuku: in WG Tunnel, Auto-tunnel → Wi-Fi detection method → <b>Shizuku</b>, so it reads your Wi-Fi name without location access. Then add your home Wi-Fi under <b>Trusted Wi-Fi</b>: the tunnel goes off at home and on everywhere else.<br>
+          3. Android Settings → Network → Private DNS: <b>Off</b> or <b>Automatic</b>. A Private DNS name overrides the tunnel's DNS.<br>
+          4. Android Settings → Network → VPN → ⚙ next to the app → <b>Always-on VPN</b>. Or by Shizuku: <span class="mono">settings put secure always_on_vpn_app com.zaneschepke.wireguardautotunnel</span><br>
+          <b>DNS only</b> sends just the lookups home: light on battery and your upload. <b>Everything through S71</b> sends all traffic home first, so S71 is the exit; after changing it, scan the new QR code.
+        </div>`;
+      wireTabs();
+      $('#wgSave').onclick = async () => { try { await api('PUT', '/api/phones/settings', { endpoint: $('#wgEnd').value, port: +$('#wgPort').value || 0 }); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); } };
+      $('#wgAdd').onclick = () => {
+        const d = dialog(`<div class="body"><h3>Add a phone</h3><label><span class="dim small">Name</span><input class="inp" id="wgName" placeholder="Pixel" maxlength="60"></label>
+          <div class="seg" style="margin-top:12px"><label><input type="radio" name="wgAll" value="dns" checked> DNS only (recommended)</label><label><input type="radio" name="wgAll" value="all"> Everything through S71</label></div></div>
+          <div class="foot"><button class="btn primary" id="wgMake">Add</button><button class="btn" data-close>Cancel</button></div>`);
+        $('#wgMake', d.el).onclick = async () => {
+          try { const r = await api('POST', '/api/phones', { name: $('#wgName', d.el).value, all: $('input[name=wgAll]:checked', d.el).value === 'all' }); d.close(); showQR(r); draw(); } catch (e) { toast(e.message, 'bad'); }
+        };
+        setTimeout(() => $('#wgName', d.el)?.focus(), 50);
+      };
+      $$('[data-qr]', el).forEach((b) => { b.onclick = async () => showQR(await api('GET', `/api/phones/${b.dataset.qr}/config`)); });
+      $$('[data-mode]', el).forEach((s) => { s.onchange = async () => {
+        const p = ph.phones.find((x) => x.id === s.dataset.mode);
+        try { const r = await api('PUT', '/api/phones/' + p.id, { name: p.name, all: s.value === 'all' }); showQR(r, 'Scan this new QR code on the phone (replace the old tunnel). Until then the hub already applies the new mode.'); draw(); } catch (e) { toast(e.message, 'bad'); }
+      }; });
+      $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this phone?', 'Its QR code stops working at once.', 'Remove', true))) return; await api('DELETE', '/api/phones/' + b.dataset.rm); draw(); }; });
+      return;
+    }
+    // settings
+    el.innerHTML = head + tabs() + `<div class="card">
+      <p class="muted" style="margin-top:0">The hub manages Pi-hole 6 through its API. In Pi-hole: Settings → Web interface / API → <b>Configure app password</b>, copy it, and press Enable.</p>
+      <label><span class="dim small">Pi-hole's web address</span><input class="inp" id="phUrl" value="${esc(ov.url || '')}" placeholder="http://192.168.1.53"></label>
+      <label style="margin-top:10px;display:block"><span class="dim small">App password${ov.passwordSet ? ' (saved; leave empty to keep it)' : ''}</span><input class="inp" id="phPass" type="password" autocomplete="off"></label>
+      <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups (only if not the web address's host, port 53)</span><input class="inp" id="phDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="${esc(ov.dns || '192.168.1.53')}"></label>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="phSave">Connect</button></div>
+      <p class="dim small">For phones' lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
+    wireTabs();
+    $('#phSave').onclick = async () => {
+      try { await api('PUT', '/api/pihole/settings', { url: $('#phUrl').value, password: $('#phPass').value, dns: $('#phDns').value }); ov = await api('GET', '/api/pihole'); toast('Connected to Pi-hole'); tab = 'overview'; draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+
+  const showQR = (r, note) => {
+    const blob = URL.createObjectURL(new Blob([r.config], { type: 'text/plain' }));
+    const d = dialog(`<div class="body" style="text-align:center"><h3>${esc(r.name)}</h3>${note ? `<p class="muted">${esc(note)}</p>` : '<p class="muted">Scan it in WG Tunnel or WireGuard: + → Scan QR code.</p>'}
+      <img src="${r.qr}" alt="WireGuard QR code" style="width:min(300px,80vw);image-rendering:pixelated;background:#fff;padding:8px;border-radius:6px">
+      <p class="dim small">Treat it like a password: anyone who scans it can use your tunnel.</p></div>
+      <div class="foot"><a class="btn" href="${blob}" download="${esc(r.file)}">Download settings file</a><button class="btn primary" data-close>Done</button></div>`);
+    d.el.parentNode.addEventListener('click', () => setTimeout(() => URL.revokeObjectURL(blob), 1000), { once: true });
+  };
+
+  await draw();
+  every(pg, 10000, async () => {
+    if ($('.backdrop') || (el.contains(document.activeElement) && document.activeElement.matches('input,select'))) return;
+    if (tab === 'overview') { ov = await api('GET', '/api/pihole').catch(() => ov); draw(); }
+    else if (tab === 'phones' || tab === 'lookups') draw();
+  });
 }

@@ -157,6 +157,8 @@ type State struct {
 	Panic      PanicState    `json:"panic"`
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 	Approvals  ApprovalState `json:"approvals"`
+	Pihole     PiholeState   `json:"pihole"`
+	WG         WGState       `json:"wireguard"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
 
@@ -244,6 +246,8 @@ type Hub struct {
 	status    *StatusPage
 	clip      *Clipboard
 	ai        *Assistant
+	pihole    *Pihole
+	phones    *Phones
 }
 
 func main() {
@@ -303,6 +307,8 @@ func main() {
 	h.podcasts = newPodcasts(h)
 	h.office = newOffice(h)
 	h.arrdeck = newArrDeck(h)
+	h.pihole = newPihole(h)
+	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
 	if err := h.clip.loadImages(filepath.Join(hubDir, "clip-images")); err != nil {
@@ -320,6 +326,7 @@ func main() {
 	} else {
 		h.apps.StartAll()
 		h.dialdeck.StartWorker()
+		go h.phones.Apply()
 		go h.ai.eng.Apply()
 	}
 	go h.backups.scheduler()
@@ -346,6 +353,7 @@ func main() {
 	<-sig
 	L.Infof("hub", "stopping (signal received)")
 	h.dialdeck.StopWorker()
+	h.phones.Stop()
 	h.apps.StopAll()
 	h.ai.eng.Stop()
 	_ = srv.Close()

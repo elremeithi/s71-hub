@@ -101,6 +101,28 @@ ArrDeck runs as an app of its own inside the container, like the others: it has 
 
 The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In the container settings, `MANGARR_URL`, `MANGARR_API_KEY` and `MANGARR_FLAVOR` (`asion` or `kiran`) fill in the first server.
 
+## Pi-hole and your phones
+
+The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
+blocking on, off or paused, today's numbers, recent lookups with one-click Allow or Block, the
+allow and block lists, and blocklists, with HaGeZi's well-kept lists one click away. In Pi-hole,
+make an app password (Settings, Web interface / API, Configure app password) and give it with
+Pi-hole's address in the page's Settings tab.
+
+**Phones** get Pi-hole anywhere, over mobile data, through a WireGuard tunnel the hub runs
+itself (no extra container rights). Forward UDP port 51820 on your router to the server, give the
+name phones reach it at (e.g. your dynamic DNS name), and add a phone to get its QR code. Each
+phone is:
+
+- **DNS only**: only lookups use the tunnel, so it's light on battery and your upload.
+- **Everything through S71**: all its traffic leaves from S71, like an exit node.
+
+The hub enforces the mode whatever the phone's own settings say, and a phone can never reach
+the hub's internal apps or other phones. Lookups reach Pi-hole with the phone's tunnel address
+attached (EDNS client subnet, which Pi-hole reads by default), so Pi-hole lists each phone on its
+own. On the phone, WG Tunnel can use Shizuku to switch the tunnel off on your home Wi-Fi; set
+Android's Private DNS to Off or Automatic, since a Private DNS name overrides the tunnel's DNS.
+
 ## Logs
 
 **Logs** in the menu puts everything needed for troubleshooting in one place:
