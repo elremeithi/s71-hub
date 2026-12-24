@@ -14,7 +14,7 @@ async function api(method, path, body, raw) {
   const r = await fetch(path, opt);
   if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, data: j });
   return j;
 }
 window.hubApi = api;
@@ -94,13 +94,14 @@ const IC = {
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+  pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -129,6 +130,7 @@ function route() {
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
+  if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -174,7 +176,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -1737,7 +1739,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline' };
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
