@@ -101,6 +101,15 @@ ArrDeck runs as an app of its own inside the container, like the others: it has 
 
 The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In the container settings, `MANGARR_URL`, `MANGARR_API_KEY` and `MANGARR_FLAVOR` (`asion` or `kiran`) fill in the first server.
 
+## Mail
+
+Mail is one of two apps, each in a container of its own. Pick one under **Mail → Settings → Mail app**:
+
+- **S71 Mail** (`S71-Mail`, the default). It also sends one-time codes to every device's clipboard and shows new-mail notices in the hub.
+- **Thunderbird** (`S71-Thunderbird`): the real Mozilla Thunderbird with its add-ons, shown in the browser. See [thunderbird/README.md](thunderbird/README.md).
+
+Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
+
 ## Pi-hole and your phones
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:

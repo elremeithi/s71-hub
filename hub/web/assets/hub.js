@@ -113,7 +113,7 @@ function route() {
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
   if (kind === 'mail' && S.me.mail?.enabled) {
     // Mail in the menu does what Mail → "When I pick Mail in the menu" says; #/mail/settings
-    // always shows the hub's page, #/mail/here always S71 Mail inside the hub.
+    // always shows the hub's page, #/mail/here always the mail app inside the hub.
     const ml = S.me.mail, as = id === 'here' ? 'frame' : id === 'settings' ? '' : ml.openAs;
     if (ml.open && as === 'frame') return showFrame('mail', ml.open);
     if (ml.open && as === 'full') { history.replaceState(null, '', '#/mail/settings'); location.assign(ml.open); return; } // Back comes to the Mail page, not here again
@@ -2479,43 +2479,60 @@ async function pageTorrents(el, pg, sub) {
   pg.onLeave = () => document.removeEventListener('visibilitychange', onVis);
 }
 
-// S71 Mail runs in its own container; this page checks it's up and opens it.
+// Mail is S71 Mail or Thunderbird, each in its own container; this page checks that the chosen
+// one is up, opens it, and switches between them.
 async function pageMail(el, pg) {
   let m = await api('GET', '/api/mail');
   const draw = () => {
     if (pg.dead) return;
-    const set = !!m.url;
-    el.innerHTML = `<h1>Mail</h1><p class="sub">S71 Mail: Gmail, Outlook and any IMAP account in one private client, with trackers and remote images blocked. It runs in its own container, S71-Mail.</p>
-      ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>S71 Mail <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${esc(m.version)}</span>` : ''}</b>
+    const tb = m.app === 'thunderbird', name = tb ? 'Thunderbird' : 'S71 Mail';
+    const url = tb ? m.tbUrl : m.url, pub = tb ? m.tbPublic : m.public, set = !!url;
+    el.innerHTML = `<h1>Mail</h1><p class="sub">${tb ? 'Mozilla Thunderbird with its add-ons, running on your server and shown here. It has its own container, S71-Thunderbird.' : 'S71 Mail: Gmail, Outlook and any IMAP account in one private client, with trackers and remote images blocked. It runs in its own container, S71-Mail.'}</p>
+      ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>${name} <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${esc(m.version)}</span>` : ''}</b>
           <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}</span></div>
-          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a></div>` : `<div class="card"><b>Set up S71 Mail</b>
+          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a></div>` : tb ? `<div class="card"><b>Set up Thunderbird</b>
+          <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
+            <li>In Unraid, add the <b>S71-Thunderbird</b> container from its template (S71 Hub repository, <span class="mono">thunderbird/s71-thunderbird.xml</span>), and set a password.</li>
+            <li>In the same template, set <b>Shown inside S71 Hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
+            <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8191</span>, and save.</li>
+            <li>Open it, sign in with that password, and add your mail accounts in Thunderbird.</li></ol></div>` : `<div class="card"><b>Set up S71 Mail</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
             <li>In Unraid, add the <b>S71-Mail</b> container from its template (S71 Mail repository, <span class="mono">deploy/unraid/s71-mail.xml</span>), and set an admin password.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8190</span>, and save.</li>
             <li>Open it, sign in to the admin console with that password, and add your mail accounts.</li></ol></div>`}
       <h2>Settings</h2>
       <div class="cards">
-        <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches S71 Mail on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:8190" value="${esc(m.url)}"></div>
+        <div class="setting"><div class="txt"><b>Mail app</b><span>Changing it starts the chosen app's container and stops the other. Accounts and settings aren't shared: Thunderbird has its own.${tb ? ' On a phone, S71 Mail is easier to use.' : ''}</span></div>
+          <select class="inp" id="mlApp" style="max-width:340px" aria-label="Mail app"><option value="">S71 Mail</option><option value="thunderbird" ${tb ? 'selected' : ''}>Thunderbird</option></select></div>
+        <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches ${name} on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:${tb ? 8191 : 8190}" value="${esc(url)}"></div>
         <div class="setting"><div class="txt"><b>When I pick Mail in the menu</b><span>${m.openAs === 'frame' || m.openAs === 'full' ? 'This page stays at <span class="mono">#/mail/settings</span>.' : 'Show this page, with both ways to open it.'}</span></div>
-          <select class="inp" id="mlAs" style="max-width:340px">${[['', 'Show this page'], ['frame', 'Open S71 Mail here, in the hub'], ['full', 'Open S71 Mail full page']].map(([v, t]) => `<option value="${v}" ${(m.openAs || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://mail.example.com" value="${esc(m.public)}"></div>
+          <select class="inp" id="mlAs" style="max-width:340px">${[['', 'Show this page'], ['frame', `Open ${name} here, in the hub`], ['full', `Open ${name} full page`]].map(([v, t]) => `<option value="${v}" ${(m.openAs || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://${tb ? 'thunderbird' : 'mail'}.example.com" value="${esc(pub)}"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
       <h2>Notifications</h2>
+      ${tb ? '<p class="muted small" style="margin:0 0 8px">Codes and new-mail notices come only from S71 Mail. While Thunderbird is the mail app, S71-Mail is stopped and none arrive.</p>' : ''}
       <div class="cards">
         <div class="setting"><div class="txt"><b>Codes and new mail from S71 Mail</b><span>${m.notify ? `On. One-time codes found in new mail go to the clipboard on every device, like codes from your phone.${m.lastNotice ? ' Last notice ' + esc(ago(m.lastNotice)) + '.' : ' No notice yet.'}` : 'Off. Make a key, then put it in the S71-Mail container as <b>S71 Hub key</b> (<span class="mono">MW_S71_HUB_KEY</span>), with this hub\'s address as <b>S71 Hub address</b> (<span class="mono">MW_S71_HUB_URL</span>).'}</span></div>
           <button class="btn" id="mlKey">${m.notify ? 'New key' : 'Make a key'}</button>${m.notify ? '<button class="btn danger" id="mlKeyOff">Turn off</button>' : ''}</div>
         <div id="mlKeyBox"></div>
         <div class="setting"><div class="txt"><b>Also pop up for mail without a code</b><span>Shows the sender and subject in the hub for each new message in an inbox.</span></div><label class="switch"><input type="checkbox" id="mlNew" ${m.newMail ? 'checked' : ''} aria-label="Pop up for mail without a code"></label></div>
       </div>
-      ${set ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside S71 Hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>` : ''}`;
+      ${!set ? '' : tb ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the S71-Thunderbird container, set <b>Shown inside S71 Hub</b> (<span class="mono">TB_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give Thunderbird an https address too, under <b>Address in the browser</b>.' : ''}</p></div>` : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside S71 Hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>`}`;
     const save = async () => {
       try {
-        await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value, openAs: $('#mlAs').value, newMail: $('#mlNew').checked });
+        const app = $('#mlApp').value, addr = { url: m.url, public: m.public, tbUrl: m.tbUrl, tbPublic: m.tbPublic };
+        addr[tb ? 'tbUrl' : 'url'] = $('#mlUrl').value; addr[tb ? 'tbPublic' : 'public'] = $('#mlPub').value;
+        const { note } = await api('PUT', '/api/mail/settings', { app, ...addr, openAs: $('#mlAs').value, newMail: $('#mlNew').checked });
         if (S.frames.mail) { S.frames.mail.remove(); delete S.frames.mail; } // the address may have changed
-        S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail'); toast(m.up ? 'Saved. S71 Mail is running.' : 'Saved, but S71 Mail isn\'t reachable yet.', m.up ? '' : 'bad'); draw(); } catch (e) { toast(e.message, 'bad'); }
+        S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail');
+        const now = m.app === 'thunderbird' ? 'Thunderbird' : 'S71 Mail';
+        if (note) { toast('Saved. ' + note, /weren't/.test(note) ? 'bad' : ''); setTimeout(async () => { m = await api('GET', '/api/mail').catch(() => m); if (!el.contains(document.activeElement)) draw(); }, 6000); } // its container may still be starting
+        else toast(m.up ? `Saved. ${now} is running.` : `Saved, but ${now} isn't reachable yet.`, m.up ? '' : 'bad');
+        draw(); } catch (e) { toast(e.message, 'bad'); m = await api('GET', '/api/mail').catch(() => m); draw(); }
     };
     $('#mlSave').onclick = save;
+    $('#mlApp').onchange = save;
     $('#mlAs').onchange = save;
     $('#mlNew').onchange = save;
     $('#mlKey').onclick = async () => {

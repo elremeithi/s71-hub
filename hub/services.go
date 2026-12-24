@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -112,10 +113,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		}
 		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
 		out := map[string]any{"ok": true}
-		if id == "mail" && h.mail != nil && h.mail.Enabled() == in.On && h.store.Get().Mail.URL != "" {
-			// S71 Mail runs in its own container: switch that too.
+		if id == "mail" && h.mail != nil && h.mail.Enabled() == in.On && cmp.Or(h.store.Get().Mail.URL, h.store.Get().Mail.TbURL) != "" {
+			// The mail apps run in containers of their own: switch those too.
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-			note, err := h.mail.setContainer(ctx, in.On)
+			note, err := h.mail.setContainers(ctx, in.On)
 			cancel()
 			if err != nil {
 				L.Warnf("mail", "%v", err)
