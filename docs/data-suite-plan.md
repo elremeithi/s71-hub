@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Plan only; nothing here is built yet. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: the trash (step 1). The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 

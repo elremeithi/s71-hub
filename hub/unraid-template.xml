@@ -91,6 +91,7 @@
   <Config Name="ArrDeck: own port" Target="ARRDECK_PORT" Default="8185" Description="The container port ArrDeck is served on (must match the ArrDeck port above). off to turn it off." Type="Variable" Display="advanced" Required="false" Mask="false">8185</Config>
   <Config Name="Shelf: read only" Target="SHELF_READONLY" Default="false" Description="true to only browse and download (no upload, rename, move or delete)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Shelf: show hidden files" Target="SHELF_SHOW_HIDDEN" Default="false" Description="true to list files and folders starting with a dot." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Shelf and FastDAV: days in the trash" Target="TRASH_DAYS" Default="30" Description="How many days deleted files stay in the trash, where you can restore them (Shelf: the trash button; FastDAV: its page). They use disk space until then. 0 = no trash: deleted files are gone at once." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
   <Config Name="Shelf: phone app password" Target="SHELF_APP_PASSWORD" Default="" Description="Password for the Shelf Android app (sign in with the hub username). Without it the app uses the hub password, which only works while two-step sign-in is off." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 
   <!-- Syncking -->

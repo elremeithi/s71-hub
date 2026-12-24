@@ -41,6 +41,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 details summary{cursor:pointer;color:var(--mut);font-size:13px}
 .help{font-size:13px;color:var(--mut)} .help b{color:var(--fg);font-weight:560}
 .hidden{display:none}
+.gone{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln);font-size:13px}
+.gone>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.gone .sub{margin:0;font-size:12.5px}
 </style></head><body><main>
 <header><h1>FastDAV <small id="who"></small></h1><button type="button" id="logout" onclick="logout()">Sign out</button></header>
 
@@ -80,6 +83,13 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}
   <div class="msg" id="appMsg"></div>
   <div class="tbl"><table><thead><tr><th>Label</th><th>Token</th><th>Access</th><th>Folder</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody id="apps"></tbody></table></div>
   <div class="empty hidden" id="appsEmpty">No app passwords yet.</div>
+</section>
+
+<section class="card hidden" id="trashCard">
+  <div class="row" style="justify-content:space-between;align-items:start"><h2>Trash</h2><button type="button" class="sm d hidden" id="trashEmpty" onclick="emptyTrash()">Empty trash</button></div>
+  <p class="sub" id="trashSub"></p>
+  <div class="msg" id="trashMsg"></div>
+  <div id="trash"></div>
 </section>
 
 <section class="card" id="pwCard">
@@ -203,6 +213,27 @@ async function loadUsers(){
     tb.appendChild(tr);
   }
 }
+const size=n=>{const u=['B','kB','MB','GB','TB'];let i=0;while(n>=1000&&i<4){n/=1000;i++}return (i&&n<10?n.toFixed(1):Math.round(n))+' '+u[i]};
+async function loadTrash(){
+  const r=await api('trash');const n=r.items.length;
+  $('trashCard').classList.toggle('hidden',!r.days);
+  $('trashSub').textContent=(n?'':'The trash is empty. ')+'What your devices delete stays here for '+r.days+(r.days===1?' day.':' days.')+(n?' It uses disk space until then.':'');
+  $('trashEmpty').classList.toggle('hidden',!n||r.read_only);
+  const tb=$('trash');tb.innerHTML='';
+  for(const e of r.items){
+    const row=document.createElement('div');row.className='gone';
+    row.innerHTML=`<div><b>${esc(e.name)}</b><p class="sub">from ${esc(e.from)} · ${when(e.deleted)} · ${e.dir?'folder':size(e.size)}</p></div>${r.read_only?'':'<button class="sm">Restore</button><button class="sm d">Delete</button>'}`;
+    const [back,del]=row.querySelectorAll('button');
+    if(back)back.onclick=()=>trashDo('restore',{id:e.id},j=>'Restored to '+j.path);
+    if(del)del.onclick=()=>{if(confirm('Delete "'+e.name+'" for good?'))trashDo('delete',{id:e.id},()=>'Deleted.')};
+    tb.appendChild(row);
+  }
+}
+async function trashDo(what,body,done){
+  try{const j=await api('trash/'+what,{method:'POST',body:JSON.stringify(body)});msg('trashMsg',done(j),true)}catch(err){msg('trashMsg',err.message)}
+  loadTrash().catch(()=>{});
+}
+function emptyTrash(){if(confirm('Delete everything in the trash for good?'))trashDo('empty',{},()=>'The trash is empty.')}
 function clearUser(){['uName','uPw','uRoot'].forEach(i=>$(i).value='');['uAdmin','uRO','uAO'].forEach(i=>$(i).checked=false)}
 async function saveUser(e){
   e.preventDefault();
@@ -210,5 +241,6 @@ async function saveUser(e){
   catch(err){msg('userMsg',err.message)}
   return false;
 }
+loadTrash().catch(()=>{});
 load().catch(e=>document.querySelector('main').insertAdjacentHTML('afterbegin','<div class="card msg e">'+esc(e.message)+'</div>'));
 </script></body></html>

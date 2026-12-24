@@ -33,7 +33,7 @@ var webFS embed.FS
 
 // version is Shelf's release number, shown at the bottom of the page with the
 // build (a hash of the web files, which changes with every build).
-const version = "1.4"
+const version = "1.5"
 
 type server struct {
 	root       string
@@ -42,6 +42,7 @@ type server struct {
 	readonly   bool
 	showHidden bool
 	secret     []byte
+	trash      *trash
 
 	sem     chan struct{} // limits concurrent thumbnail jobs
 	tc      *transcoder
@@ -94,6 +95,10 @@ func main() {
 	s.loadSecret()
 	s.tc = newTranscoder(s.cache)
 	go s.partJanitor()
+	s.trash = newTrash(s.root, trashDays())
+	if !s.readonly {
+		go s.trashJanitor()
+	}
 	s.loadAssets()
 
 	if s.user == "" || s.pass == "" {
@@ -126,6 +131,10 @@ func main() {
 	mux.HandleFunc("POST /api/rename", s.write(s.handleRename))
 	mux.HandleFunc("POST /api/transfer", s.write(s.handleTransfer))
 	mux.HandleFunc("POST /api/delete", s.write(s.handleDelete))
+	mux.HandleFunc("GET /api/trash", s.auth(s.handleTrash))
+	mux.HandleFunc("POST /api/trash/restore", s.write(s.handleTrashRestore))
+	mux.HandleFunc("POST /api/trash/delete", s.write(s.handleTrashDelete))
+	mux.HandleFunc("POST /api/trash/empty", s.write(s.handleTrashEmpty))
 
 	// Folder sync for the Android app.
 	mux.HandleFunc("GET /api/sync/tree", s.auth(s.handleSyncTree))
@@ -303,6 +312,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"build":    s.build,
 		"sync":     1,
 		"cast":     1,
+		"trash":    s.trash.days, // days deleted files are kept; 0 = deleted for good
 		"authed":   s.authed(r),
 		"login":    s.user != "" && !fromHub(r), // the hub has its own sign-out
 		"readonly": s.readonly,
@@ -356,6 +366,9 @@ func (s *server) resolve(p string) (rel, abs string, err error) {
 		return "", "", errors.New("invalid path")
 	}
 	rel = path.Clean("/" + strings.ReplaceAll(p, "\\", "/"))
+	if inTrash(rel) { // only through /api/trash
+		return "", "", errHidden
+	}
 	if !s.showHidden {
 		for _, seg := range strings.Split(rel, "/") {
 			if strings.HasPrefix(seg, ".") {
