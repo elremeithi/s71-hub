@@ -1,0 +1,14 @@
+# Xpra's HTML5 client, set up for one app in a page. The address can't switch these back on
+# where the server has them off (sound, printing, starting programs).
+floating_menu = no
+sound = no
+printing = no
+webcam = no
+submit = no
+remote_logging = no
+clipboard = yes
+steal = yes
+reconnect = yes
+border = no
+blocked-hosts = xpra.org,www.xpra.org
+keyboard = no

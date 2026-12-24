@@ -28,7 +28,8 @@ jobs:
       - run: cd hub && go vet ./... && go test -race ./...
       - run: cd desktop && go vet ./... && go test -race ./core && GOOS=windows go vet .
       - run: cd relay && go vet ./... && go test -race ./...
-      - run: node --check relay/worker/src/index.js
+      - run: cd thunderbird/gate && go vet ./... && go test -race ./...
+      - run: node --check relay/worker/src/index.js && node --check thunderbird/web/s71.js
 
   relay:
     needs: test
@@ -47,6 +48,40 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/s71-relay:latest
+
+  # Mail's other app. On its own: the hub's image and release don't wait for it.
+  thunderbird:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: thunderbird
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: s71-thunderbird:try
+          cache-from: type=gha,scope=thunderbird
+          cache-to: type=gha,mode=max,scope=thunderbird
+          # A new value a week, so the packages are fetched again with their security fixes.
+          build-args: WEEK=${{ steps.week.outputs.week }}
+      - name: Try the image before publishing it
+        run: .github/smoke-thunderbird.sh s71-thunderbird:try
+      - name: Publish it
+        run: |
+          for t in latest "sha-${GITHUB_SHA::7}"; do
+            docker tag s71-thunderbird:try "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-thunderbird:$t"
+            docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-thunderbird:$t"
+          done
 
   image:
     needs: test

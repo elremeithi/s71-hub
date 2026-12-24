@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Asks Thunderbird to close, the way its close button does.
+
+Thunderbird doesn't catch SIGTERM: it just stops, in the middle of whatever it is writing. So
+the container closes its windows instead. A message being written brings up Thunderbird's own
+"save this message?" window, whose first button saves it to Drafts: Enter presses it.
+"""
+import sys
+import time
+
+from Xlib import X, XK, display
+from Xlib.ext import xtest
+from Xlib.protocol import event
+
+d = display.Display()
+root = d.screen().root
+PROTOCOLS, DELETE, TRANSIENT, STATE = (
+    d.intern_atom(n) for n in ("WM_PROTOCOLS", "WM_DELETE_WINDOW", "WM_TRANSIENT_FOR", "WM_STATE"))
+d.set_error_handler(lambda *a: None)  # a window can close while it is being looked at
+
+
+def windows():
+    """Thunderbird's open windows: id -> (window, class, is it a dialog)."""
+    out, todo = {}, [root]
+    while todo:
+        w = todo.pop()
+        try:
+            todo += w.query_tree().children
+            cls = w.get_wm_class()
+            if not cls or cls[1].lower() != "thunderbird" or not w.get_wm_protocols():
+                continue
+            # Not by whether it shows: minimised windows, and all of them while nobody is
+            # connected, are open too.
+            state = w.get_full_property(STATE, X.AnyPropertyType)
+            if not state or not state.value[0]:
+                continue
+            out[w.id] = (w, cls[0], bool(w.get_full_property(TRANSIENT, X.AnyPropertyType)))
+        except Exception:  # gone
+            continue
+    return out
+
+
+def close(w):
+    w.send_event(event.ClientMessage(window=w, client_type=PROTOCOLS, data=(32, [DELETE, X.CurrentTime, 0, 0, 0])))
+    d.sync()
+
+
+def enter(w):
+    # Only a window that shows can have the keyboard, and so can its parents.
+    up = w
+    while up and up.id != root.id:
+        up.map()
+        up = up.query_tree().parent
+    d.sync()
+    time.sleep(0.3)
+    w.set_input_focus(X.RevertToParent, X.CurrentTime)
+    d.sync()
+    time.sleep(0.3)
+    code = d.keysym_to_keycode(XK.XK_Return)
+    for kind in (X.KeyPress, X.KeyRelease):
+        xtest.fake_input(d, kind, code)
+    d.sync()
+
+
+end = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else 15)
+before = set(windows())
+asked, answered = set(), set()
+while time.time() < end:
+    now = windows()
+    if not now:
+        sys.exit(0)
+    new = [i for i in now if i not in before and i not in answered]
+    if new:  # a question that came up because of the closing
+        answered.add(new[0])
+        try:
+            enter(now[new[0]][0])
+        except Exception:  # answered in the browser meanwhile
+            pass
+    else:
+        # What sits on top first, the main window last.
+        rest = [i for i in now if i in before and i not in asked]
+        rest.sort(key=lambda i: (now[i][1] == "Mail", not now[i][2]))
+        if rest:
+            asked.add(rest[0])
+            close(now[rest[0]][0])
+    time.sleep(0.7)
+sys.exit(1)
