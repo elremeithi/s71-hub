@@ -784,6 +784,12 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 				jsonErr(w, 404, errors.New("Timeline is switched off"))
 				return
 			}
+			// Apps (the phone, the browser extension) only send points: where you've been is shown
+			// and deleted on the web page alone, so a lost app token doesn't give it away.
+			if s.App && !(r.Method == http.MethodPost && r.URL.Path == "/api/timeline/points") {
+				jsonErr(w, 403, errors.New("apps can only send points to the timeline"))
+				return
+			}
 			fn(w, r, s)
 		})
 	}
