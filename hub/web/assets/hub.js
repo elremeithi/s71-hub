@@ -88,6 +88,7 @@ const IC = {
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
@@ -186,23 +187,60 @@ const every = (pg, ms, fn) => pg.timers.push(setInterval(() => { if (!document.h
 function setTitle(t) { document.title = (t ? t + ' · ' : '') + 'S71 Hub'; $('#mTitle').textContent = t || 'S71 Hub'; }
 
 // ---------------------------------------------------------------- navigation pane
+// On a computer the menu can be a strip of icons. Each browser remembers its own choice.
+// Nav.peek opens the strip for one search, until an app is picked or Esc is pressed.
+const Nav = {
+  peek: false,
+  mini() { return localStorage.getItem('s71.nav.mini') === '1' && !Nav.peek; },
+  apply() { document.body.classList.toggle('nav-mini', Nav.mini()); Nav.untip(); },
+  toggle() {
+    const mini = !Nav.mini();
+    localStorage.setItem('s71.nav.mini', mini ? '1' : '0');
+    Nav.peek = false;
+    if (mini) { S.filter = ''; S.editing = false; } // the strip has no room to show either
+    renderNav();
+    $('#navToggle').focus();
+  },
+  endPeek() { if (Nav.peek) { Nav.peek = false; S.filter = ''; renderNav(); } },
+  // The strip scrolls, which would cut off a label drawn inside it, so there is one label on the page.
+  tip(b) {
+    if (!document.body.classList.contains('nav-mini') || !matchMedia('(min-width: 861px)').matches) return;
+    let t = $('#navTip');
+    if (!t) { t = document.createElement('div'); t.id = 'navTip'; t.setAttribute('aria-hidden', 'true'); document.body.appendChild(t); }
+    const box = b.getBoundingClientRect();
+    t.textContent = b.getAttribute('aria-label') || b.textContent.trim();
+    t.style.top = box.top + box.height / 2 + 'px';
+    t.classList.add('on');
+  },
+  untip() { $('#navTip')?.classList.remove('on'); },
+  watch() {
+    const side = $('#side');
+    const over = (e) => { const b = e.target.closest?.('.nv, #navToggle, .search'); if (b) Nav.tip(b); else Nav.untip(); };
+    side.addEventListener('mouseover', over);
+    side.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) over(e); });
+    for (const ev of ['mouseleave', 'focusout', 'scroll', 'click']) side.addEventListener(ev, Nav.untip);
+  },
+};
+Nav.apply();
 function renderNav() {
   const cur = currentKey();
+  Nav.apply();
+  const mini = Nav.mini();
   panicButtons();
   document.body.classList.toggle('on-home', cur === 'home' || cur === 'raidpilot');
   const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
   const st = (id) => (NATIVE[id] ? 'running' : appStatus(id)?.state || '');
   $('#side').innerHTML = `
-    <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>S71 Hub</b><span class="srv">${esc(S.me.user)}</span></div>
-    <label class="search">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
+    <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>S71 Hub</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
+    <label class="search" aria-label="Search apps">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
     <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
     ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
       <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
-        <button class="nv ${cur === m.id ? 'active' : ''}" data-go="${NATIVE[m.id] ? m.id : 'app/' + m.id}" title="${esc(m.name)}">
-          ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span style="flex:1">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
+        <button class="nv ${cur === m.id ? 'active' : ''}" data-go="${NATIVE[m.id] ? m.id : 'app/' + m.id}" ${mini ? '' : `title="${esc(m.name)}"`} aria-label="${esc(m.name)}">
+          ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span class="nm">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
         </button>
         ${S.editing ? `<button class="btn icon" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button class="btn icon" data-move="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} down">${icon('down')}</button>` : ''}
       </div>`).join('') || '<p class="dim small" style="padding:8px 12px">No apps match.</p>'}
@@ -218,10 +256,12 @@ function renderNav() {
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   const search = $('#navSearch');
   search.oninput = () => { S.filter = search.value.trim().toLowerCase(); renderNav(); const s = $('#navSearch'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); };
-  search.onkeydown = (e) => { if (e.key === 'Enter') { const first = $('#navApps [data-go]'); if (first) first.click(); } };
+  search.onkeydown = (e) => { if (e.key === 'Enter') { const first = $('#navApps [data-go]'); if (first) first.click(); } else if (e.key === 'Escape') Nav.endPeek(); };
+  search.onfocus = () => { if (document.body.classList.contains('nav-mini') && matchMedia('(min-width: 861px)').matches) { Nav.peek = true; renderNav(); $('#navSearch').focus(); } };
+  $('#navToggle').onclick = Nav.toggle;
   $('#editOrder').onclick = () => { S.editing = !S.editing; S.filter = ''; renderNav(); };
   $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; };
-  $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) location.hash = '#/' + b.dataset.go; }; });
+  $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) { location.hash = '#/' + b.dataset.go; Nav.endPeek(); } }; });
   $$('[data-move]', $('#side')).forEach((b) => { b.onclick = () => moveApp(b.closest('.navrow').dataset.id, Number(b.dataset.move)); });
   if (S.editing) dragOrder();
 }
@@ -1997,6 +2037,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
 // ---------------------------------------------------------------- boot
 (async () => {
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
+  Nav.watch();
   $('#menuBtn').onclick = () => document.body.classList.toggle('menu-open');
   // Phones: tap outside the menu, or swipe it left, to close it.
   const scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.appendChild(scrim);

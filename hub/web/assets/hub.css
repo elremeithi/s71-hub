@@ -14,8 +14,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
 /* shell */
+body { --nav-w: 288px; }
 .shell { display: flex; height: 100%; }
-nav.side { flex: 0 0 288px; padding: 12px 8px; background: var(--pane); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+nav.side { flex: 0 0 var(--nav-w); padding: 12px 8px; background: var(--pane); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 6px 12px 14px; }
 .brand .logo { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; flex: none; }
 .brand b { font-size: 13px; font-weight: 600; }
@@ -36,7 +37,29 @@ nav.side > * { flex-shrink: 0; } /* a long menu scrolls; its rows keep their hei
 .navrow.drop-before { box-shadow: inset 0 2px 0 var(--accent); } .navrow.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .navrow.ghost { opacity: .4; }
 .grip { cursor: grab; color: var(--muted); margin: 0 -6px 0 -4px; }
+.nv .nm { flex: 1; }
 .spacer { flex: 1; min-height: 24px; }
+/* the menu as a strip of icons, on a computer; phones keep the drawer */
+#navToggle { width: 32px; padding: 0; margin: -4px -6px -4px 0; border: 0; background: transparent; color: var(--muted); flex: none; }
+#navToggle:hover { background: #ffffff0f; color: var(--text); }
+#navTip { position: fixed; left: 62px; z-index: 60; transform: translateY(-50%); padding: 6px 10px; border-radius: 5px; background: #2d2d2d; border: 1px solid var(--stroke2); color: var(--text); font-size: 13px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px #0008; display: none; }
+@media (min-width: 861px) {
+  body.nav-mini { --nav-w: 56px; }
+  .nav-mini nav.side { scrollbar-width: none; }
+  .nav-mini .brand { padding: 0 0 10px; justify-content: center; }
+  .nav-mini .brand > :not(#navToggle) { display: none; }
+  .nav-mini #navToggle { width: 40px; height: 40px; margin: 0; }
+  .nav-mini .search { height: 40px; margin: 0; padding: 0; justify-content: center; border-color: transparent; background: transparent; color: var(--text); cursor: pointer; position: relative; }
+  .nav-mini .search:hover, .nav-mini .search:focus-within { background: #ffffff0f; }
+  .nav-mini .search input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .nav-mini .nv { justify-content: center; padding: 0; gap: 0; font-size: 0; }
+  .nav-mini .nv .nm { display: none; }
+  .nav-mini .nv .st { position: absolute; right: 6px; top: 7px; width: 7px; height: 7px; margin: 0; box-shadow: 0 0 0 2px var(--pane); }
+  .nav-mini .navhead { height: 1px; padding: 0; margin: 8px 6px; background: var(--stroke2); overflow: hidden; }
+  .nav-mini .navhead > * { display: none; }
+  #navTip.on { display: block; }
+}
+@media (max-width: 860px) { #navToggle { display: none; } }
 main.content { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .frame { flex: 1; border: 0; width: 100%; background: var(--bg); }
 .page { flex: 1; overflow-y: auto; padding: 28px 36px 48px; }
@@ -418,7 +441,7 @@ body.on-home .pn-btn { display: flex; }
 .pc-prog { display: flex; align-items: center; gap: 6px; flex: none; }
 .pc-bar { display: inline-block; width: 70px; height: 4px; border-radius: 2px; background: #ffffff20; overflow: hidden; }
 .pc-bar i { display: block; height: 100%; background: var(--accent); }
-.pc-player { position: fixed; left: 288px; right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--pane); border-top: 1px solid var(--stroke); box-shadow: 0 -6px 20px #0006; }
+.pc-player { position: fixed; left: var(--nav-w); right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--pane); border-top: 1px solid var(--stroke); box-shadow: 0 -6px 20px #0006; }
 .pc-player img, .pc-player .pc-noimg { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; display: grid; place-items: center; background: #ffffff10; color: var(--muted); }
 .pc-now { display: flex; flex-direction: column; min-width: 120px; flex: 0 1 260px; }
 .pc-now b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
