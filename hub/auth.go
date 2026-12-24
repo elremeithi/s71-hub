@@ -45,6 +45,13 @@ type Session struct {
 	Kind string `json:"kind,omitempty"`
 	// Method is how it signed in: password, device (approved on a signed-in device), qr or passkey.
 	Method string `json:"method,omitempty"`
+	// Verified is when the person last showed it's them in this browser: with the password, a
+	// passkey, or their fingerprint, face or PIN on the phone. An approval typed on another hub
+	// page doesn't count. Sites that ask again go by this (gateway.go).
+	Verified time.Time `json:"verified,omitzero"`
+	// Gates are the other sites this browser is let in to (gateway.go). They live in the session,
+	// so whatever ends it (sign-out, removing the device, the panic button) ends them too.
+	Gates []GateSignIn `json:"gates,omitempty"`
 }
 
 type Auth struct {
@@ -256,12 +263,30 @@ func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) string {
 
 // NewSessionVia signs a browser in with the hub's cookie. Every way of signing in ends here, so
 // the apps behind the hub (which trust only this cookie) see the same kind of session.
+// A browser that's signed in already (a site behind the gateway asked it to sign in again) keeps
+// its session, under a new cookie: the old one stops working.
 func (a *Auth) NewSessionVia(w http.ResponseWriter, r *http.Request, method string) string {
+	return a.newSession(w, r, method, method == "password" || method == "passkey")
+}
+
+func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string, person bool) string {
 	tok := randHex(32)
 	now := time.Now()
-	id := randHex(6)
+	s := &Session{ID: randHex(6), Created: now}
 	a.mu.Lock()
-	a.sessions[hashToken(tok)] = &Session{ID: id, Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now, Method: method}
+	if c, err := r.Cookie(cookieName); err == nil {
+		k := hashToken(c.Value)
+		if old := a.sessions[k]; old != nil && !old.App && now.Sub(old.Seen) <= old.ttl() {
+			delete(a.sessions, k)
+			s = old
+		}
+	}
+	id := s.ID
+	s.Device, s.IP, s.Seen, s.Method = deviceName(r), clientIP(r), now, method
+	if person {
+		s.Verified = now
+	}
+	a.sessions[hashToken(tok)] = s
 	a.dirty = true
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
@@ -322,6 +347,7 @@ func (a *Auth) Session(r *http.Request) *Session {
 		s.IP = clientIP(r)
 	}
 	cp := *s
+	cp.Gates = nil
 	return &cp
 }
 
@@ -340,7 +366,9 @@ func (a *Auth) List() []Session {
 	defer a.mu.Unlock()
 	out := make([]Session, 0, len(a.sessions))
 	for _, s := range a.sessions {
-		out = append(out, *s)
+		cp := *s
+		cp.Gates = nil
+		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seen.After(out[j].Seen) })
 	return out
