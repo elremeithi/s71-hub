@@ -111,6 +111,18 @@ Mail is one of two apps, each in a container of its own. Pick one under **Mail �
 
 Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
+## Isolated browser
+
+Opens links you don't trust in a browser that runs on the server, not on your PC. Each session starts clean, can't reach your home network, and is wiped when you close it. It's off until you switch it on.
+
+1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside S71 Hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
+2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
+3. Paste a link and press **Open isolated**.
+
+**From other apps:** put `https://<your hub>/open#` in front of a link. The hub shows the link and asks before it opens it, so another site can't open anything by itself. Only http and https links work.
+
+With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container with the first link and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
+
 ## Pi-hole and your phones
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
@@ -370,6 +382,49 @@ docker run -d --name s71-relay --restart unless-stopped -p 80:80 -p 443:443 -v s
 ```
 
 Point `relay.example.com` at that machine first; it gets its own Let's Encrypt certificate. Already have an HTTPS proxy there? Leave out `RELAY_DOMAIN` and the two ports, and proxy to port 8080. Then set **Relay address** (`RELAY_URL`) and **Relay token** (`RELAY_TOKEN`) in the hub's container settings. The Server page shows whether it's connected. If the relay's name is on one of the Cloudflare domains the panic button blocks, the block rule leaves it out. Phones learn its address the next time Shelf connects to the hub.
+
+### The S71 Panic plugin
+
+Optional. The hub is a container, so it can't use the server's firewall, and it can't unlock anything when Docker is down. This Unraid plugin (`panic-plugin/`) does both. With it, a panic lock also cuts the internet off with Unraid's own firewall, for the server and its containers, IPv4 and IPv6. Your home network, the console and Unraid's web page always stay open. A lock lasts through a restart: the plugin puts it back before the array starts.
+
+It's new: its firewall rules are tested with real iptables, but it hasn't run on a real Unraid server yet. Do the steps under **The first time** below before you rely on it.
+
+**Set it up:**
+1. In Unraid: **Plugins → Install Plugin**, and paste `https://github.com/elremeithi/s71-hub/releases/download/s71-panic/s71-panic.plg`
+2. Open **Settings → S71 Panic** and copy the key.
+3. **Docker → S71 Hub → Edit**, Advanced View: paste it in **Panic plugin key** and press Apply. The hub's Server page then says **connected**.
+4. If you reach home over a VPN on this server, add its UDP port under **VPN ports** on the plugin's page. That goes for Unraid's own WireGuard and for one in a container, such as the hub's phone tunnel (51820). For Tailscale, turn **Tailscale** on there. Otherwise a lock cuts the VPN off too.
+5. On each phone, in Shelf: **Clipboard sync → Set up unlocking from this phone**, with `http://192.168.1.10:5371` (your server's address) as the hub's address at home.
+6. If you use `s71-unlock`, paste the helper script again (Server page), so it lifts this firewall too.
+
+**Ways to unlock,** any one of them:
+- The hub, as before.
+- Unraid's web page: **Settings → S71 Panic → Unlock**.
+- The keyboard on the server, or SSH: `s71-panic unlock` (`--restore` also starts again what was running). `s71-panic status` tells you what works, and `s71-panic rules` prints the firewall rules without loading them.
+- Your phone, at home, over your VPN or through the relay: its fingerprint-locked key and your hub code, as with the hub.
+- Last resort: start Unraid in **Safe Mode**. Plugins don't load, so nothing is locked.
+
+**Your hub code is still needed on the phone,** with the hub down too. The plugin reads the same authenticator secret (or password) from the hub's template on the flash drive, and checks the code the way the hub does. If it can't, it refuses. Keep the flash drive's share private (Main → Flash → SMB Security), because that template holds your secrets with or without this plugin.
+
+**What it can't cut off:**
+- Containers with their own address on your network (`br0`, macvlan or ipvlan), and VMs on the bridge: their traffic may never pass the server's firewall. The page lists such containers. The panic button's "Stop every container and VM" does stop them.
+- Visitors who come in through another machine at home, such as a proxy on it: they look like your home network.
+
+**If the Pi-hole for your home is on this server,** it can't look up new names during a lock, so web pages stop opening on every device that uses it. Open the server by its address, such as `http://192.168.1.10`, which always works.
+
+**If the hub's email or Discord alert is slow,** the firewall may cut it off. The hub sends it first, but doesn't wait for it to arrive.
+
+**The first time, try it at the server,** with a screen and keyboard attached:
+1. At the keyboard, sign in as root and run `s71-panic rules`. It should list your home network's address range, and end without an error.
+2. Run `s71-panic lock --for 10m`. It ends by itself after 10 minutes, whatever happens.
+3. From a PC at home: the Unraid page, a file share and `http://192.168.1.10:8080` should still open.
+4. At the keyboard, `ping -c 2 1.1.1.1` should fail. So should `docker exec S71-Hub wget -T 5 -O- https://example.com`.
+5. On **Settings → Docker**, stop and start Docker, then try step 4 again.
+6. On your phone, at home on Wi-Fi: unlock from Shelf. Then lock again from **Settings → S71 Panic** and unlock there.
+7. Lock without a time (`s71-panic lock`), restart the server, and check that `s71-panic status` says **LOCKED** before you start the array. Then run `s71-panic unlock`.
+8. Last, press **Panic** in the hub and unlock it from the hub.
+
+To remove it: **Plugins → S71 Panic → Remove**. That lifts its firewall rules and deletes its files and settings. Take the key out of the hub's settings afterwards.
 
 ## Server controls
 

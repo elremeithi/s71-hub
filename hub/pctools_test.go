@@ -633,7 +633,7 @@ func TestPCToolsRunShell(t *testing.T) {
 			}
 			if sc, err := exec.LookPath("shellcheck"); err == nil {
 				for _, x := range []string{s.Text, "#!/bin/sh\n" + s.Short + "\n"} {
-					c := exec.Command(sc, "-S", "warning", "-")
+					c := exec.Command(sc, "-S", "warning", "-e", "SC1112", "-") // SC1112: a curly quote, which the names here have on purpose
 					c.Stdin = strings.NewReader(x)
 					if o, err := c.CombinedOutput(); err != nil {
 						t.Errorf("shellcheck: %s", o)

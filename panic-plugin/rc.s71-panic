@@ -1,0 +1,43 @@
+#!/bin/bash
+# S71 Panic's service: start | stop | restart | status. Unraid starts it with the plugin, before
+# the array. A lock that was on is put back first, then the service runs and is kept running.
+BIN=${S71P_BIN:-/usr/local/sbin/s71-panic} # (other places are for the tests)
+RUN=${S71P_RUN:-/var/run/s71-panic}
+KEEPER="$RUN/keeper.pid"
+
+running() { [ -s "$KEEPER" ] && [ "$(cat "/proc/$(cat "$KEEPER")/comm" 2>/dev/null)" = rc.s71-panic ]; }
+
+case "$1" in
+  start)
+    "$BIN" apply
+    if running; then echo "S71 Panic is already running."; exit 0; fi
+    mkdir -p -m 700 "$RUN"
+    setsid "$0" keep </dev/null >/dev/null 2>&1 &
+    echo "S71 Panic started."
+    ;;
+  keep) # start's other half: starts the service again if it ever stops
+    exec 9>"$RUN/keeper.lock"
+    flock -w 5 9 || exit 0 # two starts at once, or the last one is just stopping
+    echo $$ > "$KEEPER"
+    trap 'kill "$child" 2>/dev/null; rm -f "$KEEPER"; exit 0' TERM INT
+    while :; do
+      "$BIN" service 9>&- &
+      child=$!
+      wait "$child"
+      sleep 3 9>&- &
+      wait $!
+    done
+    ;;
+  stop)
+    # Stops the service only. A lock stays on: its rules are in the server's firewall.
+    if running; then
+      kill "$(cat "$KEEPER")"
+      for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 0.3; done
+    fi
+    echo "S71 Panic stopped."
+    ;;
+  restart) "$0" stop; "$0" start ;;
+  status) running && echo "The service is running." || echo "The service is not running."; "$BIN" status ;;
+  *) echo "usage: $0 start|stop|restart|status"; exit 1 ;;
+esac
+exit 0

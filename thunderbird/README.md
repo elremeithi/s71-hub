@@ -46,6 +46,6 @@ Keep `--stop-timeout=30`: on a stop, Thunderbird is closed properly, and a messa
 ## How it is built
 
 - Thunderbird is Debian's package, the extended support release. Each image build picks up its latest security fixes; Thunderbird doesn't update itself.
-- Xpra and its web client are built from fixed versions with checksums (`build-xpra.sh`).
-- `gate/` is a small Go program: the sign-in page, the rule for frames, and the only thing that listens on the network. Xpra listens on a private socket behind it.
-- `web/` makes the page look like an app: Thunderbird fills it, without Xpra's toolbar.
+- Xpra and its web client are built from fixed versions with checksums (`xpra/build-xpra.sh`, shared with [S71 Browser](../browser/README.md)).
+- `gate/` is a small Go program, most of it shared (`xpra/gate/`): the sign-in page, the rule for frames, and the only thing that listens on the network. Xpra listens on a private socket behind it.
+- `xpra/web/` makes the page look like an app: Thunderbird fills it, without Xpra's toolbar.

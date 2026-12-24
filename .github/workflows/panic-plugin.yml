@@ -1,0 +1,84 @@
+# The S71 Panic plugin for Unraid (panic-plugin/): tests it, builds the package and publishes both
+# files on the fixed release "s71-panic", so its address stays the same:
+#   https://github.com/<owner>/s71-hub/releases/download/s71-panic/s71-panic.plg
+# On its own: the hub's image and release don't wait for it. To publish an update, change
+# panic-plugin/VERSION (a date) and push to main. Older packages stay on the release, because
+# installed .plg files name the exact package they were made with.
+name: panic plugin
+on:
+  push:
+    paths: ['panic-plugin/**', 'hub/web/s71-unlock.php', '.github/workflows/panic-plugin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: panic-plugin-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: panic-plugin/go.mod
+          cache-dependency-path: panic-plugin/go.sum
+      - name: Checks
+        working-directory: panic-plugin
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet .
+          bash -n rc.s71-panic
+          bash -n build.sh
+          php -l web/action.php
+          go test -race .
+      # Real iptables, in network namespaces of their own: needs root, and says "NOT TESTED" and
+      # skips where something is missing, so look for that in the log.
+      - name: The firewall, in network namespaces
+        working-directory: panic-plugin
+        run: |
+          set -o pipefail
+          go test -c -o /tmp/panic.test .
+          sudo /tmp/panic.test -test.run Netns -test.v | tee /tmp/netns.log
+          if grep -q 'NOT TESTED' /tmp/netns.log; then echo "::warning::part of the firewall test was skipped: see the log"; fi
+      - name: Build
+        run: |
+          panic-plugin/build.sh out
+          php -r '$x = simplexml_load_file("out/s71-panic.plg", null, LIBXML_NOCDATA) or exit(1);
+            hash_file("sha256", "out/".basename(trim($x->FILE[0]->URL))) === trim($x->FILE[0]->SHA256) or exit(1);'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s71-panic
+          path: out
+          retention-days: 7
+
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: s71-panic
+          path: out
+      - name: Publish, if this version isn't out yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pkg=$(basename out/*.txz)
+          if ! gh release view s71-panic >/dev/null 2>&1; then
+            printf 'The S71 Panic plugin for Unraid. In Unraid: **Plugins > Install Plugin**, and paste\n\n`https://github.com/%s/releases/download/s71-panic/s71-panic.plg`\n\nSetup: README, "The S71 Panic plugin". It is new and has not run on a real server yet, so do the steps under "The first time" there first, with a screen and keyboard attached.\n' "$GITHUB_REPOSITORY" > notes.md
+            gh release create s71-panic --target "$GITHUB_SHA" --title "S71 Panic plugin" --notes-file notes.md --latest=false --prerelease
+          fi
+          # the .plg goes last, so one that names this version means both files are there
+          if gh release download s71-panic -p s71-panic.plg -O - 2>/dev/null | grep -qF "s71-panic-$(tr -d ' \n' < panic-plugin/VERSION)-x86_64-1.txz"; then
+            echo "$pkg is already published. Change panic-plugin/VERSION to publish an update."
+            exit 0
+          fi
+          # the package first: the .plg names it
+          gh release upload s71-panic "out/$pkg" --clobber
+          gh release upload s71-panic out/s71-panic.plg --clobber

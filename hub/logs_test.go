@@ -238,6 +238,7 @@ func testHub(t *testing.T) *Hub {
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
+	h.browser = newBrowser(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
