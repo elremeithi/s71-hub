@@ -110,6 +110,18 @@ Mail is one of two apps, each in a container of its own. Pick one under **Mail �
 
 Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
+## Isolated browser
+
+Opens links you don't trust in a browser that runs on the server, not on your PC. Each session starts clean, can't reach your home network, and is wiped when you close it. It's off until you switch it on.
+
+1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside S71 Hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
+2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
+3. Paste a link and press **Open isolated**.
+
+**From other apps:** put `https://<your hub>/open#` in front of a link. The hub shows the link and asks before it opens it, so another site can't open anything by itself. Only http and https links work.
+
+With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container with the first link and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
+
 ## Pi-hole and your phones
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
