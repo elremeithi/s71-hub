@@ -925,6 +925,8 @@ async function pageFirewall(el, pg) {
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
+  let uk = null; // the Unraid keys' rights (unraid.js): asked once, Unraid takes a moment
+  api('GET', '/api/unraid/keys').then((x) => { uk = x; if (!$('.backdrop')) draw(); }).catch(() => {});
   const getApp = (id, label) => {
     const x = dl?.[id];
     if (dl && !x?.version) return `<span class="dim small" title="${esc(x?.error || '')}">${esc(label)}: not available</span>`;
@@ -932,6 +934,7 @@ async function pageSettings(el, pg) {
   };
   const draw = async () => {
     const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
+    const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
@@ -954,12 +957,14 @@ async function pageSettings(el, pg) {
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
         ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
         ${(me.versions || []).map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.version || '–')}</td><td class="dim small">${esc(v.note || '')}</td></tr>`).join('')}</table></div>
+      ${unraidKeysSection(uk)}
       ${lg ? signInSection(lg) : ''}
       <h2>Signed-in devices</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+    $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
     $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {
@@ -2593,7 +2598,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); d.web = await api('GET', '/api/unraid/web').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -2602,6 +2607,7 @@ async function pageServer(el, pg) {
       <div>${help ? (on ? `<button class="btn" data-a="${k}-off" data-l="${name} is turning off">Turn off</button>`
         : (locked ? '' : `<button class="btn" data-a="${k}-off" data-l="${name} stays off">Keep it off</button> `) + `<button class="btn" data-a="${k}-on" data-l="${name} is turning on">Turn on</button>`) : needHelper}</div></div>`;
     el.innerHTML = `<div class="sv">
+      ${unraidPagesCard(d.web)}
       <div class="card"><h3 class="sv-h">Power</h3>
         <div class="row sv-row"><div><b>Reboot</b><div class="muted small">A clean restart, the same as Unraid\u2019s Reboot button.</div></div><div>${help ? '<button class="btn" data-a="reboot" data-l="The server is rebooting">Reboot</button>' : needHelper}</div></div>
         <div class="row sv-row"><div><b>Shut down</b><div class="muted small">A clean shut-down. It stays off until someone presses its power button.</div></div><div>${help ? '<button class="btn danger" data-a="shutdown" data-l="The server is shutting down">Shut down</button>' : needHelper}</div></div>

@@ -50,6 +50,7 @@ type Guard struct {
 	s       *Sampler
 	url     string
 	key     string
+	actKey  string // the key for changes, if the work is split over two (unraidkeys.go)
 	name    string
 	enabled bool
 	auto    time.Duration // stop the array this long after the alert if nobody reacted (0 = never)
@@ -62,7 +63,7 @@ type Guard struct {
 }
 
 func newGuard(s *Sampler) *Guard {
-	g := &Guard{s: s, url: unraidEndpoint(env("UNRAID_URL", "")), key: env("UNRAID_API_KEY", ""),
+	g := &Guard{s: s, url: unraidEndpoint(env("UNRAID_URL", "")), key: env("UNRAID_API_KEY", ""), actKey: env("UNRAID_ACTION_API_KEY", ""),
 		name: env("UNRAID_NAME", "Unraid"), enabled: envBool("RANSOMWARE_ALERT", true)}
 	if m, err := strconv.Atoi(env("RANSOMWARE_AUTO_STOP_MINUTES", "0")); err == nil && m > 0 {
 		g.auto = time.Duration(m) * time.Minute
@@ -261,7 +262,7 @@ func (g *Guard) gql(query string, vars map[string]any) error {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", g.key)
+	req.Header.Set("x-api-key", g.unraidKeyFor(query))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the Unraid API: %w", err)

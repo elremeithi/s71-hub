@@ -49,6 +49,9 @@ type Session struct {
 	// passkey, or their fingerprint, face or PIN on the phone. An approval typed on another hub
 	// page doesn't count. Sites that ask again go by this (gateway.go).
 	Verified time.Time `json:"verified,omitzero"`
+	// Proved is when they last did so with something they hold: a passkey, or the phone's own key.
+	// The password doesn't count. Unraid's own pages go by this (unraidweb.go).
+	Proved time.Time `json:"proved,omitzero"`
 	// Gates are the other sites this browser is let in to (gateway.go). They live in the session,
 	// so whatever ends it (sign-out, removing the device, the panic button) ends them too.
 	Gates []GateSignIn `json:"gates,omitempty"`
@@ -266,10 +269,19 @@ func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) string {
 // A browser that's signed in already (a site behind the gateway asked it to sign in again) keeps
 // its session, under a new cookie: the old one stops working.
 func (a *Auth) NewSessionVia(w http.ResponseWriter, r *http.Request, method string) string {
-	return a.newSession(w, r, method, method == "password" || method == "passkey")
+	return a.newSession(w, r, method, map[string]proof{"password": proofPassword, "passkey": proofHeld}[method])
 }
 
-func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string, person bool) string {
+// proof is how the person showed it's them.
+type proof int
+
+const (
+	proofNone     proof = iota // an approval typed on another hub page: anyone there could give it
+	proofPassword              // what they know
+	proofHeld                  // what they hold: a passkey, or the phone and its fingerprint, face or PIN
+)
+
+func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string, by proof) string {
 	tok := randHex(32)
 	now := time.Now()
 	s := &Session{ID: randHex(6), Created: now}
@@ -283,8 +295,11 @@ func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string,
 	}
 	id := s.ID
 	s.Device, s.IP, s.Seen, s.Method = deviceName(r), clientIP(r), now, method
-	if person {
+	if by >= proofPassword {
 		s.Verified = now
+	}
+	if by >= proofHeld {
+		s.Proved = now
 	}
 	a.sessions[hashToken(tok)] = s
 	a.dirty = true
