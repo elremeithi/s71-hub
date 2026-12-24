@@ -22,6 +22,7 @@ const ICONS = {
   maximize: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   minimize: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   home: '<path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
   cast: '<path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 9 9M2 16a5 5 0 0 1 5 5"/><path d="M2 20h.01"/>',
 };
@@ -45,6 +46,7 @@ const state = {
   anchor: -1,      // last clicked index, for shift-range
   clip: null,      // { paths, copy }
   readonly: false,
+  trash: 0,        // days deleted files are kept; 0 = deleted for good
 };
 const listCache = new Map();  // path -> entries
 const dirWritable = new Map(); // path -> can the server write there
@@ -79,12 +81,19 @@ function fmtSize(n) {
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const fmtDate = ms => dateFmt.format(new Date(ms));
 
-function toast(msg, isErr) {
+// toast shows a message; action adds a button to it: { label, run }.
+function toast(msg, isErr, action) {
   const t = document.createElement('div');
   t.className = 'toast' + (isErr ? ' err' : '');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.addEventListener('click', () => Promise.resolve(action.run()).catch(fail));
+    t.append(b);
+  }
   $('#toasts').append(t);
-  setTimeout(() => t.remove(), isErr ? 12000 : 3000);
+  setTimeout(() => t.remove(), isErr || action ? 12000 : 3000);
   t.addEventListener('click', () => t.remove());
 }
 const fail = e => { if (e && e.name !== 'AbortError' && !e.silent) toast(e.message || String(e), true); };
@@ -104,8 +113,16 @@ async function api(method, url, body, signal) {
 
 // ---- dialogs -------------------------------------------------------------
 
-function ask({ title, text = '', value = null, ok = 'OK', danger = false }) {
+// OK is the dialog's only submit button, so that Enter means OK.
+$('#askCancel').addEventListener('click', () => $('#ask').close('cancel'));
+$('#askOther').addEventListener('click', () => $('#ask').close('other'));
+
+// ask resolves to true or the typed text, to null when cancelled, and to 'other' for the extra
+// button named by other.
+function ask({ title, text = '', value = null, ok = 'OK', danger = false, other = '' }) {
   const dlg = $('#ask'), input = $('#askInput'), okBtn = $('#askOk');
+  $('#askOther').hidden = !other;
+  $('#askOther').textContent = other;
   $('#askTitle').textContent = title;
   $('#askText').textContent = text;
   input.hidden = value === null;
@@ -122,7 +139,8 @@ function ask({ title, text = '', value = null, ok = 'OK', danger = false }) {
   } else okBtn.focus();
   return new Promise(resolve => {
     dlg.addEventListener('close', () => {
-      if (dlg.returnValue !== 'ok') resolve(null);
+      if (dlg.returnValue === 'other') resolve('other');
+      else if (dlg.returnValue !== 'ok') resolve(null);
       else resolve(value === null ? true : input.value.trim());
     }, { once: true });
   });
@@ -464,10 +482,17 @@ const actions = {
   async delete() {
     const paths = [...state.sel];
     const what = paths.length === 1 ? `“${baseOf(paths[0])}”` : `${paths.length} items`;
-    if (!await ask({ title: `Delete ${what}?`, text: 'This permanently removes them from disk, including everything inside folders.', ok: 'Delete', danger: true })) return;
-    await api('POST', 'api/delete', { paths });
-    clearSel(true);
-    await refresh();
+    const it = paths.length === 1 ? 'It' : 'They';
+    const forever = `${it} will be gone for good, including everything inside folders.`;
+    const how = await ask(state.trash
+      ? { title: `Delete ${what}?`, text: `${it} can be restored from the trash for ${days(state.trash)}.`, ok: 'Delete', danger: true, other: 'Delete forever' }
+      : { title: `Delete ${what}?`, text: forever, ok: 'Delete', danger: true });
+    if (!how) return;
+    try {
+      const d = await api('POST', 'api/delete', { paths, forever: how === 'other' });
+      clearSel(true);
+      if (d.trash && d.trash.length) toast('Moved to the trash.', false, { label: 'Undo', run: () => restore(d.trash) });
+    } finally { await refresh(); } // some may be deleted even if one failed
   },
   async paste() {
     const { paths, copy } = state.clip;
@@ -480,6 +505,50 @@ const actions = {
 $('#bar').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]');
   if (b) Promise.resolve(actions[b.dataset.act]()).catch(fail);
+});
+
+// ---- trash ---------------------------------------------------------------
+
+const days = n => `${n} day${n === 1 ? '' : 's'}`;
+
+async function restore(ids) {
+  let to = '';
+  try {
+    for (const id of ids) to = (await api('POST', 'api/trash/restore', { id })).path;
+  } finally { await refresh(); }
+  toast(ids.length === 1 ? `Restored to ${to}` : `${ids.length} items restored.`);
+}
+
+async function loadTrash() {
+  const { items, days: kept } = await api('GET', 'api/trash');
+  $('#trashText').textContent = items.length ? `Deleted files stay here for ${days(kept)}. They use disk space until then.` : `The trash is empty. Deleted files stay here for ${days(kept)}.`;
+  $('#trashEmpty').hidden = !items.length;
+  $('#trashList').innerHTML = items.map(e => {
+    const left = Math.max(0, Math.ceil((e.until - Date.now()) / 86400000));
+    const about = [`from ${e.from}`, fmtDate(e.deleted), e.dir ? '' : fmtSize(e.size), left > 0 ? `${days(left)} left` : 'due now'].filter(Boolean).join(' · ');
+    return `<li data-id="${esc(e.id)}">${icon(e.dir ? 'folder' : 'file')}<div class="label"><div class="name">${esc(e.name)}</div><div class="sub">${esc(about)}</div></div>`
+      + `<button data-do="restore">Restore</button><button data-do="delete" class="icon danger" title="Delete forever" aria-label="Delete ${esc(e.name)} forever">${icon('x')}</button></li>`;
+  }).join('');
+}
+
+$('#trashBtn').addEventListener('click', () => loadTrash().then(() => $('#trash').showModal()).catch(fail));
+$('#trashClose').addEventListener('click', () => $('#trash').close());
+$('#trashEmpty').addEventListener('click', async () => {
+  if (!await ask({ title: 'Empty the trash?', text: 'Everything in it will be gone for good.', ok: 'Empty trash', danger: true })) return;
+  try { await api('POST', 'api/trash/empty', {}); } catch (e) { fail(e); }
+  loadTrash().catch(fail);
+});
+$('#trashList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-do]');
+  if (!b) return;
+  const li = b.closest('li'), name = $('.name', li).textContent;
+  if (b.dataset.do === 'delete' && !await ask({ title: `Delete “${name}” forever?`, text: 'It can’t be restored after this.', ok: 'Delete forever', danger: true })) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.do === 'restore') await restore([li.dataset.id]);
+    else await api('POST', 'api/trash/delete', { id: li.dataset.id });
+  } catch (err) { fail(err); }
+  loadTrash().catch(fail);
 });
 
 // ---- toolbar -------------------------------------------------------------
@@ -1409,6 +1478,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   try {
     const me = await api('GET', 'api/me');
     state.readonly = me.readonly;
+    state.trash = me.trash || 0;
+    $('#trashBtn').hidden = !state.trash;
     document.body.classList.toggle('readonly', me.readonly);
     $('#logoutBtn').hidden = !(me.login && me.authed);
     if (!me.authed) return showLogin();

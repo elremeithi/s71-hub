@@ -105,7 +105,7 @@ func (s *Server) sessionPrincipal(r *http.Request) *Principal {
 		s.sessions.delete(c.Value)
 		return nil
 	}
-	return &Principal{User: u.Username, Admin: u.Admin, ReadOnly: u.ReadOnly, Root: s.store.userRoot(u), AppOnly: u.AppOnly}
+	return &Principal{User: u.Username, Admin: u.Admin, ReadOnly: u.ReadOnly, Root: s.store.userRoot(u), Home: s.store.userRoot(u), AppOnly: u.AppOnly}
 }
 
 // sessionIsLong reports whether the request's session was "keep me signed in".
@@ -219,5 +219,5 @@ func (s *Server) hubPrincipal(r *http.Request) *Principal {
 	if u == nil {
 		return nil
 	}
-	return &Principal{User: u.Username, Admin: u.Admin, ReadOnly: u.ReadOnly, Root: s.store.userRoot(u), AppOnly: u.AppOnly}
+	return &Principal{User: u.Username, Admin: u.Admin, ReadOnly: u.ReadOnly, Root: s.store.userRoot(u), Home: s.store.userRoot(u), AppOnly: u.AppOnly}
 }

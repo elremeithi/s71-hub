@@ -76,6 +76,7 @@ The sync engine tests run against a real server: start Shelf, then set `SHELF_TE
 | `SHELF_READONLY` | off | `1` disables uploads and every change. |
 | `SHELF_SHOW_HIDDEN` | off | `1` shows dotfiles. |
 | `SHELF_ROOT` | `/data` | Folder to serve. |
+| `TRASH_DAYS` | `30` | Days deleted files stay in the trash (a hidden `.s71-trash` folder in each share). `0` deletes at once. |
 | `SHELF_CACHE` | `/cache` | Thumbnail cache. Safe to delete. |
 | `SHELF_ADDR` | `:8080` | Listen address. |
 

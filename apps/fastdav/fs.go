@@ -6,11 +6,13 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,26 +29,66 @@ import (
 //   - RFC 4331 quota properties on collections
 //   - kernel-side copies (copy_file_range / reflink) for COPY
 //   - large pooled buffers for PUT
+//   - deleted files go to the trash (trash.go), which clients never see
 type davFS struct {
 	root      string
 	dir       webdav.Dir
 	deadProps bool
 	quota     bool
+	trash     *trash
 }
 
-func newDavFS(root string, deadProps, quota bool) *davFS {
-	return &davFS{root: root, dir: webdav.Dir(root), deadProps: deadProps, quota: quota}
+func newDavFS(root string, deadProps, quota bool, t *trash) *davFS {
+	return &davFS{root: root, dir: webdav.Dir(root), deadProps: deadProps, quota: quota, trash: t}
 }
 
 func (d *davFS) Mkdir(ctx context.Context, name string, perm os.FileMode) error {
+	if inTrash(name) {
+		return os.ErrPermission
+	}
 	return d.dir.Mkdir(ctx, name, perm)
 }
+
+// methodKey holds the request's method in its context.
+type methodKey struct{}
+
+// RemoveAll is called for DELETE, and by MOVE and COPY for what they replace. A replaced file is
+// gone, as it is after a PUT: many programs save by moving a new file over the old one, and a
+// trash that kept each save would fill the disk. A replaced folder goes to the trash.
 func (d *davFS) RemoveAll(ctx context.Context, name string) error {
-	return d.dir.RemoveAll(ctx, name)
+	if inTrash(name) {
+		return os.ErrNotExist
+	}
+	p := resolve(d.root, name)
+	if p == "" || p == filepath.Clean(d.root) || d.trash.days == 0 {
+		return d.dir.RemoveAll(ctx, name)
+	}
+	if ctx.Value(methodKey{}) != http.MethodDelete {
+		if fi, err := os.Lstat(p); err == nil && !fi.IsDir() {
+			return d.dir.RemoveAll(ctx, name)
+		}
+	}
+	_, err := d.trash.put(p)
+	if err != nil {
+		log.Printf("trash: %q was not deleted: %v", name, err)
+	}
+	return err
 }
-func (d *davFS) Rename(ctx context.Context, o, n string) error { return d.dir.Rename(ctx, o, n) }
+
+func (d *davFS) Rename(ctx context.Context, o, n string) error {
+	if inTrash(o) {
+		return os.ErrNotExist
+	}
+	if inTrash(n) {
+		return os.ErrPermission
+	}
+	return d.dir.Rename(ctx, o, n)
+}
 
 func (d *davFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
+	if inTrash(name) {
+		return nil, os.ErrNotExist
+	}
 	fi, err := d.dir.Stat(ctx, name)
 	if err != nil {
 		return nil, err
@@ -55,6 +97,9 @@ func (d *davFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 }
 
 func (d *davFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
+	if inTrash(name) {
+		return nil, os.ErrNotExist
+	}
 	f, err := d.dir.OpenFile(ctx, name, flag, perm)
 	if err != nil && flag&(os.O_RDWR|os.O_WRONLY) != 0 && errors.Is(err, syscall.EISDIR) {
 		// PROPPATCH opens O_RDWR; directories can't be opened for writing.
@@ -99,6 +144,7 @@ func (f *davFile) Stat() (os.FileInfo, error) {
 
 func (f *davFile) Readdir(n int) ([]os.FileInfo, error) {
 	fis, err := f.File.Readdir(n)
+	fis = slices.DeleteFunc(fis, func(fi os.FileInfo) bool { return fi.Name() == trashDir })
 	for i := range fis {
 		fis[i] = fileInfo{fis[i]}
 	}

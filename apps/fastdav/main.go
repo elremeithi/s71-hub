@@ -14,7 +14,9 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +50,7 @@ type Options struct {
 	Realm       string
 	UI          bool
 	DirListing  bool
+	TrashDays   int // 0 = deleted for good
 }
 
 func env(k, def string) string {
@@ -87,6 +90,7 @@ func loadOptions() Options {
 		Realm:      env("REALM", "FastDAV"),
 		UI:         envBool("WEB_UI", true),
 		DirListing: envBool("DIR_LISTING", true),
+		TrashDays:  trashDays(),
 	}
 	o.MaxFails, _ = strconv.Atoi(env("MAX_LOGIN_FAILURES", "10"))
 	if o.TLS != "off" && o.TLS != "false" && o.TLS != "0" && o.TLS != "no" {
@@ -132,7 +136,7 @@ type Server struct {
 	opt      Options
 	store    *Store
 	locks    webdav.LockSystem
-	handlers sync.Map // root -> *webdav.Handler
+	handlers sync.Map // root and home -> *webdav.Handler
 	lim      *limiter
 	ui       http.Handler
 	tls      *tlsManager
@@ -209,6 +213,9 @@ func serve() {
 			s.sessions.prune()
 		}
 	}()
+	if !o.ReadOnly {
+		go s.trashJanitor()
+	}
 
 	for _, srv := range servers {
 		ln, err := net.Listen("tcp", srv.Addr)
@@ -281,13 +288,16 @@ func (s *Store) checkHash(hash, pw string) bool {
 
 // ---------------------------------------------------------------------------
 
-func (s *Server) handlerFor(root string) *webdav.Handler {
-	if h, ok := s.handlers.Load(root); ok {
+// handlerFor serves root to a client. What it deletes goes to the trash of home, the user's own
+// folder, which is above root for an app password limited to a folder.
+func (s *Server) handlerFor(root, home string) *webdav.Handler {
+	key := root + "\x00" + home
+	if h, ok := s.handlers.Load(key); ok {
 		return h.(*webdav.Handler)
 	}
 	h := &webdav.Handler{
 		Prefix:     s.opt.Prefix,
-		FileSystem: newDavFS(root, s.opt.DeadProps, s.opt.Quota),
+		FileSystem: newDavFS(root, s.opt.DeadProps, s.opt.Quota, newTrash(home, s.opt.TrashDays)),
 		LockSystem: scopedLS{ls: s.locks, prefix: filepath.ToSlash(root)},
 		Logger: func(r *http.Request, err error) {
 			if err != nil && s.opt.AccessLog {
@@ -295,7 +305,7 @@ func (s *Server) handlerFor(root string) *webdav.Handler {
 			}
 		},
 	}
-	act, _ := s.handlers.LoadOrStore(root, h)
+	act, _ := s.handlers.LoadOrStore(key, h)
 	return act.(*webdav.Handler)
 }
 
@@ -465,7 +475,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.handlerFor(pr.Root).ServeHTTP(w, r)
+	s.handlerFor(pr.Root, pr.Home).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), methodKey{}, r.Method)))
+}
+
+// trashJanitor removes what has been in the trash long enough, for every user.
+func (s *Server) trashJanitor() {
+	for {
+		homes := []string{s.opt.DataDir}
+		for _, u := range s.store.Snapshot().Users {
+			homes = append(homes, s.store.userRoot(u))
+		}
+		slices.Sort(homes)
+		for _, home := range slices.Compact(homes) {
+			if err := newTrash(home, s.opt.TrashDays).tidy(); err != nil {
+				log.Printf("trash: could not remove everything that is due: %v", err)
+			}
+		}
+		time.Sleep(time.Hour)
+	}
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) *Principal {
@@ -497,7 +524,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) *Principal
 func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, root string) bool {
 	name := strings.TrimPrefix(r.URL.Path, s.opt.Prefix)
 	fp := resolve(root, name)
-	if fp == "" {
+	if fp == "" || inTrash(path.Clean("/"+name)) {
 		return false
 	}
 	f, err := os.Open(fp)

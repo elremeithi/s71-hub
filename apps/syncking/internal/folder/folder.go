@@ -36,6 +36,10 @@ const (
 	pullWorkers    = 4
 	blockTimeout   = 60 * time.Second
 	retryInterval  = 15 * time.Second
+
+	// hubTrash is where S71 Hub's Shelf and FastDAV keep what was deleted from a share. If the
+	// synced folder is a whole share, it is inside, and must not be sent to the other devices.
+	hubTrash = ".s71-trash"
 )
 
 var ErrNotFound = errors.New("block not available")
@@ -580,6 +584,9 @@ func (f *Folder) scan() error {
 			return filepath.SkipDir
 		}
 		name := d.Name()
+		if name == hubTrash && d.IsDir() {
+			return filepath.SkipDir
+		}
 		if f.ign.Match(rel) || isTempName(name) {
 			if d.IsDir() {
 				return filepath.SkipDir
