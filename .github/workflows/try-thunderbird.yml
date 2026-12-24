@@ -1,0 +1,22 @@
+# Temporary, on the review branch only: builds and tries the image, publishes nothing.
+name: try-thunderbird
+on:
+  push:
+    branches: [claude/thunderbird]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: thunderbird
+          platforms: linux/amd64
+          load: true
+          tags: s71-thunderbird:try
+      - run: docker images s71-thunderbird:try
+      - run: .github/smoke-thunderbird.sh s71-thunderbird:try
