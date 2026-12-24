@@ -80,7 +80,7 @@ func TestS71Unlock(t *testing.T) {
 	run := func(stdin string, args ...string) (string, error) {
 		cmd := exec.Command("php", append([]string{bin}, args...)...)
 		cmd.Env = append(os.Environ(), "S71_HOST_DIR="+d, "S71_TEMPLATES="+tpl, "S71_CF_API="+h.firewall.cfAPI,
-			"S71_RC_SAMBA="+stub("samba"), "S71_RC_NFSD="+stub("nfsd"), "S71_AUTOSTART="+auto, "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+			"S71_RC_SAMBA="+stub("samba"), "S71_RC_NFSD="+stub("nfsd"), "S71_AUTOSTART="+auto, "S71_PANIC_BIN="+stub("s71-panic"), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
@@ -99,6 +99,8 @@ func TestS71Unlock(t *testing.T) {
 		t.Fatalf("Cloudflare rule left: %v\n%s", s.calls, out)
 	case !s.has("router unlock"):
 		t.Fatalf("router: %v\n%s", s.calls, out)
+	case !strings.HasPrefix(string(c), "s71-panic firewall-off"):
+		t.Fatalf("the S71 Panic plugin's firewall lets go first: %s\n%s", c, out)
 	case !strings.Contains(string(c), "samba start"):
 		t.Fatalf("smb: %s\n%s", c, out)
 	case fileThere(filepath.Join(d, "smb.locked")):

@@ -10,6 +10,7 @@ package main
 //   - adds a block-everything rule at Cloudflare (with the firewall's API token), so nothing
 //     from the internet gets through to the domain;
 //   - calls the router's lock address, when one is set (PANIC_ROUTER_LOCK_URL);
+//   - has Unraid's firewall cut the internet off, with the S71 Panic plugin (panicplugin.go);
 //   - stops every container (nginx and tunnels included) and VM, and turns off their autostart,
 //     so a server restart doesn't bring them back;
 //   - when chosen, stops the array: file sharing ends and no disk can be changed. The hub stops
@@ -86,6 +87,7 @@ type PanicState struct {
 	Zones      []string         `json:"zones,omitempty"`      // Cloudflare zone ids with the rule
 	SharesWere []string         `json:"sharesWere,omitempty"` // smb, nfs: which were on (to turn on again)
 	SharesLock []string         `json:"sharesLock,omitempty"` // which the panic button locked (not already off)
+	Firewall   bool             `json:"firewall,omitempty"`   // the S71 Panic plugin was asked to lock
 
 	Ended    int64  `json:"ended,omitempty"`
 	EndedHow string `json:"endedHow,omitempty"`
@@ -102,6 +104,7 @@ type Panic struct {
 	zones              string // PANIC_CLOUDFLARE_ZONES: "" (the hub's zone), "all", or names
 	selfID             string // this container's Docker id, so the hub never stops itself
 	hc                 *http.Client
+	plugin             *PanicPlugin                                // nil without the S71 Panic plugin
 	after              func(d time.Duration, f func()) *time.Timer // for tests
 
 	connMu sync.Mutex
@@ -111,7 +114,7 @@ type Panic struct {
 func newPanic(h *Hub, dir string) *Panic {
 	p := &Panic{h: h, dir: dir, lockURL: env("PANIC_ROUTER_LOCK_URL", ""), unlockURL: env("PANIC_ROUTER_UNLOCK_URL", ""),
 		zones: env("PANIC_CLOUDFLARE_ZONES", ""), selfID: selfContainerID(), hc: &http.Client{Timeout: 20 * time.Second},
-		after: time.AfterFunc, conns: map[net.Conn]struct{}{}}
+		after: time.AfterFunc, conns: map[net.Conn]struct{}{}, plugin: newPanicPlugin(h)}
 	p.locked.Store(h.store.Get().Panic.Active)
 	return p
 }
@@ -368,7 +371,7 @@ func (p *Panic) runLock(st *PanicState) {
 	}
 
 	// 3. the internet
-	if st.Opts.Internet {
+	if st.Opts.Internet && (p.plugin == nil || h.firewall.cfToken != "") {
 		zones, info, err := p.cloudflare(ctx, true, nil)
 		st.Zones = zones
 		switch {
@@ -383,6 +386,14 @@ func (p *Panic) runLock(st *PanicState) {
 			p.step(st, "router", "Cut the server off at the router", "failed", err.Error())
 		} else {
 			p.step(st, "router", "Cut the server off at the router", "ok", "")
+		}
+	}
+	if st.Opts.Internet && p.plugin != nil { // after Cloudflare and the router, which it would cut off
+		st.Firewall = true // even if it fails: it may have locked and the answer got lost
+		if info, err := p.plugin.lock(ctx, st); err != nil {
+			p.step(st, "firewall", "Cut the internet off with Unraid's firewall", "failed", err.Error())
+		} else {
+			p.step(st, "firewall", "Cut the internet off with Unraid's firewall", "ok", info)
 		}
 	}
 
@@ -558,6 +569,11 @@ func (p *Panic) Unlock(restore bool, how string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	var problems []string
+	if st.Firewall || p.plugin != nil && st.Opts.Internet { // first: the hub can't reach Cloudflare before it
+		if err := p.plugin.unlock(ctx, how); err != nil {
+			problems = append(problems, "Unraid's firewall: "+err.Error())
+		}
+	}
 	if len(st.Zones) > 0 {
 		if _, _, err := p.cloudflare(ctx, false, st.Zones); err != nil {
 			problems = append(problems, "Cloudflare: "+err.Error())
@@ -929,6 +945,7 @@ func (h *Hub) panicRoutes(mux *http.ServeMux) {
 		v := p.view(true)
 		v["cloudflare"] = h.firewall.cfToken != ""
 		v["router"] = p.lockURL != ""
+		v["plugin"] = p.plugin.view()
 		_, v["helper"] = h.helper()
 		v["unraid"] = h.guard.url != "" && h.guard.key != ""
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
