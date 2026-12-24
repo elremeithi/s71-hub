@@ -445,3 +445,9 @@ body.has-player #main { padding-bottom: 72px; }
 .ph-bar .v { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 tr.ph-new td { animation: phNew 2.5s ease-out; } @keyframes phNew { from { background: #338ced33; } to { background: transparent; } }
 table.ph-feed { table-layout: fixed; } table.ph-feed td { padding: 7px 8px; } .ph-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Torrents */
+table.tr-res .tr-name, table.tr-dl .tr-name { word-break: break-word; }
+table.tr-res .tr-name a { color: var(--text); text-decoration: none; } table.tr-res .tr-name a:hover { color: var(--accent); text-decoration: underline; }
+.tr-nw { white-space: nowrap; }
+table.tr-dl td.tr-prog { min-width: 140px; }
+@media (max-width: 700px) { table.t td.tr-nw { white-space: normal; } table.tr-dl td.tr-prog { min-width: 0; } }
