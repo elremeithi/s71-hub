@@ -1,0 +1,4 @@
+#!/bin/sh
+# Opens a link clicked in Thunderbird in the browser that is showing it.
+case ${1:-} in http://* | https://*) exec /opt/xpra/bin/xpra control "socket://$XPRA_SERVER_SOCKET" open-url "$1" ;; esac
+exit 1

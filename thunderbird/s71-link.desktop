@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Your browser
+Exec=/opt/s71/open-link %u
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
