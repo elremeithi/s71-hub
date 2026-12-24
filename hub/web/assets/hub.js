@@ -110,7 +110,14 @@ function route() {
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
-  if (kind === 'mail' && S.me.mail?.enabled) return showPage('mail', pageMail);
+  if (kind === 'mail' && S.me.mail?.enabled) {
+    // Mail in the menu does what Mail → "When I pick Mail in the menu" says; #/mail/settings
+    // always shows the hub's page, #/mail/here always S71 Mail inside the hub.
+    const ml = S.me.mail, as = id === 'here' ? 'frame' : id === 'settings' ? '' : ml.openAs;
+    if (ml.open && as === 'frame') return showFrame('mail', ml.open);
+    if (ml.open && as === 'full') { history.replaceState(null, '', '#/mail/settings'); location.assign(ml.open); return; } // Back comes to the Mail page, not here again
+    return showPage('mail', pageMail);
+  }
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
@@ -129,7 +136,7 @@ function route() {
 const currentKey = () => { const h = location.hash.replace(/^#\/?/, '') || 'home'; return h.startsWith('app/') ? h.slice(4) : h.split('/')[0]; };
 
 // App frames are kept alive while you move around, so each app keeps its place.
-function showFrame(id) {
+function showFrame(id, src) {
   stopPage();
   const main = $('#main');
   $$('.page', main).forEach((p) => p.remove());
@@ -137,7 +144,7 @@ function showFrame(id) {
     const f = document.createElement('iframe');
     f.className = 'frame';
     f.title = id;
-    f.src = id === 'raidpilot' ? '/app/raidpilot/' : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/');
+    f.src = src || (id === 'raidpilot' ? '/app/raidpilot/' : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/'));
     f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen; camera; autoplay');
     main.appendChild(f);
     S.frames[id] = f;
@@ -903,9 +910,9 @@ async function pageSettings(el, pg) {
       const id = c.dataset.svc;
       c.disabled = true;
       try {
-        await api('PUT', '/api/services/' + id, { on: c.checked });
+        const res = await api('PUT', '/api/services/' + id, { on: c.checked });
         if (!c.checked && S.frames[id]) { S.frames[id].remove(); delete S.frames[id]; }
-        toast(c.checked ? 'Starting' : 'Switched off');
+        toast(res.note || (c.checked ? 'Starting' : 'Switched off'), res.note && /wasn't changed/.test(res.note) ? 'bad' : '');
         setTimeout(async () => { await draw(); renderNav(); }, 1200);
       } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }
     }; });
@@ -2114,6 +2121,13 @@ const PH_REPLY = { IP: 'An address', CNAME: 'An alias', NODATA: 'No such record'
 const phStatusName = (st) => (PH_STATUS[st] || [st])[0];
 
 // S71 Mail runs in its own container; this page checks it's up and opens it.
+// Whether the hub's page and S71 Mail are on the same site (the same last two parts of the
+// host name, or the same host), so its Strict sign-in cookie carries into a frame.
+const frameSameSite = (open) => {
+  let h; try { h = new URL(open).hostname; } catch { return true; }
+  const site = (x) => (/^[\d.]+$|:/.test(x) ? x : x.split('.').slice(-2).join('.'));
+  return site(h) === site(location.hostname);
+};
 async function pageMail(el, pg) {
   let m = await api('GET', '/api/mail');
   const draw = () => {
@@ -2121,8 +2135,8 @@ async function pageMail(el, pg) {
     const set = !!m.url;
     el.innerHTML = `<h1>Mail</h1><p class="sub">S71 Mail: Gmail, Outlook and any IMAP account in one private client, with trackers and remote images blocked. It runs in its own container, S71-Mail.</p>
       ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>S71 Mail <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${esc(m.version)}</span>` : ''}</b>
-          <span>${m.up ? 'Opens in a new tab: it keeps its own window so mail stays open while you use the hub.' : esc(m.problem || '')}</span></div>
-          <a class="btn primary" href="${esc(m.open)}" target="_blank" rel="noopener">Open S71 Mail</a></div>` : `<div class="card"><b>Set up S71 Mail</b>
+          <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}</span></div>
+          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a></div>` : `<div class="card"><b>Set up S71 Mail</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
             <li>In Unraid, add the <b>S71-Mail</b> container from its template (S71 Mail repository, <span class="mono">deploy/unraid/s71-mail.xml</span>), and set an admin password.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8190</span>, and save.</li>
@@ -2130,15 +2144,24 @@ async function pageMail(el, pg) {
       <h2>Settings</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches S71 Mail on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:8190" value="${esc(m.url)}"></div>
+        <div class="setting"><div class="txt"><b>When I pick Mail in the menu</b><span>${m.openAs === 'frame' || m.openAs === 'full' ? 'This page stays at <span class="mono">#/mail/settings</span>.' : 'Show this page, with both ways to open it.'}</span></div>
+          <select class="inp" id="mlAs" style="max-width:340px">${[['', 'Show this page'], ['frame', 'Open S71 Mail here, in the hub'], ['full', 'Open S71 Mail full page']].map(([v, t]) => `<option value="${v}" ${(m.openAs || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://mail.example.com" value="${esc(m.public)}"></div>
       </div>
-      <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>`;
-    $('#mlSave').onclick = async () => {
-      try { await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value }); m = await api('GET', '/api/mail'); toast(m.up ? 'Saved. S71 Mail is running.' : 'Saved, but S71 Mail isn\'t reachable yet.', m.up ? '' : 'bad'); draw(); } catch (e) { toast(e.message, 'bad'); }
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
+      ${set ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside S71 Hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>` : ''}`;
+    const save = async () => {
+      try {
+        await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value, openAs: $('#mlAs').value });
+        if (S.frames.mail) { S.frames.mail.remove(); delete S.frames.mail; } // the address may have changed
+        S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail'); toast(m.up ? 'Saved. S71 Mail is running.' : 'Saved, but S71 Mail isn\'t reachable yet.', m.up ? '' : 'bad'); draw(); } catch (e) { toast(e.message, 'bad'); }
     };
+    $('#mlSave').onclick = save;
+    $('#mlAs').onchange = save;
+    if ($('#mlFull')) $('#mlFull').onclick = (e) => { e.preventDefault(); history.replaceState(null, '', '#/mail/settings'); location.assign(m.open); };
   };
   draw();
-  every(pg, 30000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
+  every(pg, 30000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
 }
 
 async function pagePihole(el, pg, sub) {

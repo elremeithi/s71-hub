@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,6 +21,10 @@ import (
 type MailState struct {
 	URL    string `json:"url,omitempty"`    // where the hub reaches it, e.g. http://192.168.1.10:8190
 	Public string `json:"public,omitempty"` // where the browser opens it; empty: URL
+	// OpenAs is what Mail in the menu does: "" shows the hub's Mail page, "frame" shows
+	// S71 Mail inside the hub (kept open while you use other apps), "full" opens it in
+	// this tab, in place of the hub.
+	OpenAs string `json:"openAs,omitempty"`
 }
 
 type Mail struct {
@@ -93,7 +98,7 @@ func (m *Mail) routes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/mail", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().Mail
-		out := map[string]any{"url": st.URL, "public": st.Public, "open": cmp.Or(st.Public, st.URL)}
+		out := map[string]any{"url": st.URL, "public": st.Public, "open": cmp.Or(st.Public, st.URL), "openAs": st.OpenAs}
 		if st.URL != "" {
 			up, ver, problem := m.check(r.Context(), st.URL)
 			out["up"], out["version"], out["problem"] = up, ver, problem
@@ -115,6 +120,10 @@ func (m *Mail) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, err)
 			return
 		}
+		if in.OpenAs != "" && in.OpenAs != "frame" && in.OpenAs != "full" {
+			jsonErr(w, 400, errors.New("open as: empty, frame or full"))
+			return
+		}
 		if err := h.store.Update(func(st *State) error { st.Mail = in; return nil }); err != nil {
 			jsonErr(w, 500, err)
 			return
@@ -122,4 +131,43 @@ func (m *Mail) routes(mux *http.ServeMux) {
 		L.Infof("mail", "%s set S71 Mail's address to %s", who(s), cmp.Or(in.URL, "(none)"))
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
+}
+
+// mailContainer is the S71 Mail container's name in Unraid (its template's Name).
+var mailContainer = env("MAIL_CONTAINER", "S71-Mail")
+
+// setContainer starts or stops the S71 Mail container when Mail is switched on or off in
+// the hub, and sets whether it starts with the server, so off means off until it's switched
+// on again. It goes through the Unraid API (UNRAID_URL and UNRAID_API_KEY). The answer is
+// what happened, for the person who flipped the switch.
+func (m *Mail) setContainer(ctx context.Context, on bool) (string, error) {
+	cs, err := m.h.unraidContainers(ctx)
+	if err != nil {
+		return "", err
+	}
+	var c *ucContainer
+	for i := range cs {
+		if strings.EqualFold(cs[i].name(), mailContainer) {
+			c = &cs[i]
+		}
+	}
+	if c == nil {
+		return "", fmt.Errorf("Unraid has no container named %s (set MAIL_CONTAINER in the hub's container settings if yours is named differently)", mailContainer)
+	}
+	running := strings.EqualFold(c.State, "running")
+	if c.AutoStart != nil && *c.AutoStart != on {
+		if err := m.h.setAutostart(ctx, map[string]bool{c.ID: on}); err != nil {
+			L.Warnf("mail", "couldn't change whether %s starts with the server: %v", c.name(), err)
+		}
+	}
+	if running == on {
+		return map[bool]string{true: c.name() + " was already running", false: c.name() + " was already stopped"}[on], nil
+	}
+	verb := map[bool]string{true: "start", false: "stop"}[on]
+	var out map[string]any
+	if err := m.h.unraidGQL(ctx, `mutation($id: PrefixedID!) { docker { `+verb+`(id: $id) { state } } }`, map[string]any{"id": c.ID}, &out); err != nil {
+		return "", fmt.Errorf("couldn't %s %s: %w", verb, c.name(), err)
+	}
+	L.Infof("mail", "%s %s", map[bool]string{true: "started", false: "stopped"}[on], c.name())
+	return map[bool]string{true: "Started " + c.name(), false: "Stopped " + c.name() + "; it stays off, also after a restart of the server"}[on], nil
 }

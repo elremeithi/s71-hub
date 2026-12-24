@@ -21,6 +21,7 @@ type panicServer struct {
 	running map[string]bool
 	auto    map[string]bool
 	vmOn    bool
+	extra   [][2]string // more containers: id, name
 }
 
 func (s *panicServer) log(c string) { s.mu.Lock(); s.calls = append(s.calls, c); s.mu.Unlock() }
@@ -50,7 +51,7 @@ func (s *panicServer) unraid(w http.ResponseWriter, r *http.Request) {
 			AutoStart bool     `json:"autoStart"`
 		}
 		var cs []c
-		for _, x := range [][2]string{{"c:plex", "/plex"}, {"c:npm", "/nginx-proxy-manager"}, {"c:old", "/old"}, {"c:hub", "/S71-Hub"}} {
+		for _, x := range append([][2]string{{"c:plex", "/plex"}, {"c:npm", "/nginx-proxy-manager"}, {"c:old", "/old"}, {"c:hub", "/S71-Hub"}}, s.extra...) {
 			st := "EXITED"
 			if s.running[x[0]] {
 				st = "RUNNING"

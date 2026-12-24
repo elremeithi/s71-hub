@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -127,7 +128,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),
-			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "openAs": h.store.Get().Mail.OpenAs, "open": cmp.Or(h.store.Get().Mail.Public, h.store.Get().Mail.URL)}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
 	}))

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Services can be switched off in the hub's settings while it runs, to save memory and CPU: an
@@ -109,7 +111,19 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			return
 		}
 		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
-		writeJSON(w, 200, map[string]any{"ok": true})
+		out := map[string]any{"ok": true}
+		if id == "mail" && h.mail != nil && h.mail.Enabled() == in.On && h.store.Get().Mail.URL != "" {
+			// S71 Mail runs in its own container: switch that too.
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			note, err := h.mail.setContainer(ctx, in.On)
+			cancel()
+			if err != nil {
+				L.Warnf("mail", "%v", err)
+				note = "Mail is " + map[bool]string{true: "on", false: "off"}[in.On] + " in the hub, but its container wasn't changed: " + err.Error()
+			}
+			out["note"] = note
+		}
+		writeJSON(w, 200, out)
 	}))
 }
 
