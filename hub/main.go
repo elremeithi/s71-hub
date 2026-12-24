@@ -169,6 +169,7 @@ type State struct {
 	Links      LinksState    `json:"links"`
 	Timeline   TimelineState `json:"timeline"`
 	Gateway    GatewayState  `json:"gateway"`
+	SMB        SMBState      `json:"smb"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 
 	SyncServer SyncServerState `json:"syncServer"`
@@ -268,6 +269,7 @@ type Hub struct {
 	phones    *Phones
 
 	syncServer *SyncServer
+	smb        *SMBWatch
 }
 
 func main() {
@@ -347,6 +349,7 @@ func main() {
 	h.gateway = newGateway(h)
 	h.relay = newRelayClient(h)
 	h.guard.onAlert = h.approvals.Alert
+	h.smb = newSMBWatch(h, filepath.Join(hubDir, "smb-devices.json"))
 
 	if h.panic.Locked() {
 		h.panic.Resume() // the apps stay stopped until it's unlocked
@@ -364,6 +367,7 @@ func main() {
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
 	go h.timeline.Run(context.Background())
+	go h.smb.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,

@@ -423,6 +423,11 @@ body.on-home .pn-btn { display: flex; }
 .ap-rec { padding: 8px 0; border-top: 1px solid var(--stroke); }
 .ap-rec .muted { overflow-wrap: anywhere; }
 
+/* file share prompts */
+.sw-line { overflow-wrap: anywhere; }
+.sw-list { margin-top: 12px; }
+.sw-list summary { cursor: pointer; padding: 6px 0; }
+
 /* podcasts */
 .pc-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .pc-card { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--stroke); }
