@@ -2582,7 +2582,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); d.web = await api('GET', '/api/unraid/web').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -2591,6 +2591,7 @@ async function pageServer(el, pg) {
       <div>${help ? (on ? `<button class="btn" data-a="${k}-off" data-l="${name} is turning off">Turn off</button>`
         : (locked ? '' : `<button class="btn" data-a="${k}-off" data-l="${name} stays off">Keep it off</button> `) + `<button class="btn" data-a="${k}-on" data-l="${name} is turning on">Turn on</button>`) : needHelper}</div></div>`;
     el.innerHTML = `<div class="sv">
+      ${unraidPagesCard(d.web)}
       <div class="card"><h3 class="sv-h">Power</h3>
         <div class="row sv-row"><div><b>Reboot</b><div class="muted small">A clean restart, the same as Unraid\u2019s Reboot button.</div></div><div>${help ? '<button class="btn" data-a="reboot" data-l="The server is rebooting">Reboot</button>' : needHelper}</div></div>
         <div class="row sv-row"><div><b>Shut down</b><div class="muted small">A clean shut-down. It stays off until someone presses its power button.</div></div><div>${help ? '<button class="btn danger" data-a="shutdown" data-l="The server is shutting down">Shut down</button>' : needHelper}</div></div>

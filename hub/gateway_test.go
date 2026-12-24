@@ -22,6 +22,7 @@ type gwEnv struct {
 	cookie *http.Cookie // a signed-in hub browser
 	unraid GateSite
 	npm    GateSite
+	routes *http.ServeMux
 }
 
 func gatewayEnv(t *testing.T) *gwEnv {
@@ -29,7 +30,7 @@ func gatewayEnv(t *testing.T) *gwEnv {
 	h, mux, priv, cookie := loginEnv(t)
 	h.gateway = newGateway(h)
 	h.gateway.routes(mux.(*http.ServeMux))
-	e := &gwEnv{t: t, h: h, phone: priv, cookie: cookie}
+	e := &gwEnv{t: t, h: h, phone: priv, cookie: cookie, routes: mux.(*http.ServeMux)}
 	e.srv = h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(mux)))
 	e.unraid = GateSite{ID: "aaaa0001", Host: "unraid.example.com", Label: "Unraid", Minutes: 60, Key: strings.Repeat("a", 64)}
 	e.npm = GateSite{ID: "bbbb0002", Host: "npm.example.net", Label: "Proxy manager", Minutes: 60, Key: strings.Repeat("b", 64)}

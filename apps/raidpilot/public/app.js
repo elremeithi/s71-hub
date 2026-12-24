@@ -870,6 +870,7 @@ VIEWS.home = {
           ${sec('vms', 'Virtual machines', '<div id="v-vms"></div>')}
           ${sec('notifications', 'Notifications', notifShell)}
           ${sec('tools', 'Tools', `<div class="list">
+            <div id="unraid-web"></div>
             ${tool('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
             ${tool('more/plugins', 'Plugins', 'Installed Unraid plugins')}
             ${tool('more/servers', 'Servers', 'Add servers by URL and API key')}
@@ -878,7 +879,7 @@ VIEWS.home = {
         </div>
       </div>`;
   },
-  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); },
+  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
   async load(first) {
     const now = Date.now(), L = VIEWS.home.last;
     const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
@@ -895,6 +896,15 @@ VIEWS.home = {
     }
   },
 };
+
+// Unraid's own pages: S71 Hub knows whether you're at home, and the address behind its sign-in.
+async function unraidWeb() {
+  let w;
+  try { const r = await fetch('/api/unraid/web', { credentials: 'same-origin' }); if (!r.ok) return; w = await r.json(); } catch (_) { return; }
+  const el = $('#unraid-web');
+  if (!el || !Array.isArray(w.pages)) return;
+  el.innerHTML = w.pages.map((p) => { const u = w.local || !p.outside ? p.home : p.outside; return /^https?:\/\//.test(u) ? `<a class="item" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><div class="grow"><div class="title">Open ${esc(p.name)}'s own pages</div><div class="muted small">${u === p.outside ? 'Behind the hub\'s sign-in' : 'At its address at home'}, in a new tab</div></div>${I.chev}</a>` : ''; }).join('');
+}
 
 // ---------------------------------------------------------------- VMs
 const vmCls = (s) => ({ RUNNING: 'ok', PAUSED: 'warn', PMSUSPENDED: 'warn', SHUTOFF: 'bad', SHUTDOWN: 'bad', CRASHED: 'bad' }[s] || '');

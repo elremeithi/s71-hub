@@ -202,12 +202,20 @@ func (h *Hub) unraidKey(ctx context.Context, setting, use, key string) unraidKey
 	return v
 }
 
-func (h *Hub) unraidKeyRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/unraid/keys", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		if s.App {
-			jsonErr(w, http.StatusForbidden, errors.New("apps can't see the Unraid keys: use the hub in a browser"))
-			return
-		}
+func (h *Hub) unraidRoutes(mux *http.ServeMux) {
+	browser := func(fn http.HandlerFunc) http.HandlerFunc {
+		return h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+			if s.App {
+				jsonErr(w, http.StatusForbidden, errors.New("apps can't see the Unraid settings: use the hub in a browser"))
+				return
+			}
+			fn(w, r)
+		})
+	}
+	mux.HandleFunc("GET /api/unraid/web", browser(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, h.unraidPages(r)) // unraidweb.go
+	}))
+	mux.HandleFunc("GET /api/unraid/keys", browser(func(w http.ResponseWriter, r *http.Request) {
 		g := h.guard
 		keys := []unraidKeyView{}
 		if g.url != "" && g.key != "" {

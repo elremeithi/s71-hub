@@ -118,7 +118,7 @@ func TestUnraidKeySplitAndCard(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	h.unraidKeyRoutes(mux)
+	h.unraidRoutes(mux)
 	ask := func(app bool) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/unraid/keys", nil)

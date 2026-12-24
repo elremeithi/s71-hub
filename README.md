@@ -450,6 +450,37 @@ Puts the hub's sign-in in front of other sites on your server, such as Unraid's 
 - Signing in to open a site also signs that browser in to the hub. Your country firewall applies to these sites too.
 - To switch the gateway off, set `ENABLE_GATEWAY=false`. Listed sites then stay closed until you take their text out of nginx.
 
+### Unraid's own pages, from anywhere
+
+The hub can put Unraid's own pages (the webGui) behind its sign-in, so they open from anywhere. **They have full control of the server:** its files, a terminal as root, every setting. So this kind of site starts strict: a sign-in lasts an hour, is asked for again each time, and takes your phone's prompt or a passkey. The hub's password doesn't open it. Unraid's own login still comes after that, so keep a strong root password.
+
+1. Set up a passkey (**Settings → Sign-in**) or your phone (**Server → Phones that can unlock the server**). Without one of them nobody gets in.
+2. Set `HUB_TOTP_SECRET`. Without the authenticator code, whoever learns your hub password can sign in to the hub and add a passkey of their own.
+3. In Nginx Proxy Manager, make a proxy host for Unraid's name, such as `unraid.example.com`: the scheme and port Unraid uses at home, **Websockets Support** on, **Cache Assets** and **Block Common Exploits** off, a certificate, **Force SSL** on.
+4. **Settings → Gateway → Add Unraid's own pages.** Fill in that name, and Unraid's address at home. Paste the text into the proxy host, then press **Check it**: it also looks at Unraid's SSL setting.
+
+**Open Unraid's own pages** is then on the **Server** page, and under **Tools** on Home. At home it opens Unraid's own address, which works when the hub or nginx is down. From outside it opens the address behind the sign-in. If the hub is down, that one stays closed.
+
+What the text takes care of, going by [Unraid's own nginx setup](https://github.com/unraid/webgui/blob/master/etc/rc.d/rc.nginx):
+
+| Behind another name | What happens |
+|---|---|
+| Unraid sends the browser on to `http://` | The text turns it back into this name, with https |
+| Terminal and log windows are refused (403), because the address in the browser isn't the one Unraid sees | The text checks where the window was opened from, then leaves that out. Another site can't open one |
+| Live pages, VNC and SPICE | They stay open, from this site's own pages only |
+| The progress of a plugin or an update, and big uploads | Passed on as they come, with no size limit |
+| CSRF token and session cookie | They work as they are: the token isn't tied to a name, and Unraid makes a cookie for each name |
+| Showing it inside the hub | Unraid forbids it (`frame-ancestors 'self'`), so it opens in a new tab |
+
+What it can't take care of:
+
+- **Use SSL/TLS on Strict** (Unraid: Settings → Management Access): Unraid then answers only to its `myunraid.net` name. Choose No, or Yes with https and its port in nginx.
+- **`/graphql`, Unraid's API, stays closed** to anything that isn't signed in. The switch in the site's settings opens it to the whole internet, for an app outside your home that talks to that API itself. The hub and Home don't need it: they use `UNRAID_URL`, which must be the address at home.
+- **Unraid's login locks after 3 wrong passwords, for 15 minutes.** It counts by address, and everyone who comes through nginx has the same one, so they're all locked out together. At home, use Unraid's own address.
+- **The WebUI links of your containers** point to addresses at home, so they don't open from outside.
+- **A terminal or VNC window that's open stays open** until you close it, also after the sign-in has ended.
+- **Cloudflare's free plan stops uploads over 100 MB.** Upload big files at home.
+
 ## Public status page
 
 **Public page** in the menu turns on a read-only page at `/status` that anyone can open without signing in. Use it to show the server's health to family or friends. It is off by default; while off, `/status` answers "Not found". A signed-in admin can still preview it.

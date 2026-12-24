@@ -1,6 +1,6 @@
 'use strict';
-// Settings → Unraid keys: what the hub's keys for the Unraid API may do (unraidkeys.go). Uses the
-// helpers in hub.js, which is loaded after this.
+// Settings → Unraid keys: what the hub's keys for the Unraid API may do (unraidkeys.go), and the
+// links to Unraid's own pages (unraidweb.go). Uses the helpers in hub.js, which is loaded after this.
 const UK_USE = { all: 'Used for everything', read: 'Used to show things', change: 'Used for changes' };
 const UK_LEVEL = { read: ['ok', 'Read only'], change: ['', 'Can make changes'], admin: ['bad', 'Admin: can do everything'] };
 
@@ -32,4 +32,18 @@ function unraidKeysSection(d) {
           <li>Check this page, then delete the old key in Unraid.</li></ol></details></div>`}
       ${known.length ? `<details class="card uk-all"><summary>Every right, part by part</summary><table class="uk-t"><tr><th>Part of Unraid</th>${known.map((k) => `<th>${{ all: 'The key', read: 'Showing', change: 'Changes' }[k.use]}</th>`).join('')}</tr>
         ${known[0].areas.map((a, i) => `<tr><td>${esc(a.name)}</td>${known.map((k) => `<td>${cell(k.areas[i])}</td>`).join('')}</tr>`).join('')}</table></details>` : ''}</div>`;
+}
+
+// Server: Unraid's own pages. The address at home when you're there, the gateway's from outside;
+// the other one is there too, since the hub can be wrong about where you are.
+function unraidPagesCard(w) {
+  if (!w || !w.pages.length) return '';
+  const link = (u, main, text) => `<a class="btn ${main ? 'primary' : ''}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  return `<div class="card"><h3 class="sv-h">Unraid's own pages</h3>${w.pages.map((p) => {
+    const home = w.local || !p.outside;
+    return `<div class="row sv-row"><div><b>${esc(p.name)}</b><div class="muted small">${!p.outside ? `<span class="mono">${esc(p.home)}</span>, at home only. To open them from anywhere behind the hub's sign-in, <a href="#/settings/gateway">set up the gateway</a>.`
+      : home ? 'You\'re at home, so they open straight from the server. Unraid asks for its own password.'
+        : 'They open behind the hub\'s sign-in, and then Unraid asks for its own password.'}</div></div>
+      <div>${home ? link(p.home, true, 'Open Unraid\'s own pages') : link(p.outside, true, 'Open Unraid\'s own pages')}${p.outside ? ' ' + (home ? link(p.outside, false, 'From outside') : link(p.home, false, 'At home')) : ''}</div></div>`;
+  }).join('')}</div>`;
 }

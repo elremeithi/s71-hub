@@ -225,6 +225,7 @@ main.hub { max-width: 1500px; padding-bottom: calc(40px + var(--safe-b)); }
 /* what's happening */
 #sec-activity .act-bad { background: rgba(248, 81, 73, .1); border: 1px solid rgba(248, 81, 73, .45); border-radius: var(--radius); margin-bottom: 10px; cursor: default; }
 #sec-activity .act-bad .title { color: var(--bad); }
+#unraid-web .item { border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 #sec-activity .act-row, #sec-activity .act-idle { cursor: default; }
 #sec-activity .act-row:hover { background: inherit; }
 .act-disks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
