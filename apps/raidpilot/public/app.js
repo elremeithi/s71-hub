@@ -361,35 +361,62 @@ function parityLabel(pc) {
   const s = { COMPLETED: 'OK', NEVER_RUN: 'Never run', CANCELLED: 'Cancelled', FAILED: 'Failed' }[pc.status] || pc.status;
   return `${s}${pc.date ? ' · ' + ago(pc.date) : ''}${pc.errors ? ` · <span style="color:var(--bad)">${pc.errors} errors</span>` : ''}`;
 }
-// readSensors sorts what Unraid lists as temperature sensors: the motherboard chip's fan speeds
-// (RPM) and voltages come through there too, and its unused inputs read 0 or -128.
+// readSensors sorts what Unraid lists as temperature sensors. The API passes on every reading of
+// the motherboard chip, so fan speeds (RPM), voltages, power and alarm flags come through as
+// "temperatures" too, and unused inputs read 0 or -128. Each reading is classed by its label:
+// fans go to their own card in RPM; voltages, power, current and flags are left out; and a
+// temperature is shown only when it is one a running server can have.
+const SENSOR_FAN = /(^|[^a-z])(fan|pump|aio|cooler)([^a-z]|\d|$)|_fan|fan_|rpm/i;
+const SENSOR_OTHER = /^(in|curr|power|energy|humidity|freq)\d*(_|$)|intrusion|beep|alarm|cpu_vid|^ppt$|watt|amp|volt|vcore|^vin|^avcc|^3vcc|^3vsb|^vbat|^vtt|^vdd|^vsoc|^vnb|^vmem|^vccin|^vccsa|^vccio|^dram|^\+?\d+(\.\d+)?\s*v$|\d(\.\d+)?v\b|^v\d|^[+-]\d+v/i;
+const SENSOR_TEMP_TYPE = /temp|cpu|disk|nvme|gpu|motherboard|chipset|ambient|vrm|ssd/i;
+function sensorKind(label, type) {
+  const t = String(type || '');
+  if (/fan|rpm/i.test(t) || SENSOR_FAN.test(label)) return 'fan';
+  if (/volt|power|current|watt|amp/i.test(t) || SENSOR_OTHER.test(label)) return 'other';
+  return 'temp'; // tempN, SYSTIN, CPUTIN, PECI, PCH_*, Tctl, Tccd, Package id, Core, Composite, edge...
+}
 function readSensors(list) {
   const temps = [], fans = [], names = {};
-  const chip = /^[a-z0-9_]+-(isa|pci|i2c|acpi|virtual|platform|spi)-[0-9a-f]+\s+/i;
-  const nice = (n) => {
-    const k = n.replace(chip, '');
+  const chip = /^[a-z0-9_]+-(isa|pci|i2c|acpi|virtual|platform|spi|hid|usb|nvme)-[0-9a-f]+\s+/i;
+  const nice = (k) => {
     if (/^SYSTIN$/i.test(k)) return 'Motherboard';
     if (/^CPUTIN$/i.test(k)) return 'CPU socket (motherboard sensor)';
-    if (/^PECI Agent (\d+)/i.test(k)) return 'CPU' + (k.match(/\d+/)[0] !== '0' ? ' ' + (Number(k.match(/\d+/)[0]) + 1) : '');
-    if (/^AUXTIN(\d+)/i.test(k)) return 'Spare input ' + k.match(/\d+/)[0];
-    if (/^PCH_CHIP/i.test(k)) return 'Chipset';
+    if (/^PECI Agent (\d+)/i.test(k)) { const n = Number(k.match(/\d+/)[0]); return 'CPU' + (n ? ' ' + (n + 1) : ''); }
+    if (/^(AUXTIN|TSI\d*_TEMP|SMBUSMASTER)/i.test(k)) return 'Spare input' + (k.match(/\d+/) ? ' ' + k.match(/\d+/)[0] : '');
+    if (/^PCH_/i.test(k)) return 'Chipset';
+    if (/^(Tctl|Tdie)$/i.test(k)) return 'CPU';
+    if (/^Package id (\d+)/i.test(k)) return 'CPU' + (k.match(/\d+/)[0] !== '0' ? ' ' + (Number(k.match(/\d+/)[0]) + 1) : '');
+    if (/^Tccd(\d+)/i.test(k)) return 'CPU die ' + k.match(/\d+/)[0];
+    if (/^Core (\d+)/i.test(k)) return 'CPU core ' + k.match(/\d+/)[0];
+    if (/^(edge|junction|mem)$/i.test(k)) return 'Graphics card' + (/edge/i.test(k) ? '' : ' (' + (/mem/i.test(k) ? 'memory' : 'hotspot') + ')');
+    if (/^Composite$/i.test(k)) return 'NVMe drive';
+    if (/^temp(\d+)$/i.test(k)) return 'Board sensor ' + k.match(/\d+/)[0];
     return k;
   };
   for (const t of list) {
-    const raw = String(t.name || ''), v = Number(t.current?.value), k = raw.replace(chip, '');
+    const raw = String(t.name || ''), v = Number(t.current?.value), k = raw.replace(chip, '').trim();
     if (!isFinite(v)) continue;
-    if (/^fan\d*$/i.test(k) || /\bfan\b/i.test(k) || /rpm/i.test(t.type || '')) { if (v > 0) fans.push({ name: /^fan(\d+)$/i.test(k) ? 'Fan ' + k.match(/\d+/)[0] : k, raw, value: v }); continue; }
-    if (/^in\d+$/i.test(k) || /^(vcore|vin\d*|avcc|3vcc|3vsb|vbat|vtt|\+?\d+(\.\d+)?v)$/i.test(k) || /volt/i.test(t.type || '')) continue;
-    if (v <= 0 || v <= -40 || v >= 150) continue; // an empty slot, or nothing connected
-    const cpu = /CPU/i.test(t.type || '') || /^(CPUTIN|PECI|Tctl|Tdie|Package|Core)/i.test(k);
-    const warn = t.warning ?? (cpu ? 85 : /NVME/i.test(t.type || '') ? 70 : /DISK/i.test(t.type || '') ? 45 : 60);
-    const crit = t.critical ?? (cpu ? 95 : /NVME/i.test(t.type || '') ? 80 : /DISK/i.test(t.type || '') ? 55 : 75);
-    const name = nice(raw);
+    const kind = SENSOR_TEMP_TYPE.test(t.type || '') && !SENSOR_FAN.test(k) && !SENSOR_OTHER.test(k) ? 'temp' : sensorKind(k, t.type);
+    if (kind === 'fan') {
+      if (v > 0 && v < 30000) fans.push({ name: /GPU/i.test(t.type || '') || /^(amdgpu|nouveau|nvidia|radeon)/i.test(raw) ? 'Graphics card fan' : /^fan(\d+)$/i.test(k) ? 'Fan ' + k.match(/\d+/)[0] : k, raw, value: v });
+      continue;
+    }
+    if (kind !== 'temp') continue;
+    if (v <= 0 || v >= 125) continue; // an unused input, or not a temperature at all
+    const cpu = /CPU/i.test(t.type || '') || /^(CPUTIN|PECI|Tctl|Tdie|Tccd|Package|Core)/i.test(k);
+    const nvme = /NVME/i.test(t.type || '') || /^Composite|^Sensor \d/i.test(k), disk = /DISK/i.test(t.type || '');
+    const warn = t.warning ?? (cpu ? 85 : nvme ? 70 : disk ? 45 : 60);
+    const crit = t.critical ?? (cpu ? 95 : nvme ? 80 : disk ? 55 : 75);
+    const name = nice(k);
     names[name] = (names[name] || 0) + 1;
-    temps.push({ name, raw, value: v, warn, crit, unsure: /^AUXTIN/i.test(k), loc: t.location });
+    temps.push({ name, raw, value: v, warn, crit, unsure: /^(AUXTIN|TSI\d*_TEMP|SMBUSMASTER)/i.test(k), loc: t.location });
   }
-  // the same disk model several times: tell them apart by where they are
-  for (const t of temps) if (names[t.name] > 1 && t.loc) t.name += ' · ' + t.loc;
+  for (const t of temps) if ((names[t.name] > 1 || t.name === 'NVMe drive') && t.loc) t.name += ' · ' + t.loc; // same-model disks
+  // the same name twice even then (CPU cores, several chips): number them
+  for (const group of [temps, fans]) {
+    const seen = {};
+    for (const t of group) { seen[t.name] = (seen[t.name] || 0) + 1; if (seen[t.name] > 1) t.name += ' (' + seen[t.name] + ')'; }
+  }
   return { temps, fans };
 }
 
