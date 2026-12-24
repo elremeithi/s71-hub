@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds Xpra (the server half only) and its HTML5 client from pinned, checksummed sources
-# into $1 (default /opt/xpra). The Dockerfile runs it in its build stage.
+# into $1 (default /opt/xpra). The images that show a program in a browser page (thunderbird/,
+# browser/) run it in their build stage, and then add their own app.js and connect.html to the page.
 set -eu
 DEST=${1:-/opt/xpra}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -57,10 +58,10 @@ import xpra.x11.bindings.window, xpra.net.lz4.lz4, xpra.net.websockets.mask'
 WWW=$DEST/share/xpra/www
 mkdir -p "$WWW"
 cp -r "$W/xpra-html5-$HTML5/html5/." "$WWW/"
-cp "$HERE/web/s71.js" "$HERE/web/s71.css" "$HERE/web/default-settings.txt" "$HERE/web/connect.html" "$WWW/"
+cp "$HERE/web/s71.js" "$HERE/web/s71.css" "$HERE/web/default-settings.txt" "$WWW/"
 grep -q '<script type="text/javascript" src="js/Client.js"></script>' "$WWW/index.html"
-sed -i 's|<script type="text/javascript" src="js/Client.js"></script>|&\n    <script type="text/javascript" src="s71.js"></script>\n    <link rel="stylesheet" href="s71.css" />|' "$WWW/index.html"
-sed -i 's|<title>[^<]*</title>|<title>Thunderbird</title>|' "$WWW/index.html"
+sed -i 's|<script type="text/javascript" src="js/Client.js"></script>|&\n    <script type="text/javascript" src="app.js"></script>\n    <script type="text/javascript" src="s71.js"></script>\n    <link rel="stylesheet" href="s71.css" />|' "$WWW/index.html"
+sed -i 's|<title>[^<]*</title>|<title>S71</title>|' "$WWW/index.html"
 
 # The packages that hold the libraries Xpra was linked with. The Dockerfile installs these in the
 # final image, so their names (which carry versions) don't have to be kept up by hand.
