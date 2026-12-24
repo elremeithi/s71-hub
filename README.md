@@ -276,6 +276,36 @@ During your **away hours** a new sign-in waits: it gets in only after you approv
 
 With no answer in time (10 minutes unless you change it), the hub does what you chose: nothing, sign that device out, or press the panic button (internet, file sharing and containers, until you unlock). A held sign-in never gets in by itself. Change these on the **Server** page; it takes your password or code. With no phone set up, nothing is asked or held.
 
+### Prompts for file shares (SMB)
+
+The phone can also ask about your Unraid shares: **New computer on your file shares**, with the computer's name and address, the user, and the shares. It's off until you turn it on.
+
+1. Set up the S71 Hub helper (see Server controls). Already have it? Paste the script again: this needs version 3.
+2. On the **Server** page, under **File share prompts**, choose **Set up**, turn it on and enter your password or code.
+
+You choose what it asks about:
+- computers that haven't used the shares before (always, when it's on);
+- computers seen before, when they connect during your away hours;
+- many wrong passwords from one address within 10 minutes (5, unless you change it).
+
+For the first three days it only remembers who connects. Computers connected at the moment you turn it on are never asked about. Addresses, ranges and network cards on the quiet list aren't either. A computer unseen for 90 days is new again. At most three prompts wait at once, and eight are sent in an hour; the rest are listed on the Server page.
+
+**Block** closes that computer's connection and refuses its address, within about 15 seconds, until you choose **Undo** on the Server page. Everyone else stays connected. **Panic** does what it always does. An app's sign-in (the Windows app, the browser extension) can't answer these prompts, and can't block, undo or change settings. If Shelf says your phone was signed out since you set it up, set up unlocking again in Shelf, or use the Server page.
+
+How it works: Samba reads a file named after the computer that is connecting, and only a blocked computer has one. The helper adds one line for this to Samba's settings in memory. `smb-extra.conf` (SMB Extras) is never changed, and a reboot starts from Unraid's own settings. The blocked addresses are also kept in `/boot/config/plugins/s71-hub/smb-blocked`, so the helper blocks them again on its first run after a reboot, up to a minute after sharing starts.
+
+What to know:
+- The helper looks every 10 seconds. A shorter visit is seen only while wrong passwords are watched, because Samba then keeps a log of sign-ins (in memory). Nothing is seen while the helper isn't running.
+- A computer can call itself anything, so names decide nothing. It is recognised by address and network card. Phones and laptops with a random network card address can look new again.
+- A block goes by address. If the same network card comes back at another address, the phone asks again. Behind a router or VPN several computers can share one address, and a block stops them all.
+- Blocking is for SMB only. NFS has no sign-in and no user names, so the hub doesn't watch it. Limit NFS shares to the addresses you trust in Unraid's own share settings.
+
+To undo every block by hand, without the hub, turn off the `s71-hub-helper` schedule, wait a minute, and run this in the Unraid terminal:
+
+```bash
+rm -f /boot/config/plugins/s71-hub/smb-blocked /etc/samba/s71-hub/*.conf
+```
+
 ### The relay
 
 Your phone reaches the hub directly when it can: at home, over a VPN, or through your usual address. The relay is for when it can't, which is also when the panic button has stopped nginx. It's a tiny program, `relay/` in this repository, that runs on any machine **outside your home** with a public address (a small VPS, for example). The hub keeps one outgoing connection to it; phones send to it; the hub answers. It keeps working during a panic lock, unless the router cut-off took the internet away.
@@ -325,10 +355,11 @@ To set it up, once:
 3. Paste in the script from the Server page (**Copy the script**).
 4. Set its schedule to **Custom** with `* * * * *`.
 
-The helper only knows six actions:
+The helper only knows these actions:
 - reboot and shut down;
 - SMB off and on;
-- NFS off and on.
+- NFS off and on;
+- when you turn on the file share prompts: read who uses the SMB shares, and refuse the addresses you blocked.
 
 It ignores any request older than two minutes. Sharing turned off from the hub stays off until you turn it on there. Don't share the appdata folder itself over SMB.
 

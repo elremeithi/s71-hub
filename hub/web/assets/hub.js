@@ -2572,7 +2572,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -2599,7 +2599,8 @@ async function pageServer(el, pg) {
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
-      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 2 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
+      ${sharesCard(d.sh, d.helper)}
+      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 3 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">
           <li>In Unraid, install <b>User Scripts</b> from Apps, if you haven\u2019t.</li>
@@ -2616,6 +2617,8 @@ async function pageServer(el, pg) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
     if (b) return run(b.dataset.a, b.dataset.l);
+    const sw = e.target.closest('[data-sw]');
+    if (sw) return sharesClick(sw, d.sh, d.codeKind, load);
     if (e.target.id === 'apEdit') return editApprovals(d.ap, d.codeKind, load);
     const ans = e.target.closest('[data-ans]');
     if (ans) {
@@ -2635,6 +2638,7 @@ async function pageServer(el, pg) {
       try { await navigator.clipboard.writeText(sc); toast('Script copied'); } catch { const p = $('#svScript', el); p.textContent = sc; p.classList.remove('hidden'); toast('Select the script below and copy it'); }
     }
   });
+  el.addEventListener('toggle', (e) => { if (e.target.classList.contains('sw-list')) sharesCard.open = e.target.open; }, true);
   await load();
   pg.timers.push(setInterval(() => { if (el.isConnected && !document.querySelector('.backdrop')) load(); }, 10000));
 }
