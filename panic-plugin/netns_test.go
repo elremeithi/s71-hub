@@ -228,6 +228,13 @@ iptables -A INPUT -p tcp --dport 9999 -j DROP
 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
 `
 
+// The IPv6 side: a DOCKER-USER chain as Docker makes with IPv6 on, and somebody else's rules.
+const rules6 = `
+ip6tables -N DOCKER-USER; ip6tables -A FORWARD -j DOCKER-USER
+ip6tables -A INPUT -p tcp --dport 9999 -j DROP
+ip6tables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+`
+
 func TestNetns(t *testing.T) {
 	if os.Getenv("S71P_INSIDE") == "" {
 		for _, need := range []string{"ip", "iptables", "unshare"} {
@@ -274,12 +281,23 @@ func TestNetns(t *testing.T) {
 	if _, err := os.Stat("/proc/net/if_inet6"); err == nil {
 		six = true
 	} else {
-		t.Log("IPv6 is off in this kernel: only IPv4 is tried")
+		t.Log("NOT TESTED over IPv6: it's off in this kernel")
 	}
 	for _, x := range []struct{ ns, on string }{{"srv", "tcp:22 udp:51820 udp:5353"}, {"pc", "tcp:445"}, {"inet", "tcp:443 udp:443"}, {"ct", "tcp:80"}, {"vpn", "tcp:445"}} {
 		_, out := n.start(n.cmd(x.ns, "listen", strings.Fields(x.on)...))
 		if l, _ := out.ReadString('\n'); l != "ready\n" {
 			t.Fatalf("%s: %s", x.ns, l)
+		}
+	}
+	if six {
+		n.srv(rules6)
+		// the first packets are lost while the new networks find each other's addresses
+		for _, x := range [][2]string{{"inet", "[2001:db8:1::10]:22"}, {"inet", "[fd17::2]:80"}, {"ct", "[2001:db8:9::9]:443"}, {"pc", "[fd17::2]:80"}} {
+			for range 10 {
+				if ok, _ := n.can(x[0], "tcp", x[1]); ok {
+					break
+				}
+			}
 		}
 	}
 	save := func() string {
@@ -353,6 +371,10 @@ func TestNetns(t *testing.T) {
 	}
 	fromPC, fromInet := hold("pc", "192.168.1.10:22"), hold("inet", "192.168.1.10:22")
 	toInet, ctToInet := hold("srv", "203.0.113.9:443"), hold("ct", "203.0.113.9:443")
+	pc6, toInet6 := fromPC, toInet
+	if six {
+		pc6, toInet6 = hold("pc", "[2001:db8:1::10]:22"), hold("srv", "[2001:db8:9::9]:443")
+	}
 
 	t.Log(n.panic("lock", "-y"))
 	home("locked")
@@ -361,6 +383,14 @@ func TestNetns(t *testing.T) {
 	fromInet(false, "locked: a connection the internet had open")
 	toInet(false, "locked: a connection the server had open")
 	ctToInet(false, "locked: a connection a container had open")
+	if six {
+		pc6(true, "locked: a connection the PC had open, IPv6")
+		toInet6(false, "locked: a connection the server had open, IPv6")
+		n.expect(true, "locked: the relay connection (marked), IPv6", "srv", "tcp", "[2001:db8:9::9]:443", "marked")
+		if s := n.srv("ip6tables -S"); !strings.Contains(s, "-A DOCKER-USER -j S71-PANIC-FWD") {
+			t.Errorf("not in DOCKER-USER, IPv6:\n%s", s)
+		}
+	}
 	n.expect(false, "locked: a VPN that isn't in the settings", "vpn", "tcp", "192.168.1.10:22")
 	n.expect(false, "locked: a VPN's port that isn't in the settings", "inet", "udp", "192.168.1.10:51820")
 	n.expect(true, "locked: the relay connection (marked)", "srv", "tcp", "203.0.113.9:443", "marked")
@@ -416,6 +446,13 @@ func TestNetns(t *testing.T) {
 	wait("rules someone flushed come back", func() bool {
 		return strings.Contains(first("INPUT"), "S71-PANIC-IN") && strings.Contains(n.srv("iptables -S S71-PANIC-OUT"), "-g S71-PANIC-DST")
 	})
+	if six {
+		n.srv("ip6tables -F INPUT; ip6tables -F S71-PANIC-OUT; ip6tables -A INPUT -p tcp --dport 9999 -j DROP")
+		wait("and the IPv6 ones", func() bool {
+			s := n.srv("ip6tables -S")
+			return strings.Contains(s, "-A INPUT -j S71-PANIC-IN\n") && strings.Contains(s, "-g S71-PANIC-DST")
+		})
+	}
 	home("locked, repaired")
 	internet("locked, repaired", false)
 
@@ -437,11 +474,18 @@ func TestNetns(t *testing.T) {
 	// After a restart: no rules, nothing in /var/run, and the lock on the flash drive.
 	n.panic("lock", "-y")
 	stop()
-	n.srv("for c in INPUT OUTPUT FORWARD DOCKER-USER; do iptables -F $c; done; iptables -t mangle -F FORWARD; for t in filter mangle; do for c in IN OUT FWD DST; do iptables -t $t -F S71-PANIC-$c 2>/dev/null || true; done; for c in IN OUT FWD DST; do iptables -t $t -X S71-PANIC-$c 2>/dev/null || true; done; done; iptables -P FORWARD ACCEPT")
+	both := "iptables"
+	if six {
+		both = "iptables ip6tables"
+	}
+	n.srv("for ipt in " + both + "; do for c in INPUT OUTPUT FORWARD DOCKER-USER; do $ipt -F $c; done; $ipt -t mangle -F FORWARD; for t in filter mangle; do for c in IN OUT FWD DST; do $ipt -t $t -F S71-PANIC-$c 2>/dev/null || true; done; for c in IN OUT FWD DST; do $ipt -t $t -X S71-PANIC-$c 2>/dev/null || true; done; done; $ipt -P FORWARD ACCEPT; done")
 	_ = os.RemoveAll(n.dir + "/run")
 	n.expect(true, "restarted, before the plugin", "srv", "tcp", "203.0.113.9:443")
 	n.panic("apply")
 	n.expect(false, "restarted: locked again", "srv", "tcp", "203.0.113.9:443")
+	if six {
+		n.expect(false, "restarted: locked again, IPv6", "srv", "tcp", "[2001:db8:9::9]:443")
+	}
 	n.expect(true, "restarted: PC to the server", "pc", "tcp", "192.168.1.10:22")
 	n.panic("firewall-off")
 

@@ -38,6 +38,7 @@ jobs:
       - name: The firewall, in network namespaces
         working-directory: panic-plugin
         run: |
+          set -o pipefail
           go test -c -o /tmp/panic.test .
           sudo /tmp/panic.test -test.run Netns -test.v | tee /tmp/netns.log
           if grep -q 'NOT TESTED' /tmp/netns.log; then echo "::warning::part of the firewall test was skipped: see the log"; fi

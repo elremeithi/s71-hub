@@ -3,9 +3,9 @@
 # It makes s71-panic-<version>-x86_64-1.txz (a Slackware package, as Unraid installs) and
 # s71-panic.plg with the package's checksum. The same source gives the same package.
 set -euo pipefail
-cd "$(dirname "$0")"
 out=${1:?usage: build.sh <output folder>}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
+cd "$(dirname "$0")"
 v=$(tr -d ' \n' < VERSION)
 [[ $v =~ ^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}[a-z]?$ ]] || { echo "VERSION must look like 2026.12.24 or 2026.12.24a: Unraid compares it as text"; exit 1; }
 repo=${GITHUB_REPOSITORY:-elremeithi/s71-hub}
