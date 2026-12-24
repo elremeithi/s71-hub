@@ -378,7 +378,7 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 
 **Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
 
-**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only works for the hub's own API, never for the apps behind the hub.
+**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
 **Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Shelf app, ⋮ → Clipboard sync). Receiving, and codes from notifications, work in the background.
 

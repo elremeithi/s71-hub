@@ -117,7 +117,7 @@ func call(t *testing.T, method, url, tok, body string) (int, map[string]any) {
 }
 
 func TestClipSyncBetweenDevices(t *testing.T) {
-	_, mux := testClipHub(t)
+	h, mux := testClipHub(t)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	pc := appLogin(t, srv.URL, "Desktop PC")
@@ -204,7 +204,16 @@ func TestClipSyncBetweenDevices(t *testing.T) {
 		t.Fatalf("a notification without a code was sent: %v", out)
 	}
 	// Never-sync rules.
-	call(t, "PUT", srv.URL+"/api/clip/settings", pc, `{"keep":60,"block":["secret"]}`)
+	rules := `{"keep":60,"block":["secret"]}`
+	if code, _ := call(t, "PUT", srv.URL+"/api/clip/settings", pc, rules); code != 403 {
+		t.Fatalf("an app changed the rules: %d", code)
+	}
+	req, _ = http.NewRequest("PUT", srv.URL+"/api/clip/settings", strings.NewReader(rules))
+	req.Header.Set("X-S71", "1")
+	signedIn(t, h, req)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
+		t.Fatalf("a browser can't change the rules: %v %v", err, res)
+	}
 	next("rules")
 	_, out = call(t, "POST", srv.URL+"/api/clip", pc, `{"text":"my SECRET note"}`)
 	if out["skipped"] != "matches a never-sync rule" {

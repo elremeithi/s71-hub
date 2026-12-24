@@ -38,6 +38,10 @@ func (h *Hub) api(fn func(w http.ResponseWriter, r *http.Request, s *Session)) h
 	return func(w http.ResponseWriter, r *http.Request) {
 		s := h.auth.Session(r)
 		if s == nil {
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && !appMay(r) {
+				jsonErr(w, http.StatusForbidden, errors.New("an app can't do this: open the hub in a browser"))
+				return
+			}
 			jsonErr(w, http.StatusUnauthorized, errors.New("not signed in"))
 			return
 		}
