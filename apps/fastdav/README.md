@@ -95,6 +95,7 @@ Open `https://<unraid-ip>:8443/.fastdav/` (accept the warning once, then downloa
 | `HTTP_LISTEN` | – | extra **unencrypted** listener, e.g. `:8080`, for a reverse proxy that terminates TLS |
 | `PUID` / `PGID` / `UMASK` | `99` / `100` / `000` | Unraid defaults (nobody:users) |
 | `READ_ONLY` | `false` | whole server read-only |
+| `TRASH_DAYS` | `30` | days deleted files stay in the trash (a hidden `.s71-trash` folder), to restore on the account page; `0` = delete at once |
 | `URL_PREFIX` | – | e.g. `/dav` |
 | `TRUST_PROXY` | `false` | take client IP from `X-Forwarded-For` |
 | `MAX_LOGIN_FAILURES` | `10` | per IP in 5 min before a 15 min block; `0` = off |
@@ -142,13 +143,14 @@ Changes made by the CLI are picked up by the running server within a second; rev
 
 - All traffic, including passwords, is encrypted with TLS by default.
 - Main passwords are bcrypt (cost 11). App passwords are 25 random characters (~124 bits) and stored as SHA-256 only — shown once at creation.
-- The account page uses its own sign-in page and an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` over HTTPS). Changing a password signs out the user's other browsers. A browser session can only read files; changes need a WebDAV client.
+- The account page uses its own sign-in page and an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` over HTTPS). Changing a password signs out the user's other browsers. A browser session can only read files, and restore or remove what is in the trash; other changes need a WebDAV client.
 - App passwords cannot sign in to the account page, so a leaked device token can't create more tokens or change the password.
 - Turn on **App passwords only** for a user to stop the main password from working for WebDAV at all.
 
 ## Limitations
 
 - Shared locks (`<D:shared/>`) return 501; exclusive write locks are fully supported.
+- The trash keeps deleted files and folders, not the old contents of a file that was overwritten.
 - Locks are held in memory and are dropped on restart (clients simply re-lock).
 - Dead properties need a filesystem with user xattrs (XFS, btrfs, ext4, ZFS and Unraid's `/mnt/user` support them). Without xattrs, PROPPATCH still succeeds but the properties are not kept.
 

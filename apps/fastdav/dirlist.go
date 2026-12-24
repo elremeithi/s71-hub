@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,7 @@ func dirList(w http.ResponseWriter, r *http.Request, f *os.File, name, prefix st
 		http.Error(w, "cannot read directory", http.StatusInternalServerError)
 		return
 	}
+	fis = slices.DeleteFunc(fis, func(fi os.FileInfo) bool { return fi.Name() == trashDir })
 	sort.Slice(fis, func(i, j int) bool {
 		if fis[i].IsDir() != fis[j].IsDir() {
 			return fis[i].IsDir()

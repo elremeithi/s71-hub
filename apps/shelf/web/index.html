@@ -24,6 +24,7 @@
     <input id="tile" type="range" min="96" max="360" step="4" aria-label="Thumbnail size" title="Thumbnail size">
     <button id="viewBtn" class="icon" title="Switch between grid and list" aria-label="Switch between grid and list"></button>
     <button id="mkdirBtn" class="icon rw" title="New folder" aria-label="New folder"><i data-icon="folderPlus"></i></button>
+    <button id="trashBtn" class="icon rw" title="Trash" aria-label="Trash" hidden><i data-icon="trash"></i></button>
     <button id="uploadBtn" class="primary rw"><i data-icon="upload"></i><span>Upload</span></button>
     <button id="logoutBtn" class="icon" title="Sign out" aria-label="Sign out" hidden><i data-icon="logout"></i></button>
     <input id="filePick" type="file" multiple hidden>
@@ -68,10 +69,21 @@
     <p id="askText"></p>
     <input id="askInput" autocomplete="off" spellcheck="false">
     <div class="dlg-btns">
-      <button value="cancel" formnovalidate>Cancel</button>
+      <button id="askOther" type="button" class="danger" hidden></button>
+      <button id="askCancel" type="button">Cancel</button>
       <button id="askOk" value="ok" class="primary"></button>
     </div>
   </form>
+</dialog>
+
+<dialog id="trash" aria-labelledby="trashTitle">
+  <h2 id="trashTitle">Trash</h2>
+  <p id="trashText"></p>
+  <ul id="trashList"></ul>
+  <div class="dlg-btns">
+    <button id="trashEmpty" class="danger">Empty trash</button>
+    <button id="trashClose">Close</button>
+  </div>
 </dialog>
 
 <dialog id="login">

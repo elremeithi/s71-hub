@@ -34,6 +34,7 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
   - To move one, change only its port (for example **Shelf port**) in the template. Change the matching variable (`SHELF_PORT`, `RAIDPILOT_PORT`, `SYNCKING_WEB_PORT`, `FASTDAV_WEB_PORT`, `FLOWCHAT_PORT`, `ARRDECK_PORT`: the container side) only if you also change the container port. Set the variable to `off` to turn one off.
   - Installed before these ports existed? In **Docker → S71-Hub → Edit**, use **Add another Path, Port, Variable**: choose *Port*, set **Container Port** to the app's number above and **Host Port** to the one you want.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
+- **Trash (`TRASH_DAYS`).** What you delete in Shelf, on its phone app or through FastDAV stays in a trash for 30 days. See [Trash](#trash). `0` turns it off.
 - **PUID/PGID/UMASK.** The apps run as this user (default `99:100`, Unraid's nobody:users), so files on your shares keep normal owners.
 
 ## Backup and restore
@@ -47,7 +48,7 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
@@ -187,6 +188,16 @@ It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones RaidPilot uses. The AP
 > **Trade-off:** `SYS_PTRACE` lets the container inspect other programs on the server. The hub only reads activity counters and connection addresses.
 
 Without the mapping, the parity, mover and disk lines still work.
+
+## Trash
+
+Deleting in Shelf (the page or the phone app) or through FastDAV moves the file or folder to a trash, where it stays for 30 days.
+
+- **Restore.** In Shelf, choose **Undo** right after deleting, or the trash button at the top. In FastDAV, open its page and go to **Trash**. A file goes back to its old folder; if its name is taken by now, it gets a new one.
+- **Free the space sooner.** Files in the trash still use disk space. Delete single ones or empty the trash in the same two places. In Shelf, **Delete forever** skips the trash.
+- **Where it is.** Each share has its own hidden folder, `.s71-trash`, so deleting is instant however large the folder is. Shelf and FastDAV show the same trash for the same share. Syncking doesn't sync it, and backups leave it out.
+- **Not in the trash:** files replaced by a newer copy, files deleted over SMB or by Syncking (which has its own archive), and files deleted on the server itself. A whole share can't go to the trash: delete what is inside it, or delete the share on Unraid's **Shares** page.
+- **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final.
 
 ## Shelf Android app and casting
 

@@ -69,7 +69,7 @@ func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 		if err != nil || p == abs {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") && (!s.showHidden || d.Name() == versionsDir || strings.HasPrefix(d.Name(), ".shelf-")) {
+		if strings.HasPrefix(d.Name(), ".") && (!s.showHidden || d.Name() == versionsDir || d.Name() == trashDir || strings.HasPrefix(d.Name(), ".shelf-")) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
