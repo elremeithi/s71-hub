@@ -175,6 +175,13 @@ The key for changes needs three more rights only if you do these things from the
 
 The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in RaidPilot's folder either, so it isn't in backups. With two keys set, they also replace the one RaidPilot saved for this server before. A key saved in RaidPilot is only ever sent to the address it was entered for.
 
+**What Home can change on Unraid itself,** under **Tools**: install a plugin and follow it line by line, turn SSH on or off and set its port, change the UPS settings, and see which API keys there are with what rights. It asks Unraid's API what it can do and leaves out what it can't, so an older Unraid shows less. With Unraid's API 4.30 or newer you can also group containers in folders and order them (Docker → ••• → **New folder**). Unraid's API keeps them; going by its source, Unraid's own Docker page doesn't show them yet.
+
+- Installing a plugin, SSH, the UPS and starting or stopping the array ask for your authenticator code, or your password without one, as the **Server** page does. Stopping or removing a container still takes two taps.
+- A plugin only installs from an `https://` address, because it runs as root.
+- App tokens (phone, Windows, browser extension) can't reach Home, so none of this works with one.
+- **Backup of the boot device:** the API has a name for it, but answers "Not implemented". Use Unraid's own pages.
+
 ## What's happening (Home)
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.

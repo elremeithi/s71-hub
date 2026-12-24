@@ -118,8 +118,39 @@ const OPS = {
   LogFiles: `query LogFiles { logFiles { name path size modifiedAt } }`,
   LogFile: `query LogFile($path: String!, $lines: Int) { logFile(path: $path, lines: $lines) { path content totalLines } }`,
   Server: `query Server { vars { name version comment } server { name lanip localurl remoteurl status } }`,
+  // Without the keys themselves: the API would hand them out, and nothing here needs them.
+  ApiKeys: `query ApiKeys { apiKeys { id name description roles createdAt permissions { resource actions } } }`,
+  PluginInstall: `mutation PluginInstall($url: String!) { unraidPlugins { installPlugin(input: { url: $url }) { id status output } } }`,
+  PluginProgress: `query PluginProgress($id: ID!) { pluginInstallOperation(operationId: $id) { status output } }`,
+  Ssh: `query Ssh { vars { useSsh portssh port portssl useTelnet porttelnet } }`,
+  SshSet: `mutation SshSet($enabled: Boolean!, $port: Int!) { updateSshSettings(input: { enabled: $enabled, port: $port }) { useSsh portssh } }`,
+  UpsConfig: `query UpsConfig { upsConfiguration { service upsCable customUpsCable upsType device overrideUpsCapacity batteryLevel minutes timeout killUps } }`,
+  UpsSet: `mutation UpsSet($config: UPSConfigInput!) { configureUps(config: $config) }`,
+
+  // ---------- container folders ----------
+  Folders: `query Folders { docker { organizer { views { id rootId flatEntries { id type name parentId depth position } } } } }`,
+  FolderCreate: `mutation FolderCreate($name: String!, $items: [String!]) { createDockerFolderWithItems(name: $name, sourceEntryIds: $items) { version } }`,
+  FolderRename: `mutation FolderRename($id: String!, $name: String!) { renameDockerFolder(folderId: $id, newName: $name) { version } }`,
+  FolderRemove: `mutation FolderRemove($id: String!) { deleteDockerEntries(entryIds: [$id]) { version } }`,
+  FolderMove: `mutation FolderMove($id: String!, $to: String!, $position: Float!) { moveDockerItemsToPosition(sourceEntryIds: [$id], destinationFolderId: $to, position: $position) { version } }`,
+
   Ping: `query Ping { online info { os { hostname } versions { core { unraid api } } } }`,
 };
+
+// What not every Unraid offers, and the operations each needs.
+const FEATURES = {
+  keys: ['ApiKeys'],
+  plugins: ['PluginInstall', 'PluginProgress'],
+  ssh: ['Ssh', 'SshSet'],
+  ups: ['UpsConfig', 'UpsSet'],
+  folders: ['Folders', 'FolderCreate', 'FolderRename', 'FolderRemove', 'FolderMove'],
+};
+// The API doesn't list what it can do, but it checks a text before it runs any of it and names each
+// line it doesn't know. So: every operation above on a line of its own, and only the first one,
+// which changes nothing, is run.
+const PROBED = Object.values(FEATURES).flat();
+OPS.Probe = ['query Probe { online }', ...PROBED.map((op) => OPS[op].replace(/\s+/g, ' '))].join('\n');
+const FEATURES_MS = 10 * 60e3;
 
 class GqlError extends Error {
   constructor(message, status, errors) { super(message); this.status = status || 502; this.errors = errors; }
@@ -189,6 +220,22 @@ class UnraidClient {
     return body.data;
   }
 
+  // { keys: true, plugins: false, … }: what this Unraid's API offers.
+  async features() {
+    if (this.known && Date.now() - this.known.at < FEATURES_MS) return this.known.features;
+    const lacks = new Set();
+    try { await this.request('Probe', {}, { timeout: 15000 }); } catch (e) {
+      for (const x of e.errors || [{}]) {
+        const op = PROBED[x.locations?.[0]?.line - 2];
+        if (!op) throw e; // not about one of them: a bad key, say
+        lacks.add(op);
+      }
+    }
+    const features = Object.fromEntries(Object.entries(FEATURES).map(([k, ops]) => [k, !ops.some((op) => lacks.has(op))]));
+    this.known = { at: Date.now(), features };
+    return features;
+  }
+
   // Collect events from a graphql-ws subscription for a short window.
   subscribeFor(op, ms = 3000) {
     const url = endpoint(this.server).replace(/^http/i, 'ws');
@@ -215,4 +262,4 @@ class UnraidClient {
   }
 }
 
-module.exports = { UnraidClient, GqlError, OPS, endpoint };
+module.exports = { UnraidClient, GqlError, OPS, FEATURES, endpoint };

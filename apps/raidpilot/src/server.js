@@ -81,6 +81,24 @@ function authed(req) {
   return !!exp && exp > Date.now();
 }
 const loginAttempts = new Map();
+// A password that's asked for, with a pause after five wrong ones.
+function checkPassword(req, pw) {
+  const ip = req.socket.remoteAddress;
+  const a = loginAttempts.get(ip) || { n: 0, t: 0 };
+  if (a.n >= 5 && Date.now() - a.t < 60000) throw httpErr(429, 'Too many attempts, wait a minute');
+  if (!verifyPassword(pw || '', config.passwordHash)) { loginAttempts.set(ip, { n: a.n + 1, t: Date.now() }); throw httpErr(401, 'Wrong password'); }
+  loginAttempts.delete(ip);
+}
+// Changes that could lock you out, run code as root or take the server down need more than being
+// signed in: in S71 Hub its code, which the hub checks (its Server page has the same rule), and on
+// its own RaidPilot's password.
+function needsCode(req, b) {
+  if (fromHub(req)) {
+    if (req.headers['x-s71-confirmed'] !== '1') throw httpErr(403, 'This needs your code');
+  } else if (config.passwordHash) {
+    try { checkPassword(req, b.code); } catch (e) { throw httpErr(e.status === 401 ? 403 : e.status, e.message); }
+  }
+}
 
 // ---------------- clients ----------------
 const clients = new Map();
@@ -208,7 +226,7 @@ function route(method, pattern, handler) {
 }
 
 // ---------------- auth ----------------
-route('GET', '/api/session', (req) => (fromHub(req) ? { authed: true, setup: false, mock: MOCK, hub: true } : { authed: authed(req), setup: !config.passwordHash && !MOCK, mock: MOCK }));
+route('GET', '/api/session', (req) => (fromHub(req) ? { authed: true, setup: false, mock: MOCK, hub: true, code: req.headers['x-s71-code-kind'] || 'password' } : { authed: authed(req), setup: !config.passwordHash && !MOCK, mock: MOCK }));
 route('POST', '/api/setup', (req, res, p, b) => {
   if (config.passwordHash) throw httpErr(409, 'Already set up');
   if (!b.password || b.password.length < 8) throw httpErr(400, 'Use at least 8 characters');
@@ -217,11 +235,7 @@ route('POST', '/api/setup', (req, res, p, b) => {
   return withCookie(res, { ok: true });
 });
 route('POST', '/api/login', (req, res, p, b) => {
-  const ip = req.socket.remoteAddress;
-  const a = loginAttempts.get(ip) || { n: 0, t: 0 };
-  if (a.n >= 5 && Date.now() - a.t < 60000) throw httpErr(429, 'Too many attempts, wait a minute');
-  if (!verifyPassword(b.password || '', config.passwordHash)) { loginAttempts.set(ip, { n: a.n + 1, t: Date.now() }); throw httpErr(401, 'Wrong password'); }
-  loginAttempts.delete(ip);
+  checkPassword(req, b.password);
   return withCookie(res, { ok: true });
 });
 route('POST', '/api/logout', (req, res) => {
@@ -377,8 +391,14 @@ route('POST', '/api/s/:sid/vms/:id/:action', async (req, res, p) => {
 route('GET', '/api/s/:sid/array', async (req, res, p) => (await gql(p.sid, 'ArrayDetail', {}, { partial: true })).array);
 route('GET', '/api/s/:sid/disks', async (req, res, p) => (await gql(p.sid, 'Disks', {}, { timeout: 60e3 })).disks);
 route('GET', '/api/s/:sid/parity-history', async (req, res, p) => (await gql(p.sid, 'ParityHistory')).parityHistory);
-route('POST', '/api/s/:sid/array/start', async (req, res, p, b) => (await gql(p.sid, 'ArrayStart', { pw: b.password || null }, { timeout: 300e3 })).array.setState);
-route('POST', '/api/s/:sid/array/stop', async (req, res, p) => (await gql(p.sid, 'ArrayStop', {}, { timeout: 300e3 })).array.setState);
+route('POST', '/api/s/:sid/array/start', async (req, res, p, b) => {
+  if (fromHub(req)) needsCode(req, b);
+  return (await gql(p.sid, 'ArrayStart', { pw: b.password || null }, { timeout: 300e3 })).array.setState;
+});
+route('POST', '/api/s/:sid/array/stop', async (req, res, p, b) => {
+  if (fromHub(req)) needsCode(req, b);
+  return (await gql(p.sid, 'ArrayStop', {}, { timeout: 300e3 })).array.setState;
+});
 const PARITY_OPS = { start: 'ParityStart', pause: 'ParityPause', resume: 'ParityResume', cancel: 'ParityCancel' };
 route('POST', '/api/s/:sid/parity/:action', async (req, res, p, b) => {
   const op = PARITY_OPS[p.action];
@@ -411,7 +431,138 @@ route('POST', '/api/s/:sid/notifications/test', async (req, res, p) => {
 });
 
 // ---------------- system ----------------
-route('GET', '/api/s/:sid/plugins', async (req, res, p) => gql(p.sid, 'Plugins', {}, { partial: true }));
+route('GET', '/api/s/:sid/plugins', async (req, res, p) => {
+  const [list, has] = await Promise.all([gql(p.sid, 'Plugins', {}, { partial: true }), client(p.sid).features().catch(() => ({}))]);
+  return { ...list, canInstall: !!has.plugins };
+});
+// The lines of next that weren't in prev. Unraid keeps the last 500, so the first ones may be gone.
+function newLines(prev, next) {
+  for (let from = 0; from < prev.length; from++) {
+    const kept = prev.length - from;
+    if (kept <= next.length && prev.slice(from).every((l, i) => l === next[i])) return next.slice(kept);
+  }
+  return next;
+}
+async function installPlugin(sid, job, url) {
+  const [item] = job.items;
+  item.status = 'running';
+  log(job, `Installing ${url}`);
+  let op = (await gql(sid, 'PluginInstall', { url }, { timeout: 60e3 })).unraidPlugins.installPlugin;
+  const id = op.id;
+  let seen = [], heard = Date.now();
+  // Unraid itself stops an install after 5 minutes.
+  for (const t0 = Date.now(); ;) {
+    newLines(seen, op.output || []).forEach((l) => log(job, l));
+    seen = op.output || [];
+    if (op.status === 'SUCCEEDED') { item.status = 'done'; return true; }
+    if (op.status === 'FAILED') return false;
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      op = (await gql(sid, 'PluginProgress', { id })).pluginInstallOperation;
+      heard = Date.now();
+    } catch (e) {
+      if (Date.now() - heard > 60e3 || e.status !== 504) throw e;
+      op = { status: 'RUNNING', output: seen };
+    }
+    // the API starts again when the plugin is its own, and then forgets this install
+    if (!op) throw new Error('Unraid lost track of it, which is what happens when the plugin is the Unraid API itself. Look in the list of plugins.');
+    if (Date.now() - t0 > 10 * 60e3) throw new Error('No end after 10 minutes. Look in the list of plugins.');
+  }
+}
+route('POST', '/api/s/:sid/plugins/install', async (req, res, p, b) => {
+  needsCode(req, b);
+  let u;
+  try { u = new URL(String(b.url || '').trim()); } catch (_) { throw httpErr(400, 'Paste the address of a .plg file'); }
+  // It runs as root, so nobody on the way may be able to swap it.
+  if (u.protocol !== 'https:' || !/\.plg$/i.test(u.pathname)) throw httpErr(400, 'The address must start with https:// and end in .plg');
+  if ([...jobs.values()].some((j) => j.plugin && j.serverId === p.sid && !j.done)) throw httpErr(409, 'Another plugin is being installed');
+  if (!(await client(p.sid).features()).plugins) throw httpErr(501, "This Unraid's API can't install plugins");
+  const name = u.pathname.split('/').pop().replace(/\.plg$/i, '');
+  const job = Object.assign(newJob(p.sid, `Install ${name}`, [name]), { plugin: true });
+  installPlugin(p.sid, job, u.href).catch((e) => { log(job, e.message); return false; }).then((ok) => {
+    if (!ok) job.items[0].status = 'failed';
+    log(job, ok ? 'Installed.' : 'Not installed.');
+    Object.assign(job, { ok, done: true, finished: Date.now() });
+  });
+  return { jobId: job.id };
+});
+
+// ---------------- Unraid's settings ----------------
+const UPS = {
+  service: ['ENABLE', 'DISABLE'],
+  upsCable: ['USB', 'SIMPLE', 'SMART', 'ETHER', 'CUSTOM'],
+  upsType: ['USB', 'APCSMART', 'NET', 'SNMP', 'DUMB', 'PCNET', 'MODBUS'],
+  killUps: ['YES', 'NO'],
+};
+const UPS_NUMBERS = { batteryLevel: 100, minutes: 1440, timeout: 86400, overrideUpsCapacity: 100000 };
+route('GET', '/api/s/:sid/settings', async (req, res, p) => {
+  const has = await client(p.sid).features();
+  const out = { errors: {} };
+  await Promise.all([
+    ['ssh', 'Ssh', (d) => ({ enabled: !!d.vars.useSsh, port: d.vars.portssh || 22 })],
+    ['ups', 'UpsConfig', (d) => d.upsConfiguration],
+    ['keys', 'ApiKeys', (d) => d.apiKeys],
+  ].filter(([k]) => has[k]).map(async ([k, op, pick]) => {
+    try { out[k] = pick(await gql(p.sid, op)); } catch (e) { out.errors[k] = e.message; }
+  }));
+  return out;
+});
+route('POST', '/api/s/:sid/settings/ssh', async (req, res, p, b) => {
+  needsCode(req, b);
+  const want = { enabled: b.enabled === true, port: Number(b.port) };
+  if (!Number.isInteger(want.port) || want.port < 1 || want.port > 65535) throw httpErr(400, 'The port is a number from 1 to 65535');
+  const { vars } = await gql(p.sid, 'Ssh');
+  // two programs on one port: Unraid's own pages could be the one that doesn't come back
+  if (want.enabled && [vars.port, vars.portssl, vars.useTelnet && vars.porttelnet].includes(want.port)) throw httpErr(400, `Unraid already uses port ${want.port}`);
+  const now = (await gql(p.sid, 'SshSet', want, { timeout: 60e3 })).updateSshSettings;
+  // The API says nothing when it fails, so look at what it's set to afterwards.
+  if (!!now.useSsh !== want.enabled || (want.enabled && now.portssh !== want.port)) throw httpErr(502, `Unraid hasn't taken it over: SSH is ${now.useSsh ? `on, on port ${now.portssh}` : 'off'}. Look again in a minute.`);
+  return { ok: true };
+});
+route('POST', '/api/s/:sid/settings/ups', async (req, res, p, b) => {
+  needsCode(req, b);
+  const config = {};
+  for (const [k, allowed] of Object.entries(UPS)) {
+    if (b[k] === undefined) continue;
+    if (!allowed.includes(b[k])) throw httpErr(400, `Not a choice for ${k}: ${b[k]}`);
+    config[k] = b[k];
+  }
+  for (const [k, max] of Object.entries(UPS_NUMBERS)) {
+    if (b[k] === undefined || b[k] === '') continue;
+    const n = Number(b[k]);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw httpErr(400, `${k} is a whole number from 0 to ${max}`);
+    config[k] = n;
+  }
+  for (const k of ['device', 'customUpsCable']) {
+    if (b[k] === undefined) continue;
+    // these go into a settings file, line by line
+    if (typeof b[k] !== 'string' || !/^[\w.:@/ -]{0,100}$/.test(b[k])) throw httpErr(400, `${k} has a character that can't be used there`);
+    config[k] = b[k];
+  }
+  if (!Object.keys(config).length) throw httpErr(400, 'Nothing to change');
+  await gql(p.sid, 'UpsSet', { config }, { timeout: 90e3 });
+  return { ok: true };
+});
+
+// ---------------- container folders ----------------
+async function folders(sid) {
+  const v = (await gql(sid, 'Folders')).docker.organizer.views.find((x) => x.id === 'default');
+  return v && { root: v.rootId, entries: v.flatEntries.filter((e) => e.id !== v.rootId) };
+}
+route('GET', '/api/s/:sid/folders', async (req, res, p) => ((await client(p.sid).features()).folders ? folders(p.sid) : { entries: null }));
+route('POST', '/api/s/:sid/folders/:what', async (req, res, p, b) => {
+  const id = String(b.id || ''), name = String(b.name || '').trim();
+  if ((p.what === 'create' || p.what === 'rename') && (!name || name.length > 60 || name.startsWith('/'))) throw httpErr(400, 'Give the folder a name of 1 to 60 characters, not starting with /');
+  if (p.what === 'create') await gql(p.sid, 'FolderCreate', { name, items: (Array.isArray(b.items) ? b.items : []).map(String) });
+  else if (p.what === 'rename') await gql(p.sid, 'FolderRename', { id, name });
+  else if (p.what === 'remove') {
+    // "remove" on the API takes anything in the list: this is only for folders
+    if (!(await folders(p.sid)).entries.some((e) => e.id === id && e.type === 'folder')) throw httpErr(404, 'Unknown folder');
+    await gql(p.sid, 'FolderRemove', { id });
+  } else if (p.what === 'move') await gql(p.sid, 'FolderMove', { id, to: String(b.to || ''), position: Math.max(0, Math.floor(Number(b.position) || 0)) });
+  else throw httpErr(400, 'Unknown action');
+  return folders(p.sid);
+});
 route('GET', '/api/s/:sid/logs', async (req, res, p) => (await gql(p.sid, 'LogFiles')).logFiles);
 route('GET', '/api/s/:sid/log', async (req, res, p, b, url) => {
   const lines = Math.min(Math.max(parseInt(url.searchParams.get('lines'), 10) || 300, 10), 5000);

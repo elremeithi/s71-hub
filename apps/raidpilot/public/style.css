@@ -167,6 +167,11 @@ table.t th { color: var(--muted); font-weight: 600; font-size: 12px; text-transf
 
 /* ---------- quick actions ---------- */
 .crow { padding: 10px 10px 10px 14px; }
+.frow { background: var(--bg2); padding: 6px 10px 6px 14px; }
+.fchev { display: flex; transition: transform .15s; }
+.fchev.open { transform: rotate(90deg); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: end; }
+@media (max-width: 480px) { .two { grid-template-columns: 1fr; } }
 .qa { display: flex; gap: 6px; align-items: center; flex: none; }
 .qbtn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--text); display: inline-grid; place-items: center; cursor: pointer; padding: 0; text-decoration: none; transition: background .15s, border-color .15s; }
 .qbtn:hover { border-color: #3a4757; background: #28323e; }

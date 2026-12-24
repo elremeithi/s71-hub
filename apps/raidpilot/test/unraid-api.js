@@ -42,7 +42,8 @@ function unframe(buf) {
 async function startUnraid({ keys, missing = [] }) {
   const demo = new MockClient({ url: 'demo' });
   const api = { calls: [], keys, missing: new Set(missing), sockets: new Set(), subs: new Map(), noSockets: false, answers: {} };
-  const lacks = (query) => [...api.missing].filter((f) => new RegExp(`\\b${f}\\b`).test(query)).map((f) => ({ message: `Cannot query field "${f}" on type "Query".` }));
+  // as GraphQL says it: one error for each place in the text, with its line
+  const lacks = (query) => query.split('\n').flatMap((l, i) => [...api.missing].filter((f) => new RegExp(`\\b${f}\\b`).test(l)).map((f) => ({ message: `Cannot query field "${f}" on type "Query".`, locations: [{ line: i + 1, column: 1 }] })));
 
   const srv = http.createServer((req, res) => {
     let d = '';
