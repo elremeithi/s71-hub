@@ -366,10 +366,15 @@ func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 }
 
 // setContainer starts or stops a mail app's container, and sets whether it starts with the
-// server, so off means off until it's switched on again. It goes through the Unraid API
-// (UNRAID_URL and UNRAID_API_KEY).
+// server, so off means off until it's switched on again.
 func (m *Mail) setContainer(ctx context.Context, app mailApp, on bool) (string, error) {
-	cs, err := m.h.unraidContainers(ctx)
+	return m.h.setContainer(ctx, "mail", app, on, on)
+}
+
+// setContainer starts or stops a container the hub has a page for, and sets whether it starts
+// with the server. It goes through the Unraid API (UNRAID_URL and UNRAID_API_KEY). tag is for the log.
+func (h *Hub) setContainer(ctx context.Context, tag string, app mailApp, on, auto bool) (string, error) {
+	cs, err := h.unraidContainers(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -383,9 +388,9 @@ func (m *Mail) setContainer(ctx context.Context, app mailApp, on bool) (string, 
 		return "", fmt.Errorf("%w named %s (set %s in the hub's container settings if yours is named differently)", errNoMailContainer, app.container, app.env)
 	}
 	running := strings.EqualFold(c.State, "running")
-	if c.AutoStart != nil && *c.AutoStart != on {
-		if err := m.h.setAutostart(ctx, map[string]bool{c.ID: on}); err != nil {
-			L.Warnf("mail", "couldn't change whether %s starts with the server: %v", c.name(), err)
+	if c.AutoStart != nil && *c.AutoStart != auto {
+		if err := h.setAutostart(ctx, map[string]bool{c.ID: auto}); err != nil {
+			L.Warnf(tag, "couldn't change whether %s starts with the server: %v", c.name(), err)
 		}
 	}
 	if running == on {
@@ -393,9 +398,9 @@ func (m *Mail) setContainer(ctx context.Context, app mailApp, on bool) (string, 
 	}
 	verb := map[bool]string{true: "start", false: "stop"}[on]
 	var out map[string]any
-	if err := m.h.unraidGQL(ctx, `mutation($id: PrefixedID!) { docker { `+verb+`(id: $id) { state } } }`, map[string]any{"id": c.ID}, &out); err != nil {
+	if err := h.unraidGQL(ctx, `mutation($id: PrefixedID!) { docker { `+verb+`(id: $id) { state } } }`, map[string]any{"id": c.ID}, &out); err != nil {
 		return "", fmt.Errorf("couldn't %s %s: %w", verb, c.name(), err)
 	}
-	L.Infof("mail", "%s %s", map[bool]string{true: "started", false: "stopped"}[on], c.name())
+	L.Infof(tag, "%s %s", map[bool]string{true: "started", false: "stopped"}[on], c.name())
 	return map[bool]string{true: "Started " + c.name(), false: "Stopped " + c.name() + "; it stays off, also after a restart of the server"}[on], nil
 }

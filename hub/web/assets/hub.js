@@ -92,6 +92,7 @@ const IC = {
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
@@ -99,7 +100,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -123,6 +124,7 @@ function route() {
     if (ml.open && as === 'full') { history.replaceState(null, '', '#/mail/settings'); location.assign(ml.open); return; } // Back comes to the Mail page, not here again
     return showPage('mail', pageMail);
   }
+  if (kind === 'browser' && S.me.browser?.enabled) return id === 'here' ? showBrowser() : showPage('browser', pageBrowser); // browser.js
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
@@ -172,7 +174,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
