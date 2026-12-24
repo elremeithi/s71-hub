@@ -533,7 +533,9 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
         <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes are copied at once and shown in its pop-up by the tray. Click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings (Android doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings. With Shizuku, turn on "Send what I copy right away" there: what you copy on the phone is sent at once, with no tap (Android otherwise doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Copy here at once</b><span>Text and codes copied on your other devices go straight on this computer's clipboard while a hub page is open and in front${Codes.appHere() ? ' (not needed on this PC: the S71 Hub app already does it, in the background too)' : ''}. Browsers only allow this while the page has the focus; otherwise they pop up with Copy as before.</span></div>
+          <label class="switch"><input type="checkbox" id="cbAuto" ${Codes.auto() ? 'checked' : ''} aria-label="Copy here at once"></label></div>
         <div class="row"><b style="flex:1">Pop-ups in this browser</b><span class="muted small">At the bottom right of any hub page. Off: items only join the list here.</span>
           <button class="btn sm" id="popAllOn">Show all</button><button class="btn sm" id="popAllOff">Hide all</button></div>
         ${Codes.kinds.map(([k, t, dsc]) => `<div class="setting"><div class="txt"><b>${t}</b><span>${dsc}</span></div>
@@ -592,6 +594,7 @@ async function pageClipboard(el, pg) {
     $('#cbClear', el) && ($('#cbClear', el).onclick = async () => { if (await confirmBox('Clear the clipboard list?', 'Removes every item from the hub, for all devices.', 'Clear')) { await api('DELETE', '/api/clip'); d.items = []; draw(); } });
     $('#cbNotify', el) && ($('#cbNotify', el).onclick = async () => { await Codes.allow(); draw(); });
     $$('[data-pop]', el).forEach((b) => { b.onchange = () => Codes.set(b.dataset.pop, b.checked); });
+    $('#cbAuto', el).onchange = (e) => { Codes.setAuto(e.target.checked); if (e.target.checked) navigator.clipboard?.writeText('').catch(() => {}); };
     $('#popAllOn', el).onclick = () => { Codes.kinds.forEach(([k]) => Codes.set(k, true)); draw(); };
     $('#popAllOff', el).onclick = () => { Codes.kinds.forEach(([k]) => Codes.set(k, false)); draw(); };
     $('#cbOn', el).onchange = (e) => change((s) => { s.off = !e.target.checked; });
@@ -1328,12 +1331,26 @@ const Codes = {
   kinds: [['otp', 'One-time codes', 'With Copy code, until copied or closed.'], ['text', 'Text', 'Closes by itself after 15 seconds.'], ['image', 'Pictures', 'Closes by itself after 15 seconds.']],
   on(k) { const v = localStorage.getItem('s71.pop.' + k); return v === null ? k === 'otp' : v === '1'; },
   set(k, on) { localStorage.setItem('s71.pop.' + k, on ? '1' : '0'); },
+  auto() { return localStorage.getItem('s71.clip.auto') === '1'; },
+  setAuto(on) { localStorage.setItem('s71.clip.auto', on ? '1' : '0'); },
+  // Puts what arrived on this computer's clipboard, if that's on and the page has the focus.
+  async autoCopy(it) {
+    if (!this.auto() || it.kind === 'image' || this.appHere() || !document.hasFocus()) return false;
+    try { await navigator.clipboard.writeText(it.kind === 'otp' ? it.code : it.text); } catch { return false; }
+    toast(it.kind === 'otp' ? `Code from ${it.from} copied` : `Copied from ${it.from}: paste it anywhere`);
+    return true;
+  },
   start() {
     if (this.es) return;
     const es = (this.es = new EventSource('/api/clip/stream'));
     es.addEventListener('hello', (e) => { Object.assign(this.d, JSON.parse(e.data)); });
     es.addEventListener('devices', (e) => { this.d.devices = JSON.parse(e.data); });
-    es.addEventListener('clip', (e) => { const it = JSON.parse(e.data); if (it.fromId === this.d.you) return; if (this.on(it.kind)) this.show(it); });
+    es.addEventListener('clip', async (e) => {
+      const it = JSON.parse(e.data);
+      if (it.fromId === this.d.you) return;
+      if (await this.autoCopy(it)) return;
+      if (this.on(it.kind)) this.show(it);
+    });
     es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); for (const k of [...this.items.keys()]) if (!id || k === id) this.close(k); });
     es.onerror = () => { // sync off on the hub (403) or the hub restarting: try again in a while
       if (es.readyState === EventSource.CLOSED) { this.es = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.start(), 60000); }
