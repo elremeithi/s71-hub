@@ -15,10 +15,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -92,7 +94,7 @@ func (p *Pihole) call(ctx context.Context, method, path string, body, out any) e
 		}
 		res, err := p.client.Do(req)
 		if err != nil {
-			return fmt.Errorf("can't reach Pi-hole: %v", err)
+			return unreachable(err)
 		}
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 		res.Body.Close()
@@ -115,6 +117,16 @@ func (p *Pihole) call(ctx context.Context, method, path string, body, out any) e
 		return json.Unmarshal(b, out)
 	}
 	return errors.New("Pi-hole refused the app password")
+}
+
+// unreachable explains a failed connection. "No route to host" and timeouts from a Docker
+// container to an address on the same LAN almost always mean Pi-hole sits on Unraid's br0
+// (its own IP) and Unraid keeps containers from reaching such addresses.
+func unreachable(err error) error {
+	if errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+		return fmt.Errorf("can't reach Pi-hole (%v). If Pi-hole has its own IP on this server, turn on Unraid Settings, Docker, Host access to custom networks (stop Docker to change it)", err)
+	}
+	return fmt.Errorf("can't reach Pi-hole: %v", err)
 }
 
 func piholeErr(code int, b []byte) error {
@@ -145,7 +157,7 @@ func (p *Pihole) session(ctx context.Context, base, password string) (string, er
 	req.Header.Set("Content-Type", "application/json")
 	res, err := p.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("can't reach Pi-hole: %v", err)
+		return "", unreachable(err)
 	}
 	defer res.Body.Close()
 	var out struct {

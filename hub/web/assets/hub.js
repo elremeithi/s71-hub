@@ -2131,7 +2131,7 @@ async function pagePihole(el, pg, sub) {
       const b = ev.currentTarget;
       b.disabled = true; b.innerHTML = '<span class="spin"></span> Connecting…';
       try { await api('PUT', '/api/pihole/settings', { url: $('#phUrl').value, password: $('#phPass').value, dns: $('#phDns').value }); ov = await api('GET', '/api/pihole'); toast('Connected to Pi-hole'); tab = 'overview'; draw(); }
-      catch (e) { toast(/timeout|deadline|reach/i.test(e.message) ? e.message + '. If Pi-hole has its own IP on this server, turn on Unraid Settings → Docker → Host access to custom networks.' : e.message, 'bad'); b.disabled = false; b.textContent = 'Connect'; }
+      catch (e) { toast(/timeout|deadline|reach/i.test(e.message) && !/Host access/.test(e.message) ? e.message + '. If Pi-hole has its own IP on this server, turn on Unraid Settings → Docker → Host access to custom networks.' : e.message, 'bad'); b.disabled = false; b.textContent = 'Connect'; }
     };
   };
 
