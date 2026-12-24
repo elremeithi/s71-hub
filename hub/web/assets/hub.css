@@ -614,12 +614,16 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .pt-file { display: flex; gap: 14px; align-items: center; } .pt-file .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pt-file b { font-weight: 600; }
 .pt-file > .row { flex: none; gap: 6px; }
 .pt-file .sum button { all: unset; cursor: pointer; overflow-wrap: anywhere; } .pt-file .sum button:hover { color: var(--text); }
+@media (max-width: 860px) { /* here the whole page scrolls, not .page */
+  .pt-bar { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); margin: 0; }
+  #ptBody:has(> .pt-bar) { padding-bottom: 120px; }
+}
 @media (max-width: 700px) {
   .pt-apps { grid-template-columns: 1fr; }
   .pt-seg button { height: 40px; } .pt-seg.wrap button { border-radius: 20px; }
   .pt-head select.inp { flex: 1 1 45%; width: auto; }
   .pt-two { grid-template-columns: 1fr; }
-  .pt-bar { bottom: -32px; padding: 10px 12px; gap: 8px; } .pt-bar .txt { flex-basis: 100%; } .pt-bar .btn { padding: 0 12px; } .pt-bar .btn.primary { flex: 1; }
+  .pt-bar { padding: 10px 12px; gap: 8px; } .pt-bar .txt { flex-basis: 100%; } .pt-bar .btn { padding: 0 12px; } .pt-bar .btn.primary { flex: 1; }
   .pt-file { flex-direction: column; align-items: stretch; }
   .pt-step { flex-wrap: wrap; padding: 12px; } .pt-step .mv { flex-basis: 100%; justify-content: flex-end; }
   .pt-tweak details, .pt-tweak > .row, .pt-params { margin-left: 0; }
