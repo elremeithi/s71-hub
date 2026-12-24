@@ -2123,7 +2123,7 @@ async function pagePihole(el, pg, sub) {
       <p class="muted" style="margin-top:0">The hub manages Pi-hole 6 through its API. In Pi-hole: Settings → Web interface / API → <b>Configure app password</b>, copy it, and press Enable.</p>
       <label><span class="dim small">Pi-hole's web address</span><input class="inp" id="phUrl" value="${esc(ov.url || '')}" placeholder="http://192.168.1.53"></label>
       <label style="margin-top:10px;display:block"><span class="dim small">App password${ov.passwordSet ? ' (saved; leave empty to keep it)' : ''}</span><input class="inp" id="phPass" type="password" autocomplete="off"></label>
-      <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups (only if not the web address's host, port 53)</span><input class="inp" id="phDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="${esc(ov.dns || '192.168.1.53')}"></label>
+      <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups: only if that's not the web address's host, port 53</span><input class="inp" id="phDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="Leave empty to use the web address's host"></label>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="phSave">Connect</button></div>
       <p class="dim small">For phones' lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
     wireTabs();
