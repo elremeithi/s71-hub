@@ -760,6 +760,15 @@ func TestPCToolsScriptChecks(t *testing.T) {
 	if m := fmt.Sprint(s["missing"]); !strings.Contains(m, "VeraCrypt") || !strings.Contains(m, "https://veracrypt.io/") || !strings.Contains(s["text"].(string), "install it yourself: VeraCrypt") {
 		t.Error(m)
 	}
+	// the list shown before it starts says what was picked, in words
+	s = c.ok("POST", "/api/pctools/script", map[string]any{"os": "windows", "tweaks": []map[string]any{
+		{"id": "win-remove-apps", "values": map[string]string{"Apps": "Microsoft.BingNews,Microsoft.SkypeApp"}}, {"id": "win-zone", "values": map[string]string{"Zone": "Europe/London"}},
+		{"id": "win-git", "values": map[string]string{"Email": "alex@example.com"}}}})
+	for _, want := range []string{"Apps to remove: News, Skype.", "Time zone: GMT Standard Time.", "E-mail: alex@example.com. First branch"} {
+		if p := fmt.Sprint(s["plan"]); !strings.Contains(p, want) || strings.Contains(p, "Name: .") {
+			t.Errorf("%q isn't in %s", want, p)
+		}
+	}
 	// a set for undoing: only the settings
 	s = c.ok("POST", "/api/pctools/script", map[string]any{"os": "windows", "undo": true, "apps": []string{"git"}, "tweaks": []map[string]any{{"id": "win-dark"}, {"id": "win-restore-point"}}})
 	if x := s["text"].(string); strings.Contains(x, "winget") || !strings.Contains(x, "Undo-Reg") || strings.Contains(x, "Checkpoint") || s["file"] != "s71-setup-undo.ps1" || !strings.Contains(fmt.Sprint(s["notes"]), "restore point") {

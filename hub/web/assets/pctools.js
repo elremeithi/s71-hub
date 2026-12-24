@@ -6,7 +6,7 @@
 const PT = {
   d: null, // the hub's answer
   pick: { os: 'windows', distro: 'ubuntu', flatpakFirst: false, apps: [], tweaks: {}, set: '', pc: '' },
-  q: '', showHidden: false, edit: false,
+  q: '', showHidden: false, showNone: false, edit: false,
   load() { try { Object.assign(PT.pick, JSON.parse(localStorage.getItem('s71.pctools') || '{}')); } catch { /* start again */ } },
   save() { localStorage.setItem('s71.pctools', JSON.stringify(PT.pick)); },
 };
@@ -83,6 +83,15 @@ async function pagePCTools(el, pg, sub) {
   const again = async () => { await load(); if (!pg.dead) draw(); };
   const draw = () => ({ apps: ptApps, settings: ptSettings, checklist: ptChecklist, files: ptFiles }[tab])(body, pg, again);
   draw();
+  // says when a one-time link was used, while one is waiting
+  every(pg, 5000, async () => {
+    if (!PT.d.links.some((l) => !l.used && new Date(l.expires) > Date.now())) return;
+    const now = (await api('GET', '/api/pctools').catch(() => PT.d)).links;
+    for (const l of now) if (l.used && PT.d.links.some((x) => x.id === l.id && !x.used)) toast(`${l.by} fetched the script`);
+    PT.d.links = now;
+    const box = $('#ptLinks', el);
+    if (box) { box.innerHTML = ptLinks(); ptWireLinks(el, again); }
+  });
 }
 
 // ---------- Windows or Linux, sets, and the bar at the bottom ----------
@@ -101,6 +110,7 @@ function ptHow(a) {
   if (a.flatpak && (!pk || p.flatpakFirst)) return 'Flatpak: ' + a.flatpak;
   return pk ? kind + ': ' + pk : '';
 }
+const ptWhere = () => (PT.pick.os === 'windows' ? 'winget' : PT.pick.distro === 'flatpak' ? 'Flathub' : PT_DISTROS[PT.pick.distro].split(',')[0] + '\'s packages or Flathub');
 const ptAsk = (undo) => {
   const { apps, tweaks } = ptTicked(), p = PT.pick;
   return { title: PT.d.sets.find((s) => s.id === p.set)?.name || '', undo: !!undo, os: p.os, distro: p.distro, flatpakFirst: p.flatpakFirst,
@@ -149,7 +159,7 @@ function ptBar(el, again) {
   if (!bar) { bar = document.createElement('div'); bar.className = 'pt-bar'; el.appendChild(bar); }
   const count = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
   bar.innerHTML = `<div class="txt"><b>${n ? [apps.length ? count(apps.length, 'app') : '', tweaks.length ? count(tweaks.length, 'setting') : ''].filter(Boolean).join(', ') + ' ticked' : 'Nothing ticked yet'}</b>
-      <span class="small muted">${n && can.length < apps.length ? `${apps.length - can.length} can't be installed this way on ${PT.pick.os === 'windows' ? 'Windows' : PT_DISTROS[PT.pick.distro]}` : n ? 'One script for all of it' : 'Tick apps here and settings under Settings'}</span></div>
+      <span class="small muted">${n && can.length < apps.length ? `${apps.length - can.length} ${apps.length - can.length === 1 ? 'isn\'t' : 'aren\'t'} in ${ptWhere()} and will be left out` : n ? 'One script for all of it' : 'Tick apps here and settings under Settings'}</span></div>
     <button class="btn primary" data-b="see" ${n ? '' : 'disabled'}>See the script</button><button class="btn" data-b="set" ${n ? '' : 'disabled'}>Save as a set</button><button class="btn link" data-b="clear" ${n ? '' : 'disabled'}>Clear</button>`;
   bar.onclick = async (e) => {
     const b = e.target.closest('[data-b]')?.dataset.b;
@@ -179,10 +189,10 @@ async function ptScript(again, undo = false) {
     ${tweaks.length ? `<div class="lg-tabs"><button data-u="" class="${undo ? '' : 'on'}">Set up</button><button data-u="1" class="${undo ? 'on' : ''}">Undo the settings</button></div>` : ''}
     ${s ? `<p class="muted" style="margin:0 0 6px">It shows this list and asks before it starts. Read it through first: it will</p>
     <ul class="pt-plan">${s.plan.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-    ${s.missing?.length ? `<div class="note"><b>Not in the script</b>, because ${win ? 'winget' : 'this distribution'} doesn't have them here: ${s.missing.map((m) => (m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : esc(m.name))).join(', ')}.</div>` : ''}
+    ${s.missing?.length ? `<div class="note"><b>Not in the script</b>, because they aren't in ${ptWhere()}: ${s.missing.map((m) => (m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : esc(m.name))).join(', ')}.</div>` : ''}
     ${s.notes?.length ? `<div class="note">${s.notes.map(esc).join('<br>')}</div>` : ''}
     <p class="muted" style="margin:14px 0 0">The whole script:</p><pre class="log pt-code" tabindex="0">${esc(s.text)}</pre>
-    <h2>Run it on the new PC</h2>${admin ? '<div class="note">Some of these settings need an administrator window: right-click Start and pick Terminal (Admin) or Windows PowerShell (Admin). In a normal window they are skipped, and the script says so.</div>' : ''}
+    <h2 class="pt-h">Run it on the new PC</h2>${admin ? '<div class="note">Some of these settings need an administrator window: right-click Start and pick Terminal (Admin) or Windows PowerShell (Admin). In a normal window they are skipped, and the script says so.</div>' : ''}
     <div class="cards">
       ${row('Download it', `Then run it there: <code class="pt-cmd">${esc(s.run)}</code> <button class="btn link sm" data-c="run">Copy</button>`, '<button class="btn" data-c="file">Download</button>')}
       ${row('Paste it', `Copy the whole script and paste it into ${shell}.`, '<button class="btn" data-c="text">Copy the script</button>')}
@@ -227,23 +237,26 @@ function ptWireLinks(el, again) {
 
 function ptApps(el, pg, again) {
   const p = PT.pick, redraw = () => ptApps(el, pg, again), head = ptHead(redraw), hiddenN = PT.d.apps.filter((a) => a.hidden).length;
-  el.innerHTML = `${ptLinks()}${head.html}
+  el.innerHTML = `<div id="ptLinks">${ptLinks()}</div>${head.html}
     <div class="row" style="margin:0 0 6px"><input class="inp grow" id="ptQ" type="search" placeholder="Search apps" aria-label="Search apps" value="${esc(PT.q)}" style="width:auto">
       ${hiddenN ? `<button class="btn" id="ptHid" aria-pressed="${PT.showHidden}">${PT.showHidden ? 'Leave out hidden' : `Show hidden (${hiddenN})`}</button>` : ''}<button class="btn" id="ptAdd">Add an app</button></div><div id="ptList"></div>`;
   head.wire(el, again);
   ptWireLinks(el, again);
   const list = () => {
     const q = PT.q.trim().toLowerCase();
-    const show = PT.d.apps.filter((a) => (PT.showHidden || !a.hidden) && (!q || [a.name, a.cat, a.winget, a.apt, a.dnf, a.pacman, a.flatpak].join(' ').toLowerCase().includes(q)));
+    const all = PT.d.apps.filter((a) => (PT.showHidden || !a.hidden) && (!q || [a.name, a.cat, a.winget, a.apt, a.dnf, a.pacman, a.flatpak].join(' ').toLowerCase().includes(q)));
+    // what can't be installed on it and has no website to get it from only gets in the way
+    const show = all.filter((a) => q || PT.showNone || ptHow(a) || a.url || p.apps.includes(a.id)), none = all.length - show.length;
     const cats = [...new Set(show.map((a) => a.cat))];
     $('#ptList', el).innerHTML = cats.map((c) => `<h2>${esc(c)}</h2><div class="pt-apps">${show.filter((a) => a.cat === c).map((a) => {
       const how = ptHow(a);
       return `<div class="pt-app ${how ? '' : 'off'} ${a.hidden ? 'gone' : ''}"><label><input type="checkbox" data-app="${esc(a.id)}" ${p.apps.includes(a.id) ? 'checked' : how ? '' : 'disabled'}>
         <span class="nm"><b>${esc(a.name)}</b>${a.own ? ' <span class="pill">yours</span>' : a.changed ? ' <span class="pill">changed</span>' : ''}${a.hidden ? ' <span class="pill">hidden</span>' : ''}
-        <span class="small dim how">${how ? esc(how) : 'Not packaged for it'}</span>${a.note && how ? `<span class="small muted">${esc(a.note)}</span>` : ''}</span></label>
+        <span class="small dim how">${how ? esc(how) : 'Not in ' + ptWhere()}</span>${a.note && how ? `<span class="small muted">${esc(a.note)}</span>` : ''}</span></label>
         ${!how && a.url ? `<a class="small" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(a.name)}'s website">Site</a>` : ''}
         <button class="btn link sm" data-edit="${esc(a.id)}" aria-label="Change ${esc(a.name)}">Edit</button></div>`;
     }).join('')}</div>`).join('') || '<p class="empty">No apps match. Add your own with “Add an app”.</p>';
+    if (none) $('#ptList', el).insertAdjacentHTML('beforeend', `<p class="muted small">${none} more ${none === 1 ? 'isn\'t' : 'aren\'t'} in ${ptWhere()}. <button class="btn link sm" data-none>Show them</button></p>`);
   };
   list();
   ptBar(el, again);
@@ -257,17 +270,20 @@ function ptApps(el, pg, again) {
     if (e.target.checked) p.apps.push(id);
     PT.save(); ptBar(el, again);
   };
-  $('#ptList', el).onclick = (e) => { const id = e.target.closest('[data-edit]')?.dataset.edit; if (id) ptEditApp(PT.d.apps.find((a) => a.id === id), again); };
+  $('#ptList', el).onclick = (e) => {
+    if (e.target.closest('[data-none]')) { PT.showNone = true; return list(); }
+    const id = e.target.closest('[data-edit]')?.dataset.edit; if (id) ptEditApp(PT.d.apps.find((a) => a.id === id), again);
+  };
 }
 
 function ptEditApp(a, again) {
   const v = a || {}, f = (id, label, val, ph = '', extra = '') => `<label class="f"><span>${label}</span><input class="inp" id="${id}" value="${esc(val || '')}" placeholder="${esc(ph)}" ${extra}></label>`;
   const d = ptForm(a ? a.name : 'Add an app', `
     <div class="pt-two">${f('aName', 'Name', v.name)}${f('aCat', 'Group', v.cat, 'My apps', 'list="ptCats"')}</div><datalist id="ptCats">${[...new Set(PT.d.apps.map((x) => x.cat))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-    <h2>Windows</h2><div class="pt-two">${f('aWinget', 'winget id, exactly (winget search shows it)', v.winget, 'Mozilla.Firefox')}
+    <h2 class="pt-h">Windows</h2><div class="pt-two">${f('aWinget', 'winget id, exactly (winget search shows it)', v.winget, 'Mozilla.Firefox')}
       <label class="f"><span>Install for</span><select class="inp" id="aScope">${[['', 'As the app prefers'], ['user', 'This user only'], ['machine', 'Everyone on the PC']].map(([k, n]) => `<option value="${k}" ${(v.scope || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
     ${f('aArgs', 'Extra options for its installer, if you need any', v.args, '/NODESKTOPICON')}
-    <h2>Linux</h2><p class="muted small" style="margin:0 0 10px">Package names, with spaces between them. Fill in what you use.</p>
+    <h2 class="pt-h">Linux</h2><p class="muted small" style="margin:0 0 10px">Package names, with spaces between them. Fill in what you use.</p>
     <div class="pt-two">${f('aApt', 'Debian and Ubuntu (apt)', v.apt)}${f('aUbuntu', 'Ubuntu, if it differs (- for none)', v.ubuntu)}${f('aDnf', 'Fedora (dnf)', v.dnf)}${f('aPacman', 'Arch (pacman)', v.pacman)}${f('aFlatpak', 'Flathub id', v.flatpak, 'org.mozilla.firefox')}${f('aURL', 'Website', v.url, 'https://example.com')}</div>
     ${f('aNote', 'Note, shown with the script', v.note)}`, async (g) => {
     await ptDo(a ? 'PUT' : 'POST', '/apps' + (a ? '/' + encodeURIComponent(a.id) : ''), { name: g('aName'), cat: g('aCat'), winget: g('aWinget'), scope: g('aScope'), args: g('aArgs'), apt: g('aApt'), ubuntu: g('aUbuntu'), dnf: g('aDnf'), pacman: g('aPacman'), flatpak: g('aFlatpak'), url: g('aURL'), note: g('aNote') });
@@ -296,7 +312,7 @@ function ptSettings(el, pg, again) {
     return `<label class="f" for="${id}"><span>${esc(a.label)}</span>${a.type === 'choice' ? `<select class="inp" id="${id}" ${at}>${a.options.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
       : `<input class="inp" id="${id}" ${at} value="${esc(v)}" placeholder="${esc(a.type === 'zone' ? 'Europe/London' : a.hint || '')}" ${a.type === 'zone' ? 'list="ptZones"' : ''}>`}</label>`;
   };
-  el.innerHTML = `${ptLinks()}${head.html}<div class="row" style="margin:0 0 4px"><p class="muted small grow" style="margin:0">${p.os === 'windows' ? 'Before it changes a setting, the script notes the old value on that PC. The undo script puts it back.' : 'Before it changes a setting, the script notes the old value on that PC, and the undo script puts it back. Desktop settings are for GNOME.'}</p><button class="btn" id="ptAddT">Add a script</button></div>
+  el.innerHTML = `<div id="ptLinks">${ptLinks()}</div>${head.html}<div class="row" style="margin:0 0 4px"><p class="muted small grow" style="margin:0">${p.os === 'windows' ? 'Before it changes a setting, the script notes the old value on that PC. The undo script puts it back.' : 'Before it changes a setting, the script notes the old value on that PC, and the undo script puts it back. Desktop settings are for GNOME.'}</p><button class="btn" id="ptAddT">Add a script</button></div>
     <datalist id="ptZones">${PT.d.zones.map((z) => `<option value="${esc(z)}">`).join('')}</datalist>
     ${cats.map((c) => `<h2>${esc(c)}</h2><div class="cards">${list.filter((t) => t.cat === c).map((t) => `<div class="card pt-tweak"><label class="pt-t"><input type="checkbox" data-tw="${esc(t.id)}" ${p.tweaks[t.id] ? 'checked' : ''}>
       <span><b>${esc(t.name)}</b>${t.admin ? ' <span class="pill">administrator</span>' : ''}${t.undo ? '' : ' <span class="pill warn">no undo</span>'}<span class="small muted what">${esc(t.what)}${t.noUndo ? ' No undo: ' + esc(t.noUndo) + '.' : ''}</span></span></label>

@@ -146,7 +146,7 @@ if (-not $note) { throw 'no earlier time zone was noted on this PC' }
 Set-TimeZone -Id $note.Value
 Clear-Old 'time zone'
 `},
-		{ID: "win-git", OS: "windows", Cat: catDev, Name: "Git name and e-mail", What: "Sets user.name, user.email and init.defaultBranch in this user's Git settings.",
+		{ID: "win-git", OS: "windows", Cat: catDev, Name: "Git name and e-mail", What: "Sets what you fill in, in this user's Git settings: user.name, user.email and init.defaultBranch.",
 			Params: gitParams("Name", "Email", "Branch"),
 			Do: `# Git may have been installed a moment ago
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
@@ -208,7 +208,7 @@ unnote time-zone
 `},
 		{ID: "lin-clock", OS: "linux", Cat: catSys, Name: "Clock in local time (next to Windows)", What: "The PC's own clock keeps local time, as Windows expects, so the time isn't wrong after switching systems (timedatectl set-local-rtc 1).",
 			Do: "$SUDO timedatectl set-local-rtc 1", Undo: "$SUDO timedatectl set-local-rtc 0"},
-		{ID: "lin-git", OS: "linux", Cat: catDev, Name: "Git name and e-mail", What: "Sets user.name, user.email and init.defaultBranch in this user's Git settings.",
+		{ID: "lin-git", OS: "linux", Cat: catDev, Name: "Git name and e-mail", What: "Sets what you fill in, in this user's Git settings: user.name, user.email and init.defaultBranch.",
 			Params: gitParams("author", "email", "branch"),
 			Do: `command -v git >/dev/null || { echo "   Git is not installed."; return 1; }
 one() {

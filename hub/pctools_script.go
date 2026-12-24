@@ -281,6 +281,28 @@ type pcChosen struct {
 	Values map[string]string `json:"values,omitempty"`
 }
 
+// picked says in words what was typed or picked, for the list the script shows before it starts.
+func (t pcTweak) picked(vals map[string]string) string {
+	var out []string
+	for _, p := range t.Params {
+		v := vals[p.ID]
+		if v == "" {
+			continue
+		}
+		if len(p.Options) > 0 {
+			var names []string
+			for _, o := range p.Options {
+				if v == o[0] || p.Type == "many" && slices.Contains(strings.Split(v, ","), o[0]) {
+					names = append(names, o[1])
+				}
+			}
+			v = strings.Join(names, ", ")
+		}
+		out = append(out, p.Label+": "+v+".")
+	}
+	return strings.Join(out, " ")
+}
+
 // value checks what was typed or picked for a setting. Lists come as a,b,c.
 func (p pcParam) value(t *pcTweak, v string, zones map[string]string) (string, error) {
 	v = strings.TrimSpace(v)
@@ -392,10 +414,10 @@ func (j *pcJob) build() (*pcScript, error) {
 			i--
 			continue
 		}
-		if j.undo {
-			s.Plan = append(s.Plan, "Put back: "+t.Name)
+		if picked := t.picked(j.vals[i]); j.undo {
+			s.Plan = append(s.Plan, strings.TrimSpace("Put back: "+t.Name+". "+picked))
 		} else {
-			s.Plan = append(s.Plan, t.Name+": "+t.What)
+			s.Plan = append(s.Plan, strings.TrimSpace(t.Name+": "+t.What+" "+picked))
 		}
 	}
 	if len(s.Plan) == 0 {
