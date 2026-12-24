@@ -375,11 +375,13 @@ Point `relay.example.com` at that machine first; it gets its own Let's Encrypt c
 
 Optional. The hub is a container, so it can't use the server's firewall, and it can't unlock anything when Docker is down. This Unraid plugin (`panic-plugin/`) does both. With it, a panic lock also cuts the internet off with Unraid's own firewall, for the server and its containers, IPv4 and IPv6. Your home network, the console and Unraid's web page always stay open. A lock lasts through a restart: the plugin puts it back before the array starts.
 
+It's new: its firewall rules are tested with real iptables, but it hasn't run on a real Unraid server yet. Do the steps under **The first time** below before you rely on it.
+
 **Set it up:**
 1. In Unraid: **Plugins → Install Plugin**, and paste `https://github.com/elremeithi/s71-hub/releases/download/s71-panic/s71-panic.plg`
 2. Open **Settings → S71 Panic** and copy the key.
 3. **Docker → S71 Hub → Edit**, Advanced View: paste it in **Panic plugin key** and press Apply. The hub's Server page then says **connected**.
-4. If you reach home over a VPN on this server, add its UDP port under **VPN ports** (WireGuard), or turn **Tailscale** on, on the plugin's page. Otherwise a lock cuts the VPN off too.
+4. If you reach home over a VPN on this server, add its UDP port under **VPN ports** on the plugin's page. That goes for Unraid's own WireGuard and for one in a container, such as the hub's phone tunnel (51820). For Tailscale, turn **Tailscale** on there. Otherwise a lock cuts the VPN off too.
 5. On each phone, in Shelf: **Clipboard sync → Set up unlocking from this phone**, with `http://192.168.1.10:5371` (your server's address) as the hub's address at home.
 6. If you use `s71-unlock`, paste the helper script again (Server page), so it lifts this firewall too.
 
@@ -395,6 +397,8 @@ Optional. The hub is a container, so it can't use the server's firewall, and it 
 **What it can't cut off:**
 - Containers with their own address on your network (`br0`, macvlan or ipvlan), and VMs on the bridge: their traffic may never pass the server's firewall. The page lists such containers. The panic button's "Stop every container and VM" does stop them.
 - Visitors who come in through another machine at home, such as a proxy on it: they look like your home network.
+
+**If the Pi-hole for your home is on this server,** it can't look up new names during a lock, so web pages stop opening on every device that uses it. Open the server by its address, such as `http://192.168.1.10`, which always works.
 
 **If the hub's email or Discord alert is slow,** the firewall may cut it off. The hub sends it first, but doesn't wait for it to arrive.
 

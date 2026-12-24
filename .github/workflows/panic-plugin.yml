@@ -71,13 +71,14 @@ jobs:
         run: |
           pkg=$(basename out/*.txz)
           if ! gh release view s71-panic >/dev/null 2>&1; then
-            printf 'The S71 Panic plugin for Unraid. In Unraid: **Plugins > Install Plugin**, and paste\n\n`https://github.com/%s/releases/download/s71-panic/s71-panic.plg`\n\nSetup: README, "The S71 Panic plugin".\n' "$GITHUB_REPOSITORY" > notes.md
-            gh release create s71-panic --target "$GITHUB_SHA" --title "S71 Panic plugin" --notes-file notes.md --latest=false
+            printf 'The S71 Panic plugin for Unraid. In Unraid: **Plugins > Install Plugin**, and paste\n\n`https://github.com/%s/releases/download/s71-panic/s71-panic.plg`\n\nSetup: README, "The S71 Panic plugin". It is new and has not run on a real server yet, so do the steps under "The first time" there first, with a screen and keyboard attached.\n' "$GITHUB_REPOSITORY" > notes.md
+            gh release create s71-panic --target "$GITHUB_SHA" --title "S71 Panic plugin" --notes-file notes.md --latest=false --prerelease
           fi
-          if gh release view s71-panic --json assets --jq '.assets[].name' | grep -qxF "$pkg"; then
+          # the .plg goes last, so one that names this version means both files are there
+          if gh release download s71-panic -p s71-panic.plg -O - 2>/dev/null | grep -qF "s71-panic-$(tr -d ' \n' < panic-plugin/VERSION)-x86_64-1.txz"; then
             echo "$pkg is already published. Change panic-plugin/VERSION to publish an update."
             exit 0
           fi
           # the package first: the .plg names it
-          gh release upload s71-panic "out/$pkg"
+          gh release upload s71-panic "out/$pkg" --clobber
           gh release upload s71-panic out/s71-panic.plg --clobber

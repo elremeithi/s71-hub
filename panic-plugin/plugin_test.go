@@ -243,6 +243,10 @@ func TestRulesHomeFirst(t *testing.T) {
 				strings.Contains(all, "mark") == plain || strings.Contains(all, "REJECT") == plain {
 				t.Errorf("rules:\n%s", all)
 			}
+			tunnel := "-A " + chainFwd + " -p udp -m conntrack --ctstate DNAT --ctorigdstport 51820 -j RETURN"
+			if slices.Contains(filterRules(o), tunnel) == plain || slices.Contains(mangleRules(o), tunnel) == plain {
+				t.Errorf("a VPN in a container, plain %v", plain)
+			}
 		}
 	}
 }

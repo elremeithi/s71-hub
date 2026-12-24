@@ -58,13 +58,13 @@ Markdown="false"
     <li>On the <b>Docker</b> tab, edit <b>S71 Hub</b> and turn on <b>Advanced View</b>.</li>
     <li>Paste this key in <b>Panic plugin key</b>: <button type="button" id="s7pKeyShow">Show the key</button> <code id="s7pKey" hidden></code> <button type="button" id="s7pKeyCopy" hidden>Copy</button></li>
     <li>Press <b>Apply</b>. Within a minute, <b>Hub</b> above says when it was last heard from.</li>
-    <li>In the Shelf app on your phone, <b>Clipboard sync &rarr; Set up unlocking from this phone</b>, put <code id="s7pAddr"></code> as the hub&rsquo;s address at home. If the phone is set up already, tap <b>Stop using this phone to unlock</b> first, and set it up again.</li>
+    <li>In the Shelf app on your phone, <b>Clipboard sync &rarr; Set up unlocking from this phone</b>, put <code id="s7pAddr"></code><span id="s7pAddrHint"></span> as the hub&rsquo;s address at home. If the phone is set up already, tap <b>Stop using this phone to unlock</b> first, and set it up again.</li>
   </ol>
 
   <h3>Settings</h3>
   <form id="s7pForm" autocomplete="off">
     <div class="s7p-row"><label for="s7pRANGES">Also keep open</label><div><input type="text" id="s7pRANGES" name="RANGES" placeholder="for example 100.64.0.0/10"><small>VPN address ranges, and other networks at home with public addresses. Every private range (192.168.x.x, 10.x.x.x, 172.16&ndash;31.x.x) is open already.</small></div></div>
-    <div class="s7p-row"><label for="s7pVPN_PORTS">VPN ports</label><div><input type="text" id="s7pVPN_PORTS" name="VPN_PORTS" placeholder="for example 51820"><small>UDP ports of a WireGuard server on this machine, so you can still connect from outside. <span id="s7pWg"></span></small></div></div>
+    <div class="s7p-row"><label for="s7pVPN_PORTS">VPN ports</label><div><input type="text" id="s7pVPN_PORTS" name="VPN_PORTS" placeholder="for example 51820"><small>UDP ports of a WireGuard server on this machine, so you can still connect from outside. For the hub&rsquo;s own phone tunnel (Pi-hole page, Phones): 51820. <span id="s7pWg"></span></small></div></div>
     <div class="s7p-row"><label for="s7pTAILSCALE">Tailscale</label><div><select id="s7pTAILSCALE" name="TAILSCALE"><option value="no">Cut off during a lock</option><option value="yes">Stays connected</option></select><small>For Tailscale on this server. Also add 100.64.0.0/10 above.</small></div></div>
     <div class="s7p-row"><label for="s7pRELAY">The hub&rsquo;s relay</label><div><select id="s7pRELAY" name="RELAY"><option value="yes">Phones can unlock through it</option><option value="no">Cut off during a lock</option></select><small>During a lock this plugin answers there in the hub&rsquo;s place. It uses the relay in the hub&rsquo;s container settings.</small></div></div>
     <div class="s7p-row"><label for="s7pPORT">Port</label><div><input type="text" id="s7pPORT" name="PORT"><small>Where the hub and phones reach this plugin, from home and VPN addresses only. <b>off</b>: nothing listens, and only this page and the terminal unlock.</small></div></div>
@@ -117,7 +117,10 @@ Markdown="false"
       row('Relay', rel.error ? rel.error : rel.connected ? 'Connected: phones can unlock from anywhere.' : rel.on ? 'Ready. It\u2019s used during a lock.' : 'Not used.'),
       row('Version', s.version));
     $('Wg').textContent = s.wireguard?.length ? `WireGuard uses UDP ${s.wireguard.join(', ')} here, which isn\u2019t in the list.` : '';
-    $('Addr').textContent = `http://${location.hostname}:${s.port || 5371}`;
+    // opened through a proxy, the name in the address bar may not lead home
+    const direct = /^[\d.]+$/.test(location.hostname) || location.hostname.endsWith('.local') || !location.hostname.includes('.');
+    $('Addr').textContent = `http://${direct ? location.hostname : '192.168.1.10'}:${s.port || 5371}`;
+    $('AddrHint').textContent = direct ? '' : ' (with this server\u2019s own address on your network)';
     if (!filled) { filled = true; for (const [k, v] of Object.entries(s.settings)) if ($(k)) $(k).value = v; }
   }
   async function look() {

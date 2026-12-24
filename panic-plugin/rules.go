@@ -138,7 +138,7 @@ func connected6(routes string) (out []netip.Prefix) {
 type ruleOpts struct {
 	six       bool
 	home      []netip.Prefix
-	vpnPorts  []int // UDP ports a VPN on this server listens on
+	vpnPorts  []int // UDP ports a VPN on this server, or in a container, listens on
 	tailscale bool
 	relay     bool
 	plain     bool // without the marks and the polite refusals, for a kernel that lacks them
@@ -181,6 +181,7 @@ func filterRules(o ruleOpts) []string {
 	}
 	add(chainIn, "-j DROP")
 	add(chainOut, "-g %s", chainDst)
+	r = append(r, vpnForward(o)...)
 	for _, p := range o.home {
 		add(chainFwd, "-s %s -g %s", p, chainDst)
 	}
@@ -199,6 +200,19 @@ func filterRules(o ruleOpts) []string {
 	return r
 }
 
+// vpnForward lets a VPN in a container keep working, such as the hub's own tunnel for phones:
+// what came in at one of the VPN ports and was passed on to a container, and the answers. A
+// container that calls out to such a port itself isn't DNATed, so it stays cut.
+func vpnForward(o ruleOpts) (r []string) {
+	if o.plain {
+		return nil
+	}
+	for _, port := range o.vpnPorts {
+		r = append(r, fmt.Sprintf("-A %s -p udp -m conntrack --ctstate DNAT --ctorigdstport %d -j RETURN", chainFwd, port))
+	}
+	return r
+}
+
 // mangleRules are the lines for the mangle table: the same check for traffic through the server,
 // one step earlier. Docker puts its own rules above ours when it starts, and nobody else writes
 // in this chain, so there isn't a moment when a container gets out.
@@ -207,7 +221,7 @@ func mangleRules(o ruleOpts) []string {
 	if o.six {
 		many = many6
 	}
-	var r []string
+	r := vpnForward(o)
 	for _, p := range o.home {
 		r = append(r, fmt.Sprintf("-A %s -s %s -g %s", chainFwd, p, chainDst))
 	}

@@ -26,7 +26,7 @@ import (
 type Settings struct {
 	Port      int            // 0: nothing listens; the web page and the commands still work
 	Ranges    []netip.Prefix // more addresses that stay open: VPNs, other home networks
-	VPNPorts  []int          // UDP ports a VPN on this server listens on, open to the internet
+	VPNPorts  []int          // UDP ports a VPN on this server or in a container listens on, open to the internet
 	Tailscale bool           // let Tailscale on this server keep its own connections
 	Relay     bool           // while locked, answer phones through the hub's relay
 }
@@ -182,10 +182,12 @@ func (a *App) hubKeyFile() string { return filepath.Join(a.boot, "hub.key") }
 
 // hubKey is the text you put in the hub's container settings. It's made the first time.
 func (a *App) hubKey() (string, error) {
-	if b, err := os.ReadFile(a.hubKeyFile()); err == nil {
-		if k := strings.TrimSpace(string(b)); len(k) >= 32 {
-			return k, nil
-		}
+	b, err := os.ReadFile(a.hubKeyFile())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err // a flash drive that can't be read now: a new key would cut the hub off
+	}
+	if k := strings.TrimSpace(string(b)); len(k) >= 32 {
+		return k, nil
 	}
 	return a.newHubKey()
 }

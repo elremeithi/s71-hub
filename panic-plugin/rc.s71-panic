@@ -17,7 +17,7 @@ case "$1" in
     ;;
   keep) # start's other half: starts the service again if it ever stops
     exec 9>"$RUN/keeper.lock"
-    flock -n 9 || exit 0 # two starts at once
+    flock -w 5 9 || exit 0 # two starts at once, or the last one is just stopping
     echo $$ > "$KEEPER"
     trap 'kill "$child" 2>/dev/null; rm -f "$KEEPER"; exit 0' TERM INT
     while :; do

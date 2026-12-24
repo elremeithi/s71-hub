@@ -130,8 +130,8 @@ func (fw *Firewall) Apply(s Settings) (problems []string) {
 				problems = append(problems, fmt.Sprintf("%s is NOT cut off: %v", f.name, err))
 				continue
 			}
-			if s.Relay || s.Tailscale {
-				problems = append(problems, fmt.Sprintf("%s is cut off, but the relay and Tailscale are too, because this server's firewall can't tell them apart (%v)", f.name, full))
+			if s.Relay || s.Tailscale || len(s.VPNPorts) > 0 {
+				problems = append(problems, fmt.Sprintf("%s is cut off, but the relay and Tailscale are too, and a VPN in a container, because this server's firewall can't tell them apart (%v)", f.name, full))
 			}
 			// what to compare with later: the rules that were asked for
 			key := f.cmd + " filter"

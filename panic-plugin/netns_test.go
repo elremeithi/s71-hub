@@ -204,12 +204,13 @@ fi
 `
 
 // dockerRules are the rules Docker makes when it starts (the shape of Docker 28), with a
-// container published on port 8080. Docker puts its jumps at the top of FORWARD.
+// container published on port 8080, and its VPN on UDP port 51821. Docker puts its jumps at the top of FORWARD.
 const dockerRules = `
 iptables -t nat -N DOCKER 2>/dev/null || iptables -t nat -F DOCKER
 iptables -t nat -C PREROUTING -m addrtype --dst-type LOCAL -j DOCKER 2>/dev/null || iptables -t nat -A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER
 iptables -t nat -C POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE
 iptables -t nat -A DOCKER ! -i docker0 -p tcp --dport 8080 -j DNAT --to 172.17.0.2:80
+iptables -t nat -A DOCKER ! -i docker0 -p udp --dport 51821 -j DNAT --to 172.17.0.2:51820
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -N DOCKER-FORWARD 2>/dev/null || iptables -F DOCKER-FORWARD
 iptables -A DOCKER-FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
@@ -283,7 +284,7 @@ func TestNetns(t *testing.T) {
 	} else {
 		t.Log("NOT TESTED over IPv6: it's off in this kernel")
 	}
-	for _, x := range []struct{ ns, on string }{{"srv", "tcp:22 udp:51820 udp:5353"}, {"pc", "tcp:445"}, {"inet", "tcp:443 udp:443"}, {"ct", "tcp:80"}, {"vpn", "tcp:445"}} {
+	for _, x := range []struct{ ns, on string }{{"srv", "tcp:22 udp:51820 udp:5353"}, {"pc", "tcp:445"}, {"inet", "tcp:443 udp:443 udp:51821"}, {"ct", "tcp:80 udp:51820"}, {"vpn", "tcp:445"}} {
 		_, out := n.start(n.cmd(x.ns, "listen", strings.Fields(x.on)...))
 		if l, _ := out.ReadString('\n'); l != "ready\n" {
 			t.Fatalf("%s: %s", x.ns, l)
@@ -344,6 +345,8 @@ func TestNetns(t *testing.T) {
 	home("before")
 	internet("before", true)
 	n.expect(true, "before: VPN to the server", "vpn", "tcp", "192.168.1.10:22")
+	n.expect(true, "before: a VPN in a container", "inet", "udp", "192.168.1.10:51821")
+	n.expect(true, "before: a container to someone's VPN", "ct", "udp", "203.0.113.9:51821")
 	clean := save()
 
 	// The dry run changes nothing.
@@ -393,17 +396,22 @@ func TestNetns(t *testing.T) {
 	}
 	n.expect(false, "locked: a VPN that isn't in the settings", "vpn", "tcp", "192.168.1.10:22")
 	n.expect(false, "locked: a VPN's port that isn't in the settings", "inet", "udp", "192.168.1.10:51820")
+	n.expect(false, "locked: the same, in a container", "inet", "udp", "192.168.1.10:51821")
 	n.expect(true, "locked: the relay connection (marked)", "srv", "tcp", "203.0.113.9:443", "marked")
 	if _, out := n.can("srv", "tcp", "203.0.113.9:443"); !strings.Contains(out, "refused after 0s") && !strings.Contains(out, "refused after 10ms") {
 		t.Errorf("programs on the server should fail at once, not hang: %s", out)
 	}
 
 	// Again, and with other settings: still one jump each.
-	n.panic("settings", "RANGES=100.64.0.0/10", "VPN_PORTS=51820", "RELAY=no")
+	n.panic("settings", "RANGES=100.64.0.0/10", "VPN_PORTS=51820 51821", "RELAY=no")
 	n.panic("lock", "-y")
 	n.expect(true, "locked: a VPN you named", "vpn", "tcp", "192.168.1.10:22")
 	n.expect(true, "locked: that VPN to a container", "vpn", "tcp", "172.17.0.2:80")
 	n.expect(true, "locked: a VPN port you named", "inet", "udp", "192.168.1.10:51820")
+	n.expect(true, "locked: a port you named, in a container", "inet", "udp", "192.168.1.10:51821")
+	n.expect(false, "locked: a container calling out to such a port", "ct", "udp", "203.0.113.9:51821")
+	n.expect(false, "locked: that container, elsewhere", "ct", "tcp", "203.0.113.9:443")
+	n.expect(false, "locked: the internet to that container's other port", "inet", "tcp", "192.168.1.10:8080")
 	n.expect(false, "locked: another UDP port", "inet", "udp", "192.168.1.10:5353")
 	n.expect(false, "locked, relay off: a marked connection", "srv", "tcp", "203.0.113.9:443", "marked")
 	if s := n.srv("iptables -S; iptables -t mangle -S"); strings.Count(s, "-j S71-PANIC-IN\n") != 1 || strings.Count(s, "-j S71-PANIC-FWD\n") != 3 {
