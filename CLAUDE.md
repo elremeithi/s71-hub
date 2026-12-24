@@ -12,3 +12,16 @@ that way. In the hub, every app and the desktop client, never use names such as:
 
 `hub/adblock_names_test.go` checks every page, style and script in the repository and fails
 the build on such a name. Don't weaken it; rename the page part instead.
+
+## Always show a progress bar
+
+The owner's standing rule, for every session: whenever you report on work, show a text
+progress bar for every task, the main task and each of its sub-tasks, for example:
+
+```
+Mail notices          [██████████░░░░░░░░░░]  50%
+  Hub side            [████████████████████] 100%
+  S71 Mail side       [██████████░░░░░░░░░░]  50%
+```
+
+Use 20 blocks, round to the nearest step, and update the bars each time you report.
