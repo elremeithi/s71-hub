@@ -252,6 +252,20 @@ func TestGatewayPanicLockCloses(t *testing.T) {
 	}
 }
 
+// The country firewall judges the visitor nginx names, not nginx, and closes the site too.
+func TestGatewayFirewall(t *testing.T) {
+	e := gatewayEnv(t)
+	f, _ := testFirewall(t)
+	e.h.firewall.db = f.db
+	gate, _ := e.signIn(e.unraid, "/", e.cookie)
+	e.h.firewall.apply(FirewallState{Mode: "block", Countries: []string{"RU"}})
+	for ip, want := range map[string]int{"5.1.2.3": 403, "94.200.1.1": 204} {
+		if w := e.nginx(e.unraid, "check", "/", []*http.Cookie{gate}, "X-Forwarded-For", ip); w.Code != want {
+			t.Fatalf("from %s: %d, want %d", ip, w.Code, want)
+		}
+	}
+}
+
 func TestGatewayAppTokensNeverPass(t *testing.T) {
 	e := gatewayEnv(t)
 	tok, app := e.h.auth.NewAppSession(httptest.NewRequest("POST", "/api/app/login", nil), "Shelf", "android")
@@ -489,7 +503,7 @@ func TestGatewayRefusals(t *testing.T) {
 	}
 }
 
-// A site that asks every time takes the person: the password, a passkey or the phone's own prompt,
+// A site that asks again takes the person: the password, a passkey or the phone's own prompt,
 // since they were sent there. A hub tab left open somewhere isn't enough.
 func TestGatewayAskAgain(t *testing.T) {
 	e := gatewayEnv(t)
@@ -497,7 +511,7 @@ func TestGatewayAskAgain(t *testing.T) {
 	e.sites(e.unraid, e.npm)
 	_, start := e.begin(e.unraid, "/")
 	gateParam := strings.TrimPrefix(start, "/gate/start?r=")
-	if w := e.hub(start, e.cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "asks every time") || w.Header().Get("Location") != "" {
+	if w := e.hub(start, e.cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "asks again") || w.Header().Get("Location") != "" {
 		t.Fatalf("let straight in: %d", w.Code)
 	}
 	// a request for it isn't shown on hub pages and can't be approved there
@@ -542,6 +556,12 @@ func TestGatewayAskAgain(t *testing.T) {
 	if w := e.hub(start, fresh); w.Code != 302 {
 		t.Fatalf("after the phone's prompt: %d", w.Code)
 	}
+	// the same address, opened from the history of a browser left alone, asks again
+	e.h.gateway.now = func() time.Time { return time.Now().Add(gateCodeTTL) }
+	if w := e.hub(start, fresh); w.Code != 200 {
+		t.Fatalf("an address from the history: %d", w.Code)
+	}
+	e.h.gateway.now = time.Now
 	// next time it asks again
 	_, start = e.begin(e.unraid, "/")
 	if w := e.hub(start, fresh); w.Code != 200 {
@@ -638,12 +658,12 @@ func TestGatewaySettings(t *testing.T) {
 	if w, j := call("GET", "/api/gateway/sites/"+s.ID+"/nginx", nil); w.Code != 200 || !strings.Contains(j["npm"].(string), s.ID+"."+s.Key) || !strings.Contains(j["nginx"].(string), "server_name a.example.com;") {
 		t.Fatalf("nginx: %d", w.Code)
 	}
-	// asking every time from now on ends the sign-ins that didn't; so does another host name
+	// asking again from now on ends the sign-ins that didn't; so does another host name
 	gate, _ := e.signIn(e.unraid, "/", e.cookie)
 	if w, _ := call("PUT", "/api/gateway/sites/"+e.unraid.ID, site(e.unraid.Host, "again", true)); w.Code != 200 {
 		t.Fatalf("change: %d %s", w.Code, w.Body)
 	}
-	e.check(e.unraid, 401, "asks every time now", gate)
+	e.check(e.unraid, 401, "asks again now", gate)
 	if n, _ := e.h.gateway.site(e.unraid.ID); n.Key != e.unraid.Key || !n.Again {
 		t.Fatalf("changing a site changed its key: %+v", n)
 	}

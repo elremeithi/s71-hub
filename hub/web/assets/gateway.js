@@ -15,7 +15,7 @@ async function pageGateway(el, pg) {
     const state = c ? `<span class="pill ${c.state === 'ok' ? 'ok' : c.state === 'unknown' ? 'warn' : 'bad'}">${{ ok: 'Protected', open: 'Not protected', closed: 'Closed to everyone', unknown: 'Couldn\'t check' }[c.state]}</span>`
       : s.asked ? `<span class="pill ok">nginx asked ${ago(s.asked)}</span>` : '<span class="pill warn">nginx hasn\'t asked yet</span>';
     return `<div class="card gw-site" data-site="${esc(s.id)}">
-      <div class="row"><div class="grow"><b>${esc(s.label)}</b> ${state}<div class="muted small"><a href="https://${esc(s.host)}/" target="_blank" rel="noopener">${esc(s.host)}</a> · a sign-in lasts ${esc(gwLasts(s.minutes))}${s.again ? ' · asks every time' : ''}</div>
+      <div class="row"><div class="grow"><b>${esc(s.label)}</b> ${state}<div class="muted small"><a href="https://${esc(s.host)}/" target="_blank" rel="noopener">${esc(s.host)}</a> · a sign-in lasts ${esc(gwLasts(s.minutes))}${s.again ? ' · asks again' : ''}</div>
         ${s.open.length ? `<div class="muted small">Open without a sign-in: ${s.open.map((p) => `<code>${esc(p)}</code>`).join(', ')}</div>` : ''}</div>
         <div class="row gw-btns"><button class="btn sm" data-do="nginx">nginx text</button><button class="btn sm" data-do="check">Check it</button><button class="btn sm" data-do="edit">Edit</button><button class="btn sm danger" data-do="remove">Remove</button></div></div>
       ${c ? `<div class="note">${esc(c.text)}</div>` : ''}
@@ -38,7 +38,7 @@ async function pageGateway(el, pg) {
         <p class="dim small" style="margin:0">After changing the second one, paste each site's nginx text again.</p></div>
       <div class="row" style="margin:22px 0 8px"><h2 style="margin:0;flex:1">Sites</h2><button class="btn ${ready ? 'primary' : ''}" id="gwAdd" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add a site</button></div>
       <div class="cards">${d.sites.map(siteCard).join('') || '<p class="muted small" style="margin:0">None yet. Nothing changes for a site until you add it here and paste its text into nginx.</p>'}</div>
-      <p class="dim small" style="margin-top:14px">A signed-in browser gets in without asking again, unless the site is set to ask every time. Ending a hub sign-in, removing the device under Settings, or the panic button closes these sites for it at the next click. If the hub isn't running they stay closed: use the site's own address at home, for example http://192.168.1.10.</p>`;
+      <p class="dim small" style="margin-top:14px">A signed-in browser gets in without asking again, unless the site is set to ask again. Ending a hub sign-in, removing the device under Settings, or the panic button closes these sites for it at the next click. If the hub isn't running they stay closed: use the site's own address at home, for example http://192.168.1.10.</p>`;
     $('#gwSave', el).onclick = saveAddresses;
     $('#gwAdd', el).onclick = () => edit(null);
   }
@@ -58,7 +58,7 @@ async function pageGateway(el, pg) {
       <label class="f"><span>Host name</span><input class="inp" id="gsHost" value="${esc(v.host)}" placeholder="unraid.example.com" autocapitalize="off" spellcheck="false"></label>
       <label class="f"><span>Name</span><input class="inp" id="gsLabel" value="${esc(v.label)}" placeholder="Unraid" maxlength="40"></label>
       <label class="f"><span>A sign-in lasts</span><select class="inp" id="gsMin">${lasts.map(([m, t]) => `<option value="${m}" ${m === v.minutes ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <label class="switch" style="margin:4px 0 14px"><input type="checkbox" id="gsAgain" ${v.again ? 'checked' : ''}><span>Ask every time<br><span class="muted small">Being signed in to the hub isn't enough: it takes your phone's prompt, a passkey or your password again. For sites that can do harm, such as Unraid.</span></span></label>
+      <label class="switch" style="margin:4px 0 14px"><input type="checkbox" id="gsAgain" ${v.again ? 'checked' : ''}><span>Ask again<br><span class="muted small">Being signed in to the hub isn't enough: each new sign-in here takes your phone's prompt, a passkey or your password. For sites that can do harm, such as Unraid.</span></span></label>
       <label class="f"><span>Paths left open, one per line (optional)</span><textarea class="inp" id="gsOpen" rows="2" placeholder="/graphql" autocapitalize="off" spellcheck="false">${esc(v.open.join('\n'))}</textarea></label>
       <p class="dim small" style="margin-top:-6px">For apps that can't show a sign-in page. Anyone can reach these paths, and everything under them, so only list ones that check a key or password of their own.</p>
       <label class="f"><span>${totp ? 'Code from your authenticator app' : 'Your hub password'}</span><input class="inp" id="gsCode" ${totp ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="8"' : 'type="password" autocomplete="current-password"'}></label>
@@ -106,6 +106,9 @@ async function pageGateway(el, pg) {
     show('npm');
   }
 
+  // a browser still signed in to the hub gets back in by itself, unless the site asks again
+  const ended = (s) => toast(s.again ? 'Ended' : 'Ended. While that browser is signed in to the hub it gets back in without asking: to keep it out, sign it out under Settings, Signed-in devices.');
+
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-do]');
     const s = b && d.sites.find((x) => x.id === b.closest('[data-site]').dataset.site);
@@ -115,8 +118,8 @@ async function pageGateway(el, pg) {
       if (b.dataset.do === 'nginx') await showText(s);
       else if (b.dataset.do === 'edit') edit(s);
       else if (b.dataset.do === 'check') { b.disabled = true; b.textContent = 'Checking…'; checked[s.id] = await api('POST', url + '/check'); await load(); }
-      else if (b.dataset.do === 'end') { await api('DELETE', url + '/signins?session=' + encodeURIComponent(b.dataset.session)); toast('Ended'); await load(); }
-      else if (b.dataset.do === 'endall') { await api('DELETE', url + '/signins'); toast('Ended'); await load(); }
+      else if (b.dataset.do === 'end') { await api('DELETE', url + '/signins?session=' + encodeURIComponent(b.dataset.session)); ended(s); await load(); }
+      else if (b.dataset.do === 'endall') { await api('DELETE', url + '/signins'); ended(s); await load(); }
       else if (b.dataset.do === 'remove') {
         if (!(await confirmBox('Remove ' + s.label + '?', `<b>${esc(s.host)}</b> then stays closed to everyone until you take the hub's text out of nginx. Do that first.`, 'Remove', true))) return;
         await api('DELETE', url); delete checked[s.id]; toast('Removed'); await load();

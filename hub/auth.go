@@ -47,7 +47,7 @@ type Session struct {
 	Method string `json:"method,omitempty"`
 	// Verified is when the person last showed it's them in this browser: with the password, a
 	// passkey, or their fingerprint, face or PIN on the phone. An approval typed on another hub
-	// page doesn't count. Sites that ask every time go by this (gateway.go).
+	// page doesn't count. Sites that ask again go by this (gateway.go).
 	Verified time.Time `json:"verified,omitzero"`
 	// Gates are the other sites this browser is let in to (gateway.go). They live in the session,
 	// so whatever ends it (sign-out, removing the device, the panic button) ends them too.

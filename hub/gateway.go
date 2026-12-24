@@ -68,7 +68,7 @@ type GateSite struct {
 	Host    string   `json:"host"` // unraid.example.com, or with a port
 	Label   string   `json:"label"`
 	Minutes int      `json:"minutes"`        // how long a sign-in lasts
-	Again   bool     `json:"again"`          // ask for the person every time, not just for a hub sign-in
+	Again   bool     `json:"again"`          // ask for the person again, not just for a hub sign-in
 	Open    []string `json:"open,omitempty"` // paths let through without a sign-in, for apps
 	Key     string   `json:"key"`            // in the site's nginx text
 }
@@ -520,8 +520,14 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, s GateSite) {
 
 // ---------- on the hub's own address ----------
 
+// fresh reports whether the person showed it's them for this very trip: after it began, and just
+// now, since this address stays in the browser's history for whoever sits down there next.
+func (g *Gateway) fresh(s *Session, t gateTry) bool {
+	return s.Verified.After(time.Unix(0, t.At)) && g.now().Sub(s.Verified) < gateCodeTTL
+}
+
 // start is the sign-in page for a site, on the hub's address. Signed in (again, for a site that
-// asks every time), the browser goes back to the site with a code.
+// asks for that), the browser goes back to the site with a code.
 func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -546,7 +552,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := g.h.auth.Session(r)
-	if sess == nil || sess.App || s.Again && !sess.Verified.After(time.Unix(0, t.At)) {
+	if sess == nil || sess.App || s.Again && !g.fresh(sess, t) {
 		b, err := webFS.ReadFile("web/login.html")
 		if err != nil {
 			http.Error(w, "missing page", 500)
@@ -554,7 +560,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		}
 		sub := "Sign in to open " + s.Label
 		if s.Again && sess != nil {
-			sub = s.Label + " asks every time: sign in again to open it"
+			sub = s.Label + " asks again: confirm it's you"
 		}
 		b = []byte(strings.Replace(string(stampAssets(b)), "Sign in to your server", html.EscapeString(sub), 1))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

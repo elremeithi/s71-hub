@@ -344,6 +344,42 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 - **Not covered:** FastDAV (port 8443) and Syncking's sync port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
 
+## Gateway (the hub's sign-in for other sites)
+
+Puts the hub's sign-in in front of other sites on your server, such as Unraid's own page, Nginx Proxy Manager or your router: approve on your phone, a passkey, a QR code, or your password. nginx asks the hub before it lets each request through. A site you don't list is not touched.
+
+**You need** the hub and the site each on their own `https` name (`hub.example.com`, `unraid.example.com`), both going through Nginx Proxy Manager or another nginx. They can be on different domains.
+
+**Set it up**
+
+1. **Settings → Gateway.** Check the two addresses: the hub's own `https` address, and the one nginx reaches it at on your network, such as `http://192.168.1.10:8080`. Save.
+2. **Add a site:** its host name, a name, and how long a sign-in lasts. Turn on **Ask again** for sites that can do harm: being signed in to the hub is then not enough, and each new sign-in there takes your phone's prompt, a passkey or your password.
+3. **Copy the text** the hub shows. In Nginx Proxy Manager, edit that proxy host: **Force SSL** on, **Access List** on **Publicly Accessible**, and paste the text under **Advanced** (the gear). For a plain nginx, use the other tab.
+4. Press **Check it**. The hub opens the site signed out and says whether it's protected. If it says **Closed to everyone**, nginx can't reach the hub at the address from step 1.
+
+**Undo it:** take the text out of the proxy host, then press **Remove**. The other way round, the site stays closed until the text is gone.
+
+**If the hub is down,** or locked with the panic button, these sites stay closed and say so. At home, open them at their own address, which doesn't go through nginx: `http://192.168.1.10` for Unraid, `http://192.168.1.10:81` for Nginx Proxy Manager. Know these addresses before you start. Away from home, use your VPN.
+
+**Keep someone out:** sign their browser out under **Settings → Signed-in devices**. It's closed out of every site at its next click. **End** on the Gateway page ends one site only, and a browser that's still signed in to the hub gets back in by itself, unless the site asks again. Settings also lists who opened which site.
+
+**What stops working.** Anything that can't show a web page gets a 401 at that host name:
+
+- phone and desktop apps, and scripts: Unraid's API and the apps that use it, Home Assistant, Jellyfin, Plex and Nextcloud apps, WebDAV, webhooks, Nginx Proxy Manager's API. Let them use the site's own address at home or over a VPN, or don't put that site behind the gateway. The hub's own link to Unraid (`UNRAID_URL`) isn't affected when it uses the local address.
+- **Paths left open** let such an app through on one path, for example `/graphql` for Unraid's API. Anyone on the internet can then reach that path and everything under it, so only list one that checks a key of its own. Addresses written in an unusual way (`..`, `%2f`, `//`, `;`) are never let through.
+- The site's own sign-in stays. Unraid still asks for its password after the hub does.
+
+**Good to know**
+
+- **It only guards the way through nginx.** A forwarded port or a Cloudflare Tunnel that goes straight to the site skips it.
+- **An access list set to Satisfy Any lets people past the hub.** An access list with a password locks everyone out. **Check it** finds the first one.
+- **What's open stays open.** After you sign a browser out, a page's live connection (WebSocket) or a running download goes on until it closes. New requests are refused at once.
+- **Cloudflare may keep copies** of a site's pictures, scripts and styles and hand them out without asking nginx. Add a Cache Rule that bypasses the cache for these host names.
+- **The text holds the site's key,** which proves to the hub that nginx is asking. Don't post it. If it got out, remove the site and add it again.
+- **Port:** if the hub stops and another program takes over its port and answers every address, nginx takes that for a yes. Keep the hub's port for the hub.
+- Signing in to open a site also signs that browser in to the hub. Your country firewall applies to these sites too.
+- To switch the gateway off, set `ENABLE_GATEWAY=false`. Listed sites then stay closed until you take their text out of nginx.
+
 ## Public status page
 
 **Public page** in the menu turns on a read-only page at `/status` that anyone can open without signing in. Use it to show the server's health to family or friends. It is off by default; while off, `/status` answers "Not found". A signed-in admin can still preview it.

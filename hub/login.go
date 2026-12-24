@@ -91,7 +91,7 @@ type loginReq struct {
 // loginFor is what a sign-in is for, when it's to open a site behind the gateway (gateway.go).
 type loginFor struct {
 	Site string // its name, shown where the sign-in is approved
-	// Person: the site asks for the person every time. An approval typed on a hub page isn't
+	// Person: the site asks for the person again. An approval typed on a hub page isn't
 	// enough then, since anyone at a computer left signed in could give it: only the phone's
 	// prompt (fingerprint, face or PIN), a passkey or the password are.
 	Person bool

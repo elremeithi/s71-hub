@@ -62,7 +62,7 @@ function show(way) {
 fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).then((r) => r.json()).then((c) => {
   if (c.totp) $('#codeRow').classList.remove('hidden');
   $('#ver').textContent = 'Version ' + c.version;
-  if (c.person) { // a site that asks every time: only the phone's own prompt will do, not another hub page
+  if (c.person) { // a site that asks again: only the phone's own prompt will do, not another hub page
     NAMES.device = 'Approve on your phone';
     $('#devAsk').textContent = 'Approve this sign-in on your phone, with your fingerprint, face or PIN.';
     $('#devGo').textContent = 'Ask my phone';
