@@ -163,6 +163,7 @@ type State struct {
 	Approvals  ApprovalState `json:"approvals"`
 	Pihole     PiholeState   `json:"pihole"`
 	Mail       MailState     `json:"mail"`
+	Torrents   TorrentsState `json:"torrents"`
 	WG         WGState       `json:"wireguard"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
@@ -253,6 +254,7 @@ type Hub struct {
 	ai        *Assistant
 	pihole    *Pihole
 	mail      *Mail
+	torrents  *Torrents
 	phones    *Phones
 }
 
@@ -315,6 +317,7 @@ func main() {
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
+	h.torrents = newTorrents(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)

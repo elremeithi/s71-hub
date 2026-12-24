@@ -88,13 +88,14 @@ const IC = {
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -118,6 +119,7 @@ function route() {
     if (ml.open && as === 'full') { history.replaceState(null, '', '#/mail/settings'); location.assign(ml.open); return; } // Back comes to the Mail page, not here again
     return showPage('mail', pageMail);
   }
+  if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
@@ -162,7 +164,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -2138,7 +2140,6 @@ const PH_STATUS = {
 const PH_REPLY = { IP: 'An address', CNAME: 'An alias', NODATA: 'No such record', NXDOMAIN: 'No such name', DOMAIN: 'A name', RRNAME: 'A record name', SERVFAIL: 'Server failure', REFUSED: 'Refused', NOTIMP: 'Not supported', DNSSEC: 'DNSSEC data', BLOB: 'Other data', OTHER: 'Other', NONE: 'No reply', UNKNOWN: 'Unknown' };
 const phStatusName = (st) => (PH_STATUS[st] || [st])[0];
 
-// S71 Mail runs in its own container; this page checks it's up and opens it.
 // Whether the hub's page and S71 Mail are on the same site (the same last two parts of the
 // host name, or the same host), so its Strict sign-in cookie carries into a frame.
 const frameSameSite = (open) => {
@@ -2146,6 +2147,176 @@ const frameSameSite = (open) => {
   const site = (x) => (/^[\d.]+$|:/.test(x) ? x : x.split('.').slice(-2).join('.'));
   return site(h) === site(location.hostname);
 };
+
+// Torrents: search every indexer in Prowlarr and send results to qBittorrent. The hub talks to
+// both, so Prowlarr's API key and qBittorrent's password never reach the browser.
+const TR_CATS = [['', 'All categories'], ['2000', 'Movies'], ['5000', 'TV'], ['3000', 'Music and audio'], ['7000', 'Books'], ['4000', 'PC and software'], ['1000', 'Console and games'], ['8000', 'Other']];
+const trState = (s) => {
+  if (/^(paused|stopped)/.test(s)) return ['Paused', ''];
+  if (/^(error|missingFiles)$/.test(s)) return ['Error', 'bad'];
+  if (/^(uploading|forcedUP)$/.test(s)) return ['Seeding', 'ok'];
+  if (s === 'stalledUP' || s === 'queuedUP') return ['Done', 'ok'];
+  if (s === 'stalledDL') return ['Waiting for peers', 'warn'];
+  if (s === 'metaDL' || s === 'forcedMetaDL') return ['Getting details', 'accent'];
+  if (/^checking/.test(s) || s === 'moving' || s === 'allocating') return ['Checking', ''];
+  if (s === 'queuedDL') return ['Queued', ''];
+  return ['Downloading', 'accent'];
+};
+const trEta = (s) => { if (!s || s >= 8640000) return ''; if (s < 60) return s + ' s'; if (s < 3600) return Math.round(s / 60) + ' min'; if (s < 86400) return (s / 3600).toFixed(1) + ' h'; return Math.round(s / 86400) + ' d'; };
+
+async function pageTorrents(el, pg, sub) {
+  let cfg = await api('GET', '/api/torrents');
+  let tab = sub === 'settings' || (!cfg.prowlarr && !cfg.qbit) ? 'settings' : 'search';
+  const q = { text: '', cat: '', indexer: '' };
+  let indexers = null, results = null, searchErr = '', searching = false, sortKey = 'seeders', sortDir = -1;
+  let downloads = null, dlErr = '';
+  const head = `<h1>Torrents</h1><p class="sub">Search all your indexers in Prowlarr and send what you pick to qBittorrent.</p>`;
+  const tabs = () => `<div class="lg-tabs">${[['search', 'Search'], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+
+  const sorted = () => {
+    const r = [...(results || [])];
+    const v = (x) => sortKey === 'size' ? x.size : sortKey === 'age' ? -(Date.parse(x.published) || 0) : x.seeders;
+    return r.sort((a, b) => (v(a) - v(b)) * sortDir);
+  };
+  const drawResults = () => {
+    const box = $('#trRes', el); if (!box) return;
+    if (searching) { box.innerHTML = '<div class="card muted"><span class="spin"></span> Asking your indexers… slow ones can take up to a minute.</div>'; return; }
+    if (searchErr) { box.innerHTML = `<div class="err">${esc(searchErr)}</div>`; return; }
+    if (!results) { box.innerHTML = ''; return; }
+    if (!results.length) { box.innerHTML = '<div class="card empty">Nothing found. Try fewer words or another category.</div>'; return; }
+    const th = (k, t) => `<th><button class="btn link sm" data-sort="${k}" style="padding:0;height:auto;color:${sortKey === k ? 'var(--text)' : 'var(--muted)'}">${t}${sortKey === k ? (sortDir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
+    const opts = [['seeders|-1', 'Most seeders'], ['seeders|1', 'Fewest seeders'], ['size|-1', 'Largest'], ['size|1', 'Smallest'], ['age|-1', 'Newest'], ['age|1', 'Oldest']];
+    box.innerHTML = `<div class="row" style="margin:0 0 6px"><span class="dim small" style="flex:1">${results.length} result${results.length === 1 ? '' : 's'}</span><select class="inp" id="trSort" aria-label="Sort by" style="width:auto;height:30px">${opts.map(([v, t]) => `<option value="${v}" ${v === sortKey + '|' + sortDir ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div class="card" style="padding:4px 8px"><table class="t tr-res"><tr><th>Name</th>${th('size', 'Size')}${th('seeders', 'Seeders')}<th>Indexer</th>${th('age', 'Age')}<th></th></tr>
+      ${sorted().map((x) => `<tr><td data-l="Name"><div><div class="tr-name">${x.info ? `<a href="${esc(x.info)}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a>` : esc(x.title)}</div>${x.category ? `<div class="dim small">${esc(x.category)}</div>` : ''}</div></td>
+        <td data-l="Size" class="tr-nw">${bytes(x.size)}</td><td data-l="Seeders" class="tr-nw"><span style="color:${x.seeders > 0 ? 'var(--ok)' : 'var(--dim)'}">${fmtNum(x.seeders)}</span> <span class="dim">/ ${fmtNum(x.leechers)}</span></td>
+        <td data-l="Indexer" class="small">${esc(x.indexer)}</td><td data-l="Age" class="small tr-nw">${x.published ? ago(x.published) : ''}</td>
+        <td style="text-align:right"><button class="btn sm primary" data-get="${esc(x.id)}">Download</button></td></tr>`).join('')}</table></div>`;
+    $('#trSort', box).onchange = (e) => { const [k, d] = e.target.value.split('|'); sortKey = k; sortDir = +d; drawResults(); };
+    $$('[data-sort]', box).forEach((b) => { b.onclick = () => { const k = b.dataset.sort; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; drawResults(); }; });
+    $$('[data-get]', box).forEach((b) => { b.onclick = async () => {
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await api('POST', '/api/torrents/add', { id: b.dataset.get }); b.textContent = 'Sent'; toast('Sent to qBittorrent'); loadDownloads(); }
+      catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Download'; }
+    }; });
+  };
+  const drawDownloads = () => {
+    const box = $('#trDl', el); if (!box) return;
+    if (!cfg.qbit) { box.innerHTML = '<div class="card muted">Connect qBittorrent in Settings to see downloads here.</div>'; return; }
+    if (dlErr) { box.innerHTML = `<div class="err">${esc(dlErr)}</div>`; return; }
+    if (!downloads) { box.innerHTML = '<div class="card muted"><span class="spin"></span> Loading…</div>'; return; }
+    if (!downloads.length) { box.innerHTML = '<div class="card empty">Nothing in qBittorrent yet.</div>'; return; }
+    box.innerHTML = `<div class="card" style="padding:4px 8px"><table class="t tr-dl"><tr><th>Name</th><th>Progress</th><th>Speed</th><th>State</th><th></th></tr>
+      ${downloads.map((d) => { const [st, cls] = trState(d.state), paused = /^(paused|stopped)/.test(d.state), pct = Math.floor(d.progress * 1000) / 10; return `<tr>
+        <td data-l="Name"><div><div class="tr-name">${esc(d.name)}</div><div class="dim small">${bytes(d.size)}${d.category ? ' · ' + esc(d.category) : ''}</div></div></td>
+        <td data-l="Progress" class="tr-prog"><div style="flex:1;min-width:0"><div class="bar"><i style="width:${pct}%"></i></div><div class="dim small">${pct}%${d.progress < 1 && trEta(d.eta) ? ' · ' + trEta(d.eta) + ' left' : ''}</div></div></td>
+        <td data-l="Speed" class="small tr-nw">↓ ${bytes(d.dlspeed)}/s<br><span class="dim">↑ ${bytes(d.upspeed)}/s</span></td>
+        <td data-l="State"><div><span class="pill ${cls}" style="white-space:nowrap">${st}</span><div class="dim small">${fmtNum(d.num_seeds)} seeds · ${fmtNum(d.num_leechs)} peers</div></div></td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-${paused ? 'resume' : 'pause'}="${esc(d.hash)}">${paused ? 'Resume' : 'Pause'}</button> <button class="btn sm danger" data-rm="${esc(d.hash)}" data-name="${esc(d.name)}">Remove</button></td></tr>`; }).join('')}</table></div>`;
+    $$('[data-pause],[data-resume]', box).forEach((b) => { b.onclick = async () => {
+      const act = 'pause' in b.dataset ? 'pause' : 'resume'; b.disabled = true;
+      try { await api('POST', `/api/torrents/downloads/${b.dataset[act]}/${act}`); } catch (e) { toast(e.message, 'bad'); }
+      loadDownloads();
+    }; });
+    $$('[data-rm]', box).forEach((b) => { b.onclick = () => {
+      const d = dialog(`<div class="body"><h3>Remove this torrent?</h3><p class="muted" style="word-break:break-word">${esc(b.dataset.name)}</p>
+        <label class="radio"><input type="checkbox" id="trFiles"> Also delete the downloaded files</label></div>
+        <div class="foot"><button class="btn primary danger" data-ok>Remove</button><button class="btn" data-close>Cancel</button></div>`);
+      $('[data-ok]', d.el).onclick = async () => {
+        const files = $('#trFiles', d.el).checked; d.close();
+        try { await api('DELETE', `/api/torrents/downloads/${b.dataset.rm}${files ? '?files=1' : ''}`); toast('Removed'); } catch (e) { toast(e.message, 'bad'); }
+        loadDownloads();
+      };
+    }; });
+  };
+  let loading = false;
+  const loadDownloads = async () => {
+    if (!cfg.qbit || loading || pg.dead) return;
+    loading = true;
+    try { downloads = (await api('GET', '/api/torrents/downloads')).downloads; dlErr = ''; } catch (e) { dlErr = e.message; }
+    loading = false;
+    if (tab === 'search') drawDownloads();
+  };
+  const runSearch = async () => {
+    q.text = $('#trQ', el).value.trim(); q.cat = $('#trCat', el).value; q.indexer = $('#trIdx', el).value;
+    if (!q.text) { $('#trQ', el).focus(); return; }
+    searching = true; searchErr = ''; drawResults();
+    $('#trGo', el).disabled = true;
+    try { results = (await api('GET', `/api/torrents/search?q=${encodeURIComponent(q.text)}&cat=${q.cat}&indexer=${q.indexer}`)).results; } catch (e) { searchErr = e.message; results = null; }
+    searching = false;
+    if (pg.dead || tab !== 'search') return;
+    $('#trGo', el).disabled = false;
+    drawResults();
+  };
+  const addMagnet = () => {
+    const d = dialog(`<div class="body"><h3>Add a magnet link</h3><label class="f"><span>Magnet link</span><input class="inp mono" id="trMag" placeholder="magnet:?xt=urn:btih:…" autocomplete="off"></label></div>
+      <div class="foot"><button class="btn primary" data-ok>Add</button><button class="btn" data-close>Cancel</button></div>`);
+    $('#trMag', d.el).focus();
+    $('[data-ok]', d.el).onclick = async () => {
+      try { await api('POST', '/api/torrents/add', { magnet: $('#trMag', d.el).value }); d.close(); toast('Sent to qBittorrent'); loadDownloads(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+
+  const draw = () => {
+    if (pg.dead) return;
+    if (tab === 'settings') return drawSettings();
+    el.innerHTML = head + tabs() + (cfg.prowlarr ? `<div class="card"><form class="row" id="trForm">
+        <input class="inp grow" id="trQ" placeholder="Search, e.g. ubuntu 24.04" value="${esc(q.text)}" aria-label="Search" style="flex:2 1 220px;width:auto">
+        <select class="inp" id="trCat" aria-label="Category" style="flex:1 1 150px;width:auto">${TR_CATS.map(([v, t]) => `<option value="${v}" ${q.cat === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select class="inp" id="trIdx" aria-label="Indexer" style="flex:1 1 150px;width:auto"><option value="">All indexers</option>${(indexers || []).map((x) => `<option value="${x.id}" ${q.indexer === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <button class="btn primary" id="trGo" ${searching ? 'disabled' : ''}>${icon('search', 15)} Search</button></form></div>
+        <div id="trRes" style="margin-top:12px"></div>` : '<div class="card muted">Connect Prowlarr in Settings to search.</div>') + `
+      <div class="row" style="margin-top:28px;margin-bottom:10px"><h2 style="margin:0;flex:1">Downloads</h2>${cfg.qbit ? '<button class="btn sm" id="trMagnet">Add a magnet link</button>' : ''}</div>
+      <div id="trDl"></div>`;
+    wireTabs();
+    if ($('#trForm', el)) $('#trForm', el).onsubmit = (e) => { e.preventDefault(); runSearch(); };
+    if ($('#trMagnet', el)) $('#trMagnet', el).onclick = addMagnet;
+    drawResults(); drawDownloads();
+  };
+  const drawSettings = () => {
+    el.innerHTML = head + tabs() + `<h2 style="margin-top:8px">Prowlarr</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Address</b><span>Where the hub reaches Prowlarr on your network.</span></div><input class="inp" id="trPu" style="max-width:340px" placeholder="http://192.168.1.10:9696" value="${esc(cfg.prowlarrUrl)}"></div>
+        <div class="setting"><div class="txt"><b>API key</b><span>Prowlarr: Settings, General, API Key.${cfg.prowlarrKeySet ? ' Saved; leave empty to keep it.' : ''}</span></div><input class="inp" id="trPk" type="password" autocomplete="off" style="max-width:340px" placeholder="${cfg.prowlarrKeySet ? '••••••••' : ''}"></div>
+      </div>
+      <h2>qBittorrent</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Address</b><span>Its Web UI (qBittorrent: Tools, Options, Web UI).</span></div><input class="inp" id="trQu" style="max-width:340px" placeholder="http://192.168.1.10:8080" value="${esc(cfg.qbitUrl)}"></div>
+        <div class="setting"><div class="txt"><b>User name</b><span>The Web UI's user name.</span></div><input class="inp" id="trQn" autocomplete="off" style="max-width:340px" value="${esc(cfg.qbitUser)}"></div>
+        <div class="setting"><div class="txt"><b>Password</b><span>${cfg.qbitPassSet ? 'Saved; leave empty to keep it.' : 'The Web UI\'s password.'}</span></div><input class="inp" id="trQp" type="password" autocomplete="off" style="max-width:340px" placeholder="${cfg.qbitPassSet ? '••••••••' : ''}"></div>
+        <div class="setting"><div class="txt"><b>Category</b><span>Optional. What the hub adds goes in this qBittorrent category.</span></div><input class="inp" id="trCatSet" style="max-width:340px" placeholder="e.g. hub" value="${esc(cfg.category)}"></div>
+        <div class="setting"><div class="txt"><b>Save to</b><span>Optional. A folder as qBittorrent sees it. Empty: qBittorrent's default.</span></div><input class="inp" id="trSave" style="max-width:340px" placeholder="/downloads" value="${esc(cfg.savePath)}"></div>
+      </div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="trSaveBtn">Connect</button></div>`;
+    wireTabs();
+    $('#trSaveBtn', el).onclick = async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true; b.innerHTML = '<span class="spin"></span> Connecting…';
+      try {
+        cfg = await api('PUT', '/api/torrents/settings', { prowlarrUrl: $('#trPu').value, prowlarrKey: $('#trPk').value, qbitUrl: $('#trQu').value, qbitUser: $('#trQn').value, qbitPass: $('#trQp').value, category: $('#trCatSet').value, savePath: $('#trSave').value });
+        toast('Saved and connected'); indexers = null; downloads = null; tab = 'search'; history.replaceState(null, '', '#/torrents');
+        draw(); loadIndexers(); loadDownloads();
+      } catch (e) { toast(e.message, 'bad'); b.disabled = false; b.textContent = 'Connect'; }
+    };
+  };
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/torrents' + (tab === 'settings' ? '/settings' : '')); draw(); if (tab === 'search') loadDownloads(); }; });
+  const loadIndexers = async () => {
+    if (!cfg.prowlarr) return;
+    try { indexers = (await api('GET', '/api/torrents/indexers')).indexers; } catch { indexers = []; }
+    const s = $('#trIdx', el); if (!s || pg.dead) return;
+    const cur = s.value;
+    s.innerHTML = '<option value="">All indexers</option>' + indexers.map((x) => `<option value="${x.id}" ${cur === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  };
+
+  draw();
+  loadIndexers(); loadDownloads();
+  // Downloads refresh every few seconds while the page is in view (every() skips hidden tabs).
+  every(pg, 3000, () => { if (tab === 'search' && !$('.backdrop')) loadDownloads(); });
+  const onVis = () => { if (!document.hidden && tab === 'search') loadDownloads(); };
+  document.addEventListener('visibilitychange', onVis);
+  pg.onLeave = () => document.removeEventListener('visibilitychange', onVis);
+}
+
+// S71 Mail runs in its own container; this page checks it's up and opens it.
 async function pageMail(el, pg) {
   let m = await api('GET', '/api/mail');
   const draw = () => {

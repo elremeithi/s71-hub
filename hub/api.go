@@ -128,7 +128,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),
-			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "openAs": h.store.Get().Mail.OpenAs, "open": cmp.Or(h.store.Get().Mail.Public, h.store.Get().Mail.URL)}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "openAs": h.store.Get().Mail.OpenAs, "open": cmp.Or(h.store.Get().Mail.Public, h.store.Get().Mail.URL)}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
 	}))
@@ -258,6 +258,7 @@ func (h *Hub) routes() http.Handler {
 	h.pihole.routes(mux)
 	h.mail.routes(mux)
 	h.mail.noticeRoutes(mux)
+	h.torrents.routes(mux)
 	h.phones.routes(mux)
 	h.backups.routes(mux)
 
@@ -304,7 +305,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, "dialdeck", "podcasts", "office", "pihole", "mail")
+	return append(ids, "dialdeck", "podcasts", "office", "pihole", "mail", "torrents")
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -346,6 +347,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == "mail" {
 			if h.mail.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Mail"})
+			}
+			continue
+		}
+		if id == "torrents" {
+			if h.torrents.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "Torrents"})
 			}
 			continue
 		}
