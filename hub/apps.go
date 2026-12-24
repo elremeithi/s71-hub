@@ -105,7 +105,7 @@ func appDefs(cfg *Config) []*AppDef {
 			Port: 47801, Entry: "", Config: cd("raidpilot"),
 			Cmd: []string{"node", ad("raidpilot/src/server.js")}, Dir: ad("raidpilot"),
 			Env: append([]string{"PORT=47801", "HOST=127.0.0.1", "DATA_DIR=" + cd("raidpilot"), "NODE_ENV=production"},
-				append(pass("UNRAID_URL", "UNRAID_API_KEY", "UNRAID_NAME"), demo()...)...),
+				append(pass("UNRAID_URL", "UNRAID_API_KEY", "UNRAID_ACTION_API_KEY", "UNRAID_NAME"), demo()...)...),
 			OwnPort: ownPortSetting("raidpilot"),
 		},
 		{

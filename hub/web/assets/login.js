@@ -14,6 +14,7 @@ const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey
 const APP = !GATE && / S71HubApp\//.test(navigator.userAgent);
 const askApp = (what, id) => { if (APP) location.href = `s71hub:approve?${what}=${encodeURIComponent(id)}`; };
 let ways = ['password'];
+let strong = ''; // the site's name, when the password isn't enough for it
 let active = null; // the sign-in request waiting now: { id, ticket, expires, stop }
 
 function post(path, body) {
@@ -79,8 +80,12 @@ fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).the
     $('#devGo').textContent = 'Approve on this phone';
     $('#devHow').textContent = 'Approve it in the prompt. Or on another signed-in device, enter this number:';
   }
+  strong = c.strong ? c.site : '';
   ways = (c.ways || ['password']).filter((w) => w !== 'passkey' || (window.PublicKeyCredential && window.isSecureContext));
   show(ways[0]);
+  if (!ways.length) {
+    showErr(`${strong} opens only with your phone's prompt or a passkey, and neither works in this browser yet. Set one up on the hub's own page: a passkey under Settings, your phone under Server.`);
+  }
 }).catch(() => show('password'));
 
 // ---------- a request to a signed-in device (or by QR code) ----------

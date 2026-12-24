@@ -33,6 +33,10 @@ jobs:
       - run: cd apps/fastdav && go vet ./... && go test -race ./...
       - run: for d in xpra/gate thunderbird/gate browser/server; do (cd $d && go vet ./... && go test -race ./...) || exit 1; done
       - run: for f in relay/worker/src/index.js xpra/web/s71.js thunderbird/web/app.js browser/web/*.js browser/server/pages/*.js; do node --check "$f" || exit 1; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd apps/raidpilot && npm run check && npm test
 
   relay:
     needs: test

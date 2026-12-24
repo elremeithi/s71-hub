@@ -553,7 +553,7 @@ func (h *Hub) approvalRoutes(mux *http.ServeMux) {
 		}
 		state, ap := a.Collect(in.ID, in.Ticket)
 		if ap != nil {
-			h.auth.NewSession(w, r)
+			h.auth.newSession(w, r, "password", proofHeld) // the phone's key signed for it
 			L.Infof("auth", "signed in on the web page after approval on the phone: %s from %s", deviceName(r), clientIP(r))
 			h.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "held, then let in on the phone"})
 		}

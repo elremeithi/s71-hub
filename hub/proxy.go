@@ -81,6 +81,10 @@ func (h *Hub) appAtHost(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Hub) serveApp(w http.ResponseWriter, r *http.Request, p *Proc, prefix, rest string, sess *Session) {
+	confirmed, ok := h.appConfirmed(w, r, p, rest, sess)
+	if !ok {
+		return
+	}
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(p.def.Port)}
 	rp := &httputil.ReverseProxy{
 		FlushInterval: -1, // live updates (server-sent events) and video streaming
@@ -107,6 +111,10 @@ func (h *Hub) serveApp(w http.ResponseWriter, r *http.Request, p *Proc, prefix, 
 				pr.Out.Header.Set("X-S71-User", h.cfg.User)
 				pr.Out.Header.Set("X-S71-Session", sess.ID)
 				pr.Out.Header.Set("X-S71-Device", sess.Device)
+				pr.Out.Header.Set("X-S71-Code-Kind", h.codeKind())
+				if confirmed {
+					pr.Out.Header.Set("X-S71-Confirmed", "1")
+				}
 			}
 			stripHubCookie(pr.Out)
 		},
@@ -133,6 +141,26 @@ func (h *Hub) serveApp(w http.ResponseWriter, r *http.Request, p *Proc, prefix, 
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// appConfirmed checks the code (or password) someone typed for a change in an app that needs one,
+// by the same rule as the Server page. The app never sees it: it only hears that it was right.
+func (h *Hub) appConfirmed(w http.ResponseWriter, r *http.Request, p *Proc, rest string, sess *Session) (confirmed, ok bool) {
+	v := r.Header.Get("X-S71-Code")
+	if v == "" || sess == nil || sess.App {
+		return false, true
+	}
+	code, err := url.QueryUnescape(v) // a header can't hold every character a password can
+	if err == nil {
+		err = h.checkCode(r, code)
+	}
+	if err != nil {
+		L.Warnf(p.def.ID, "%s %s refused: %v (%s)", r.Method, rest, err, clientIP(r))
+		jsonErr(w, http.StatusForbidden, err)
+		return false, false
+	}
+	L.Warnf(p.def.ID, "%s %s, confirmed with the code by %s", r.Method, rest, who(sess))
+	return true, true
 }
 
 // appRequest reports whether a request without a hub sign-in should go to the app, which then

@@ -48,10 +48,12 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. PC tools' installer files are left out too, until you turn them on there.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
+
+**Off-site copy.** These zips stay on the server. For an encrypted copy outside your home, of your shares and these zips, press **Set it up** under **Off-site copy** on the same page. It uses [Backrest](https://github.com/garethgeorge/backrest) in a container of its own. [backrest/README.md](backrest/README.md) has the steps.
 
 ## Moving in from the separate containers
 
@@ -145,6 +147,21 @@ attached (EDNS client subnet, which Pi-hole reads by default), so Pi-hole lists 
 own. On the phone, WG Tunnel can use Shizuku to switch the tunnel off on your home Wi-Fi; set
 Android's Private DNS to Off or Automatic, since a Private DNS name overrides the tunnel's DNS.
 
+## PC tools
+
+**PC tools** in the menu has what you need to set up a new Windows or Linux PC. Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.
+
+- **Apps.** Tick what you want and pick **See the script**. Windows uses winget. Linux uses apt, dnf or pacman, whichever fits the distribution you choose, and Flathub for what that doesn't have. The script skips what's installed, carries on when one fails, and lists what failed at the end. Add, change, hide and group apps with **Edit** and **Add an app**, and keep what's ticked as a named set, such as "Work laptop".
+- **Settings.** Common preferences for Windows and Linux (GNOME), and scripts of your own. Each says what it changes and shows its script. The PC notes the old value first, so **Undo the settings**, next to the script, can put it back. A few can't be undone, and say so.
+- **Checklist.** Your own steps in your own order, with notes, links and commands to copy. Add each PC by name to tick them off separately.
+- **Installer files.** Drivers, licensed apps and tools, with a version, notes and their SHA-256. Uploads carry on where they stopped.
+
+**Running the script on the new PC.** Download it, paste it, or pick **Make a one-time link** for a short line to type there. The script lists what it will do and asks before it starts. For settings marked *administrator*, run it in an administrator window. A one-time link works once, within 10 minutes, over https or on your home network only, and holds that script and nothing else. The scripts never contain the hub's passwords or keys.
+
+**Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use this page. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
+
+**Where the installer files are.** In `/config/pctools-files`. To keep them on a share, add a path to the container with that as its container path. Files you copy in yourself are listed too. Full backups leave them out unless you switch that on under Installer files; Backup & restore can always back them up on their own.
+
 ## Logs
 
 **Logs** in the menu puts everything needed for troubleshooting in one place:
@@ -170,6 +187,32 @@ A chat (**Assistant** in the menu) that answers questions about the server and d
 - Unraid can't reboot or shut down the server through its API, so the assistant says to use **Main → Reboot** in Unraid.
 - Optional, later: for Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
 - Models are kept in `/config/ai-models` (`HUB_AI_MODELS`). They aren't in backups: download them again after a restore.
+
+## Unraid keys
+
+The hub and RaidPilot (Home) reach Unraid with an API key. One key in `UNRAID_API_KEY` can do everything, as before. Two are safer, because the one in use all day can then only look:
+
+| Setting | Used for | Rights to give it in Unraid |
+|---|---|---|
+| `UNRAID_API_KEY` | Showing things: Home, the public page, logs, load history | Role **Viewer** |
+| `UNRAID_ACTION_API_KEY` | Changes: start, stop, update, alerts, the array | No role. Docker: read, update, delete. VMs: read, update. Array: read, update. Notifications: read, create, update, delete. Me: read |
+
+1. In Unraid: *Settings → Management Access → API Keys → Create*, once for each key.
+2. Put them in the container settings and press **Apply**.
+3. Look at **Settings → Unraid keys** in the hub. It asks Unraid what each key may do, and says what's missing and what's more than the hub uses. Then delete the old key in Unraid.
+
+The key for changes needs three more rights only if you do these things from the hub: Vars read and update (SSH), Config read and update (plugins and UPS), API key read (the list of keys). A plugin runs as root, so a key that may install one is as strong as Admin.
+
+The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in RaidPilot's folder either, so it isn't in backups. With two keys set, they also replace the one RaidPilot saved for this server before. A key saved in RaidPilot is only ever sent to the address it was entered for.
+
+**What Home can change on Unraid itself,** under **Tools**: install a plugin and follow it line by line, turn SSH on or off and set its port, change the UPS settings, and see which API keys there are with what rights. It asks Unraid's API what it can do and leaves out what it can't, so an older Unraid shows less. With Unraid's API 4.30 or newer you can also group containers in folders and order them (Docker → ••• → **New folder**). Unraid's API keeps them; going by its source, Unraid's own Docker page doesn't show them yet.
+
+- Installing a plugin, SSH, the UPS and starting or stopping the array ask for your authenticator code, or your password without one, as the **Server** page does. Stopping or removing a container still takes two taps.
+- A plugin only installs from an `https://` address, because it runs as root.
+- App tokens (phone, Windows, browser extension) can't reach Home, so none of this works with one.
+- **Backup of the boot device:** the API has a name for it, but answers "Not implemented". Use Unraid's own pages.
+
+**Live numbers:** CPU, memory, network, container load, notifications and new log lines come in as Unraid sends them, instead of being asked for every few seconds. That needs a WebSocket to `UNRAID_URL`; the address at home has it. Without one, or with an older Unraid, Home asks on a timer as before. Unraid only sends while a page that shows them is open and in view. A page that's open when you sign its browser out can get them for up to 5 minutes more.
 
 ## What's happening (Home)
 
@@ -510,6 +553,37 @@ Puts the hub's sign-in in front of other sites on your server, such as Unraid's 
 - **Port:** if the hub stops and another program takes over its port and answers every address, nginx takes that for a yes. Keep the hub's port for the hub.
 - Signing in to open a site also signs that browser in to the hub. Your country firewall applies to these sites too.
 - To switch the gateway off, set `ENABLE_GATEWAY=false`. Listed sites then stay closed until you take their text out of nginx.
+
+### Unraid's own pages, from anywhere
+
+The hub can put Unraid's own pages (the webGui) behind its sign-in, so they open from anywhere. **They have full control of the server:** its files, a terminal as root, every setting. So this kind of site starts strict: a sign-in lasts an hour, is asked for again each time, and takes your phone's prompt or a passkey. The hub's password doesn't open it. Unraid's own login still comes after that, so keep a strong root password.
+
+1. Set up a passkey (**Settings → Sign-in**) or your phone (**Server → Phones that can unlock the server**). Without one of them nobody gets in.
+2. Set `HUB_TOTP_SECRET`. Without the authenticator code, whoever learns your hub password can sign in to the hub and add a passkey of their own.
+3. In Nginx Proxy Manager, make a proxy host for Unraid's name, such as `unraid.example.com`: the scheme and port Unraid uses at home, **Websockets Support** on, **Cache Assets** and **Block Common Exploits** off, a certificate, **Force SSL** on.
+4. **Settings → Gateway → Add Unraid's own pages.** Fill in that name, and Unraid's address at home. Paste the text into the proxy host, then press **Check it**: it also looks at Unraid's SSL setting.
+
+**Open Unraid's own pages** is then on the **Server** page, and under **Tools** on Home. At home it opens Unraid's own address, which works when the hub or nginx is down. From outside it opens the address behind the sign-in. If the hub is down, that one stays closed.
+
+What the text takes care of, going by [Unraid's own nginx setup](https://github.com/unraid/webgui/blob/master/etc/rc.d/rc.nginx):
+
+| Behind another name | What happens |
+|---|---|
+| Unraid sends the browser on to `http://` | The text turns it back into this name, with https |
+| Terminal and log windows are refused (403), because the address in the browser isn't the one Unraid sees | The text checks where the window was opened from, then leaves that out. Another site can't open one |
+| Live pages, VNC and SPICE | They stay open, from this site's own pages only |
+| The progress of a plugin or an update, and big uploads | Passed on as they come, with no size limit |
+| CSRF token and session cookie | They work as they are: the token isn't tied to a name, and Unraid makes a cookie for each name |
+| Showing it inside the hub | Unraid forbids it (`frame-ancestors 'self'`), so it opens in a new tab |
+
+What it can't take care of:
+
+- **Use SSL/TLS on Strict** (Unraid: Settings → Management Access): Unraid then answers only to its `myunraid.net` name. Choose No, or Yes with https and its port in nginx.
+- **`/graphql`, Unraid's API, stays closed** to anything that isn't signed in. The switch in the site's settings opens it to the whole internet, for an app outside your home that talks to that API itself. The hub and Home don't need it: they use `UNRAID_URL`, which must be the address at home.
+- **Unraid's login locks after 3 wrong passwords, for 15 minutes.** It counts by address, and everyone who comes through nginx has the same one, so they're all locked out together. At home, use Unraid's own address.
+- **The WebUI links of your containers** point to addresses at home, so they don't open from outside.
+- **A terminal or VNC window that's open stays open** until you close it, also after the sign-in has ended.
+- **Cloudflare's free plan stops uploads over 100 MB.** Upload big files at home.
 
 ## Public status page
 

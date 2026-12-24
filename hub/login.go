@@ -95,6 +95,16 @@ type loginFor struct {
 	// enough then, since anyone at a computer left signed in could give it: only the phone's
 	// prompt (fingerprint, face or PIN), a passkey or the password are.
 	Person bool
+	// Strong: the password isn't enough either.
+	Strong bool
+}
+
+// takes is what the site takes, in words.
+func (f loginFor) takes() string {
+	if f.Strong {
+		return f.Site + " takes your phone's prompt or a passkey"
+	}
+	return f.Site + " takes your phone's prompt, a passkey or your password"
 }
 
 func (q *loginReq) public() map[string]any {
@@ -122,7 +132,8 @@ func (l *Logins) approvers() int { return l.h.auth.Count() + len(l.h.store.Get()
 // Ways lists the ways the sign-in page offers, best first. The password is always last.
 func (l *Logins) Ways() []string { return l.WaysFor(loginFor{}) }
 
-// WaysFor lists the ways that are enough for what the sign-in is for.
+// WaysFor lists the ways that are enough for what the sign-in is for. It can be empty: a site that
+// takes only the phone's prompt or a passkey, with neither set up.
 func (l *Logins) WaysFor(f loginFor) []string {
 	w := l.ways()
 	out := []string{}
@@ -138,6 +149,9 @@ func (l *Logins) WaysFor(f loginFor) []string {
 	}
 	if w.QR && l.h.auth.Count() > 0 {
 		out = append(out, "qr")
+	}
+	if f.Strong {
+		return out
 	}
 	return append(out, "password")
 }
@@ -225,7 +239,7 @@ func (l *Logins) Start(r *http.Request, qr bool, f loginFor) (*loginReq, error) 
 	w := l.ways()
 	switch {
 	case f.Person && (qr || len(l.h.store.Get().UnlockKeys) == 0):
-		return nil, errors.New(f.Site + " takes your phone's prompt, a passkey or your password")
+		return nil, errors.New(f.takes())
 	case qr && (!w.QR || l.h.auth.Count() == 0):
 		return nil, errors.New("signing in with a QR code isn't available")
 	case !qr && (!w.Device || l.approvers() == 0):
@@ -349,7 +363,7 @@ func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, 
 	}
 	if approve && q.For.Person {
 		l.mu.Unlock()
-		return "", errors.New(q.For.Site + " takes the phone's own prompt, a passkey or the password")
+		return "", errors.New(q.For.takes() + ", not an approval here")
 	}
 	if q.State != "waiting" {
 		st := q.State
@@ -443,7 +457,11 @@ func (l *Logins) Collect(w http.ResponseWriter, r *http.Request, id, ticket stri
 	if cp.QR {
 		method = "qr"
 	}
-	l.h.auth.newSession(w, r, method, cp.Phone)
+	by := proofNone
+	if cp.Phone {
+		by = proofHeld
+	}
+	l.h.auth.newSession(w, r, method, by)
 	l.h.approvals.MarkActive(time.Now())
 	L.Infof("auth", "signed in on the web page with %s: %s from %s (approved by %s)", map[string]string{"device": "approval on a signed-in device", "qr": "a QR code"}[method], deviceName(r), clientIP(r), cp.By)
 	l.h.record(SignInRecord{Method: method, OK: true, Device: deviceName(r), IP: clientIP(r), Where: l.h.where(r), Note: "approved by " + cp.By})

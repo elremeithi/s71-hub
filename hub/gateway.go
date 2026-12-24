@@ -67,10 +67,13 @@ type GateSite struct {
 	ID      string   `json:"id"`
 	Host    string   `json:"host"` // unraid.example.com, or with a port
 	Label   string   `json:"label"`
-	Minutes int      `json:"minutes"`        // how long a sign-in lasts
-	Again   bool     `json:"again"`          // ask for the person again, not just for a hub sign-in
-	Open    []string `json:"open,omitempty"` // paths let through without a sign-in, for apps
-	Key     string   `json:"key"`            // in the site's nginx text
+	Minutes int      `json:"minutes"`          // how long a sign-in lasts
+	Again   bool     `json:"again"`            // ask for the person again, not just for a hub sign-in
+	Open    []string `json:"open,omitempty"`   // paths let through without a sign-in, for apps
+	Key     string   `json:"key"`              // in the site's nginx text
+	Strong  bool     `json:"strong"`           // the password isn't enough: the phone's prompt or a passkey
+	Kind    string   `json:"kind,omitempty"`   // "unraid" for Unraid's own pages (unraidweb.go)
+	Direct  string   `json:"direct,omitempty"` // Unraid's address at home
 }
 
 type GatewayState struct {
@@ -297,7 +300,7 @@ func (g *Gateway) loginFor(v string) loginFor {
 		return loginFor{}
 	}
 	s, _ := g.site(t.Site)
-	return loginFor{Site: s.Label, Person: s.Again}
+	return loginFor{Site: s.Label, Person: s.Again, Strong: s.Strong}
 }
 
 // issue makes the one-time code that takes a signed-in browser back to the site.
@@ -522,8 +525,12 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, s GateSite) {
 
 // fresh reports whether the person showed it's them for this very trip: after it began, and just
 // now, since this address stays in the browser's history for whoever sits down there next.
-func (g *Gateway) fresh(s *Session, t gateTry) bool {
-	return s.Verified.After(time.Unix(0, t.At)) && g.now().Sub(s.Verified) < gateCodeTTL
+func (g *Gateway) fresh(s *Session, t gateTry, strong bool) bool {
+	at := s.Verified
+	if strong {
+		at = s.Proved
+	}
+	return at.After(time.Unix(0, t.At)) && g.now().Sub(at) < gateCodeTTL
 }
 
 // start is the sign-in page for a site, on the hub's address. Signed in (again, for a site that
@@ -552,7 +559,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := g.h.auth.Session(r)
-	if sess == nil || sess.App || s.Again && !g.fresh(sess, t) {
+	if sess == nil || sess.App || s.Again && !g.fresh(sess, t, s.Strong) {
 		b, err := webFS.ReadFile("web/login.html")
 		if err != nil {
 			http.Error(w, "missing page", 500)
@@ -653,6 +660,17 @@ func checkGateSite(in GateSite, hub string, others []GateSite) (GateSite, error)
 		return in, errors.New("leave at most 10 paths open")
 	}
 	in.Open = open
+	in.Again = in.Again || in.Strong
+	switch in.Kind {
+	case "":
+		in.Direct = ""
+	case gateUnraid:
+		if err := checkUnraidSite(&in); err != nil {
+			return in, err
+		}
+	default:
+		return in, errors.New("no such kind of site")
+	}
 	return in, nil
 }
 
@@ -722,11 +740,12 @@ func (g *Gateway) view(r *http.Request) map[string]any {
 		if open == nil {
 			open = []string{}
 		}
-		sites = append(sites, map[string]any{"id": s.ID, "host": s.Host, "label": s.Label, "minutes": s.Minutes, "again": s.Again, "open": open,
+		sites = append(sites, map[string]any{"id": s.ID, "host": s.Host, "label": s.Label, "minutes": s.Minutes, "again": s.Again, "strong": s.Strong, "kind": s.Kind, "direct": s.Direct, "open": open,
 			"asked": asked[s.ID], "signIns": g.h.auth.gateList(s)})
 	}
 	hub, local := g.suggest(r)
-	return map[string]any{"enabled": g.enabled(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "sites": sites,
+	return map[string]any{"enabled": g.enabled(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "suggestUnraid": unraidHome(), "sites": sites,
+		"phones": len(g.h.store.Get().UnlockKeys), "passkeys": len(g.h.store.Get().Login.Passkeys),
 		"codeKind": map[bool]string{true: "totp", false: "password"}[g.h.auth.totpKey != nil]}
 }
 
@@ -791,6 +810,9 @@ func (g *Gateway) routes(mux *http.ServeMux) {
 		}
 		in.GateSite.ID, in.GateSite.Key = r.PathValue("id"), "" // never from the form
 		id := in.GateSite.ID
+		if old, ok := g.site(id); ok {
+			in.GateSite.Kind = old.Kind // what it is doesn't change
+		}
 		g.mu.Lock()
 		cur := g.st
 		g.mu.Unlock()
@@ -827,7 +849,7 @@ func (g *Gateway) routes(mux *http.ServeMux) {
 			}
 			old := st.Sites[i]
 			site.Key = old.Key
-			signOut = old.Host != site.Host || site.Again && !old.Again // the old sign-ins didn't ask for the person
+			signOut = old.Host != site.Host || site.Again && !old.Again || site.Strong && !old.Strong // the old sign-ins asked for less
 			st.Sites[i] = site
 			return nil
 		})
@@ -890,6 +912,6 @@ func (g *Gateway) routes(mux *http.ServeMux) {
 			return
 		}
 		state, text := g.probe(site)
-		writeJSON(w, 200, map[string]any{"state": state, "text": text})
+		writeJSON(w, 200, map[string]any{"state": state, "text": text, "also": g.unraidSays(site)})
 	}))
 }

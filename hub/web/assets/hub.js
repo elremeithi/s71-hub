@@ -14,7 +14,7 @@ async function api(method, path, body, raw) {
   const r = await fetch(path, opt);
   if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, data: j });
   return j;
 }
 window.hubApi = api;
@@ -93,14 +93,16 @@ const IC = {
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
+  offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+  pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -130,6 +132,7 @@ function route() {
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
+  if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -175,7 +178,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -439,6 +442,7 @@ const bkKeepText = (st) => {
 async function pageBackup(el, pg) {
   let b = await api('GET', '/api/backups');
   const partName = (id) => b.parts.find((p) => p.id === id)?.name || id;
+  const offsite = offsitePart(pg); // offsite.js
   const jobHtml = (j) => {
     if (!j) return '';
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
@@ -476,6 +480,7 @@ async function pageBackup(el, pg) {
 
       <a class="card imp-link" href="#/import"><b>Move in from the old containers</b><span class="muted small">Using the separate Shelf, FastDAV, FlowChat, RaidPilot, Syncking or DialDeck containers? Bring their data and settings in, so everything carries on where it left off.</span></a>
 
+      <div id="offsite"></div>
       <h2>Per app</h2>
       <div class="cards">${b.parts.map((p) => `
         <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${p.size == null ? 'Counting the size…' : bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
@@ -491,6 +496,7 @@ async function pageBackup(el, pg) {
         <td>${bytes(f.size)}</td>
         <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
 
+    $('#offsite', el).replaceWith(offsite);
     const saveSettings = async () => {
       const every = $('#every').value, prev = b.settings.every || 'daily';
       let day = $('#day') && every === prev ? Number($('#day').value) : every === 'monthly' ? 1 : 0;
@@ -536,7 +542,7 @@ async function pageBackup(el, pg) {
       const parts = $$('[data-part]', d.el).filter((c) => c.checked).map((c) => c.dataset.part);
       if (!parts.length) return toast('Pick at least one part', 'bad');
       try {
-        b.job = (await api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' })).job;
+        b.job = (await ptWithCode(() => api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' }))).job; // pctools.js
         d.close(); draw();
       } catch (e) { toast(e.message, 'bad'); }
     };
@@ -922,6 +928,8 @@ async function pageFirewall(el, pg) {
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
+  let uk = null; // the Unraid keys' rights (unraid.js): asked once, Unraid takes a moment
+  api('GET', '/api/unraid/keys').then((x) => { uk = x; if (!$('.backdrop')) draw(); }).catch(() => {});
   const getApp = (id, label) => {
     const x = dl?.[id];
     if (dl && !x?.version) return `<span class="dim small" title="${esc(x?.error || '')}">${esc(label)}: not available</span>`;
@@ -929,11 +937,12 @@ async function pageSettings(el, pg) {
   };
   const draw = async () => {
     const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
+    const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -951,12 +960,14 @@ async function pageSettings(el, pg) {
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
         ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
         ${(me.versions || []).map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.version || '–')}</td><td class="dim small">${esc(v.note || '')}</td></tr>`).join('')}</table></div>
+      ${unraidKeysSection(uk)}
       ${lg ? signInSection(lg) : ''}
       <h2>Signed-in devices</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+    $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
     $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {
@@ -1738,7 +1749,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline' };
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
@@ -2590,7 +2601,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); d.web = await api('GET', '/api/unraid/web').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -2599,6 +2610,7 @@ async function pageServer(el, pg) {
       <div>${help ? (on ? `<button class="btn" data-a="${k}-off" data-l="${name} is turning off">Turn off</button>`
         : (locked ? '' : `<button class="btn" data-a="${k}-off" data-l="${name} stays off">Keep it off</button> `) + `<button class="btn" data-a="${k}-on" data-l="${name} is turning on">Turn on</button>`) : needHelper}</div></div>`;
     el.innerHTML = `<div class="sv">
+      ${unraidPagesCard(d.web)}
       <div class="card"><h3 class="sv-h">Power</h3>
         <div class="row sv-row"><div><b>Reboot</b><div class="muted small">A clean restart, the same as Unraid\u2019s Reboot button.</div></div><div>${help ? '<button class="btn" data-a="reboot" data-l="The server is rebooting">Reboot</button>' : needHelper}</div></div>
         <div class="row sv-row"><div><b>Shut down</b><div class="muted small">A clean shut-down. It stays off until someone presses its power button.</div></div><div>${help ? '<button class="btn danger" data-a="shutdown" data-l="The server is shutting down">Shut down</button>' : needHelper}</div></div>
