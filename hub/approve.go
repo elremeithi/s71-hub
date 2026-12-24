@@ -2,7 +2,8 @@ package main
 
 // Phone prompts: "That was me / Block / Panic" on the phones set up to unlock the server.
 //
-// A prompt goes out for a new sign-in (web page or app) and for a ransomware alert. During your
+// A prompt goes out for a new sign-in (web page or app), for a ransomware alert, and, when turned
+// on, for a new computer on the file shares (smbwatch.go). During your
 // away hours a new sign-in is held: it gets in only once you approve it on the phone with your
 // fingerprint, face or PIN. Away hours are hours you set, plus, once the hub has seen enough of
 // your own use, the hours of the day you're usually not on it (a simple count over the last four
@@ -71,7 +72,7 @@ type ApprovalState struct {
 
 type Approval struct {
 	ID      string `json:"id"`
-	Kind    string `json:"kind"` // signin | alert | login (a request to sign in, from login.go)
+	Kind    string `json:"kind"` // signin | alert | login (a request to sign in, from login.go) | share (smbwatch.go)
 	Title   string `json:"title"`
 	Text    string `json:"text"`
 	Device  string `json:"device,omitempty"`
@@ -91,6 +92,8 @@ type Approval struct {
 	ticket string // the waiting browser's, to collect its sign-in
 	app    bool
 	ttl    time.Duration // how long it waits, when not the settings' timeout
+
+	dev, why string // kind share: the computer and the reason, in smbwatch.go
 }
 
 func (a *Approval) answers() []string {
@@ -364,8 +367,11 @@ func (a *Approvals) finish(id, answer, by string) (string, error) {
 	delete(a.pending, id)
 	a.signal()
 	a.mu.Unlock()
-	if ap.Kind == "login" {
+	switch ap.Kind {
+	case "login":
 		return a.finishLogin(ap, answer, by), nil
+	case "share":
+		return a.finishShare(ap, answer, by), nil
 	}
 	st := a.settings()
 	act := answer
@@ -513,6 +519,10 @@ func (h *Hub) approvalRoutes(mux *http.ServeMux) {
 		var in struct{ Answer, Key, Sig string }
 		if readJSON(r, &in) != nil {
 			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		if err := h.shareAnswer(s, r.PathValue("id"), in.Key, in.Answer); err != nil {
+			jsonErr(w, 403, err)
 			return
 		}
 		res, err := a.Answer(r.PathValue("id"), in.Answer, in.Key, in.Sig, s.Device+" ("+clientIP(r)+")")

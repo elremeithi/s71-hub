@@ -308,7 +308,8 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 func requestLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/api/logs/stream" {
+		// nginx asks the gateway's check for every picture of a protected site
+		if p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/api/logs/stream" || p == gateNginx+"check" {
 			next.ServeHTTP(w, r)
 			return
 		}

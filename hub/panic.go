@@ -872,6 +872,11 @@ func (p *Panic) Wrap(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-S71-Locked", "1") // the phone app knows to offer the unlock
+		if strings.HasPrefix(r.URL.Path, gateNginx) {
+			// nginx takes any 200 as "let them in", so it must not get the locked page
+			jsonErr(w, http.StatusServiceUnavailable, errors.New("the server is locked"))
+			return
+		}
 		if !p.atHome(r) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)

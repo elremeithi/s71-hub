@@ -30,6 +30,8 @@ type UnlockKey struct {
 	Added  int64  `json:"added"`
 	Used   int64  `json:"used,omitempty"`
 	Seal   string `json:"seal,omitempty"` // base64 AES key shared with the phone, for the relay
+	// Session is the phone's sign-in when it was set up (empty: before the hub kept it).
+	Session string `json:"session,omitempty"`
 }
 
 const (
@@ -226,7 +228,7 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 		}
 		seal := make([]byte, 32)
 		_, _ = rand.Read(seal)
-		k := UnlockKey{ID: "k" + randHex(8), Device: s.Device, Pub: strings.TrimSpace(in.Pub), Added: time.Now().UnixMilli(), Seal: base64.StdEncoding.EncodeToString(seal)}
+		k := UnlockKey{ID: "k" + randHex(8), Device: s.Device, Pub: strings.TrimSpace(in.Pub), Added: time.Now().UnixMilli(), Seal: base64.StdEncoding.EncodeToString(seal), Session: s.ID}
 		err := h.store.Update(func(st *State) error {
 			if len(st.UnlockKeys) >= 10 {
 				return errors.New("ten phones can already unlock the server: remove one on the Server page first")

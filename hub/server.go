@@ -82,7 +82,12 @@ func (h *Hub) helperScript() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	smb, err := webFS.ReadFile("web/host-smb.sh")
+	if err != nil {
+		return "", err
+	}
 	b = bytes.Replace(b, []byte("__S71_UNLOCK__\n"), unlock, 1)
+	b = bytes.Replace(b, []byte("__S71_SMB__\n"), smb, 1)
 	dir := h.hostDirOnServer()
 	if dir == "" {
 		return "", errors.New("the hub can't tell where /config is on the server")

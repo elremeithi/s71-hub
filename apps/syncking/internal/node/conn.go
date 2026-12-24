@@ -4,10 +4,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"net"
@@ -16,13 +14,14 @@ import (
 	"time"
 
 	"syncking/internal/proto"
+	"syncking/internal/relay"
 	"syncking/internal/secret"
 )
 
 // Conn is one authenticated TLS connection to a peer device.
 type Conn struct {
 	n        *Node
-	c        *tls.Conn
+	c        net.Conn // TLS
 	r        *bufio.Reader
 	wmu      sync.Mutex
 	Dev      string
@@ -41,7 +40,7 @@ type Conn struct {
 	peerHints map[string][]byte // their blinded hint -> their nonce
 	answered  map[string]bool
 	shared    map[string]secret.Level // fid -> verified peer level
-	sentIdx   map[string]bool
+	proved    map[string]bool         // fid -> our proof was sent, so the peer takes our file list
 	progress  map[string]proto.Progress
 	pending   map[uint64]chan *proto.Msg
 	rid       atomic.Uint64
@@ -53,10 +52,7 @@ type Conn struct {
 	lastIn, lastOut int64
 }
 
-func DeviceIDFromPub(pub ed25519.PublicKey) string {
-	h := sha256.Sum256(pub)
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(h[:])[:40]
-}
+func DeviceIDFromPub(pub ed25519.PublicKey) string { return relay.DeviceID(pub) }
 
 func ShortID(dev string) string {
 	if len(dev) > 12 {
@@ -127,7 +123,7 @@ func (n *Node) handshake(raw net.Conn, outgoing bool, via string, wantDev string
 	}
 	c := &Conn{n: n, c: tc, r: bufio.NewReaderSize(tc, 64<<10), Dev: dev, Outgoing: outgoing, Via: via,
 		Addr: raw.RemoteAddr().String(), Since: time.Now(), binding: binding,
-		nonces: map[string][]byte{}, peerHints: map[string][]byte{}, answered: map[string]bool{}, shared: map[string]secret.Level{}, sentIdx: map[string]bool{},
+		nonces: map[string][]byte{}, peerHints: map[string][]byte{}, answered: map[string]bool{}, shared: map[string]secret.Level{}, proved: map[string]bool{},
 		progress: map[string]proto.Progress{}, pending: map[uint64]chan *proto.Msg{}, closed: make(chan struct{})}
 	c.lan = via != "relay" && isPrivate(raw.RemoteAddr())
 	if err := c.send(&proto.Msg{T: "hello", Device: n.DeviceID, Name: n.cfg.DeviceName, Client: ClientName,
@@ -154,6 +150,9 @@ func (n *Node) handshake(raw net.Conn, outgoing bool, via string, wantDev string
 			}
 		}
 	}
+	// Our folder list goes first: a peer that gets our proof before it sends its file list before
+	// its own proof, and we would drop that list.
+	c.sendFolders()
 	go c.readLoop()
 	go func() {
 		t := time.NewTicker(60 * time.Second)
@@ -170,7 +169,6 @@ func (n *Node) handshake(raw net.Conn, outgoing bool, via string, wantDev string
 			}
 		}
 	}()
-	c.sendFolders()
 	return c, nil
 }
 
@@ -298,6 +296,14 @@ func (c *Conn) answerHints() {
 			js, _ := json.Marshal(p)
 			raw := json.RawMessage(js)
 			_ = c.send(&proto.Msg{T: "proof", Fid: fid, Proof: &raw})
+			c.mu.Lock()
+			_, shared := c.shared[fid]
+			first := !c.proved[fid]
+			c.proved[fid] = true
+			c.mu.Unlock()
+			if f := c.n.getFolder(fid); f != nil && shared && first { // their proof came first (onProof)
+				c.sendIndex(fid, f.Records(), true)
+			}
 		} else if pending != nil {
 			_ = c.send(&proto.Msg{T: "invite", Fid: fid, Token: pending.Token, Name: c.n.cfg.DeviceName})
 		}
@@ -327,12 +333,15 @@ func (c *Conn) onProof(m *proto.Msg) {
 	c.mu.Lock()
 	_, had := c.shared[m.Fid]
 	c.shared[m.Fid] = lvl
+	proved := c.proved[m.Fid]
 	c.mu.Unlock()
 	if !had {
 		c.n.Event("peer-connected", m.Fid, "", c.Dev, c.Name)
 		c.n.rememberPeer(c, m.Fid, lvl)
 	}
-	c.sendIndex(m.Fid, f.Records(), true)
+	if proved { // else the peer would drop it: answerHints sends it after our proof
+		c.sendIndex(m.Fid, f.Records(), true)
+	}
 }
 
 func (c *Conn) sendIndex(fid string, recs []*proto.Record, full bool) {

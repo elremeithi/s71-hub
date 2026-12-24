@@ -17,11 +17,11 @@
     <!-- 1. approve on a signed-in device -->
     <div class="way hidden" data-way="device">
       <div class="step" id="devStart">
-        <p class="muted">Approve this sign-in on a device that's already signed in: the hub page on your computer or phone, or the phone app.</p>
+        <p class="muted" id="devAsk">Approve this sign-in on a device that's already signed in: the hub page on your computer or phone, or the phone app.</p>
         <button class="btn primary wide" id="devGo">Ask my signed-in devices</button>
       </div>
       <div class="step hidden" id="devWait">
-        <p class="muted" style="margin-bottom:4px">On your signed-in device, enter this number:</p>
+        <p class="muted" style="margin-bottom:4px" id="devHow">On your signed-in device, enter this number:</p>
         <div class="match" id="devCode" aria-live="polite"></div>
         <p class="dim small" id="devLeft"></p>
         <button class="btn wide" id="devCancel">Cancel</button>
