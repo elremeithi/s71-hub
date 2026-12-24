@@ -61,7 +61,13 @@ type Phones struct {
 	dev  *device.Device
 	net  *wgNet
 	bind *heardBind
-	err  string
+	// lookups counts phones' lookups and keeps the last failure, for the Phones page.
+	lookups struct {
+		OK, Failed int64
+		LastErr    string    `json:"lastError,omitempty"`
+		LastErrAt  time.Time `json:"lastErrorAt,omitzero"`
+	}
+	err string
 	// peers by tunnel address, for the traffic policy
 	peers map[netip.Addr]WGPeer
 	// upstream gives Pi-hole's DNS address; dial connects out for phones (tests replace both).
@@ -212,6 +218,21 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	if err == nil && len(a) > 2 && a[2]&0x02 != 0 { // truncated: ask again over TCP
 		a, err = dnsExchange("tcp", up, q)
 	}
+	if err == nil && len(a) > 3 && a[3]&0x0f == 5 {
+		err = fmt.Errorf("Pi-hole at %s refused the lookup: set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up)
+		a = nil
+	}
+	p.mu.Lock()
+	if err != nil {
+		p.lookups.Failed++
+		if time.Since(p.lookups.LastErrAt) > time.Minute {
+			L.Warnf("phones", "a lookup from %s failed: %v", src, err)
+		}
+		p.lookups.LastErr, p.lookups.LastErrAt = err.Error(), time.Now()
+	} else {
+		p.lookups.OK++
+	}
+	p.mu.Unlock()
 	return a, err
 }
 
@@ -338,9 +359,9 @@ func (p *Phones) routes(mux *http.ServeMux) {
 			list = append(list, view(x, stats))
 		}
 		p.mu.Lock()
-		running, perr, bind := p.dev != nil, p.err, p.bind
+		running, perr, bind, lk := p.dev != nil, p.err, p.bind, p.lookups
 		p.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS(), "heard": bind.last()})
+		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS(), "heard": bind.last(), "lookups": lk})
 	}))
 	mux.HandleFunc("PUT /api/phones/settings", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
