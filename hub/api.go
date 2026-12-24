@@ -250,6 +250,7 @@ func (h *Hub) routes() http.Handler {
 	h.phones.routes(mux)
 	h.syncServer.routes(mux)
 	h.browser.routes(mux)
+	h.offsite.routes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)

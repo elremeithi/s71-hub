@@ -93,6 +93,7 @@ const IC = {
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
+  offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
@@ -438,6 +439,7 @@ const bkKeepText = (st) => {
 async function pageBackup(el, pg) {
   let b = await api('GET', '/api/backups');
   const partName = (id) => b.parts.find((p) => p.id === id)?.name || id;
+  const offsite = offsitePart(pg); // offsite.js
   const jobHtml = (j) => {
     if (!j) return '';
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
@@ -475,6 +477,7 @@ async function pageBackup(el, pg) {
 
       <a class="card imp-link" href="#/import"><b>Move in from the old containers</b><span class="muted small">Using the separate Shelf, FastDAV, FlowChat, RaidPilot, Syncking or DialDeck containers? Bring their data and settings in, so everything carries on where it left off.</span></a>
 
+      <div id="offsite"></div>
       <h2>Per app</h2>
       <div class="cards">${b.parts.map((p) => `
         <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${p.size == null ? 'Counting the size…' : bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
@@ -490,6 +493,7 @@ async function pageBackup(el, pg) {
         <td>${bytes(f.size)}</td>
         <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
 
+    $('#offsite', el).replaceWith(offsite);
     const saveSettings = async () => {
       const every = $('#every').value, prev = b.settings.every || 'daily';
       let day = $('#day') && every === prev ? Number($('#day').value) : every === 'monthly' ? 1 : 0;
@@ -935,7 +939,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `

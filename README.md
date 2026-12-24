@@ -53,6 +53,8 @@ Go to **Backup & restore** in the menu.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
 
+**Off-site copy.** These zips stay on the server. For an encrypted copy outside your home, of your shares and these zips, press **Set it up** under **Off-site copy** on the same page. It uses [Backrest](https://github.com/garethgeorge/backrest) in a container of its own. [backrest/README.md](backrest/README.md) has the steps.
+
 ## Moving in from the separate containers
 
 Already running Shelf, FastDAV, FlowChat, RaidPilot, Syncking or the DialDeck worker as their own containers? **Backup & restore → Move in from the old containers** brings them into the hub, so everything carries on where it left off. There's no restore, and devices don't sign in again.
