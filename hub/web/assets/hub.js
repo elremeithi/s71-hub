@@ -1358,6 +1358,7 @@ const Codes = {
       if (await this.autoCopy(it)) return;
       if (this.on(it.kind)) this.show(it);
     });
+    es.addEventListener('mail', (e) => this.mail(JSON.parse(e.data)));
     es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); for (const k of [...this.items.keys()]) if (!id || k === id) this.close(k); });
     es.onerror = () => { // sync off on the hub (403) or the hub restarting: try again in a while
       if (es.readyState === EventSource.CLOSED) { this.es = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.start(), 60000); }
@@ -1389,6 +1390,23 @@ const Codes = {
     // Codes stay until copied, closed or expired; text and pictures close by themselves.
     this.items.set(it.id, { it, el, timer: setTimeout(() => this.close(it.id), otp ? left : 15000) });
     if (otp && (document.visibilityState === 'hidden' || !document.hasFocus())) this.notify(it);
+  },
+  // New mail without a code (only when that's on in Mail's settings): sender and subject, closing by itself.
+  mail(n) {
+    const id = 'mail-' + Math.random().toString(36).slice(2);
+    const el = document.createElement('div');
+    el.className = 'code-pop';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<div class="hd">${icon('mail', 16)}<b>New mail</b><button class="x" aria-label="Close">×</button></div>
+      <div class="tx"><b>${esc(n.from || '')}</b><br>${esc(n.subject || '(no subject)')}</div>
+      <a class="btn primary cp" href="#/mail">Open Mail</a>`;
+    $('.x', el).onclick = () => this.close(id);
+    $('.cp', el).onclick = () => this.close(id);
+    this.box().appendChild(el);
+    this.items.set(id, { it: { id, kind: 'mail' }, el, timer: setTimeout(() => this.close(id), 15000) });
+    if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted' && !this.appHere()) {
+      try { new Notification('New mail: ' + (n.subject || '(no subject)'), { body: n.from || '', tag: id, icon: '/assets/icon.png' }); } catch {}
+    }
   },
   async copy(id) {
     const c = this.items.get(id); if (!c) return false;
@@ -2149,15 +2167,37 @@ async function pageMail(el, pg) {
         <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://mail.example.com" value="${esc(m.public)}"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
+      <h2>Notifications</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Codes and new mail from S71 Mail</b><span>${m.notify ? `On. One-time codes found in new mail go to the clipboard on every device, like codes from your phone.${m.lastNotice ? ' Last notice ' + esc(ago(m.lastNotice)) + '.' : ' No notice yet.'}` : 'Off. Make a key, then put it in the S71-Mail container as <b>S71 Hub key</b> (<span class="mono">MW_S71_HUB_KEY</span>), with this hub\'s address as <b>S71 Hub address</b> (<span class="mono">MW_S71_HUB_URL</span>).'}</span></div>
+          <button class="btn" id="mlKey">${m.notify ? 'New key' : 'Make a key'}</button>${m.notify ? '<button class="btn danger" id="mlKeyOff">Turn off</button>' : ''}</div>
+        <div id="mlKeyBox"></div>
+        <div class="setting"><div class="txt"><b>Also pop up for mail without a code</b><span>Shows the sender and subject in the hub for each new message in an inbox.</span></div><label class="switch"><input type="checkbox" id="mlNew" ${m.newMail ? 'checked' : ''} aria-label="Pop up for mail without a code"></label></div>
+      </div>
       ${set ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside S71 Hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>` : ''}`;
     const save = async () => {
       try {
-        await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value, openAs: $('#mlAs').value });
+        await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value, openAs: $('#mlAs').value, newMail: $('#mlNew').checked });
         if (S.frames.mail) { S.frames.mail.remove(); delete S.frames.mail; } // the address may have changed
         S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail'); toast(m.up ? 'Saved. S71 Mail is running.' : 'Saved, but S71 Mail isn\'t reachable yet.', m.up ? '' : 'bad'); draw(); } catch (e) { toast(e.message, 'bad'); }
     };
     $('#mlSave').onclick = save;
     $('#mlAs').onchange = save;
+    $('#mlNew').onchange = save;
+    $('#mlKey').onclick = async () => {
+      if (m.notify && !confirm('Make a new key? S71 Mail stops sending notices until you put the new key in its container.')) return;
+      try {
+        const { key } = await api('POST', '/api/mail/notify-key');
+        m = await api('GET', '/api/mail'); draw();
+        $('#mlKeyBox').innerHTML = `<div class="card"><b>Copy this key now. It isn't shown again.</b><div class="row" style="margin-top:8px"><input class="inp mono" readonly value="${esc(key)}" id="mlKeyVal"><button class="btn primary" id="mlKeyCopy">Copy</button></div>
+          <p class="muted small" style="margin:8px 0 0">In Unraid, edit the S71-Mail container: <b>S71 Hub address</b> <span class="mono">${esc(location.origin)}</span> (or the hub's address on your network) and <b>S71 Hub key</b> this key. Then apply.</p></div>`;
+        $('#mlKeyCopy').onclick = async () => { try { await navigator.clipboard.writeText(key); toast('Key copied'); } catch { $('#mlKeyVal').select(); } };
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    if ($('#mlKeyOff')) $('#mlKeyOff').onclick = async () => {
+      if (!confirm('Turn off notices from S71 Mail? Its key stops working.')) return;
+      try { await api('DELETE', '/api/mail/notify-key'); m = await api('GET', '/api/mail'); draw(); toast('Notices from S71 Mail are off'); } catch (e) { toast(e.message, 'bad'); }
+    };
     if ($('#mlFull')) $('#mlFull').onclick = (e) => { e.preventDefault(); history.replaceState(null, '', '#/mail/settings'); location.assign(m.open); };
   };
   draw();
