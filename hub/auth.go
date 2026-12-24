@@ -329,9 +329,35 @@ func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Ses
 	return tok, &cp
 }
 
+// appCalls is everything an app's token is good for: what the Windows and Android apps do. The
+// token is kept on a phone or PC for months, so it must not open the rest of the hub: backups
+// hold the hub's own settings and keys, and a restore replaces them. A new call for an app has
+// to be added here; everything else needs a signed-in browser.
+var appCalls = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, p := range []string{
+		"POST /api/app/logout", "POST /api/app/unlock-key",
+		"GET /api/clip", "POST /api/clip", "DELETE /api/clip", "DELETE /api/clip/{id}",
+		"GET /api/clip/stream", "POST /api/clip/image", "GET /api/clip/image/{id}",
+		"GET /api/share/targets", "GET /api/share/shelf/folders", "POST /api/share/shelf", "POST /api/share/flowchat",
+		"GET /api/approvals", "POST /api/approvals/{id}", // the phone's own key signs the answer
+		"GET /api/login/requests", "POST /api/login/requests/{id}", // to decline only
+		"POST /api/timeline/points",
+	} {
+		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
+	}
+	return mux
+}()
+
+// appMay reports whether an app's token is good for this request.
+func appMay(r *http.Request) bool {
+	_, pattern := appCalls.Handler(r)
+	return pattern != ""
+}
+
 // Session returns the signed-in session for the request, or nil. Browsers use the cookie;
-// apps send "Authorization: Bearer <token>", accepted only for the hub's own /api/ (never
-// passed on to the apps behind the hub). Each kind of token works only its own way.
+// apps send "Authorization: Bearer <token>", accepted only for what apps do (appCalls), never
+// passed on to the apps behind the hub. Each kind of token works only its own way.
 func (a *Auth) Session(r *http.Request) *Session {
 	tok, app := "", false
 	if c, err := r.Cookie(cookieName); err == nil {
@@ -339,7 +365,7 @@ func (a *Auth) Session(r *http.Request) *Session {
 	} else if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(r.URL.Path, "/api/") {
 		tok, app = strings.TrimSpace(b), true
 	}
-	if len(tok) != 64 {
+	if len(tok) != 64 || app && !appMay(r) {
 		return nil
 	}
 	k := hashToken(tok)
