@@ -5,6 +5,7 @@
 // your VPN): it takes the Cloudflare block rule down, calls the router's unlock address, lets file
 // sharing back on and puts the containers' autostart back, then tells the hub, which starts
 // unlocked. --restore also starts again the containers and VMs that were running.
+// With the S71 Panic plugin installed, it lifts that one's firewall lock first.
 
 $D = getenv('S71_HOST_DIR') ?: '__DIR__';
 $TPL = getenv('S71_TEMPLATES') ?: '/boot/config/plugins/dockerMan/templates-user';
@@ -12,6 +13,7 @@ $CF = getenv('S71_CF_API') ?: 'https://api.cloudflare.com/client/v4';
 $SAMBA = getenv('S71_RC_SAMBA') ?: '/etc/rc.d/rc.samba';
 $NFSD = getenv('S71_RC_NFSD') ?: '/etc/rc.d/rc.nfsd';
 $AUTOSTART = getenv('S71_AUTOSTART') ?: '/var/lib/docker/unraid-autostart';
+$PANIC = getenv('S71_PANIC_BIN') ?: '/usr/local/sbin/s71-panic';
 const RULE = 'S71 Hub panic';
 
 $args = array_slice($argv, 1);
@@ -61,6 +63,13 @@ echo "  This will: take the Cloudflare block rule down" . ($router ? ', call the
 if (!$yes) {
     echo 'Unlock? (yes/no): ';
     if (strtolower(trim((string)fgets(STDIN))) !== 'yes') { echo "Nothing was changed.\n"; exit(0); }
+}
+
+// 0. the S71 Panic plugin's firewall, or nothing below gets to the internet
+if (is_executable($PANIC)) {
+    $o = [];
+    exec(escapeshellarg($PANIC) . ' firewall-off 2>&1', $o, $rcode);
+    $rcode === 0 ? ok('Firewall: the internet is let through again') : no('Firewall: ' . trim(implode(' ', $o)));
 }
 
 // 1. Cloudflare
