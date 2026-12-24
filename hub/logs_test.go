@@ -240,6 +240,7 @@ func testHub(t *testing.T) *Hub {
 	h.mail = newMail(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
+	h.timeline = newTimeline(h)
 	h.phones = newPhones(h)
 	return h
 }

@@ -90,13 +90,14 @@ const IC = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
+  timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -122,6 +123,7 @@ function route() {
   }
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
+  if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
@@ -166,7 +168,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -1454,7 +1456,241 @@ async function pageLinks(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links' };
+// ---------------------------------------------------------------- timeline
+// Your own location history: the Shelf phone app records where you go; each day shows on a map
+// with its stays and trips, and stays can be saved as named places for map apps.
+let leafletLoad = null;
+function loadLeaflet() {
+  if (window.L?.map) return Promise.resolve();
+  leafletLoad ??= new Promise((res, rej) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = '/assets/leaflet/leaflet.css';
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = '/assets/leaflet/leaflet.js';
+    s.onload = () => res(); s.onerror = () => { leafletLoad = null; rej(new Error("the map didn't load")); };
+    document.head.appendChild(s);
+  });
+  return leafletLoad;
+}
+const TL_OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+const TL_MODE = { walking: 'On foot', cycling: 'Cycling', driving: 'Driving', flying: 'Flying', unknown: 'Moving' };
+const tlDur = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
+const tlKm = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m');
+const tlTime = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const tlISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const tlShift = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return tlISO(new Date(y, m - 1, d + n)); };
+
+async function pageTimeline(el, pg, sub) {
+  let tab = ['places', 'settings'].includes(sub) ? sub : 'day';
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const today = tlISO(new Date());
+  let date = /^\d{4}-\d{2}-\d{2}$/.test(sub || '') ? sub : today;
+  let cfg = null, day = null, month = {}, monthKey = '', map = null, layers = null, pick = -1;
+  const head = `<h1>Timeline</h1><p class="sub">Where you've been, from your phone, kept on this hub only.</p>`;
+  const tabs = () => `<div class="lg-tabs">${[['day', 'Days'], ['places', `Places (${cfg.places.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/timeline' + (tab === 'day' ? '' : '/' + tab)); draw(); }; });
+  const loadCfg = async () => { cfg = await api('GET', '/api/timeline'); };
+  const loadDay = async () => {
+    day = await api('GET', `/api/timeline/day?date=${date}&tz=${encodeURIComponent(tz)}`);
+    const mk = date.slice(0, 7);
+    if (mk !== monthKey) { monthKey = mk; month = (await api('GET', `/api/timeline/month?month=${mk}&tz=${encodeURIComponent(tz)}`).catch(() => ({ days: {} }))).days; }
+  };
+  const dropMap = () => { if (map) { map.remove(); map = null; } };
+  pg.onLeave = dropMap;
+
+  const newMap = async (box) => {
+    dropMap();
+    await loadLeaflet();
+    if (pg.dead) return null;
+    map = L.map(box, { zoomControl: true, attributionControl: true });
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+    L.tileLayer(cfg.tileUrl, { maxZoom: 19, attribution: cfg.customTiles ? esc(cfg.attribution) : TL_OSM_CREDIT, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(map);
+    return map;
+  };
+
+  const savePlace = (init, done) => {
+    const p = init || {};
+    const d = dialog(`<div class="body"><h3>${p.id ? 'Edit place' : 'Save as a place'}</h3>
+      <label class="f"><span>Name</span><input class="inp" id="tpN" maxlength="100" value="${esc(p.name || '')}" placeholder="Home"></label>
+      <div class="row"><label class="f grow"><span>Latitude</span><input class="inp mono" id="tpLa" value="${esc(p.lat)}" inputmode="decimal"></label>
+        <label class="f grow"><span>Longitude</span><input class="inp mono" id="tpLo" value="${esc(p.lon)}" inputmode="decimal"></label></div>
+      <label class="f"><span>Size (metres around it that count as this place)</span><input class="inp" id="tpR" type="number" min="20" max="5000" value="${esc(p.radius || 100)}"></label>
+      <p class="small muted">Stays inside it, earlier and later ones, show its name.</p></div>
+      <div class="foot"><button class="btn primary" id="tpSave">Save</button><button class="btn" data-close>Cancel</button></div>`);
+    $('#tpN', d.el).focus();
+    $('#tpSave', d.el).onclick = async () => {
+      const body = { name: $('#tpN', d.el).value, lat: +$('#tpLa', d.el).value, lon: +$('#tpLo', d.el).value, radius: +$('#tpR', d.el).value };
+      try { await api(p.id ? 'PUT' : 'POST', '/api/timeline/places' + (p.id ? '/' + p.id : ''), body); d.close(); toast('Saved'); await loadCfg(); done?.(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#tpN', d.el).onkeydown = (e) => { if (e.key === 'Enter') $('#tpSave', d.el).click(); };
+  };
+
+  // ---------- one day ----------
+  const items = () => {
+    const out = [];
+    day.stays.forEach((s, i) => out.push({ kind: 'stay', at: s.start, i, s }));
+    day.trips.forEach((t, i) => out.push({ kind: 'trip', at: t.start, i, t }));
+    return out.sort((a, b) => a.at - b.at);
+  };
+  const drawDay = async () => {
+    const list = items();
+    const has = (iso) => month[iso] ? ' has' : '';
+    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the Shelf app on your phone.';
+    const rows = list.map((x, n) => x.kind === 'stay'
+      ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${x.s.place ? esc(x.s.place.name) : 'A place'}</b>
+          <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}</span></span>
+          ${x.s.place ? '' : `<span class="btn sm" data-save="${x.i}" role="button">Name it</span>`}</button>`
+      : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}</span>
+          <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}</span></span></button>`).join('');
+    const empty = !day.path.length ? (day.recorded ? 'Only imprecise points this day (less precise than 200 m), so nothing to show.' : 'Nothing recorded this day.') : 'No stays or trips: too few points.';
+    el.innerHTML = head + tabs() + `
+      <div class="row tl-bar">
+        <button class="btn icon" id="tlPrev" aria-label="Day before">‹</button>
+        <input class="inp tl-date" type="date" id="tlDate" value="${date}" max="${today}" aria-label="Day">
+        <button class="btn icon" id="tlNext" aria-label="Day after" ${date >= today ? 'disabled' : ''}>›</button>
+        <button class="btn" id="tlToday" ${date === today ? 'disabled' : ''}>Today</button>
+        <span class="muted small tl-sum">${day.path.length ? `${day.stays.length} stay${day.stays.length === 1 ? '' : 's'} · ${tlKm(day.distance)} moved · ${day.recorded} points` : ''}</span></div>
+      <div class="tl-week">${[-6, -5, -4, -3, -2, -1, 0].map((k) => { const iso = tlShift(date, k); return iso > today ? '' : `<button class="chip${iso === date ? ' on' : ''}${has(iso)}" data-day="${iso}">${new Date(iso + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}</button>`; }).join('')}</div>
+      <div class="tl-grid">
+        <div class="card tl-mapbox"><div id="tlMap" class="tl-map"></div>${day.path.length ? '' : `<div class="tl-mapnote">${esc(empty)}</div>`}</div>
+        <div class="card tl-list">${rows || `<div class="empty">${esc(empty)}</div>`}</div>
+      </div>
+      <p class="small muted">${status}</p>
+      <div class="row"><a class="btn" href="/api/timeline/day.gpx?date=${date}&tz=${encodeURIComponent(tz)}" ${day.path.length ? '' : 'aria-disabled="true"'}>Download this day (GPX)</a>
+        <button class="btn danger" id="tlDel" ${day.recorded ? '' : 'disabled'}>Delete this day</button></div>`;
+    wireTabs();
+    $('.tl-week', el).scrollLeft = 1e5; // the chosen day is the last chip
+    const go = (iso) => { if (!iso || iso > today) return; date = iso; pick = -1; history.replaceState(null, '', '#/timeline/' + (iso === today ? '' : iso)); refresh(); };
+    $('#tlPrev').onclick = () => go(tlShift(date, -1));
+    $('#tlNext').onclick = () => go(tlShift(date, 1));
+    $('#tlToday').onclick = () => go(today);
+    $('#tlDate').onchange = (e) => go(e.target.value);
+    $$('[data-day]', el).forEach((b) => { b.onclick = () => go(b.dataset.day); });
+    $('#tlDel').onclick = async () => {
+      if (!(await confirmBox('Delete this day?', `Every point recorded on ${esc(new Date(date + 'T12:00').toLocaleDateString(undefined, { dateStyle: 'long' }))} is deleted from the hub. Saved places stay.`, 'Delete', true))) return;
+      const r = await api('DELETE', `/api/timeline/day?date=${date}&tz=${encodeURIComponent(tz)}`); toast(`Deleted ${r.deleted} points`); monthKey = ''; await loadCfg(); refresh();
+    };
+    $$('[data-save]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const s = day.stays[+b.dataset.save]; savePlace({ lat: s.lat, lon: s.lon }, () => { day = null; refresh(); }); }; });
+    $$('[data-pick]', el).forEach((b) => { b.onclick = () => { pick = pick === +b.dataset.pick ? -1 : +b.dataset.pick; $$('[data-pick]', el).forEach((x) => x.classList.toggle('on', +x.dataset.pick === pick)); focusPick(list); }; });
+    await drawDayMap(list);
+  };
+  const drawDayMap = async (list) => {
+    const m = await newMap($('#tlMap')).catch((e) => { $('#tlMap').innerHTML = `<div class="err">${esc(e.message)}</div>`; return null; });
+    if (!m) return;
+    layers = { all: L.featureGroup().addTo(m), pick: L.featureGroup().addTo(m) };
+    const ll = day.path.map((p) => [p[0], p[1]]);
+    if (ll.length) L.polyline(ll, { color: '#60cdff', weight: 4, opacity: 0.85 }).addTo(layers.all);
+    for (const p of cfg.places) L.circle([p.lat, p.lon], { radius: p.radius, color: '#6ccb5f', weight: 1, fillOpacity: 0.08 }).bindTooltip(esc(p.name)).addTo(layers.all);
+    list.forEach((x, n) => {
+      if (x.kind !== 'stay') return;
+      L.circleMarker([x.s.lat, x.s.lon], { radius: 8, color: '#003a50', weight: 2, fillColor: x.s.place ? '#6ccb5f' : '#fce100', fillOpacity: 1 })
+        .bindTooltip(`${esc(x.s.place?.name || 'A place')} · ${tlTime(x.s.start)}–${tlTime(x.s.end)}`)
+        .on('click', () => { pick = n; $$('[data-pick]', el).forEach((b) => b.classList.toggle('on', +b.dataset.pick === n)); $(`[data-pick="${n}"]`, el)?.scrollIntoView({ block: 'nearest' }); focusPick(list); })
+        .addTo(layers.all);
+    });
+    if (ll.length) m.fitBounds(L.latLngBounds(ll).pad(0.1), { maxZoom: 16 });
+    else if (cfg.places.length) m.fitBounds(L.latLngBounds(cfg.places.map((p) => [p.lat, p.lon])).pad(0.2), { maxZoom: 15 });
+    else m.setView([20, 0], 2);
+    focusPick(list);
+  };
+  const focusPick = (list) => {
+    if (!map || !layers) return;
+    layers.pick.clearLayers();
+    const x = list[pick];
+    if (!x) return;
+    if (x.kind === 'stay') { L.circle([x.s.lat, x.s.lon], { radius: cfg.stayRadius, color: '#fce100', weight: 2, fillOpacity: 0.15 }).addTo(layers.pick); map.setView([x.s.lat, x.s.lon], Math.max(map.getZoom(), 16)); return; }
+    const seg = day.path.slice(x.t.from, x.t.to + 1).map((p) => [p[0], p[1]]);
+    if (seg.length > 1) { L.polyline(seg, { color: '#fce100', weight: 6 }).addTo(layers.pick); map.fitBounds(L.latLngBounds(seg).pad(0.15), { maxZoom: 17 }); }
+  };
+
+  // ---------- places ----------
+  const drawPlaces = async () => {
+    const rows = cfg.places.map((p) => `<div class="lk-link tl-place">
+        <div class="lk-txt"><b>${esc(p.name)}</b><span class="mono small dim">${p.lat}, ${p.lon} · ${p.radius} m</span></div>
+        <div class="lk-acts"><a class="btn sm" href="${esc(p.links.geo)}" title="Opens in the map app you choose">Open in map app</a>
+          <a class="btn sm" href="${esc(p.links.organic)}" target="_blank" rel="noopener noreferrer">Organic Maps</a>
+          <a class="btn sm" href="${esc(p.links.osm)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>
+          <button class="btn sm" data-links="${p.id}">Share links</button><button class="btn sm" data-edit="${p.id}">Edit</button><button class="btn sm danger" data-del="${p.id}">Delete</button></div></div>`).join('');
+    el.innerHTML = head + tabs() + `
+      <div class="tl-grid tl-pgrid">
+        <div class="card tl-mapbox"><div id="tlMap" class="tl-map"></div></div>
+        <div><div class="card lk-list">${rows || '<div class="empty">No places yet. On the Days tab, tap "Name it" next to a stay, or add one here.</div>'}</div>
+          <div class="row" style="margin-top:10px"><button class="btn primary" id="tlAdd">Add a place</button></div></div>
+      </div>
+      <h2>Use them in map apps</h2>
+      <div class="card"><p style="margin-top:0">Vela Maps, Organic Maps, OsmAnd and other map apps open <b>geo:</b> links ("Open in map app" on a phone) and import <b>GPX</b> or <b>KML</b> bookmark files: download one here, then open it on the phone, or share it to the app.</p>
+        <div class="row"><a class="btn" href="/api/timeline/places.gpx" download>Places as GPX</a><a class="btn" href="/api/timeline/places.kml" download>Places as KML</a><a class="btn" href="/api/timeline/places.geojson" download>Places as GeoJSON</a></div>
+        <p class="small muted" style="margin-bottom:0">Organic Maps links open in the app if it's installed, otherwise on its web page. GeoJSON is for GIS tools such as QGIS or uMap.</p></div>`;
+    wireTabs();
+    const find = (id) => cfg.places.find((p) => p.id === id);
+    $('#tlAdd').onclick = () => { const c = map?.getCenter(); savePlace(c ? { lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6) } : {}, drawPlaces); };
+    $$('[data-edit]', el).forEach((b) => { b.onclick = () => savePlace(find(b.dataset.edit), drawPlaces); });
+    $$('[data-del]', el).forEach((b) => { b.onclick = async () => { const p = find(b.dataset.del); if (!(await confirmBox('Delete this place?', `Stays at ${esc(p.name)} lose the name. Recorded days stay.`, 'Delete', true))) return; await api('DELETE', '/api/timeline/places/' + p.id); await loadCfg(); drawPlaces(); }; });
+    $$('[data-links]', el).forEach((b) => { b.onclick = () => {
+      const p = find(b.dataset.links);
+      const line = (t, v) => `<label class="f"><span>${t}</span><div class="row"><input class="inp mono grow" readonly value="${esc(v)}"><button class="btn sm" data-copy="${esc(v)}">Copy</button></div></label>`;
+      const d = dialog(`<div class="body"><h3>${esc(p.name)}</h3>${line('geo: link (any map app on the phone, Vela Maps too)', p.links.geo)}${line('Organic Maps', p.links.organic)}${line('OpenStreetMap', p.links.osm)}${line('Coordinates', p.lat + ', ' + p.lon)}</div>
+        <div class="foot">${navigator.share ? '<button class="btn primary" id="tlShare">Share…</button>' : ''}<button class="btn" data-close>Close</button></div>`);
+      $$('[data-copy]', d.el).forEach((c) => { c.onclick = () => navigator.clipboard?.writeText(c.dataset.copy).then(() => toast('Copied')); });
+      if ($('#tlShare', d.el)) $('#tlShare', d.el).onclick = () => navigator.share({ title: p.name, text: p.name + ' ' + p.links.geo, url: p.links.organic }).catch(() => {});
+    }; });
+    const m = await newMap($('#tlMap')).catch(() => null);
+    if (!m) return;
+    const pts = cfg.places.map((p) => { L.circle([p.lat, p.lon], { radius: p.radius, color: '#6ccb5f', weight: 2, fillOpacity: 0.15 }).bindTooltip(esc(p.name), { permanent: cfg.places.length <= 30 }).addTo(m); return [p.lat, p.lon]; });
+    if (pts.length) m.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 16 }); else m.setView([20, 0], 2);
+  };
+
+  // ---------- settings ----------
+  const drawSettings = () => {
+    dropMap();
+    const keepName = (d) => (d === 0 ? 'Forever' : d % 365 === 0 ? (d / 365) + (d === 365 ? ' year' : ' years') : d + ' days');
+    el.innerHTML = head + tabs() + `
+      <h2>Your phone</h2>
+      <div class="card"><p style="margin:0">In the Shelf app: ⋮ → Clipboard sync → sign in to this hub, then turn on <b>Timeline</b>. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
+        <p class="small muted" style="margin-bottom:0">${cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice)}.` : 'Nothing sent yet.'} ${cfg.days} day${cfg.days === 1 ? '' : 's'} recorded${cfg.first ? `, from ${esc(cfg.first)}` : ''}.</p></div>
+      <h2>Stays</h2>
+      <div class="setting"><div class="txt"><b>A stay is</b><span>Staying within this distance of one spot for at least this long.</span></div>
+        <input class="inp" type="number" id="tsR" min="30" max="500" value="${cfg.stayRadius}" style="width:90px" aria-label="Metres"> <span class="muted">metres for</span>
+        <input class="inp" type="number" id="tsM" min="3" max="120" value="${cfg.stayMinutes}" style="width:80px" aria-label="Minutes"> <span class="muted">minutes</span></div>
+      <h2>Privacy</h2>
+      <div class="setting"><div class="txt"><b>Keep days for</b><span>Older days are deleted for good. Places are kept.</span></div>
+        <select class="inp" id="tsK" style="flex:0 1 160px">${cfg.keepChoices.map((d) => `<option value="${d}" ${d === cfg.keepDays ? 'selected' : ''}>${keepName(d)}</option>`).join('')}</select></div>
+      <div class="setting"><div class="txt"><b>Delete everything</b><span>Every recorded day and every saved place, from the hub. Points still waiting on the phone are sent later unless you turn Timeline off there.</span></div>
+        <button class="btn danger" id="tsAll">Delete everything</button></div>
+      <h2>Map</h2>
+      <div class="setting"><div class="txt"><b>Map tile address</b><span>Where the map pictures come from. The tile server sees the areas you look at and this hub's address, never your points. OpenStreetMap unless changed.</span></div>
+        <input class="inp mono" id="tsT" value="${esc(cfg.customTiles ? cfg.tileUrl : '')}" placeholder="${esc(cfg.tileUrl)}" style="flex:1 1 320px;min-width:0"></div>
+      <div class="setting"><div class="txt"><b>Map credit</b><span>Shown in the corner of the map, as the tile server asks.</span></div>
+        <input class="inp" id="tsA" value="${esc(cfg.customTiles ? cfg.attribution : '')}" placeholder="${esc(cfg.attribution)}" style="flex:1 1 320px;min-width:0"></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="tsSave">Save</button></div>`;
+    wireTabs();
+    $('#tsSave').onclick = async () => {
+      try {
+        const r = await api('PUT', '/api/timeline/settings', { tileUrl: $('#tsT').value.trim(), attribution: $('#tsA').value.trim(), keepDays: +$('#tsK').value, stayRadius: +$('#tsR').value, stayMinutes: +$('#tsM').value });
+        Object.assign(cfg, r); day = null; toast('Saved'); drawSettings();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#tsAll').onclick = async () => {
+      if (!(await confirmBox('Delete the whole timeline?', 'Every recorded day and every saved place is deleted from the hub. This can\'t be undone, except from a backup.', 'Delete everything', true))) return;
+      await api('DELETE', '/api/timeline'); toast('Deleted'); monthKey = ''; day = null; await loadCfg(); drawSettings();
+    };
+  };
+
+  const refresh = async () => { await loadDay(); if (!pg.dead && tab === 'day') await drawDay(); };
+  const draw = async () => {
+    if (pg.dead) return;
+    if (!cfg) await loadCfg();
+    if (tab === 'places') return drawPlaces();
+    if (tab === 'settings') return drawSettings();
+    if (!day) await loadDay();
+    await drawDay();
+  };
+  every(pg, 5 * 60000, async () => { if (tab === 'day' && date === today && !$('.dialog')) { await loadCfg(); await refresh(); } });
+  await draw();
+}
+
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
