@@ -93,7 +93,7 @@ docker build -t raidpilot:latest .
 docker compose up -d
 ```
 
-**Without Docker** (Node 20 or newer, no dependencies):
+**Without Docker** (Node 20 or newer, no dependencies; live updates need Node 22):
 
 ```bash
 npm start
@@ -127,8 +127,9 @@ RaidPilot may get a challenge page ("Attention Required"). RaidPilot reports thi
 - Point RaidPilot at the LAN address (best when RaidPilot runs on the same network), or
 - Add a Cloudflare WAF skip rule for `/graphql` requests that carry the `x-api-key` header.
 
-Live Docker stats use a WebSocket to `/graphql`. Your proxy has to allow WebSocket
-upgrades on that path.
+Live updates (CPU, memory, network, container load, notifications, following a log) use a
+WebSocket to `/graphql`. Your proxy has to allow WebSocket upgrades on that path. Without it
+RaidPilot asks on a timer.
 
 ## Try it without a server
 
@@ -144,6 +145,7 @@ force-update jobs.
 ```
 src/server.js   HTTP server: auth, REST endpoints for the UI, background update jobs
 src/unraid.js   Unraid API client: every GraphQL operation used, by name
+src/live.js     Live updates: one WebSocket to each Unraid, server-sent events to the pages
 src/mock.js     Demo server answering the same operations
 public/         The web app (plain JS, no build step)
 unraid/         Unraid container template

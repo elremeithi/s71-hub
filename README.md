@@ -195,6 +195,8 @@ The keys stay on the server: no page, app or answer contains one, or a piece of 
 - App tokens (phone, Windows, browser extension) can't reach Home, so none of this works with one.
 - **Backup of the boot device:** the API has a name for it, but answers "Not implemented". Use Unraid's own pages.
 
+**Live numbers:** CPU, memory, network, container load, notifications and new log lines come in as Unraid sends them, instead of being asked for every few seconds. That needs a WebSocket to `UNRAID_URL`; the address at home has it. Without one, or with an older Unraid, Home asks on a timer as before. Unraid only sends while a page that shows them is open and in view. A page that's open when you sign its browser out can get them for up to 5 minutes more.
+
 ## What's happening (Home)
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
