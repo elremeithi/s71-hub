@@ -23,8 +23,8 @@ jq -r '.apps[] | "  \(.id): \(.state) (restarts \(.restarts))"' me.json
 bad=$(jq -r '[.apps[] | select(.enabled and (.state != "running" or .restarts > 0)) | .id] | join(" ")' me.json)
 [ -z "$bad" ] || { echo "::error::apps not running cleanly: $bad"; exit 1; }
 
-# each app at the page the hub's menu opens (/app/<id>/<entry>)
-for path in $(jq -r '.apps[] | select(.enabled) | "/app/\(.id)/\(.entry)"' me.json); do
+# each app at the page the hub's menu opens (/app/<id>/<entry>); calendars has no page, see below
+for path in $(jq -r '.apps[] | select(.enabled and .id != "calendars") | "/app/\(.id)/\(.entry)"' me.json); do
   code=$(curl -s -o /dev/null -w '%{http_code}' -b jar "$B$path")
   echo "  $path -> $code"
   case $code in 2*|3*) ;; *) echo "::error::$path did not answer behind the hub ($code)"; exit 1;; esac
