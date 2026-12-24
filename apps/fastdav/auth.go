@@ -61,6 +61,7 @@ type Principal struct {
 	Admin    bool
 	ReadOnly bool
 	Root     string // absolute on-disk root for this session
+	Home     string // the user's own folder: Root, or above it for an app password limited to a folder
 	AppID    string // "" when the main password was used
 	AppOnly  bool
 }
@@ -284,12 +285,13 @@ func (s *Store) Authenticate(user, pass string) *Principal {
 			User: user, Admin: false,
 			ReadOnly: uc.ReadOnly || a.ReadOnly,
 			Root:     resolve(s.userRoot(&uc), a.Scope),
+			Home:     s.userRoot(&uc),
 			AppID:    a.ID,
 		}
 		s.used.Store(a.ID, now)
 		s.dirty.Store(true)
 	case uc.PasswordHash != "" && bcrypt.CompareHashAndPassword([]byte(uc.PasswordHash), []byte(pass)) == nil:
-		p = &Principal{User: user, Admin: uc.Admin, ReadOnly: uc.ReadOnly, Root: s.userRoot(&uc), AppOnly: uc.AppOnly}
+		p = &Principal{User: user, Admin: uc.Admin, ReadOnly: uc.ReadOnly, Root: s.userRoot(&uc), Home: s.userRoot(&uc), AppOnly: uc.AppOnly}
 	default:
 		return nil
 	}

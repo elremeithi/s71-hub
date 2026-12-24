@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isolated browser</title>
+<link rel="stylesheet" href="/pages/browser.css">
+<script src="/pages/session.js" defer></script>
+</head>
+<body class="session">
+<header class="bar">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg>
+<span class="name">Isolated browser</span>
+<span class="note" id="note" role="status"></span>
+<button id="copied" class="main" hidden>Copied text</button>
+<button id="paste" hidden>Paste<span class="long"> text</span></button>
+<button id="loads" hidden></button>
+<button id="close">Close<span class="long"> and wipe</span></button>
+</header>
+<div class="stage" id="stage">
+<div class="cover" id="cover"><div><h1 id="what">Starting a clean browser</h1><p id="why">This takes a few seconds.</p><button class="main" id="again" hidden></button></div></div>
+</div>
+<div class="drop" id="drop" hidden></div>
+</body>
+</html>
