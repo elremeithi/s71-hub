@@ -6,7 +6,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 |---|---|---|
 | RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu); own port 8181 |
 | Shelf | File manager and gallery | Menu (also on its own port 8180) |
-| Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182 |
+| Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182; optional server for use away from home on port 38401 |
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
@@ -209,6 +209,28 @@ Docker's default bridge network keeps LAN broadcasts from reaching the container
 1. **Set `SYNCKING_ADDRESS`** to the server's LAN address, for example `192.168.1.10`. Syncking then puts that address in its invite links, QR codes and connection details, so your devices connect directly over the LAN. Automatic discovery stays off.
 2. **For full automatic discovery,** set the container's **Network Type** to `br0` with its own IP, or to `host`. With `host`, make sure ports 8080, 8443 and 38400 are free on the server.
 
+Or switch on the hub's own Syncking server (below) and add the server's LAN address to it: devices that have its address then find the hub, and each other, by themselves.
+
+## Syncking away from home
+
+Two Syncking devices that can't connect directly, such as a phone on mobile data and the hub, need a server both can reach: it tells each one where the other is and, when there's no direct way, passes their files along. Syncking has no public servers built in, so without one of your own it waits until the devices are on the same network. The hub can be that server. It's off until you switch it on.
+
+1. **Port.** The template maps TCP port **38401**. If you installed the hub before this version, add it yourself: Docker tab → S71Hub → Edit → Add another Path, Port, Variable → Port, container and host port 38401, TCP.
+2. **Switch it on:** Settings → Services → **Syncking server**, then **Set up**.
+3. **Add its address,** as your devices reach it. You can add up to three:
+   - **Away from home, without a VPN:** a name that points at your home connection, such as `sync.example.com`. Forward TCP port 38401 on your router to the server, and nothing else for this. In Cloudflare, set the name's DNS record to **DNS only** (grey cloud): this isn't web traffic, so Cloudflare's proxy, a Cloudflare tunnel and Nginx Proxy Manager's proxy hosts don't carry it.
+   - **Through a VPN home** (the hub's phone tunnel, Tailscale, WireGuard): the server's address in that VPN or its LAN address, such as `192.168.1.10`. Forward nothing.
+   - **At home:** the LAN address.
+4. **Your devices.** The hub's Syncking uses it at once. Linked devices get the address the next time they sync with the hub, and new ones get it in the QR code under Syncking → My devices. On any other device, copy the address from the page into Syncking → Preferences → Connection → **Syncking server**.
+
+**Who can use it.** Only devices that have the full address: it ends in a long random key, and without it the server neither answers lookups nor passes anything along. Keep it to your own devices. If one is lost, **Make a new address** stops the old one at once. The server never sees your files, which are encrypted from device to device; it does see your devices' IDs, their IP addresses and how much they send. The hub's country firewall doesn't cover this port.
+
+**Limits:** 50 Mbit/s for everything passed along (change it on the page), 64 connections passed along at once and 500 devices. Connections without the key are closed after 15 seconds at most.
+
+**Syncking 1.0.10 and older** works too, with the address in two places: the page shows what to paste. Those versions send the key unencrypted, so once every device is newer, switch off **Let in Syncking 1.0.10 and older** and make a new address.
+
+**If a device doesn't connect:** the page shows which devices are connected, through which address, and whether strangers were turned away. No sign of your device there means it doesn't reach the port: check the port forward and the DNS record. `ENABLE_SYNCSERVER=false` keeps the server off for good.
+
 ## Layout
 
 ```
@@ -222,7 +244,7 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 ## Known limitations
 
 - **FastDAV.** WebDAV clients connect to port 8443 directly, with FastDAV's own user and password. They don't go through the hub sign-in.
-- **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above.
+- **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above, and "Syncking away from home" for a server that solves it.
 
 ## Panic button
 
@@ -341,7 +363,7 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 - **Where the country comes from:** the free [DB-IP](https://db-ip.com) "IP to Country Lite" database (CC BY 4.0), about 5 MB, downloaded to `/config/hub/geoip` when you turn the firewall on and refreshed monthly. Nothing is downloaded while the firewall is off. Visitors that come through Cloudflare use Cloudflare's own country (`CF-IPCountry`), which is trusted only when the request really came from a Cloudflare address.
 - **Behind a reverse proxy or Cloudflare:** the real visitor address is taken from `X-Forwarded-For`, trusting only hops that are local proxies or Cloudflare, so a visitor can't fake their address. (Sign-in limits use the same rule when `HUB_TRUST_PROXY=true`.)
 - **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
-- **Not covered:** FastDAV (port 8443) and Syncking's sync port are reached directly, not through the hub's web port.
+- **Not covered:** FastDAV (port 8443), Syncking's sync port and the Syncking server's port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
 
 ## Public status page

@@ -20,7 +20,7 @@ var frameAncestors = regexp.MustCompile(`frame-ancestors[^;]*`)
 func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	p := h.apps.Get(id)
-	if p == nil {
+	if p == nil || p.def.NoPage {
 		http.NotFound(w, r)
 		return
 	}

@@ -57,5 +57,8 @@ func appVersion(id string) string {
 	if id == "arrdeck" {
 		return arrDeckVersion
 	}
+	if id == syncServer {
+		return appVersions["syncking"]
+	}
 	return appVersions[id]
 }

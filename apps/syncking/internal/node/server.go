@@ -2,9 +2,11 @@ package node
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"syncking/internal/relay"
 )
 
 // Default ports of syncking-server.
@@ -58,6 +62,9 @@ type ServerCheck struct {
 // CheckServer tests, from this device, that both parts of a syncking-server
 // answer: the tracker's status page and the relay's line protocol.
 func (n *Node) CheckServer(input string) (*ServerCheck, error) {
+	if a, ok := relay.ParseAddress(input); ok {
+		return n.checkPrivate(a), nil
+	}
 	host, err := ServerHost(input)
 	if err != nil {
 		return nil, err
@@ -105,9 +112,49 @@ func (n *Node) CheckServer(input string) (*ServerCheck, error) {
 	return res, nil
 }
 
+// checkPrivate tests a private server: that it takes the key, and that both parts answer.
+func (n *Node) checkPrivate(a relay.Address) *ServerCheck {
+	res := &ServerCheck{Host: a.Host, Tracker: a.String(), Relay: a.Host}
+	func() {
+		resp, err := n.trackerClient(a.String()).Get(a.String() + "/")
+		if err != nil {
+			res.TrackerError = friendlyNetErr(err)
+			return
+		}
+		defer resp.Body.Close()
+		var st struct{ Service, Version string }
+		if json.NewDecoder(resp.Body).Decode(&st) != nil || st.Service != "syncking-server" {
+			res.TrackerError = "something answered, but it isn't a Syncking server"
+			return
+		}
+		res.TrackerOK, res.ServerVersion = true, st.Version
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c, err := a.Dial(ctx, n.cert, n.dialServer)
+	if err != nil {
+		res.RelayError = friendlyNetErr(err)
+		return res
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	_, _ = c.Write([]byte("CONNECT syncking-check-" + n.DeviceID[:8] + " " + n.DeviceID + "\n"))
+	line, err := relay.ReadLine(c, 64)
+	if err != nil || !strings.HasPrefix(line, "ERR not-registered") {
+		res.RelayError = "it didn't answer as a Syncking relay"
+		return res
+	}
+	res.RelayOK = true
+	return res
+}
+
 func friendlyNetErr(err error) string {
 	s := err.Error()
 	switch {
+	case errors.Is(err, relay.ErrKey):
+		return relay.ErrKey.Error()
+	case strings.Contains(s, "tls: "), errors.Is(err, io.EOF), strings.Contains(s, "reset by peer"):
+		return "something answered, but not a private Syncking server (check the port)"
 	case strings.Contains(s, "no such host"):
 		return "address not found (check the spelling and DNS)"
 	case strings.Contains(s, "refused"):
@@ -153,7 +200,7 @@ func (n *Node) adoptNetwork(path string) {
 	b, err := os.ReadFile(filepath.Join(path, "network.json"))
 	if err != nil || json.Unmarshal(b, &ns) != nil {
 		n.cfg.Lock()
-		have := len(n.cfg.Trackers)+len(n.cfg.Relays) > 0
+		have := len(n.cfg.Trackers)+len(n.cfg.Relays) > 0 && n.cfg.NetworkTime != fromLink
 		n.cfg.Unlock()
 		if have {
 			n.ShareNetwork()
@@ -165,7 +212,8 @@ func (n *Node) adoptNetwork(path string) {
 		n.cfg.Unlock()
 		return
 	}
-	n.cfg.Trackers, n.cfg.Relays, n.cfg.NetworkTime = cleanServers(ns.Trackers), cleanServers(ns.Relays), ns.Time
+	n.cfg.Trackers, n.cfg.Relays = withHubServers(cleanServers(ns.Trackers), cleanServers(ns.Relays), nil, n.cfg.HubServers)
+	n.cfg.NetworkTime = ns.Time
 	if len(n.cfg.Trackers) > 0 {
 		n.cfg.UseTracker = true
 	}

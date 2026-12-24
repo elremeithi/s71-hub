@@ -242,5 +242,6 @@ func testHub(t *testing.T) *Hub {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.phones = newPhones(h)
+	h.syncServer = newSyncServer(h)
 	return h
 }
