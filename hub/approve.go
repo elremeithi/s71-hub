@@ -278,8 +278,12 @@ func (a *Approvals) add(ap *Approval) {
 }
 
 func (ap *Approval) public() map[string]any {
-	return map[string]any{"id": ap.ID, "kind": ap.Kind, "title": ap.Title, "text": ap.Text, "at": ap.At, "expires": ap.Expires,
+	p := map[string]any{"id": ap.ID, "kind": ap.Kind, "title": ap.Title, "text": ap.Text, "at": ap.At, "expires": ap.Expires,
 		"held": ap.Held, "answers": ap.answers()}
+	if ap.Login != "" {
+		p["login"] = ap.Login // so the phone app can tell the sign-in it just asked for itself (login.js)
+	}
+	return p
 }
 
 func (a *Approvals) Pending() []map[string]any {

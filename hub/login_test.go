@@ -252,7 +252,7 @@ func TestDeviceLoginFromPhone(t *testing.T) {
 	h, mux, priv, _ := loginEnv(t)
 	j := startReq(t, mux, false)
 	pend := h.approvals.Pending()
-	if len(pend) != 1 || pend[0]["kind"] != "login" || pend[0]["held"] != true || !strings.Contains(pend[0]["title"].(string), j["code"].(string)) {
+	if len(pend) != 1 || pend[0]["kind"] != "login" || pend[0]["held"] != true || pend[0]["login"] != j["id"] || !strings.Contains(pend[0]["title"].(string), j["code"].(string)) {
 		t.Fatalf("phone prompt: %v", pend)
 	}
 	id := pend[0]["id"].(string)

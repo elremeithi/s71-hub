@@ -113,7 +113,8 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [kind, id] = h.split('/');
   document.body.classList.remove('menu-open');
-  if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
+  // The S71 Hub app sees #/app/… and opens that app in a section of its own.
+  if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return document.documentElement.classList.contains('in-app') ? undefined : showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
   if (kind === 'mail' && S.me.mail?.enabled) {
