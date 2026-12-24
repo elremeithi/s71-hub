@@ -460,3 +460,20 @@ func TestTimelineLinksAndExports(t *testing.T) {
 		t.Errorf("delete again: %d", w.Code)
 	}
 }
+
+// An app's token sends points and nothing else.
+func TestTimelineAppsOnlySend(t *testing.T) {
+	_, srv, cookie, tok := timelineEnv(t)
+	for _, c := range [][2]string{{"GET", "/api/timeline"}, {"GET", "/api/timeline/day?date=2026-01-05"}, {"GET", "/api/timeline/month?month=2026-01"},
+		{"GET", "/api/timeline/day.gpx?date=2026-01-05"}, {"GET", "/api/timeline/places.kml"}, {"DELETE", "/api/timeline"}, {"DELETE", "/api/timeline/day?date=2026-01-05"}, {"PUT", "/api/timeline/settings"}, {"POST", "/api/timeline/places"}} {
+		if w := tcall(srv, c[0], c[1], "", tok, `{}`, nil); w.Code != 403 {
+			t.Errorf("%s %s with an app token: %d", c[0], c[1], w.Code)
+		}
+	}
+	if w := tcall(srv, "GET", "/api/timeline", cookie, "", "", nil); w.Code != 200 {
+		t.Fatalf("web page: %d", w.Code)
+	}
+	if w := tcall(srv, "POST", "/api/timeline/points", "", tok, `{"points":[{"t":1767600000000,"lat":1,"lon":2,"acc":5}]}`, nil); w.Code != 200 {
+		t.Fatalf("upload: %d %s", w.Code, w.Body)
+	}
+}
