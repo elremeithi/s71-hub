@@ -286,7 +286,7 @@ VIEWS.dashboard = {
     const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
     const capPct = capTotal ? (100 * capUsed) / capTotal : null;
     const pc = arr?.parityCheckStatus;
-    const temps = o.Temps?.metrics?.temperature?.sensors || [];
+    const { temps, fans } = readSensors(o.Temps?.metrics?.temperature?.sensors || []);
     const ups = o.Ups?.upsDevices || [];
     const nets = (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name));
     const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps', 'Alerts'].includes(k));
@@ -329,10 +329,11 @@ VIEWS.dashboard = {
         <div class="tile" data-act="nav" data-to="more/notifications"><div class="muted small">Notifications</div><div class="n">${unread?.total ?? '–'}</div><div class="small">${unread?.alert ? `<span class="pill bad">${unread.alert} alert</span> ` : ''}${unread?.warning ? `<span class="pill warn">${unread.warning} warn</span>` : unread?.alert ? '' : '<span class="muted">unread</span>'}</div></div>
         ${nets.slice(0, 2).map((n) => `<div class="tile"><div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div></div>`).join('')}
       </div>
-      ${temps.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
-      ${temps.length ? `<div class="card"><h3>Temperatures</h3><dl class="kv">${temps.map((t) => `<dt class="ellipsis">${esc(t.name)}</dt><dd class="disk-temp ${tempCls(t.current?.value, t.warning, t.critical)}">${Math.round(t.current?.value)}°C</dd>`).join('')}</dl></div>` : ''}
+      ${temps.length || fans.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
+      ${temps.length ? `<div class="card"><h3>Temperatures</h3><dl class="kv">${temps.map((t) => `<dt class="ellipsis" title="${esc(t.raw)}">${esc(t.name)}</dt><dd class="disk-temp ${t.unsure ? '' : tempCls(t.value, t.warn, t.crit)}" ${t.unsure ? 'title="A spare input on the motherboard chip: often nothing is connected to it, so this reading may mean nothing."' : ''}>${Math.round(t.value)}°C${t.unsure ? ' <span class="muted small">?</span>' : ''}</dd>`).join('')}</dl></div>` : ''}
+      ${fans.length ? `<div class="card"><h3>Fans</h3><dl class="kv">${fans.map((f) => `<dt class="ellipsis" title="${esc(f.raw)}">${esc(f.name)}</dt><dd>${Math.round(f.value)} RPM</dd>`).join('')}</dl></div>` : ''}
       ${ups.map((u) => `<div class="card"><h3>UPS <span class="pill ${/online/i.test(u.status) ? 'ok' : 'warn'}">${esc(u.status)}</span></h3><div class="row between"><div><div class="stat">${u.battery?.chargeLevel ?? '–'}%</div><div class="muted small">${esc(u.name)} · ${esc(u.model)}</div></div><div style="text-align:right"><div>${u.power?.loadPercentage ?? '–'}% load</div><div class="muted small">${u.power?.currentPower ? Math.round(u.power.currentPower) + ' W · ' : ''}${dur(u.battery?.estimatedRuntime)} runtime</div></div></div></div>`).join('')}
-      ${temps.length || ups.length ? '</div>' : ''}
+      ${temps.length || fans.length || ups.length ? '</div>' : ''}
       ${sectionErrs.length ? `<p class="small muted" style="margin-top:16px">Some sections could not load (${sectionErrs.map(([k]) => esc(k)).join(', ')}). The API key may be missing a permission.</p>` : ''}`;
   },
 };
@@ -360,6 +361,38 @@ function parityLabel(pc) {
   const s = { COMPLETED: 'OK', NEVER_RUN: 'Never run', CANCELLED: 'Cancelled', FAILED: 'Failed' }[pc.status] || pc.status;
   return `${s}${pc.date ? ' · ' + ago(pc.date) : ''}${pc.errors ? ` · <span style="color:var(--bad)">${pc.errors} errors</span>` : ''}`;
 }
+// readSensors sorts what Unraid lists as temperature sensors: the motherboard chip's fan speeds
+// (RPM) and voltages come through there too, and its unused inputs read 0 or -128.
+function readSensors(list) {
+  const temps = [], fans = [], names = {};
+  const chip = /^[a-z0-9_]+-(isa|pci|i2c|acpi|virtual|platform|spi)-[0-9a-f]+\s+/i;
+  const nice = (n) => {
+    const k = n.replace(chip, '');
+    if (/^SYSTIN$/i.test(k)) return 'Motherboard';
+    if (/^CPUTIN$/i.test(k)) return 'CPU socket (motherboard sensor)';
+    if (/^PECI Agent (\d+)/i.test(k)) return 'CPU' + (k.match(/\d+/)[0] !== '0' ? ' ' + (Number(k.match(/\d+/)[0]) + 1) : '');
+    if (/^AUXTIN(\d+)/i.test(k)) return 'Spare input ' + k.match(/\d+/)[0];
+    if (/^PCH_CHIP/i.test(k)) return 'Chipset';
+    return k;
+  };
+  for (const t of list) {
+    const raw = String(t.name || ''), v = Number(t.current?.value), k = raw.replace(chip, '');
+    if (!isFinite(v)) continue;
+    if (/^fan\d*$/i.test(k) || /\bfan\b/i.test(k) || /rpm/i.test(t.type || '')) { if (v > 0) fans.push({ name: /^fan(\d+)$/i.test(k) ? 'Fan ' + k.match(/\d+/)[0] : k, raw, value: v }); continue; }
+    if (/^in\d+$/i.test(k) || /^(vcore|vin\d*|avcc|3vcc|3vsb|vbat|vtt|\+?\d+(\.\d+)?v)$/i.test(k) || /volt/i.test(t.type || '')) continue;
+    if (v <= 0 || v <= -40 || v >= 150) continue; // an empty slot, or nothing connected
+    const cpu = /CPU/i.test(t.type || '') || /^(CPUTIN|PECI|Tctl|Tdie|Package|Core)/i.test(k);
+    const warn = t.warning ?? (cpu ? 85 : /NVME/i.test(t.type || '') ? 70 : /DISK/i.test(t.type || '') ? 45 : 60);
+    const crit = t.critical ?? (cpu ? 95 : /NVME/i.test(t.type || '') ? 80 : /DISK/i.test(t.type || '') ? 55 : 75);
+    const name = nice(raw);
+    names[name] = (names[name] || 0) + 1;
+    temps.push({ name, raw, value: v, warn, crit, unsure: /^AUXTIN/i.test(k), loc: t.location });
+  }
+  // the same disk model several times: tell them apart by where they are
+  for (const t of temps) if (names[t.name] > 1 && t.loc) t.name += ' · ' + t.loc;
+  return { temps, fans };
+}
+
 function tempCls(v, warn = 45, crit = 55) { return v == null ? '' : v >= (crit || 55) ? 'hot' : v >= (warn || 45) ? 'warm' : ''; }
 
 // ---------------------------------------------------------------- docker
