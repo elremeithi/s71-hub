@@ -20,7 +20,7 @@ import (
 func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true) }
 
 // nativeServices are the services the hub runs itself, apart from the assistant.
-var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline"}
+var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline", "pctools"}
 
 // serviceOn says whether a service the hub runs itself is allowed and not switched off.
 func (h *Hub) serviceOn(id string) bool {
@@ -46,10 +46,12 @@ func (h *Hub) services() []Service {
 	for _, d := range h.apps.Defs() {
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
 	}
-	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "mail": "Mail", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline"}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "mail": "Mail", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", "pctools": "PC tools"}
 	for _, id := range nativeServices {
 		out = append(out, Service{ID: id, Name: names[id], On: h.serviceOn(id), Locked: !envOn(id)})
 	}
+	out = append(out, Service{ID: isolatedBrowser, Name: "Isolated browser", On: h.browser.Enabled(), Locked: !h.browser.allowed()})
+	out = append(out, Service{ID: offsiteCopy, Name: "Off-site copy", On: h.offsite.Enabled(), Locked: !h.offsite.allowed()})
 	return append(out, Service{ID: "assistant", Name: "Assistant", On: h.store.Get().AI.On})
 }
 
@@ -63,7 +65,7 @@ func (h *Hub) setService(id string, on bool) error {
 		return nil
 	}
 	p := h.apps.Get(id)
-	if p == nil && !slices.Contains(nativeServices, id) {
+	if p == nil && id != isolatedBrowser && id != offsiteCopy && !slices.Contains(nativeServices, id) {
 		return errNoService
 	}
 	if on && !envOn(id) {
@@ -75,6 +77,12 @@ func (h *Hub) setService(id string, on bool) error {
 		}
 		go h.syncServer.Apply()
 		return nil
+	}
+	if id == isolatedBrowser { // off until it's switched on
+		return h.store.Update(func(st *State) error { st.Browser.On = on; return nil })
+	}
+	if id == offsiteCopy {
+		return h.store.Update(func(st *State) error { st.Offsite.On = on; return nil })
 	}
 	if err := h.store.Update(func(st *State) error {
 		st.Off = slices.DeleteFunc(st.Off, func(x string) bool { return x == id })
@@ -114,6 +122,14 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, errAppSyncServer)
 			return
 		}
+		if id == isolatedBrowser && s.App {
+			jsonErr(w, 403, errAppBrowser)
+			return
+		}
+		if id == offsiteCopy && s.App {
+			jsonErr(w, 403, errAppOffsite)
+			return
+		}
 		if err := h.setService(id, in.On); err != nil {
 			code := 409
 			if errors.Is(err, errNoService) {
@@ -134,6 +150,22 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 				note = "Mail is " + map[bool]string{true: "on", false: "off"}[in.On] + " in the hub, but its container wasn't changed: " + err.Error()
 			}
 			out["note"] = note
+		}
+		if id == isolatedBrowser {
+			ctx, cancel := context.WithTimeout(r.Context(), browserStart)
+			out["note"] = h.browser.Switch(ctx, in.On)
+			cancel()
+			if in.On && h.store.Get().Browser.URL == "" {
+				out["note"] = "Switched on. Now set it up: Isolated browser, in the menu."
+			}
+		}
+		if id == offsiteCopy {
+			ctx, cancel := context.WithTimeout(r.Context(), offsiteStart)
+			out["note"] = h.offsite.Switch(ctx, in.On)
+			cancel()
+			if in.On && !h.store.Get().Offsite.ready() {
+				out["note"] = "Switched on. Now set it up: Backup & restore, Off-site copy."
+			}
 		}
 		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {
 			out["note"] = "Switched on. Now add the address your devices reach it at: Set up, next to it."

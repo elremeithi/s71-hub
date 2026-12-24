@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>S71-Backrest</Name>
+  <Repository>ghcr.io/garethgeorge/backrest:latest</Repository>
+  <Registry>https://github.com/garethgeorge/backrest/pkgs/container/backrest</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/s71-hub/issues</Support>
+  <Project>https://github.com/elremeithi/s71-hub/tree/main/backrest</Project>
+  <Overview>Backrest keeps an encrypted copy of your folders outside your home, on a schedule. S71 Hub connects to it, shows how each copy is doing and tells you when one fails: Backup &amp; restore, Off-site copy. This is Backrest's own image, set up so that it can read your files but not change them.</Overview>
+  <Category>Backup: Security:</Category>
+  <WebUI>http://[IP]:[PORT:9898]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/backrest/s71-backrest.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
+  <ExtraParams>--cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --security-opt=no-new-privileges --stop-timeout=60</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>A new Backrest has no sign-in: connect it in S71 Hub right after it starts, which gives it one.</Requires>
+
+  <Config Name="Web page port" Target="9898" Default="9898" Mode="tcp" Description="Where you open Backrest. Don't forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">9898</Config>
+  <Config Name="Your shares" Target="/shares" Default="/mnt/user" Mode="ro" Description="What can be copied. Read-only, so Backrest can't change or delete it. You pick the folders in Backrest." Type="Path" Display="always" Required="true" Mask="false">/mnt/user</Config>
+  <Config Name="Restored files" Target="/restore" Default="" Mode="rw" Description="Where files land when you bring them back. Pick a new folder on one of your shares, e.g. /mnt/user/Documents/restored." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Disk for a copy (optional)" Target="/copy" Default="" Mode="rw" Description="Only if a copy goes to a disk on this server, such as a USB disk you take elsewhere, e.g. /mnt/disks/backup. In Backrest its address is /copy. Leave it empty for a copy over the internet." Type="Path" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Unraid's flash drive (optional)" Target="/flash" Default="" Mode="ro" Description="Type /boot to be able to copy Unraid's own settings too. They hold passwords and keys, so only do this for an encrypted copy, which Backrest's are." Type="Path" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Settings" Target="/config" Default="/mnt/user/appdata/s71-backrest/config" Mode="rw" Description="Backrest's settings, with the password of your copies and the keys to where they are." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/s71-backrest/config</Config>
+  <Config Name="History" Target="/data" Default="/mnt/user/appdata/s71-backrest/data" Mode="rw" Description="What it did, and its logs." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/s71-backrest/data</Config>
+  <Config Name="Cache" Target="/cache" Default="/mnt/user/appdata/s71-backrest/cache" Mode="rw" Description="Makes copying faster. It can be deleted while the container is stopped." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/s71-backrest/cache</Config>
+  <Config Name="rclone settings" Target="/root/.config/rclone" Default="/mnt/user/appdata/s71-backrest/rclone" Mode="rw" Description="Only used for storage that needs rclone, such as Google Drive or OneDrive." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/s71-backrest/rclone</Config>
+</Container>

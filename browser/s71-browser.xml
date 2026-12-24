@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>S71-Browser</Name>
+  <Repository>ghcr.io/elremeithi/s71-browser:latest</Repository>
+  <Registry>https://github.com/elremeithi/s71-hub/pkgs/container/s71-browser</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/s71-hub/issues</Support>
+  <Project>https://github.com/elremeithi/s71-hub/tree/main/browser</Project>
+  <Overview>Opens links you don't trust in a browser that runs on your server, not on your PC. Each session starts clean, can reach the internet but not your home network, and is wiped when you close it. In S71 Hub: Settings, Services, Isolated browser.</Overview>
+  <Category>Security: Network:Web</Category>
+  <WebUI>http://[IP]:[PORT:8192]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/browser/s71-browser.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
+  <ExtraParams>--read-only --tmpfs /session:size=2g,mode=755 --tmpfs /run:size=16m,mode=755 --tmpfs /tmp:size=64m --memory=4g --memory-swap=4g --pids-limit=2000 --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --security-opt=no-new-privileges --stop-timeout=30</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Set a password before the first start. Leave Network Type on bridge and Extra Parameters as they are: they are part of the protection, and it doesn't start without them.</Requires>
+
+  <Config Name="Web page port" Target="8192" Default="8192" Mode="tcp" Description="Where you open it. Don't forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">8192</Config>
+  <Config Name="Password" Target="IB_PASSWORD" Default="" Description="At least 8 characters. Type the same one in S71 Hub, on its Isolated browser page." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Shown inside S71 Hub" Target="IB_FRAME_ANCESTORS" Default="" Description="The hub's address as you open it, e.g. http://192.168.1.10:8080. For more than one, put a space between them. Empty: no other page may show it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Downloads" Target="/keep/downloads" Default="/mnt/user/appdata/s71-browser-downloads" Mode="rw" Description="Where finished downloads land. Nothing opens them. Use a folder on a share to reach them from your PC." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-browser-downloads</Config>
+  <Config Name="Also block" Target="IB_BLOCK" Default="" Description="Your home network is always blocked. Add your home's own address on the internet, or its name, e.g. home.example.com, if you forward ports: many routers answer on it from the inside. Separate more with commas." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Sessions at a time" Target="IB_SESSIONS" Default="2" Description="1 to 4. Together they can use up to 4 GB of memory." Type="Variable" Display="advanced" Required="false" Mask="false">2</Config>
+  <Config Name="Close when unused (minutes)" Target="IB_IDLE" Default="30" Description="A session nobody uses is closed and wiped after this. One nobody has open closes after 5 minutes." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+  <Config Name="Largest download (MB)" Target="IB_MAX_DOWNLOAD" Default="500" Description="Downloads are held in memory until they are finished." Type="Variable" Display="advanced" Required="false" Mask="false">500</Config>
+  <Config Name="Largest window" Target="IB_MAX_SCREEN" Default="2560x1600" Description="Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">2560x1600</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="The user that owns the downloads (99 = nobody). Not root." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="The group that owns the downloads (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

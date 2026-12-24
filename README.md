@@ -34,6 +34,7 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
   - To move one, change only its port (for example **Shelf port**) in the template. Change the matching variable (`SHELF_PORT`, `RAIDPILOT_PORT`, `SYNCKING_WEB_PORT`, `FASTDAV_WEB_PORT`, `FLOWCHAT_PORT`, `ARRDECK_PORT`: the container side) only if you also change the container port. Set the variable to `off` to turn one off.
   - Installed before these ports existed? In **Docker → S71-Hub → Edit**, use **Add another Path, Port, Variable**: choose *Port*, set **Container Port** to the app's number above and **Host Port** to the one you want.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
+- **Trash (`TRASH_DAYS`).** What you delete in Shelf, on its phone app or through FastDAV stays in a trash for 30 days. See [Trash](#trash). `0` turns it off.
 - **PUID/PGID/UMASK.** The apps run as this user (default `99:100`, Unraid's nobody:users), so files on your shares keep normal owners.
 
 ## Backup and restore
@@ -47,10 +48,12 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. PC tools' installer files are left out too, until you turn them on there.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
+
+**Off-site copy.** These zips stay on the server. For an encrypted copy outside your home, of your shares and these zips, press **Set it up** under **Off-site copy** on the same page. It uses [Backrest](https://github.com/garethgeorge/backrest) in a container of its own. [backrest/README.md](backrest/README.md) has the steps.
 
 ## Moving in from the separate containers
 
@@ -110,6 +113,18 @@ Mail is one of two apps, each in a container of its own. Pick one under **Mail �
 
 Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
+## Isolated browser
+
+Opens links you don't trust in a browser that runs on the server, not on your PC. Each session starts clean, can't reach your home network, and is wiped when you close it. It's off until you switch it on.
+
+1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside S71 Hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
+2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
+3. Paste a link and press **Open isolated**.
+
+**From other apps:** put `https://<your hub>/open#` in front of a link. The hub shows the link and asks before it opens it, so another site can't open anything by itself. Only http and https links work.
+
+With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container with the first link and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
+
 ## Pi-hole and your phones
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
@@ -131,6 +146,21 @@ the hub's internal apps or other phones. Lookups reach Pi-hole with the phone's 
 attached (EDNS client subnet, which Pi-hole reads by default), so Pi-hole lists each phone on its
 own. On the phone, WG Tunnel can use Shizuku to switch the tunnel off on your home Wi-Fi; set
 Android's Private DNS to Off or Automatic, since a Private DNS name overrides the tunnel's DNS.
+
+## PC tools
+
+**PC tools** in the menu has what you need to set up a new Windows or Linux PC. Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.
+
+- **Apps.** Tick what you want and pick **See the script**. Windows uses winget. Linux uses apt, dnf or pacman, whichever fits the distribution you choose, and Flathub for what that doesn't have. The script skips what's installed, carries on when one fails, and lists what failed at the end. Add, change, hide and group apps with **Edit** and **Add an app**, and keep what's ticked as a named set, such as "Work laptop".
+- **Settings.** Common preferences for Windows and Linux (GNOME), and scripts of your own. Each says what it changes and shows its script. The PC notes the old value first, so **Undo the settings**, next to the script, can put it back. A few can't be undone, and say so.
+- **Checklist.** Your own steps in your own order, with notes, links and commands to copy. Add each PC by name to tick them off separately.
+- **Installer files.** Drivers, licensed apps and tools, with a version, notes and their SHA-256. Uploads carry on where they stopped.
+
+**Running the script on the new PC.** Download it, paste it, or pick **Make a one-time link** for a short line to type there. The script lists what it will do and asks before it starts. For settings marked *administrator*, run it in an administrator window. A one-time link works once, within 10 minutes, over https or on your home network only, and holds that script and nothing else. The scripts never contain the hub's passwords or keys.
+
+**Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use this page. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
+
+**Where the installer files are.** In `/config/pctools-files`. To keep them on a share, add a path to the container with that as its container path. Files you copy in yourself are listed too. Full backups leave them out unless you switch that on under Installer files; Backup & restore can always back them up on their own.
 
 ## Logs
 
@@ -157,6 +187,32 @@ A chat (**Assistant** in the menu) that answers questions about the server and d
 - Unraid can't reboot or shut down the server through its API, so the assistant says to use **Main → Reboot** in Unraid.
 - Optional, later: for Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
 - Models are kept in `/config/ai-models` (`HUB_AI_MODELS`). They aren't in backups: download them again after a restore.
+
+## Unraid keys
+
+The hub and RaidPilot (Home) reach Unraid with an API key. One key in `UNRAID_API_KEY` can do everything, as before. Two are safer, because the one in use all day can then only look:
+
+| Setting | Used for | Rights to give it in Unraid |
+|---|---|---|
+| `UNRAID_API_KEY` | Showing things: Home, the public page, logs, load history | Role **Viewer** |
+| `UNRAID_ACTION_API_KEY` | Changes: start, stop, update, alerts, the array | No role. Docker: read, update, delete. VMs: read, update. Array: read, update. Notifications: read, create, update, delete. Me: read |
+
+1. In Unraid: *Settings → Management Access → API Keys → Create*, once for each key.
+2. Put them in the container settings and press **Apply**.
+3. Look at **Settings → Unraid keys** in the hub. It asks Unraid what each key may do, and says what's missing and what's more than the hub uses. Then delete the old key in Unraid.
+
+The key for changes needs three more rights only if you do these things from the hub: Vars read and update (SSH), Config read and update (plugins and UPS), API key read (the list of keys). A plugin runs as root, so a key that may install one is as strong as Admin.
+
+The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in RaidPilot's folder either, so it isn't in backups. With two keys set, they also replace the one RaidPilot saved for this server before. A key saved in RaidPilot is only ever sent to the address it was entered for.
+
+**What Home can change on Unraid itself,** under **Tools**: install a plugin and follow it line by line, turn SSH on or off and set its port, change the UPS settings, and see which API keys there are with what rights. It asks Unraid's API what it can do and leaves out what it can't, so an older Unraid shows less. With Unraid's API 4.30 or newer you can also group containers in folders and order them (Docker → ••• → **New folder**). Unraid's API keeps them; going by its source, Unraid's own Docker page doesn't show them yet.
+
+- Installing a plugin, SSH, the UPS and starting or stopping the array ask for your authenticator code, or your password without one, as the **Server** page does. Stopping or removing a container still takes two taps.
+- A plugin only installs from an `https://` address, because it runs as root.
+- App tokens (phone, Windows, browser extension) can't reach Home, so none of this works with one.
+- **Backup of the boot device:** the API has a name for it, but answers "Not implemented". Use Unraid's own pages.
+
+**Live numbers:** CPU, memory, network, container load, notifications and new log lines come in as Unraid sends them, instead of being asked for every few seconds. That needs a WebSocket to `UNRAID_URL`; the address at home has it. Without one, or with an older Unraid, Home asks on a timer as before. Unraid only sends while a page that shows them is open and in view. A page that's open when you sign its browser out can get them for up to 5 minutes more.
 
 ## What's happening (Home)
 
@@ -187,6 +243,16 @@ It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones RaidPilot uses. The AP
 > **Trade-off:** `SYS_PTRACE` lets the container inspect other programs on the server. The hub only reads activity counters and connection addresses.
 
 Without the mapping, the parity, mover and disk lines still work.
+
+## Trash
+
+Deleting in Shelf (the page or the phone app) or through FastDAV moves the file or folder to a trash, where it stays for 30 days.
+
+- **Restore.** In Shelf, choose **Undo** right after deleting, or the trash button at the top. In FastDAV, open its page and go to **Trash**. A file goes back to its old folder; if its name is taken by now, it gets a new one.
+- **Free the space sooner.** Files in the trash still use disk space. Delete single ones or empty the trash in the same two places. In Shelf, **Delete forever** skips the trash.
+- **Where it is.** Each share has its own hidden folder, `.s71-trash`, so deleting is instant however large the folder is. Shelf and FastDAV show the same trash for the same share. Syncking doesn't sync it, and backups leave it out.
+- **Not in the trash:** files replaced by a newer copy, files deleted over SMB or by Syncking (which has its own archive), and files deleted on the server itself. A whole share can't go to the trash: delete what is inside it, or delete the share on Unraid's **Shares** page.
+- **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final.
 
 ## Shelf Android app and casting
 
@@ -360,6 +426,49 @@ docker run -d --name s71-relay --restart unless-stopped -p 80:80 -p 443:443 -v s
 
 Point `relay.example.com` at that machine first; it gets its own Let's Encrypt certificate. Already have an HTTPS proxy there? Leave out `RELAY_DOMAIN` and the two ports, and proxy to port 8080. Then set **Relay address** (`RELAY_URL`) and **Relay token** (`RELAY_TOKEN`) in the hub's container settings. The Server page shows whether it's connected. If the relay's name is on one of the Cloudflare domains the panic button blocks, the block rule leaves it out. Phones learn its address the next time Shelf connects to the hub.
 
+### The S71 Panic plugin
+
+Optional. The hub is a container, so it can't use the server's firewall, and it can't unlock anything when Docker is down. This Unraid plugin (`panic-plugin/`) does both. With it, a panic lock also cuts the internet off with Unraid's own firewall, for the server and its containers, IPv4 and IPv6. Your home network, the console and Unraid's web page always stay open. A lock lasts through a restart: the plugin puts it back before the array starts.
+
+It's new: its firewall rules are tested with real iptables, but it hasn't run on a real Unraid server yet. Do the steps under **The first time** below before you rely on it.
+
+**Set it up:**
+1. In Unraid: **Plugins → Install Plugin**, and paste `https://github.com/elremeithi/s71-hub/releases/download/s71-panic/s71-panic.plg`
+2. Open **Settings → S71 Panic** and copy the key.
+3. **Docker → S71 Hub → Edit**, Advanced View: paste it in **Panic plugin key** and press Apply. The hub's Server page then says **connected**.
+4. If you reach home over a VPN on this server, add its UDP port under **VPN ports** on the plugin's page. That goes for Unraid's own WireGuard and for one in a container, such as the hub's phone tunnel (51820). For Tailscale, turn **Tailscale** on there. Otherwise a lock cuts the VPN off too.
+5. On each phone, in Shelf: **Clipboard sync → Set up unlocking from this phone**, with `http://192.168.1.10:5371` (your server's address) as the hub's address at home.
+6. If you use `s71-unlock`, paste the helper script again (Server page), so it lifts this firewall too.
+
+**Ways to unlock,** any one of them:
+- The hub, as before.
+- Unraid's web page: **Settings → S71 Panic → Unlock**.
+- The keyboard on the server, or SSH: `s71-panic unlock` (`--restore` also starts again what was running). `s71-panic status` tells you what works, and `s71-panic rules` prints the firewall rules without loading them.
+- Your phone, at home, over your VPN or through the relay: its fingerprint-locked key and your hub code, as with the hub.
+- Last resort: start Unraid in **Safe Mode**. Plugins don't load, so nothing is locked.
+
+**Your hub code is still needed on the phone,** with the hub down too. The plugin reads the same authenticator secret (or password) from the hub's template on the flash drive, and checks the code the way the hub does. If it can't, it refuses. Keep the flash drive's share private (Main → Flash → SMB Security), because that template holds your secrets with or without this plugin.
+
+**What it can't cut off:**
+- Containers with their own address on your network (`br0`, macvlan or ipvlan), and VMs on the bridge: their traffic may never pass the server's firewall. The page lists such containers. The panic button's "Stop every container and VM" does stop them.
+- Visitors who come in through another machine at home, such as a proxy on it: they look like your home network.
+
+**If the Pi-hole for your home is on this server,** it can't look up new names during a lock, so web pages stop opening on every device that uses it. Open the server by its address, such as `http://192.168.1.10`, which always works.
+
+**If the hub's email or Discord alert is slow,** the firewall may cut it off. The hub sends it first, but doesn't wait for it to arrive.
+
+**The first time, try it at the server,** with a screen and keyboard attached:
+1. At the keyboard, sign in as root and run `s71-panic rules`. It should list your home network's address range, and end without an error.
+2. Run `s71-panic lock --for 10m`. It ends by itself after 10 minutes, whatever happens.
+3. From a PC at home: the Unraid page, a file share and `http://192.168.1.10:8080` should still open.
+4. At the keyboard, `ping -c 2 1.1.1.1` should fail. So should `docker exec S71-Hub wget -T 5 -O- https://example.com`.
+5. On **Settings → Docker**, stop and start Docker, then try step 4 again.
+6. On your phone, at home on Wi-Fi: unlock from Shelf. Then lock again from **Settings → S71 Panic** and unlock there.
+7. Lock without a time (`s71-panic lock`), restart the server, and check that `s71-panic status` says **LOCKED** before you start the array. Then run `s71-panic unlock`.
+8. Last, press **Panic** in the hub and unlock it from the hub.
+
+To remove it: **Plugins → S71 Panic → Remove**. That lifts its firewall rules and deletes its files and settings. Take the key out of the hub's settings afterwards.
+
 ## Server controls
 
 The **Server** page can:
@@ -432,6 +541,37 @@ Puts the hub's sign-in in front of other sites on your server, such as Unraid's 
 - **Port:** if the hub stops and another program takes over its port and answers every address, nginx takes that for a yes. Keep the hub's port for the hub.
 - Signing in to open a site also signs that browser in to the hub. Your country firewall applies to these sites too.
 - To switch the gateway off, set `ENABLE_GATEWAY=false`. Listed sites then stay closed until you take their text out of nginx.
+
+### Unraid's own pages, from anywhere
+
+The hub can put Unraid's own pages (the webGui) behind its sign-in, so they open from anywhere. **They have full control of the server:** its files, a terminal as root, every setting. So this kind of site starts strict: a sign-in lasts an hour, is asked for again each time, and takes your phone's prompt or a passkey. The hub's password doesn't open it. Unraid's own login still comes after that, so keep a strong root password.
+
+1. Set up a passkey (**Settings → Sign-in**) or your phone (**Server → Phones that can unlock the server**). Without one of them nobody gets in.
+2. Set `HUB_TOTP_SECRET`. Without the authenticator code, whoever learns your hub password can sign in to the hub and add a passkey of their own.
+3. In Nginx Proxy Manager, make a proxy host for Unraid's name, such as `unraid.example.com`: the scheme and port Unraid uses at home, **Websockets Support** on, **Cache Assets** and **Block Common Exploits** off, a certificate, **Force SSL** on.
+4. **Settings → Gateway → Add Unraid's own pages.** Fill in that name, and Unraid's address at home. Paste the text into the proxy host, then press **Check it**: it also looks at Unraid's SSL setting.
+
+**Open Unraid's own pages** is then on the **Server** page, and under **Tools** on Home. At home it opens Unraid's own address, which works when the hub or nginx is down. From outside it opens the address behind the sign-in. If the hub is down, that one stays closed.
+
+What the text takes care of, going by [Unraid's own nginx setup](https://github.com/unraid/webgui/blob/master/etc/rc.d/rc.nginx):
+
+| Behind another name | What happens |
+|---|---|
+| Unraid sends the browser on to `http://` | The text turns it back into this name, with https |
+| Terminal and log windows are refused (403), because the address in the browser isn't the one Unraid sees | The text checks where the window was opened from, then leaves that out. Another site can't open one |
+| Live pages, VNC and SPICE | They stay open, from this site's own pages only |
+| The progress of a plugin or an update, and big uploads | Passed on as they come, with no size limit |
+| CSRF token and session cookie | They work as they are: the token isn't tied to a name, and Unraid makes a cookie for each name |
+| Showing it inside the hub | Unraid forbids it (`frame-ancestors 'self'`), so it opens in a new tab |
+
+What it can't take care of:
+
+- **Use SSL/TLS on Strict** (Unraid: Settings → Management Access): Unraid then answers only to its `myunraid.net` name. Choose No, or Yes with https and its port in nginx.
+- **`/graphql`, Unraid's API, stays closed** to anything that isn't signed in. The switch in the site's settings opens it to the whole internet, for an app outside your home that talks to that API itself. The hub and Home don't need it: they use `UNRAID_URL`, which must be the address at home.
+- **Unraid's login locks after 3 wrong passwords, for 15 minutes.** It counts by address, and everyone who comes through nginx has the same one, so they're all locked out together. At home, use Unraid's own address.
+- **The WebUI links of your containers** point to addresses at home, so they don't open from outside.
+- **A terminal or VNC window that's open stays open** until you close it, also after the sign-in has ended.
+- **Cloudflare's free plan stops uploads over 100 MB.** Upload big files at home.
 
 ## Public status page
 

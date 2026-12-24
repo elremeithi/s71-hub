@@ -1,0 +1,70 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name    "s71-panic">
+<!ENTITY version "@VERSION@">
+<!ENTITY sha256  "@SHA256@">
+<!ENTITY pkg     "&name;-&version;-x86_64-1.txz">
+<!ENTITY files   "https://github.com/@REPOSITORY@/releases/download/s71-panic">
+<!ENTITY flash   "/boot/config/plugins/&name;">
+]>
+<!-- Made by panic-plugin/build.sh, which fills in the version and the package's checksum. The
+     package is kept on the flash drive, so a restart downloads nothing. -->
+<PLUGIN name="&name;" author="elremeithi" version="&version;" launch="Settings/S71Panic" pluginURL="&files;/&name;.plg"
+        support="https://github.com/@REPOSITORY@/issues" icon="shield" min="6.12.0">
+
+<CHANGES>
+### &version;
+- See https://github.com/@REPOSITORY@/commits/main/panic-plugin
+</CHANGES>
+
+<!-- Downloaded and checked first: if that fails, whatever is installed keeps running. -->
+<FILE Name="&flash;/&pkg;">
+<URL>&files;/&pkg;</URL>
+<SHA256>&sha256;</SHA256>
+</FILE>
+
+<FILE Run="/bin/bash">
+<INLINE><![CDATA[
+pkg=/boot/config/plugins/s71-panic/s71-panic-@VERSION@-x86_64-1.txz
+[ -x /etc/rc.d/rc.s71-panic ] && /etc/rc.d/rc.s71-panic stop
+if ! upgradepkg --install-new --reinstall "$pkg" || [ ! -x /usr/local/sbin/s71-panic ]; then
+  echo "S71 Panic could not be installed from $pkg."
+  [ -x /etc/rc.d/rc.s71-panic ] && /etc/rc.d/rc.s71-panic start
+  exit 1
+fi
+/etc/rc.d/rc.s71-panic start
+# older packages, so they don't pile up on the flash drive
+for f in /boot/config/plugins/s71-panic/s71-panic-*.txz; do
+  [ "$f" = "$pkg" ] || rm -f "$f"
+done
+echo
+echo "----------------------------------------------------"
+echo " S71 Panic @VERSION@ is installed."
+echo " Next: Settings > S71 Panic, \"Connect the hub\"."
+echo "----------------------------------------------------"
+exit 0
+]]></INLINE>
+</FILE>
+
+<FILE Run="/bin/bash" Method="remove">
+<INLINE><![CDATA[
+[ -x /etc/rc.d/rc.s71-panic ] && /etc/rc.d/rc.s71-panic stop
+[ -x /usr/local/sbin/s71-panic ] && /usr/local/sbin/s71-panic firewall-off
+# Once more without the program, in case it's damaged: our rules, and only ours.
+for c in iptables ip6tables; do
+  for t in filter mangle; do
+    $c -w 5 -t $t -S 2>/dev/null | grep -E '^-A [A-Z-]+ -j S71-PANIC-(IN|OUT|FWD)$' | grep -v '^-A S71-PANIC' | sed 's/^-A/-D/' |
+      while read -r r; do $c -w 5 -t $t $r; done
+    for op in -F -X; do
+      for n in IN OUT FWD DST; do $c -w 5 -t $t $op S71-PANIC-$n 2>/dev/null; done
+    done
+  done
+done
+removepkg s71-panic-@VERSION@-x86_64-1 >/dev/null
+rm -rf /usr/local/emhttp/plugins/s71-panic /boot/config/plugins/s71-panic /var/run/s71-panic
+echo "S71 Panic is removed, and its firewall rules with it."
+exit 0
+]]></INLINE>
+</FILE>
+
+</PLUGIN>

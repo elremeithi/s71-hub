@@ -98,7 +98,11 @@ type gwNginx struct {
 	pool   *x509.CertPool
 }
 
-func gatewayNginx(t *testing.T) *gwNginx {
+func gatewayNginx(t *testing.T) *gwNginx { return gatewayNginxFor(t, nil) }
+
+// gatewayNginxFor can put something else behind it: pages gets the environment to change the two
+// sites, and the address they're at.
+func gatewayNginxFor(t *testing.T, pages func(n *gwNginx, at string) http.Handler) *gwNginx {
 	t.Helper()
 	bin := os.Getenv("NGINX_BIN")
 	if bin == "" {
@@ -111,12 +115,14 @@ func gatewayNginx(t *testing.T) *gwNginx {
 	n.hubSrv = httptest.NewServer(n.srv)
 	t.Cleanup(n.hubSrv.Close)
 	n.unraid.Open = []string{"/graphql"}
-	n.sites(n.unraid, n.npm)
 
 	// the sites themselves: they answer anything that gets to them
+	var other http.Handler
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.hits.Add(1)
 		switch {
+		case other != nil:
+			other.ServeHTTP(w, r)
 		case r.Header.Get("Upgrade") != "":
 			c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 			if err != nil {
@@ -138,6 +144,10 @@ func gatewayNginx(t *testing.T) *gwNginx {
 		}
 	}))
 	t.Cleanup(site.Close)
+	if pages != nil {
+		other = pages(n, site.URL)
+	}
+	n.sites(n.unraid, n.npm)
 
 	dir := t.TempDir()
 	n.addr = freeAddr(t)
@@ -150,12 +160,16 @@ func gatewayNginx(t *testing.T) *gwNginx {
 	_, up, _ := strings.Cut(strings.TrimPrefix(site.URL, "http://"), ":")
 	plain := gateServer(n.npm, n.hubSrv.URL)
 	for _, r := range [][2]string{{"listen 443 ssl", "listen " + n.addr + " ssl"}, {"/etc/nginx/certs/npm.example.net.crt", dir + "/cert.pem"}, {"/etc/nginx/certs/npm.example.net.key", dir + "/key.pem"}, {"http://192.168.1.10:80;", site.URL + ";"}} {
-		if !strings.Contains(plain, r[0]) {
+		if !strings.Contains(plain, r[0]) && (n.npm.Kind == "" || !strings.HasPrefix(r[0], "http:")) {
 			t.Fatalf("%q isn't in the server block", r[0])
 		}
 		plain = strings.Replace(plain, r[0], r[1], 1)
 	}
 	write("proxy.conf", npmProxyConf)
+	if err := os.MkdirAll(filepath.Join(dir, "conf.d/include"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write("conf.d/include/proxy.conf", npmProxyConf) // where Nginx Proxy Manager has it
 	user := ""
 	if os.Getuid() == 0 {
 		user = "user root;" // the test's folder is closed to nginx's usual user

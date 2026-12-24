@@ -74,10 +74,10 @@ const S = {
 
 function savePrefs() { localStorage.setItem('rp.dfilter', S.dfilter); localStorage.setItem('rp.stats', S.statsOn ? '1' : '0'); }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, code } = {}) {
   const res = await fetch(path, {
     method, credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'raidpilot' },
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'raidpilot', ...(code && { 'X-S71-Code': enc(code) }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data = null;
@@ -90,6 +90,49 @@ async function api(path, { method = 'GET', body } = {}) {
 const V = (k) => $('#v-' + k) || $('#v');
 const HUB = () => !!S.session?.hub;
 const sapi = (p, o) => api(`api/s/${enc(S.sid)}${p}`, o);
+
+// ---------------------------------------------------------------- live updates
+// Unraid's API can send CPU, memory, network, container load, notifications and new log lines as
+// they come. RaidPilot passes them on, and says every few seconds what is live. What isn't, or no
+// longer, is asked for on a timer as before: isLive() then turns false by itself.
+const Live = {
+  es: null, url: '', at: 0, is: {}, again: 0,
+  topics() {
+    const [a, b] = S.route, t = ['notify'];
+    if (a === 'home' || a === 'dashboard') t.push('metrics');
+    if ((a === 'home' || a === 'docker') && S.statsOn) t.push('stats');
+    if (S.follow) t.push('log');
+    return b === 'servers' ? [] : t;
+  },
+  // Connects for what's on the screen. A hidden page lets go: browsers allow only a few connections.
+  sync() {
+    const t = S.sid && S.session?.authed && !document.hidden ? Live.topics() : [];
+    const url = t.length ? `api/s/${enc(S.sid)}/live?${t.map((x) => 't=' + x).join('&')}${S.follow ? '&path=' + enc(S.follow.path) : ''}` : '';
+    if (url === Live.url && (!url || Live.es.readyState !== EventSource.CLOSED || Date.now() < Live.again)) return;
+    Live.es?.close();
+    Object.assign(Live, { url, es: null, is: {} });
+    if (!url) return;
+    const es = Live.es = new EventSource(url);
+    es.onerror = () => { Live.again = Date.now() + 60000; }; // it tries by itself, unless it was refused
+    es.addEventListener('state', (e) => {
+      const was = Live.is;
+      Object.assign(Live, { is: JSON.parse(e.data), at: Date.now() });
+      if (Live.is.log && !was.log) S.follow?.load();
+    });
+    es.onopen = () => { Live.is = {}; }; // what came in between is missing
+    es.addEventListener('metrics', (e) => { if (S.data.overview) { S.data.overview.Metrics = { metrics: JSON.parse(e.data) }; paintMetrics(); } });
+    es.addEventListener('stats', (e) => { S.stats = JSON.parse(e.data); paintStats(); });
+    es.addEventListener('log', (e) => { const d = JSON.parse(e.data); if (d.reload) S.follow?.load(); else S.follow?.add(d.add); });
+    es.addEventListener('notify', (e) => {
+      const o = S.data.overview, n = JSON.parse(e.data);
+      if (o) { o.NotifyCounts = { notifications: { overview: n } }; S.overviewAt = 0; paintHeader(); } // the next round also gets the alerts
+      if ($('#nchips')) VIEWS['more/notifications'].load().then(() => { if ($('#nchips') && !document.querySelector('.armed')) VIEWS['more/notifications'].paint(); }).catch(() => {});
+    });
+  },
+};
+const isLive = (topic) => !!Live.is[topic] && Date.now() - Live.at < 15000;
+// A round that can be left out: it comes live, and nobody asked for it.
+const canWait = (topic, first, at, ms) => !first && !S.asked && isLive(topic) && Date.now() - (at || 0) < ms;
 
 function toast(msg, kind = '') {
   const el = document.createElement('div');
@@ -119,7 +162,7 @@ function confirmSheet({ title, text = '', ok = 'Confirm', danger = false, input 
     const s = openSheet(`
       <h2>${esc(title)}</h2>
       ${text ? `<p class="muted">${text}</p>` : ''}
-      ${input ? `<label class="field"><span>${esc(input.label)}</span><input id="cf-in" type="${input.type || 'text'}" placeholder="${esc(input.placeholder || '')}"></label>` : ''}
+      ${input ? `<label class="field"><span>${esc(input.label)}</span><input id="cf-in" type="${input.type || 'text'}" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" ${input.type === 'password' ? 'autocomplete="current-password"' : 'autocomplete="off"'} ${input.digits ? 'inputmode="numeric"' : ''}></label>` : ''}
       ${check ? `<label class="row" style="margin:6px 0 14px"><input id="cf-ck" type="checkbox"> <span>${esc(check)}</span></label>` : ''}
       <div class="btns" style="margin-top:14px"><button class="btn grow" data-x="no">Cancel</button><button class="btn grow ${danger ? 'danger solid' : 'primary'}" data-x="yes">${esc(ok)}</button></div>`,
     { onClose: () => { if (!done) resolve(false); } });
@@ -131,7 +174,17 @@ function confirmSheet({ title, text = '', ok = 'Confirm', danger = false, input 
       s.close();
       resolve(val);
     });
+    const field = $('#cf-in', s);
+    if (field) { field.focus(); field.onkeydown = (e) => { if (e.key === 'Enter') $('[data-x=yes]', s).click(); }; }
   });
+}
+// A change that needs your code. In S71 Hub the hub checks it on the way, by the rule of its Server
+// page; on its own, RaidPilot asks for its password. Gives null when you change your mind.
+async function withCode(ask, path, body = {}) {
+  const totp = HUB() && S.session.code === 'totp';
+  const r = await confirmSheet({ ...ask, input: { label: totp ? 'Code from your authenticator app' : HUB() ? 'Your hub password' : 'Your RaidPilot password', type: totp ? 'text' : 'password', digits: totp } });
+  if (!r) return null;
+  return sapi(path, HUB() ? { method: 'POST', body, code: r.value } : { method: 'POST', body: { ...body, code: r.value } });
 }
 
 // ---------------------------------------------------------------- auth screens
@@ -200,6 +253,8 @@ function start() {
   setInterval(headerTick, 60000);
   setTimeout(headerTick, 300);
   window.onhashchange = () => route();
+  setInterval(Live.sync, 5000);
+  document.addEventListener('visibilitychange', Live.sync);
   route();
   resumeJobs();
 }
@@ -259,17 +314,27 @@ function showView() {
   S.refresh = refresh;
   refresh(true);
   if (v.every) S.timer = setInterval(() => { if (!document.hidden) refresh(false); }, v.every);
+  Live.sync();
 }
-const softRefresh = () => { if (S.route[0] === 'home') VIEWS.home.last = {}; return S.refresh ? S.refresh(false) : showView(); };
+const softRefresh = async () => {
+  if (S.route[0] === 'home') VIEWS.home.last = {};
+  if (!S.refresh) return showView();
+  S.asked = true;
+  try { await S.refresh(false); } finally { S.asked = false; }
+};
 const errBox = () => (S.errors.view ? `<div class="err-box"><b>Could not reach the server.</b><br>${esc(S.errors.view)}</div>` : '');
 
 // ---------------------------------------------------------------- dashboard
 const VIEWS = {};
 VIEWS.dashboard = {
   every: 5000,
-  async load() {
+  async load(first) {
+    if (S.data.overview && canWait('metrics', first, S.overviewAt, 15000)) return;
     try {
-      S.data.overview = await sapi('/overview');
+      const o = S.data.overview, live = isLive('metrics') && o?.Metrics;
+      const got = await sapi('/overview' + (live ? '?live=1' : ''));
+      S.data.overview = live ? { ...got, Metrics: S.data.overview.Metrics } : got;
+      S.overviewAt = Date.now();
       S.errors.conn = null;
     } catch (e) { S.errors.conn = e.message; throw e; }
     paintHeader();
@@ -281,14 +346,13 @@ VIEWS.dashboard = {
     const conts = o.Counts?.docker?.containers || [];
     const doms = o.VmCounts?.vms?.domains || [];
     const unread = o.NotifyCounts?.notifications?.overview?.unread;
-    const cpu = m?.cpu?.percentTotal, memInfo = m?.memory;
     const capK = arr?.capacity?.kilobytes;
     const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
     const capPct = capTotal ? (100 * capUsed) / capTotal : null;
     const pc = arr?.parityCheckStatus;
     const { temps, fans } = readSensors(o.Temps?.metrics?.temperature?.sensors || []);
     const ups = o.Ups?.upsDevices || [];
-    const nets = (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name));
+    const nets = netsOf(m);
     const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps', 'Alerts'].includes(k));
     V('dashboard').innerHTML = `${errBox()}${attentionCard(o)}
       <div class="grid">
@@ -303,17 +367,8 @@ VIEWS.dashboard = {
             ${info?.system?.model ? `<dt>Board</dt><dd class="ellipsis">${esc([info.system.manufacturer, info.system.model].filter(Boolean).join(' '))}</dd>` : ''}
           </dl>
         </div>
-        <div class="card">
-          <h3>CPU <span>${pct(cpu)}</span></h3>
-          <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
-          <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>
-        </div>
-        <div class="card">
-          <h3>Memory <span>${pct(memInfo?.percentTotal)}</span></h3>
-          <div class="bar ${lvl(memInfo?.percentTotal)}"><i style="width:${memInfo?.percentTotal || 0}%"></i></div>
-          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(memInfo?.used)} of ${mem(memInfo?.total)}</dd><dt>Available</dt><dd>${mem(memInfo?.available)}</dd>
-          ${Number(memInfo?.swapTotal) ? `<dt>Swap</dt><dd>${mem(memInfo.swapUsed)} / ${mem(memInfo.swapTotal)}</dd>` : ''}</dl>
-        </div>
+        <div class="card" id="m-cpu">${cpuCard(m)}</div>
+        <div class="card" id="m-mem">${memCard(m)}</div>
         <div class="card" data-act="nav" data-to="storage" style="cursor:pointer">
           <h3>Array <span>${capPct != null ? pct(capPct) : ''}</span></h3>
           <div class="bar ${lvl(capPct)}"><i style="width:${capPct || 0}%"></i></div>
@@ -327,7 +382,7 @@ VIEWS.dashboard = {
         <div class="tile" data-act="nav" data-to="docker"><div class="muted small">Containers</div><div class="n">${conts.filter((c) => c.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${conts.length}</span></div><div class="small">${conts.filter((c) => c.isUpdateAvailable).length ? `<span class="pill accent">${conts.filter((c) => c.isUpdateAvailable).length} updates</span>` : '<span class="muted">running</span>'}</div></div>
         <div class="tile" data-act="nav" data-to="vms"><div class="muted small">VMs</div><div class="n">${doms.filter((d) => d.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${doms.length}</span></div><div class="small muted">running</div></div>
         <div class="tile" data-act="nav" data-to="more/notifications"><div class="muted small">Notifications</div><div class="n">${unread?.total ?? '–'}</div><div class="small">${unread?.alert ? `<span class="pill bad">${unread.alert} alert</span> ` : ''}${unread?.warning ? `<span class="pill warn">${unread.warning} warn</span>` : unread?.alert ? '' : '<span class="muted">unread</span>'}</div></div>
-        ${nets.slice(0, 2).map((n) => `<div class="tile"><div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div></div>`).join('')}
+        ${nets.map((n) => `<div class="tile" data-net="${esc(n.name)}">${netTile(n)}</div>`).join('')}
       </div>
       ${temps.length || fans.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
       ${temps.length ? `<div class="card"><h3>Temperatures</h3><dl class="kv">${temps.map((t) => `<dt class="ellipsis" title="${esc(t.raw)}">${esc(t.name)}</dt><dd class="disk-temp ${t.unsure ? '' : tempCls(t.value, t.warn, t.crit)}" ${t.unsure ? 'title="A spare input on the motherboard chip: often nothing is connected to it, so this reading may mean nothing."' : ''}>${Math.round(t.value)}°C${t.unsure ? ' <span class="muted small">?</span>' : ''}</dd>`).join('')}</dl></div>` : ''}
@@ -337,13 +392,36 @@ VIEWS.dashboard = {
       ${sectionErrs.length ? `<p class="small muted" style="margin-top:16px">Some sections could not load (${sectionErrs.map(([k]) => esc(k)).join(', ')}). The API key may be missing a permission.</p>` : ''}`;
   },
 };
+// The parts that change every second when they come live: only these are drawn again then.
+function cpuCard(m) {
+  const cpu = m?.cpu?.percentTotal;
+  return `<h3>CPU <span>${pct(cpu)}</span></h3>
+    <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
+    <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>`;
+}
+function memCard(m) {
+  const x = m?.memory;
+  return `<h3>Memory <span>${pct(x?.percentTotal)}</span></h3>
+    <div class="bar ${lvl(x?.percentTotal)}"><i style="width:${x?.percentTotal || 0}%"></i></div>
+    <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(x?.used)} of ${mem(x?.total)}</dd><dt>Available</dt><dd>${mem(x?.available)}</dd>
+    ${Number(x?.swapTotal) ? `<dt>Swap</dt><dd>${mem(x.swapUsed)} / ${mem(x.swapTotal)}</dd>` : ''}</dl>`;
+}
+const netsOf = (m) => (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name)).slice(0, 2);
+const netTile = (n) => `<div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div>`;
+function paintMetrics() {
+  const m = S.data.overview?.Metrics?.metrics;
+  if (!m || !$('#m-cpu')) return;
+  $('#m-cpu').innerHTML = cpuCard(m);
+  $('#m-mem').innerHTML = memCard(m);
+  for (const n of netsOf(m)) { const el = document.querySelector(`[data-net="${CSS.escape(n.name)}"]`); if (el) el.innerHTML = netTile(n); }
+}
 function attentionCard(o) {
   const upd = (o.Counts?.docker?.containers || []).filter((c) => c.isUpdateAvailable);
   const alerts = (o.Alerts?.notifications?.warningsAndAlerts || []).slice(0, 4);
   const pc = o.ArraySummary?.array?.parityCheckStatus;
   const stopped = o.ArraySummary?.array && o.ArraySummary.array.state !== 'STARTED';
   const rows = [];
-  if (stopped) rows.push(`<div class="act-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start" data-confirm="Start array?">Start</button></div>`);
+  if (stopped) rows.push(`<div class="act-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start">Start</button></div>`);
   if (pc?.errors && !pc.running) rows.push(`<div class="act-row"><span class="pill bad">parity</span><div class="grow">Last check found ${pc.errors} errors</div><button class="btn sm" data-act="nav" data-to="storage">View</button></div>`);
   for (const c of upd.slice(0, 5)) {
     const n = cname(c);
@@ -440,9 +518,11 @@ VIEWS.docker = {
     $('#dsearch').oninput = (e) => { S.dsearch = e.target.value; VIEWS.docker.paint(); };
   },
   async load() {
-    S.data.containers = await sapi('/docker');
+    // Without folders there's nothing to ask again.
+    const [list, folders] = await Promise.all([sapi('/docker'), S.data.folders && !hasFolders() ? S.data.folders : sapi('/folders').catch(() => ({ entries: null }))]);
+    S.data.containers = list; S.data.folders = folders;
     paintDockerBadge();
-    if (S.statsOn) loadStats();
+    if (S.statsOn && !isLive('stats')) loadStats();
   },
   paint() {
     const list = S.data.containers || [];
@@ -456,7 +536,8 @@ VIEWS.docker = {
     const q = S.dsearch.toLowerCase();
     const shown = list.filter((c) => (S.dfilter === 'running' ? c.state === 'RUNNING' : S.dfilter === 'stopped' ? c.state !== 'RUNNING' : S.dfilter === 'updates' ? c.isUpdateAvailable : true))
       .filter((c) => !q || cname(c).toLowerCase().includes(q) || c.image.toLowerCase().includes(q));
-    V('docker').innerHTML = errBox() + (!S.data.containers ? '' : shown.length ? `<div class="list">${shown.map(containerRow).join('')}</div>` : `<div class="empty">No containers match.${S.dfilter !== 'all' || q ? ' <a href="#" data-act="dfilter" data-f="all" data-clear="1">Show all</a>' : ''}</div>`);
+    const rows = hasFolders() && S.dfilter === 'all' && !q ? folderRows(list) : shown.map((c) => containerRow(c));
+    V('docker').innerHTML = errBox() + (!S.data.containers ? '' : rows.length ? `<div class="list">${rows.join('')}</div>` : `<div class="empty">No containers match.${S.dfilter !== 'all' || q ? ' <a href="#" data-act="dfilter" data-f="all" data-clear="1">Show all</a>' : ''}</div>`);
     paintSelectBar();
   },
 };
@@ -479,23 +560,52 @@ function jobStatusOf(name) {
   }
   return null;
 }
-function containerRow(c) {
+// Container folders and order, which Unraid's API keeps. A container is known there by its name. Without
+// a folder the list stays as it always was.
+const hasFolders = () => (S.data.folders?.entries || []).some((e) => e.type === 'folder');
+const closedFolders = new Set(JSON.parse(localStorage.getItem('rp.closed') || '[]'));
+const folderEntry = (id) => (S.data.folders?.entries || []).find((e) => e.id === id);
+const siblings = (e) => S.data.folders.entries.filter((x) => x.parentId === e.parentId);
+function folderRows(list) {
+  const entries = S.data.folders.entries, left = new Set(list), hidden = new Set(), rows = [];
+  const top = Math.min(...entries.map((e) => e.depth));
+  for (const e of entries) {
+    const c = e.type === 'folder' ? null : list.find((x) => x.names?.[0] === e.id);
+    if (c) left.delete(c);
+    if (hidden.has(e.parentId)) { if (e.type === 'folder') hidden.add(e.id); continue; }
+    if (c) rows.push(containerRow(c, e.depth - top));
+    if (e.type !== 'folder') continue;
+    const closed = closedFolders.has(e.id), n = entries.filter((x) => x.parentId === e.id).length;
+    if (closed) hidden.add(e.id);
+    rows.push(`<div class="item frow" style="padding-left:${14 + 18 * (e.depth - top)}px" data-act="folder" data-id="${esc(e.id)}" aria-expanded="${!closed}">
+      <span class="fchev ${closed ? '' : 'open'}">${I.chev}</span><div class="grow"><span class="title">${esc(e.name)}</span> <span class="muted small">${n}</span></div>
+      <button class="qbtn" data-act="folder-menu" data-id="${esc(e.id)}" title="Folder" aria-label="Change ${esc(e.name)}">${sv(I.more)}</button></div>`);
+  }
+  return [...rows, ...[...left].map((c) => containerRow(c))];
+}
+async function folderDo(what, body) {
+  try { S.data.folders = await sapi('/folders/' + what, { method: 'POST', body }); } catch (e) { toast(e.message, 'bad'); }
+  repaintDocker();
+}
+async function newFolder(items = []) {
+  const r = await confirmSheet({ title: 'New folder', text: items.length ? `With ${items.length} container${items.length > 1 ? 's' : ''}.` : '', ok: 'Create', input: { label: 'Name' } });
+  if (r && r.value.trim()) folderDo('create', { name: r.value, items });
+}
+function containerRow(c, depth = 0) {
   const n = cname(c);
-  const st = S.statsOn && S.stats[c.id];
   const sel = S.selected.has(n);
   const running = c.state === 'RUNNING', paused = c.state === 'PAUSED';
   const job = jobStatusOf(n);
   const web = webOf(c);
   const qb = (act, icon, title, extra = '', attrs = '') => `<button class="qbtn ${extra}" data-act="${act}" data-id="${esc(c.id)}" data-name="${esc(n)}" title="${title}" aria-label="${title} ${esc(n)}" ${attrs}>${sv(icon)}</button>`;
   const sub = job ? `<span style="color:var(--info)">${job === 'queued' ? 'Queued for update' : 'Updating…'}</span>`
-    : st ? `CPU ${st.cpuPercent.toFixed(1)}% · RAM ${esc(st.memUsage.split('/')[0].trim())}`
-    : esc(c.status || c.state?.toLowerCase());
-  return `<div class="item crow ${sel ? 'selected' : ''}" data-act="${S.selectMode ? 'dsel' : 'container'}" data-name="${esc(n)}">
+    : statsOf(c) || esc(c.status || c.state?.toLowerCase());
+  return `<div class="item crow ${sel ? 'selected' : ''}" ${depth ? `style="padding-left:${14 + 18 * depth}px"` : ''} data-act="${S.selectMode ? 'dsel' : 'container'}" data-name="${esc(n)}">
     ${S.selectMode ? `<span class="check">${sel ? '✓' : ''}</span>` : ''}
     <div class="ico">${containerIcon(c)}<span class="sdot ${stateCls(c.state)}"></span></div>
     <div class="grow">
       <div class="row"><span class="title ellipsis">${esc(n)}</span>${c.isUpdateAvailable && !job ? '<span class="pill accent">update</span>' : ''}${c.isRebuildReady ? '<span class="pill info">rebuild</span>' : ''}</div>
-      <div class="muted small ellipsis">${sub}</div>
+      <div class="muted small ellipsis" ${job ? '' : `data-stats="${esc(c.id)}"`}>${sub}</div>
     </div>
     ${S.selectMode ? '' : `<div class="qa">
       ${job ? '<span class="spin"></span>' : `
@@ -508,6 +618,16 @@ function containerRow(c) {
     </div>`}
   </div>`;
 }
+function statsOf(c) {
+  const st = S.statsOn && c.state === 'RUNNING' && S.stats[c.id];
+  return st ? `CPU ${st.cpuPercent.toFixed(1)}% · RAM ${esc(st.memUsage.split('/')[0].trim())}` : '';
+}
+function paintStats() {
+  for (const el of document.querySelectorAll('[data-stats]')) {
+    const c = (S.data.containers || []).find((x) => x.id === el.dataset.stats), text = c && statsOf(c);
+    if (text) el.innerHTML = text;
+  }
+}
 function paintSelectBar() {
   const el = $('#selbar');
   if (!el) return;
@@ -515,12 +635,14 @@ function paintSelectBar() {
   const b = (op, label, extra = '', confirm = '') => `<button class="btn sm ${extra}" data-act="bulk" data-op="${op}" ${k ? '' : 'disabled'} ${confirm ? `data-confirm="${confirm}"` : ''}>${label}</button>`;
   el.innerHTML = S.selectMode ? `<div class="select-bar">
     <div class="row between" style="width:100%"><span><b>${k}</b> selected · <a href="#" data-act="dsel-all">${k === (S.data.containers || []).length ? 'None' : 'All'}</a></span><button class="btn sm" data-act="dsel-cancel">Done</button></div>
-    <div class="btns" style="width:100%">${b('start', 'Start')}${b('stop', 'Stop', '', 'Stop?')}${b('restart', 'Restart')}${b('update', 'Update', '', 'Update?')}${b('force', `${sv(I.bolt, 14)} Force`, 'primary', 'Force?')}</div>
+    <div class="btns" style="width:100%">${b('start', 'Start')}${b('stop', 'Stop', '', 'Stop?')}${b('restart', 'Restart')}${S.data.folders?.entries ? b('folder', 'New folder') : ''}${b('update', 'Update', '', 'Update?')}${b('force', `${sv(I.bolt, 14)} Force`, 'primary', 'Force?')}</div>
   </div>` : '';
 }
 async function loadStats() {
   try {
-    S.stats = await sapi('/docker/stats');
+    const got = await sapi('/docker/stats');
+    if (isLive('stats')) return; // it came live in the meantime
+    S.stats = got;
     if (S.route[0] === 'docker') VIEWS.docker.paint();
   } catch (e) { toast(e.message, 'bad'); S.statsOn = false; savePrefs(); }
 }
@@ -559,6 +681,9 @@ function containerSheet(name) {
     </div>
     <div class="act-row"><div class="grow"><b>Autostart</b><div class="muted small">Start with the array</div></div>
       <label class="switch"><input type="checkbox" data-act="c-autostart" data-id="${esc(c.id)}" ${c.autoStart ? 'checked' : ''}><i></i></label></div>
+    ${hasFolders() && folderEntry(c.names?.[0]) ? `<div class="act-row"><div class="grow"><b>Folder</b><div class="muted small">And its place in the list</div></div>
+      <select class="btn sm" data-act="c-folder" data-id="${esc(c.names[0])}" aria-label="Folder"><option value="${esc(S.data.folders.root)}">None</option>${S.data.folders.entries.filter((e) => e.type === 'folder').map((e) => `<option value="${esc(e.id)}" ${folderEntry(c.names[0]).parentId === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+      <button class="btn sm" data-act="entry-move" data-id="${esc(c.names[0])}" data-by="-1" aria-label="Move up">↑</button><button class="btn sm" data-act="entry-move" data-id="${esc(c.names[0])}" data-by="1" aria-label="Move down">↓</button></div>` : ''}
     <dl class="kv small" style="margin:6px 0 12px">
       <dt>Update</dt><dd>${c.isUpdateAvailable ? '<span class="pill accent">available</span>' : c.isUpdateAvailable === false ? 'up to date' : 'unknown'}</dd>
       <dt>Network</dt><dd>${esc(c.hostConfig?.networkMode || '–')}</dd>
@@ -663,7 +788,7 @@ function watchJob(id, onUpdate) {
           finishedJobs.set(id, { ...j, output: w.output });
           setTimeout(() => { finishedJobs.delete(id); paintDock(); }, 10000);
           saveJobs();
-          if (S.route[0] === 'docker' || S.route[0] === 'dashboard') softRefresh();
+          if (S.route[0] === 'docker' || S.route[0] === 'dashboard' || S.route[1] === 'plugins') softRefresh();
           return;
         }
       } catch (e) {
@@ -870,18 +995,20 @@ VIEWS.home = {
           ${sec('vms', 'Virtual machines', '<div id="v-vms"></div>')}
           ${sec('notifications', 'Notifications', notifShell)}
           ${sec('tools', 'Tools', `<div class="list">
+            <div id="unraid-web"></div>
             ${tool('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
-            ${tool('more/plugins', 'Plugins', 'Installed Unraid plugins')}
+            ${tool('more/plugins', 'Plugins', 'See and install Unraid plugins')}
+            ${tool('more/settings', 'Unraid settings', 'SSH, UPS and API keys')}
             ${tool('more/servers', 'Servers', 'Add servers by URL and API key')}
-            <div class="item" data-act="jobs"><div class="grow"><div class="title">Jobs</div><div class="muted small">Recent update jobs and their output</div></div>${I.chev}</div>
+            <div class="item" data-act="jobs"><div class="grow"><div class="title">Jobs</div><div class="muted small">Recent updates and installs, and their output</div></div>${I.chev}</div>
           </div>`)}
         </div>
       </div>`;
   },
-  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); },
+  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
   async load(first) {
     const now = Date.now(), L = VIEWS.home.last;
-    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
+    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || (now - L[k] >= every && !(k === 'notifications' && canWait('notify', first, L[k], 300000))));
     const res = await Promise.allSettled(due.map(([k]) => homeView(k).load(first)));
     due.forEach(([k], i) => { if (res[i].status === 'fulfilled') L[k] = now; });
     const dash = due.findIndex(([k]) => k === 'dashboard');
@@ -895,6 +1022,15 @@ VIEWS.home = {
     }
   },
 };
+
+// Unraid's own pages: S71 Hub knows whether you're at home, and the address behind its sign-in.
+async function unraidWeb() {
+  let w;
+  try { const r = await fetch('/api/unraid/web', { credentials: 'same-origin' }); if (!r.ok) return; w = await r.json(); } catch (_) { return; }
+  const el = $('#unraid-web');
+  if (!el || !Array.isArray(w.pages)) return;
+  el.innerHTML = w.pages.map((p) => { const u = w.local || !p.outside ? p.home : p.outside; return /^https?:\/\//.test(u) ? `<a class="item" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><div class="grow"><div class="title">Open ${esc(p.name)}'s own pages</div><div class="muted small">${u === p.outside ? 'Behind the hub\'s sign-in' : 'At its address at home'}, in a new tab</div></div>${I.chev}</a>` : ''; }).join('');
+}
 
 // ---------------------------------------------------------------- VMs
 const vmCls = (s) => ({ RUNNING: 'ok', PAUSED: 'warn', PMSUSPENDED: 'warn', SHUTOFF: 'bad', SHUTDOWN: 'bad', CRASHED: 'bad' }[s] || '');
@@ -954,8 +1090,8 @@ VIEWS.storage = {
           <h3>Array <span class="pill ${started ? 'ok' : 'warn'}">${esc(a.state)}</span></h3>
           <div class="bar ${lvl(p)}"><i style="width:${p}%"></i></div>
           <div class="row between small" style="margin-top:6px"><span>${bytes(used)} used</span><span class="muted">${bytes(Number(k?.free) * 1024)} free of ${bytes(total)}</span></div>
-          <div class="btns" style="margin-top:12px">${started ? '<button class="btn danger" data-act="array-stop" data-confirm="Stop array: sure?">Stop array</button>'
-            : '<button class="btn primary" data-act="array-start" data-confirm="Start array?">Start array</button><button class="btn" data-act="array-start-key">With passphrase…</button>'}</div>
+          <div class="btns" style="margin-top:12px">${started ? '<button class="btn danger" data-act="array-stop">Stop array</button>'
+            : '<button class="btn primary" data-act="array-start">Start array</button><button class="btn" data-act="array-start-key">With passphrase…</button>'}</div>
         </div>
         <div class="card">
           <h3>Parity <button class="btn sm" data-act="parity-history">History</button></h3>
@@ -1008,7 +1144,8 @@ VIEWS.more = {
     return `<div class="list">
       ${row('more/notifications', 'Notifications', 'Read, archive and clear server notifications')}
       ${row('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
-      ${row('more/plugins', 'Plugins', 'Installed Unraid plugins')}
+      ${row('more/plugins', 'Plugins', 'See and install Unraid plugins')}
+      ${row('more/settings', 'Unraid settings', 'SSH, UPS and API keys')}
       </div>
       <div class="section-title">RaidPilot</div>
       <div class="list">
@@ -1027,7 +1164,11 @@ VIEWS['more/notifications'] = {
   every: 30000,
   shell: () => `<div class="toolbar"><div class="chips" id="nchips"></div><div class="grow"></div>
     <button class="btn sm" data-act="n-test">Send test</button><button class="btn sm" id="n-bulk"></button></div><div id="v"></div>`,
-  async load() { S.data.notifs = await sapi(`/notifications?type=${S.nType}`); },
+  async load(first) {
+    if (S.route[0] !== 'home' && first === false && canWait('notify', first, S.notifsAt, 300000)) return;
+    S.data.notifs = await sapi(`/notifications?type=${S.nType}`);
+    S.notifsAt = Date.now();
+  },
   paint() {
     const n = S.data.notifs;
     if (!n) { V('notifications').innerHTML = errBox(); return; }
@@ -1053,23 +1194,41 @@ VIEWS['more/logs'] = {
   },
 };
 function logFileSheet(p) {
-  let lines = 300, follow = null;
+  let lines = 300, follow = null, fresh = false;
   const s = openSheet(`<div class="row between wrap"><h2 class="mono ellipsis">${esc(p.replace('/var/log/', ''))}</h2>
     <div class="row"><select id="ll" class="btn sm"><option>100</option><option selected>300</option><option>1000</option><option>5000</option></select>
     <label class="row small"><input type="checkbox" id="lf"> Follow</label><button class="btn sm" id="lr">Refresh</button></div></div>
-    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => clearInterval(follow) });
+    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => { clearInterval(follow); S.follow = null; Live.sync(); } });
+  const draw = (text) => {
+    const pre = $('#lo', s);
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    pre.textContent = text || '(empty)';
+    if (atBottom || !follow) pre.scrollTop = pre.scrollHeight;
+  };
   const load = async () => {
-    try {
-      const r = await sapi(`/log?path=${enc(p)}&lines=${lines}`);
-      const pre = $('#lo', s);
-      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
-      pre.textContent = r.content || '(empty)';
-      if (atBottom || !follow) pre.scrollTop = pre.scrollHeight;
-    } catch (e) { $('#lo', s).textContent = e.message; }
+    try { draw((await sapi(`/log?path=${enc(p)}&lines=${lines}`)).content); fresh = true; } catch (e) { $('#lo', s).textContent = e.message; }
+  };
+  // New lines, live. The first ones after a load can be in it already.
+  const add = (more) => {
+    let have = $('#lo', s).textContent;
+    if (fresh) {
+      const all = more.split('\n');
+      let n = all.length;
+      while (n && !(all[n - 1] && have.trimEnd().endsWith(all.slice(0, n).join('\n')))) n--;
+      more = all.slice(n).join('\n');
+      have = have.trimEnd() + '\n';
+      fresh = false;
+    }
+    if (more) draw((have + more).split('\n').slice(-lines - 1).join('\n'));
   };
   $('#ll', s).onchange = (e) => { lines = Number(e.target.value); load(); };
   $('#lr', s).onclick = load;
-  $('#lf', s).onchange = (e) => { clearInterval(follow); follow = e.target.checked ? setInterval(load, 3000) : null; };
+  $('#lf', s).onchange = (e) => {
+    clearInterval(follow);
+    follow = e.target.checked ? setInterval(() => { if (!isLive('log')) load(); }, 3000) : null;
+    S.follow = follow && { path: p, load, add };
+    Live.sync();
+  };
   load();
 }
 
@@ -1080,7 +1239,50 @@ VIEWS['more/plugins'] = {
     const plg = (p.installedUnraidPlugins || []).slice().sort();
     V('plugins').innerHTML = errBox() + `<div class="section-title">Unraid plugins (${plg.length})</div><div class="list">${plg.map((n) => `<div class="item" style="cursor:default"><div class="grow title mono">${esc(n.replace(/\.plg$/, ''))}</div></div>`).join('') || '<div class="empty">None</div>'}</div>
       ${p.plugins?.length ? `<div class="section-title">API modules</div><div class="list">${p.plugins.map((x) => `<div class="item" style="cursor:default"><div class="grow title mono">${esc(x.name)}</div><span class="pill">${esc(x.version)}</span></div>`).join('')}</div>` : ''}
-      <p class="muted small">Installing and updating plugins stays in the Unraid web UI; the API does not offer it.</p>`;
+      ${p.canInstall ? `<div class="section-title">Install a plugin</div><div class="card"><label class="field"><span>Address of its .plg file</span><input id="plg-url" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/some.plugin.plg"></label>
+        <button class="btn primary" data-act="plugin-install">Install</button>
+        <p class="muted small" style="margin-bottom:0">A plugin that's already there is installed again, or updated. Removing one and checking for updates is only on Unraid's own pages.</p></div>`
+      : '<p class="muted small">This Unraid\'s API can\'t install plugins. Use Unraid\'s own pages for that.</p>'}`;
+  },
+};
+
+// ---------------------------------------------------------------- Unraid's settings
+const KEY_CAN = { READ: 'read', CREATE: 'create', UPDATE: 'change', DELETE: 'delete' };
+const UPS_CHOICES = {
+  service: [['ENABLE', 'On'], ['DISABLE', 'Off']],
+  upsCable: [['USB', 'USB'], ['SIMPLE', 'Simple'], ['SMART', 'Smart'], ['ETHER', 'Ethernet'], ['CUSTOM', 'Custom']],
+  upsType: [['USB', 'USB'], ['APCSMART', 'APCsmart'], ['NET', 'Net'], ['SNMP', 'SNMP'], ['DUMB', 'Dumb'], ['PCNET', 'PCnet'], ['MODBUS', 'ModBus']],
+  killUps: [['NO', 'No'], ['YES', 'Yes']],
+};
+VIEWS['more/settings'] = {
+  async load() { S.data.settings = await sapi('/settings'); },
+  paint() {
+    const d = S.data.settings || { errors: {} };
+    const failed = (k, what) => (d.errors[k] ? `<div class="err-box"><b>Can't show ${what}.</b><br>${esc(d.errors[k])}</div>` : '');
+    const words = (s) => String(s).toLowerCase().replace(/_/g, ' ');
+    const can = (key) => [...(key.roles || []).map((r) => (r === 'ADMIN' ? 'Everything (role Admin)' : `Role ${words(r)}`)),
+      ...(key.permissions || []).map((p) => `${p.resource[0]}${words(p.resource.slice(1))}: ${[...new Set(p.actions.map((a) => KEY_CAN[a.split('_')[0]] || words(a)))].join(', ')}`)];
+    const u = d.ups, pick = (k, label) => `<label class="field"><span>${label}</span><select data-ups="${k}">${UPS_CHOICES[k].map(([v, l]) => `<option value="${v}" ${String(u[k]).toUpperCase() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    const num = (k, label) => `<label class="field"><span>${label}</span><input data-ups="${k}" type="number" min="0" inputmode="numeric" value="${esc(u[k] ?? '')}"></label>`;
+    const text = (k, label, hint) => `<label class="field"><span>${label}</span><input data-ups="${k}" value="${esc(u[k] ?? '')}" placeholder="${hint}" autocomplete="off"></label>`;
+    V('settings').innerHTML = `${errBox()}<div class="grid" style="align-items:start">
+      ${d.ssh ? `<div class="card"><h3>SSH</h3>
+        <div class="act-row" style="padding-top:0;border:0"><div class="grow"><b>SSH access</b><div class="muted small">A terminal on the server, from another computer</div></div><label class="switch"><input type="checkbox" id="ssh-on" ${d.ssh.enabled ? 'checked' : ''}><i></i></label></div>
+        <label class="field"><span>Port</span><input id="ssh-port" type="number" min="1" max="65535" inputmode="numeric" value="${esc(d.ssh.port)}"></label>
+        <button class="btn primary" data-act="ssh-save">Save SSH</button></div>` : failed('ssh', 'the SSH settings')}
+      ${u ? `<div class="card" id="ups-form"><h3>UPS</h3><div class="two">
+        ${pick('service', 'Watch the UPS')}${pick('killUps', 'Turn the UPS off after shutting down')}
+        ${pick('upsCable', 'Cable')}${pick('upsType', 'Type')}
+        ${text('device', 'Device', 'empty for USB')}${text('customUpsCable', 'Custom cable', 'only with Custom')}
+        ${num('batteryLevel', 'Shut down at this battery level (%)')}${num('minutes', 'Or with this many minutes left')}
+        ${num('timeout', 'Or after this many seconds on battery (0: no limit)')}${num('overrideUpsCapacity', 'Capacity in watts (empty: what the UPS says)')}</div>
+        <button class="btn primary" data-act="ups-save">Save UPS</button></div>` : failed('ups', 'the UPS settings')}
+      </div>
+      ${d.keys ? `<div class="section-title">API keys (${d.keys.length})</div><div class="list">${d.keys.map((k) => `<div class="item" style="cursor:default;align-items:flex-start"><div class="grow"><div class="row"><span class="title">${esc(k.name)}</span>${k.roles?.includes('ADMIN') ? '<span class="pill warn">full control</span>' : ''}</div>
+        ${k.description ? `<div class="muted small">${esc(k.description)}</div>` : ''}<div class="small" style="margin-top:4px">${can(k).map(esc).join('<br>') || 'No rights'}</div></div><span class="muted small" style="white-space:nowrap">${esc(new Date(k.createdAt).toLocaleDateString())}</span></div>`).join('')}</div>
+        <p class="muted small">Only names and rights; the keys themselves aren't fetched. Make, change and delete them on Unraid's own pages: Settings → Management Access → API Keys.</p>` : failed('keys', 'the API keys: that takes a key with the right to read them, and the role Viewer leaves it out')}
+      ${S.data.settings && !d.ssh && !u && !d.keys && !Object.keys(d.errors).length ? "<div class=\"empty\">This Unraid's API doesn't offer its settings.</div>" : ''}
+      <p class="muted small"><b>Backup of the boot device:</b> Unraid's API can't make one yet. Unraid's own pages can: Main → the boot device → Flash backup.</p>`;
   },
 };
 
@@ -1098,9 +1300,12 @@ function serverSheet(id) {
   const sh = openSheet(`<h2>${id ? 'Edit server' : 'Add server'}</h2>
     <form id="sf" autocomplete="off" style="margin-top:12px">
       <label class="field"><span>Name</span><input name="name" required value="${esc(s.name || '')}" placeholder="Tower"></label>
-      <label class="field"><span>Server URL</span><input name="url" required value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
-      <label class="field"><span>API key${id ? ` <span class="muted">(saved ${esc(s.keyHint || '')}; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
-      <p class="muted small">Give the key the <b>Admin</b> role, or at least read access plus update rights on Docker, VMs, Array and Notifications. RaidPilot sends it as the <span class="mono">x-api-key</span> header to <span class="mono">/graphql</span>. It is stored on the RaidPilot server and never sent to your browser.</p>
+      <label class="field"><span>Server URL</span><input name="url" required ${s.fixed ? 'readonly' : ''} value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
+      ${s.fixed ? '<p class="muted small">The keys come from the container settings: <span class="mono">UNRAID_API_KEY</span> to show things and <span class="mono">UNRAID_ACTION_API_KEY</span> for changes.</p>' : `
+      <label class="field"><span>API key${id ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
+      <label class="field"><span>Key for changes, optional${s.hasActionKey ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="actionKey" type="password" placeholder="Empty: the key above does everything"></label>
+      ${s.hasActionKey ? '<label class="row" style="margin:0 0 12px"><input name="oneKey" type="checkbox" value="1"> <span>Remove the key for changes</span></label>' : ''}
+      <p class="muted small">With one key, give it read access plus update rights on Docker, VMs, Array and Notifications. With two, the first only needs the role <b>Viewer</b>, and the second those update rights. They are stored on the RaidPilot server and never sent to your browser.</p>`}
       <div id="sf-msg"></div>
       <div class="btns"><button type="button" class="btn grow" data-x="test">Test connection</button><button class="btn primary grow">Save</button></div>
       ${id ? '<div class="btns" style="margin-top:10px"><button type="button" class="btn grow" data-x="use">Use this server</button><button type="button" class="btn danger grow" data-x="del">Delete</button></div>' : ''}
@@ -1170,6 +1375,13 @@ function guardHelp(who) {
     </ol>
     <div class="btns" style="margin-top:14px"><button class="btn danger solid grow" data-act="guard-stop">${sv(I.stop, 16)} Stop the array now</button></div>`);
 }
+// Starting or stopping the array: in the hub it takes your code, as on its Server page.
+async function arrayDo(what, ask, body = {}, asked = false) {
+  if (HUB()) return withCode(ask, '/array/' + what, body);
+  if (!asked && !(await confirmSheet(ask))) return null;
+  toast(what === 'stop' ? 'Stopping array…' : 'Starting array…');
+  return sapi('/array/' + what, { method: 'POST', body });
+}
 const ACTIONS = {
   'guard-stop': async (d, el) => {
     const ok = await confirmSheet({ title: 'Stop the array now?', danger: true, ok: 'Stop the array',
@@ -1200,7 +1412,7 @@ const ACTIONS = {
   },
   // docker
   dfilter: (d) => { S.dfilter = d.f; if (d.clear) { S.dsearch = ''; const i = $('#dsearch'); if (i) i.value = ''; } savePrefs(); VIEWS.docker.paint(); },
-  'toggle-stats': () => { S.statsOn = !S.statsOn; savePrefs(); VIEWS.docker.paint(); if (S.statsOn) loadStats(); },
+  'toggle-stats': () => { S.statsOn = !S.statsOn; savePrefs(); VIEWS.docker.paint(); Live.sync(); if (S.statsOn) loadStats(); },
   container: (d) => containerSheet(d.name),
   'c-do': async (d, el) => {
     busy(el);
@@ -1216,6 +1428,24 @@ const ACTIONS = {
     try { await sapi(`/docker/${enc(d.id)}/autostart`, { method: 'POST', body: { enable: el.checked } }); patchContainer(d.id, { autoStart: el.checked }); toast(`Autostart ${el.checked ? 'on' : 'off'}`, 'ok'); }
     catch (e) { el.checked = !el.checked; toast(e.message, 'bad'); }
   },
+  folder: (d) => { if (!closedFolders.delete(d.id)) closedFolders.add(d.id); localStorage.setItem('rp.closed', JSON.stringify([...closedFolders])); VIEWS.docker.paint(); },
+  'folder-menu': (d) => {
+    const f = folderEntry(d.id);
+    if (!f) return;
+    openSheet(`<h2>${esc(f.name)}</h2><div class="btns" style="margin-top:14px">
+      <button class="btn grow" data-act="folder-rename" data-id="${esc(f.id)}">Rename</button>
+      <button class="btn" data-act="entry-move" data-id="${esc(f.id)}" data-by="-1" aria-label="Move up">↑</button><button class="btn" data-act="entry-move" data-id="${esc(f.id)}" data-by="1" aria-label="Move down">↓</button>
+      <button class="btn danger grow" data-act="folder-remove" data-id="${esc(f.id)}" data-confirm="Remove the folder?">Remove folder</button></div>
+      <p class="muted small">Removing a folder keeps its containers: they go back to the list.</p>`);
+  },
+  'folder-rename': async (d) => { const f = folderEntry(d.id); closeTopSheet(); const r = f && await confirmSheet({ title: 'Rename folder', ok: 'Rename', input: { label: 'Name', value: f.name } }); if (r && r.value.trim()) folderDo('rename', { id: f.id, name: r.value }); },
+  'folder-remove': (d) => { closeTopSheet(); folderDo('remove', { id: d.id }); },
+  'folder-new': () => { closeTopSheet(); newFolder(); },
+  'entry-move': (d) => {
+    const e = folderEntry(d.id), all = e && siblings(e), to = all ? all.indexOf(e) + Number(d.by) : -1;
+    if (to >= 0 && to < all.length) folderDo('move', { id: e.id, to: e.parentId, position: to });
+  },
+  'c-folder': (d, el) => folderDo('move', { id: d.id, to: el.value, position: S.data.folders.entries.filter((e) => e.parentId === el.value).length }),
   'c-remove': async (d, el) => {
     busy(el);
     try { await sapi(`/docker/${enc(d.id)}/remove`, { method: 'POST', body: { withImage: !!d.image } }); toast(`${d.name} removed`, 'ok'); closeTopSheet(); softRefresh(); }
@@ -1234,6 +1464,7 @@ const ACTIONS = {
       <div class="list" style="margin-top:12px">
         <div class="item" data-act="force-all" data-confirm="Tap again to force update every container"><div class="grow"><div class="title">Force update all</div><div class="muted small">Re-pull and re-create every templated container, one by one</div></div>${sv(I.bolt)}</div>
         <div class="item" data-act="select-mode-close"><div class="grow"><div class="title">Select containers…</div><div class="muted small">Bulk start, stop, restart, update or force update. Tip: long-press a row.</div></div>${I.chev}</div>
+        ${S.data.folders?.entries ? `<div class="item" data-act="folder-new"><div class="grow"><div class="title">New folder…</div><div class="muted small">Group containers, and put them in your own order</div></div>${I.chev}</div>` : ''}
         <div class="item" data-act="jobs"><div class="grow"><div class="title">Update jobs</div><div class="muted small">Output of recent updates</div></div>${I.chev}</div>
       </div>`);
     s.dataset.menu = '1';
@@ -1247,6 +1478,7 @@ const ACTIONS = {
     const names = [...S.selected];
     const list = (S.data.containers || []).filter((c) => S.selected.has(cname(c)));
     S.selectMode = false; S.selected.clear(); VIEWS.docker.paint();
+    if (d.op === 'folder') return newFolder(list.map((c) => c.names[0]));
     if (d.op === 'update' || d.op === 'force') return runUpdate({ names, force: d.op === 'force' });
     const targets = list.filter((c) => (d.op === 'start' ? c.state !== 'RUNNING' : c.state !== 'EXITED'));
     toast(`${d.op} ${targets.length} container${targets.length === 1 ? '' : 's'}…`);
@@ -1266,22 +1498,19 @@ const ACTIONS = {
   },
   // storage
   disk: (d) => diskSheet(d.id),
-  'array-stop': async (d, el) => {
-    busy(el); toast('Stopping array…');
-    try { await sapi('/array/stop', { method: 'POST' }); toast('Array stopped', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+  'array-stop': async () => {
+    try { if (await arrayDo('stop', { title: 'Stop the array?', text: 'File sharing stops, and so do the containers and VMs that use the array.', ok: 'Stop the array', danger: true })) toast('Array stopped', 'ok'); } catch (e) { toast(e.message, 'bad'); }
     softRefresh();
   },
-  'array-start': async (d, el) => {
-    busy(el); toast('Starting array…');
-    try { await sapi('/array/start', { method: 'POST', body: {} }); toast('Array started', 'ok'); }
+  'array-start': async () => {
+    try { if (await arrayDo('start', { title: 'Start the array?', ok: 'Start the array' })) toast('Array started', 'ok'); }
     catch (e) { toast(/decrypt|key|passphrase|password/i.test(e.message) ? 'The array is encrypted: use "With passphrase…"' : e.message, 'bad'); }
     softRefresh();
   },
   'array-start-key': async () => {
-    const r = await confirmSheet({ title: 'Start encrypted array', ok: 'Start array', input: { label: 'Passphrase', type: 'password' } });
+    const r = await confirmSheet({ title: 'Start encrypted array', ok: HUB() ? 'Next' : 'Start array', input: { label: 'Passphrase', type: 'password' } });
     if (!r) return;
-    toast('Starting array…');
-    try { await sapi('/array/start', { method: 'POST', body: { password: r.value || undefined } }); toast('Array started', 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    try { if (await arrayDo('start', { title: 'Start the array?', ok: 'Start the array' }, { password: r.value || undefined }, true)) toast('Array started', 'ok'); } catch (e) { toast(e.message, 'bad'); }
     softRefresh();
   },
   'parity-start': async (d, el) => {
@@ -1300,6 +1529,39 @@ const ACTIONS = {
       openSheet(`<h2>Parity history</h2><div style="overflow-x:auto;margin-top:10px"><table class="t"><tr><th>Date</th><th>Duration</th><th>Speed</th><th>Result</th><th>Errors</th></tr>
         ${h.map((r) => `<tr><td>${esc(when(r.date))}</td><td>${dur(r.duration)}</td><td>${esc(r.speed || '–')}</td><td><span class="pill ${r.status === 'COMPLETED' ? 'ok' : 'warn'}">${esc(String(r.status).toLowerCase())}</span></td><td>${r.errors ?? 0}</td></tr>`).join('')}</table></div>`);
     } catch (e) { toast(e.message, 'bad'); }
+  },
+  'plugin-install': async () => {
+    const url = $('#plg-url').value.trim();
+    if (!/^https:\/\/.+\.plg(\?|$)/i.test(url)) { toast('The address must start with https:// and end in .plg', 'bad'); return; }
+    try {
+      const r = await withCode({ title: `Install ${url.split('?')[0].split('/').pop()}?`, danger: true, ok: 'Install', text: 'A plugin runs as root: it can read and change everything on the server. Install only one from someone you trust.' }, '/plugins/install', { url });
+      if (!r) return;
+      S.activeJobs.add(r.jobId); saveJobs();
+      watchJob(r.jobId); jobSheet(r.jobId);
+    } catch (e) { toast(e.message, 'bad'); }
+  },
+  'ssh-save': async (d, el) => {
+    const enabled = $('#ssh-on').checked, port = Number($('#ssh-port').value);
+    try {
+      const r = await withCode({ title: enabled ? `SSH on, on port ${port}?` : 'Turn SSH off?', ok: 'Save', text: enabled ? 'Anyone on your network can then try to sign in there with a password or a key.' : 'You can still open a terminal on Unraid\'s own pages.' }, '/settings/ssh', { enabled, port });
+      if (!r) return;
+      toast(enabled ? `SSH is on, on port ${port}` : 'SSH is off', 'ok');
+    } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
+  },
+  'ups-save': async () => {
+    const was = S.data.settings.ups, body = {};
+    for (const el of document.querySelectorAll('[data-ups]')) {
+      const k = el.dataset.ups, old = String(was[k] ?? '');
+      if (el.value !== (UPS_CHOICES[k] ? old.toUpperCase() : old)) body[k] = el.value;
+    }
+    if (!Object.keys(body).length) { toast('Nothing changed'); return; }
+    try {
+      const r = await withCode({ title: 'Change the UPS settings?', ok: 'Save', text: 'With wrong settings the server doesn\'t shut down in time when the power fails, or shuts down when it shouldn\'t.' }, '/settings/ups', body);
+      if (!r) return;
+      toast('UPS settings saved', 'ok');
+    } catch (e) { toast(e.message, 'bad'); }
+    softRefresh();
   },
   // notifications
   ntype: (d) => { S.nType = d.t; showView(); },
@@ -1361,7 +1623,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('a[href]:not([data-act])')) return; // plain links (WebUI etc.) never trigger the row
   const el = e.target.closest('[data-act]');
   if (!el) { document.querySelectorAll('.armed').forEach(disarm); return; }
-  if (el.tagName === 'INPUT') return;
+  if (el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
   const fn = ACTIONS[el.dataset.act];
   if (!fn) return;
   e.preventDefault();
@@ -1372,7 +1634,7 @@ document.addEventListener('click', (e) => {
   fn(el.dataset, el);
 });
 document.addEventListener('change', (e) => {
-  const el = e.target.closest('input[data-act]');
+  const el = e.target.closest('input[data-act], select[data-act]');
   if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el.dataset, el);
 });
 

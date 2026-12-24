@@ -29,8 +29,14 @@ jobs:
       - run: cd desktop && go vet ./... && go test -race ./core && GOOS=windows go vet .
       - run: cd relay && go vet ./... && go test -race ./...
       - run: cd apps/syncking && go vet ./... && go test -race ./...
-      - run: cd thunderbird/gate && go vet ./... && go test -race ./...
-      - run: node --check relay/worker/src/index.js && node --check thunderbird/web/s71.js
+      - run: cd apps/shelf && go vet ./... && go test -race ./...
+      - run: cd apps/fastdav && go vet ./... && go test -race ./...
+      - run: for d in xpra/gate thunderbird/gate browser/server; do (cd $d && go vet ./... && go test -race ./...) || exit 1; done
+      - run: for f in relay/worker/src/index.js xpra/web/s71.js thunderbird/web/app.js browser/web/*.js browser/server/pages/*.js; do node --check "$f" || exit 1; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd apps/raidpilot && npm run check && npm test
 
   relay:
     needs: test
@@ -66,7 +72,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: thunderbird
+          context: .
+          file: thunderbird/Dockerfile
           platforms: linux/amd64
           pull: true
           load: true
@@ -82,6 +89,40 @@ jobs:
           for t in latest "sha-${GITHUB_SHA::7}"; do
             docker tag s71-thunderbird:try "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-thunderbird:$t"
             docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-thunderbird:$t"
+          done
+
+  # The isolated browser. On its own too, and only published after its network block and its wiping held.
+  browser:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: browser/Dockerfile
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: s71-browser:try
+          cache-from: type=gha,scope=browser
+          cache-to: type=gha,mode=max,scope=browser
+          build-args: WEEK=${{ steps.week.outputs.week }}
+      - name: Try the image before publishing it
+        run: .github/smoke-browser.sh s71-browser:try
+      - name: Publish it
+        run: |
+          for t in latest "sha-${GITHUB_SHA::7}"; do
+            docker tag s71-browser:try "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-browser:$t"
+            docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER}/s71-browser:$t"
           done
 
   image:

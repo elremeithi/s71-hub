@@ -1,14 +1,15 @@
 // Makes Xpra's HTML5 client look like an app instead of a remote desktop. build-xpra.sh loads
-// this after Xpra's own scripts. It only changes how windows are placed and drawn:
-//  - Thunderbird's main window has no frame, fills the page and follows its size;
+// this after Xpra's own scripts and app.js, which names the program: S71_APP.title, and S71_APP.main,
+// the window class of its main window. It only changes how windows are placed and drawn:
+//  - the main window has no frame, fills the page and follows its size;
 //  - other windows (writing, settings, dialogs) keep a title bar, and fill a phone's screen;
-//  - on a sharp ("retina", phone) screen Thunderbird draws at that screen's full resolution.
+//  - on a sharp ("retina", phone) screen the program draws at that screen's full resolution.
 (() => {
   'use strict';
   const phone = () => Math.min(window.innerWidth, window.innerHeight) < 600;
-  // Thunderbird draws one dot per screen dot, and is told to draw everything this much larger.
+  // The program draws one dot per screen dot, and is told to draw everything this much larger.
   const scale = Math.max(1, Math.min(3, Math.round((window.devicePixelRatio || 1) * 4) / 4));
-  // Thunderbird's dialogs need about 540 points across. On a phone everything is drawn smaller to fit.
+  // Its dialogs need about 540 points across. On a phone everything is drawn smaller to fit.
   const fit = () => Math.max(0.7, Math.min(1, window.innerWidth / 540));
   let main = 0; // the main window's id
 
@@ -64,7 +65,7 @@
   const create = C._new_window;
   C._new_window = function (wid, x, y, w, h, metadata, popup, props) {
     const cls = (metadata['class-instance'] || [])[0], type = metadata['window-type'] || [];
-    if (!popup && cls === 'Mail' && type.includes('NORMAL') && !metadata['transient-for'] && !this.id_to_window[main]) main = wid;
+    if (!popup && cls === S71_APP.main && type.includes('NORMAL') && !metadata['transient-for'] && !this.id_to_window[main]) main = wid;
     if (!popup && wid !== main) { // a first size that fits the page
       w = Math.min(w, Math.round(this.desktop_width * 0.94));
       h = Math.min(h, Math.round(this.desktop_height * 0.86));
@@ -74,7 +75,7 @@
     if (!win || popup) return;
     if (wid === main) win.div.classList.add('s71-main');
     if (wid === main || (phone() && win.resizable)) win.set_maximized(true);
-    if (wid === main) document.title = win.title || 'Thunderbird';
+    if (wid === main) document.title = win.title || S71_APP.title;
   };
 
   // Xpra warns that the virtual screen's size in millimetres is off. Nothing here uses that.

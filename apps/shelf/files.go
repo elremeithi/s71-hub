@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 type entry struct {
@@ -62,7 +64,7 @@ func extOf(name string) string {
 func kindOf(name string) string { return kinds[extOf(name)] }
 
 func (s *server) hidden(name string) bool {
-	return !s.showHidden && strings.HasPrefix(name, ".")
+	return name == trashDir || !s.showHidden && strings.HasPrefix(name, ".")
 }
 
 func mkEntry(name string, fi fs.FileInfo) entry {
@@ -473,6 +475,9 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	for _, de := range des {
+		if de.Name() == trashDir {
+			continue
+		}
 		if err := copyTree(filepath.Join(src, de.Name()), filepath.Join(dst, de.Name())); err != nil {
 			return err
 		}
@@ -501,21 +506,82 @@ func copyFile(src, dst string, fi fs.FileInfo) error {
 	return os.Chtimes(dst, fi.ModTime(), fi.ModTime())
 }
 
+// handleDelete moves files and folders to the trash, or deletes them for good when asked to or
+// when the trash is switched off.
 func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Paths []string }
+	var in struct {
+		Paths   []string
+		Forever bool
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
+	ids := []string{}
 	for _, p := range in.Paths {
 		rel, abs, err := s.resolve(p)
 		if err != nil || rel == "/" {
 			httpError(w, http.StatusBadRequest, "invalid path")
 			return
 		}
-		if err := os.RemoveAll(abs); err != nil {
+		if in.Forever || s.trash.days == 0 {
+			err = os.RemoveAll(abs)
+		} else {
+			var id string
+			if id, err = s.trash.put(abs); id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if err != nil {
 			fsError(w, err)
 			return
 		}
+	}
+	writeJSON(w, map[string]any{"ok": true, "trash": ids})
+}
+
+// trashJanitor removes what has been in the trash long enough.
+func (s *server) trashJanitor() {
+	for {
+		if err := s.trash.tidy(); err != nil {
+			log.Printf("trash: could not remove everything that is due: %v", err)
+		}
+		time.Sleep(time.Hour)
+	}
+}
+
+func (s *server) handleTrash(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"days": s.trash.days, "items": s.trash.list()})
+}
+
+func (s *server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	p, err := s.trash.restore(in.ID)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"path": p})
+}
+
+func (s *server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := s.trash.remove(in.ID); err != nil {
+		fsError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (s *server) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
+	if err := s.trash.purge(time.Now().Add(time.Hour)); err != nil {
+		fsError(w, err)
+		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
 }

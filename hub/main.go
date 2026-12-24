@@ -173,6 +173,8 @@ type State struct {
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 
 	SyncServer SyncServerState `json:"syncServer"`
+	Browser    BrowserState    `json:"browser"`
+	Offsite    OffsiteState    `json:"offsite"`
 }
 
 type Store struct {
@@ -266,10 +268,13 @@ type Hub struct {
 	torrents  *Torrents
 	links     *Links
 	timeline  *Timeline
+	pctools   *PCTools
 	phones    *Phones
 
 	syncServer *SyncServer
 	smb        *SMBWatch
+	browser    *Browser
+	offsite    *Offsite
 }
 
 func main() {
@@ -332,9 +337,12 @@ func main() {
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
+	h.browser = newBrowser(h)
+	h.offsite = newOffsite(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
+	h.pctools = newPCTools(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
@@ -363,11 +371,15 @@ func main() {
 	go h.guard.Run(context.Background())
 	go h.relay.Run(context.Background())
 	go h.panic.watchHost(context.Background()) // an unlock done with s71-unlock in the Unraid terminal
+	go h.panic.plugin.keepInTouch(context.Background())
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
 	go h.timeline.Run(context.Background())
+	go h.pctools.Run(context.Background())
 	go h.smb.Run(context.Background())
+	go h.browser.Run()
+	go h.offsite.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,

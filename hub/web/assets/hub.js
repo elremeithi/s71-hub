@@ -14,7 +14,7 @@ async function api(method, path, body, raw) {
   const r = await fetch(path, opt);
   if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, data: j });
   return j;
 }
 window.hubApi = api;
@@ -92,14 +92,17 @@ const IC = {
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
+  offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+  pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -123,10 +126,12 @@ function route() {
     if (ml.open && as === 'full') { history.replaceState(null, '', '#/mail/settings'); location.assign(ml.open); return; } // Back comes to the Mail page, not here again
     return showPage('mail', pageMail);
   }
+  if (kind === 'browser' && S.me.browser?.enabled) return id === 'here' ? showBrowser() : showPage('browser', pageBrowser); // browser.js
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
+  if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -172,7 +177,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -436,6 +441,7 @@ const bkKeepText = (st) => {
 async function pageBackup(el, pg) {
   let b = await api('GET', '/api/backups');
   const partName = (id) => b.parts.find((p) => p.id === id)?.name || id;
+  const offsite = offsitePart(pg); // offsite.js
   const jobHtml = (j) => {
     if (!j) return '';
     const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
@@ -473,6 +479,7 @@ async function pageBackup(el, pg) {
 
       <a class="card imp-link" href="#/import"><b>Move in from the old containers</b><span class="muted small">Using the separate Shelf, FastDAV, FlowChat, RaidPilot, Syncking or DialDeck containers? Bring their data and settings in, so everything carries on where it left off.</span></a>
 
+      <div id="offsite"></div>
       <h2>Per app</h2>
       <div class="cards">${b.parts.map((p) => `
         <div class="setting"><div class="txt"><b>${esc(p.name)}</b><span>${p.size == null ? 'Counting the size…' : bytes(p.size)} · last backup ${p.last ? ago(p.last) : 'never'}</span></div>
@@ -488,6 +495,7 @@ async function pageBackup(el, pg) {
         <td>${bytes(f.size)}</td>
         <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
 
+    $('#offsite', el).replaceWith(offsite);
     const saveSettings = async () => {
       const every = $('#every').value, prev = b.settings.every || 'daily';
       let day = $('#day') && every === prev ? Number($('#day').value) : every === 'monthly' ? 1 : 0;
@@ -533,7 +541,7 @@ async function pageBackup(el, pg) {
       const parts = $$('[data-part]', d.el).filter((c) => c.checked).map((c) => c.dataset.part);
       if (!parts.length) return toast('Pick at least one part', 'bad');
       try {
-        b.job = (await api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' })).job;
+        b.job = (await ptWithCode(() => api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' }))).job; // pctools.js
         d.close(); draw();
       } catch (e) { toast(e.message, 'bad'); }
     };
@@ -919,6 +927,8 @@ async function pageFirewall(el, pg) {
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
+  let uk = null; // the Unraid keys' rights (unraid.js): asked once, Unraid takes a moment
+  api('GET', '/api/unraid/keys').then((x) => { uk = x; if (!$('.backdrop')) draw(); }).catch(() => {});
   const getApp = (id, label) => {
     const x = dl?.[id];
     if (dl && !x?.version) return `<span class="dim small" title="${esc(x?.error || '')}">${esc(label)}: not available</span>`;
@@ -926,11 +936,12 @@ async function pageSettings(el, pg) {
   };
   const draw = async () => {
     const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
+    const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -948,12 +959,14 @@ async function pageSettings(el, pg) {
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
         ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
         ${(me.versions || []).map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.version || '–')}</td><td class="dim small">${esc(v.note || '')}</td></tr>`).join('')}</table></div>
+      ${unraidKeysSection(uk)}
       ${lg ? signInSection(lg) : ''}
       <h2>Signed-in devices</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+    $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
     $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {
@@ -1735,7 +1748,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline' };
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
@@ -2435,7 +2448,7 @@ async function openPanic() {
     const row = (k, on, title, text, why) => `<label class="${why ? 'off' : ''}"><input type="checkbox" data-k="${k}" ${on && !why ? 'checked' : ''} ${why ? 'disabled' : ''}><div>${title}<br><span>${why || text}</span></div></label>`;
     $('#pnList', el).innerHTML = [
       '<label><input type="checkbox" checked disabled><div>Lock the hub<br><span>Everyone is signed out, open pages and apps are cut off, and every app stops. Only your home network sees the unlock page.</span></div></label>',
-      row('internet', o.internet, 'Cut the internet off', 'Cloudflare blocks every visitor to your domain.', d.cloudflare ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
+      row('internet', o.internet, 'Cut the internet off', !d.plugin ? 'Cloudflare blocks every visitor to your domain.' : (d.cloudflare ? 'Cloudflare blocks every visitor to your domain, and Unraid\u2019s' : 'Unraid\u2019s') + ' firewall cuts the server and its containers off. Your home network stays open.' + (d.plugin.ok ? '' : ' The S71 Panic plugin isn\u2019t answering right now: see the Server page.'), d.cloudflare || d.plugin ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
       row('shares', o.shares, 'Lock up file sharing (SMB, NFS)', 'Shares go off at once, so no computer can change another file, and stay off until you unlock.', d.helper ? '' : 'Needs the S71 Hub helper on the server: set it up on the Server page.'),
       row('containers', o.containers, 'Stop every container and VM', `nginx, tunnels, Plex and the rest. Their autostart stays off until you unlock.${count}`, d.unraid ? '' : 'Needs UNRAID_URL and UNRAID_API_KEY in the container settings.'),
       row('array', o.array && hold, 'Stop the array', 'File sharing stops, so no PC can change a file. The hub stops too: at home, start the array in Unraid, then unlock here.', !d.unraid ? 'Needs the Unraid API.' : hold ? '' : 'Only when locking until you unlock it: nothing could start it again by itself.'),
@@ -2477,6 +2490,16 @@ async function openPanic() {
 }
 
 // ---------- Server: power, array, file sharing ----------
+// The S71 Panic plugin on Unraid; nothing without it.
+function pluginCard(p) {
+  if (!p) return '';
+  const bad = (p.problems || []).map((t) => `<li>${esc(t)}</li>`).join('');
+  return `<div class="card"><h3 class="sv-h">S71 Panic plugin ${p.ok ? (p.locked ? '<span class="pill warn">locked</span>' : '<span class="pill ok">connected</span>') : '<span class="pill warn">not answering</span>'}</h3>
+    ${p.error ? `<p class="small" style="margin:0 0 6px">${esc(p.error)}</p>` : ''}${bad ? `<ul class="small" style="margin:0 0 6px;padding-left:18px">${bad}</ul>` : ''}
+    <p class="muted small" style="margin:0">During a lock, Unraid\u2019s own firewall cuts the internet off for the server and its containers. If the hub can\u2019t unlock it, unlock in Unraid: <b>Settings \u2192 S71 Panic</b>, or <code>s71-panic unlock</code> in its terminal.</p>
+    ${p.ok ? `<p class="dim small" style="margin:6px 0 0">${p.phoneWhy ? 'Phones can\u2019t unlock through it: ' + esc(p.phoneWhy) : `${p.phones} phone${p.phones === 1 ? '' : 's'} can unlock through it${p.relay ? ', over the relay too' : ''}`}. Version ${esc(p.version)}.</p>` : ''}
+  </div>`;
+}
 async function askCode(title, text, kind, danger = true) {
   return new Promise((res) => {
     const pw = kind !== 'totp';
@@ -2577,7 +2600,7 @@ async function pageServer(el, pg) {
   let d = {};
   const ago = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
   async function load() {
-    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+    try { d = await api('GET', '/api/server'); d.keys = await api('GET', '/api/panic/keys').catch(() => []); d.ap = await api('GET', '/api/approvals').catch(() => null); d.sh = await api('GET', '/api/server/shares').catch(() => null); d.web = await api('GET', '/api/unraid/web').catch(() => null); } catch (e) { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
     const help = d.helper;
     const needHelper = help ? '' : '<span class="dim small">Needs the helper (below)</span>';
     const arr = d.array || '';
@@ -2586,6 +2609,7 @@ async function pageServer(el, pg) {
       <div>${help ? (on ? `<button class="btn" data-a="${k}-off" data-l="${name} is turning off">Turn off</button>`
         : (locked ? '' : `<button class="btn" data-a="${k}-off" data-l="${name} stays off">Keep it off</button> `) + `<button class="btn" data-a="${k}-on" data-l="${name} is turning on">Turn on</button>`) : needHelper}</div></div>`;
     el.innerHTML = `<div class="sv">
+      ${unraidPagesCard(d.web)}
       <div class="card"><h3 class="sv-h">Power</h3>
         <div class="row sv-row"><div><b>Reboot</b><div class="muted small">A clean restart, the same as Unraid\u2019s Reboot button.</div></div><div>${help ? '<button class="btn" data-a="reboot" data-l="The server is rebooting">Reboot</button>' : needHelper}</div></div>
         <div class="row sv-row"><div><b>Shut down</b><div class="muted small">A clean shut-down. It stays off until someone presses its power button.</div></div><div>${help ? '<button class="btn danger" data-a="shutdown" data-l="The server is shutting down">Shut down</button>' : needHelper}</div></div>
@@ -2604,6 +2628,7 @@ async function pageServer(el, pg) {
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
+      ${pluginCard(d.plugin)}
       ${sharesCard(d.sh, d.helper)}
       <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 3 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
