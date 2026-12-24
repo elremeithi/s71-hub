@@ -249,6 +249,7 @@ func (h *Hub) routes() http.Handler {
 	h.timeline.routes(mux)
 	h.phones.routes(mux)
 	h.syncServer.routes(mux)
+	h.calendars.routes(mux)
 	h.browser.routes(mux)
 	h.offsite.routes(mux)
 	h.backups.routes(mux)

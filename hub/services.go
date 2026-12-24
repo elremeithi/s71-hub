@@ -78,6 +78,9 @@ func (h *Hub) setService(id string, on bool) error {
 		go h.syncServer.Apply()
 		return nil
 	}
+	if id == calendarsApp {
+		return h.calendars.Switch(on)
+	}
 	if id == isolatedBrowser { // off until it's switched on
 		return h.store.Update(func(st *State) error { st.Browser.On = on; return nil })
 	}
@@ -120,6 +123,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		id := r.PathValue("id")
 		if id == syncServer && s.App { // it opens a port to the internet
 			jsonErr(w, 403, errAppSyncServer)
+			return
+		}
+		if id == calendarsApp && s.App {
+			jsonErr(w, 403, errAppCalendars)
 			return
 		}
 		if id == isolatedBrowser && s.App {
