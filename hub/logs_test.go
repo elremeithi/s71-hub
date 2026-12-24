@@ -239,6 +239,7 @@ func testHub(t *testing.T) *Hub {
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
 	h.torrents = newTorrents(h)
+	h.links = newLinks(h)
 	h.phones = newPhones(h)
 	return h
 }

@@ -60,6 +60,7 @@ func (b *Backups) parts() []Part {
 	}
 	ps = append(ps, Part{ID: "dialdeck", Name: "DialDeck", Dir: cd("dialdeck"), Skip: []string{"worker-status.json"}})
 	ps = append(ps, Part{ID: "podcasts", Name: "Podcasts", Dir: cd("podcasts"), Skip: []string{"feeds"}})
+	ps = append(ps, Part{ID: "links", Name: "Reader & Links", Dir: cd("links")})
 	ps = append(ps, Part{ID: "office", Name: "Office (earlier versions of documents)", Dir: cd("office"), Skip: []string{"apps", "office-apps.tar.gz", "office-apps.tar.gz.installed"}})
 	return ps
 }
@@ -1090,6 +1091,9 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		}
 		if id == "podcasts" {
 			b.h.podcasts.reload()
+		}
+		if id == "links" {
+			b.h.links.reload()
 		}
 		if shares {
 			for _, s := range p.Shares {

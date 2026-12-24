@@ -165,6 +165,7 @@ type State struct {
 	Mail       MailState     `json:"mail"`
 	Torrents   TorrentsState `json:"torrents"`
 	WG         WGState       `json:"wireguard"`
+	Links      LinksState    `json:"links"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
 
@@ -255,6 +256,7 @@ type Hub struct {
 	pihole    *Pihole
 	mail      *Mail
 	torrents  *Torrents
+	links     *Links
 	phones    *Phones
 }
 
@@ -318,6 +320,7 @@ func main() {
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
 	h.torrents = newTorrents(h)
+	h.links = newLinks(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
@@ -345,6 +348,7 @@ func main() {
 	go h.panic.watchHost(context.Background()) // an unlock done with s71-unlock in the Unraid terminal
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
+	go h.links.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.status.Wrap(h.routes())))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,

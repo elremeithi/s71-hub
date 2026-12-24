@@ -19,7 +19,7 @@ import (
 func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true) }
 
 // nativeServices are the services the hub runs itself, apart from the assistant.
-var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents"}
+var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links"}
 
 // serviceOn says whether a service the hub runs itself is allowed and not switched off.
 func (h *Hub) serviceOn(id string) bool {
@@ -45,7 +45,7 @@ func (h *Hub) services() []Service {
 	for _, d := range h.apps.Defs() {
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
 	}
-	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "mail": "Mail", "torrents": "Torrents"}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "mail": "Mail", "torrents": "Torrents", "links": "Reader & Links"}
 	for _, id := range nativeServices {
 		out = append(out, Service{ID: id, Name: names[id], On: h.serviceOn(id), Locked: !envOn(id)})
 	}
