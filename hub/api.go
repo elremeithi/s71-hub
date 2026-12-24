@@ -257,6 +257,7 @@ func (h *Hub) routes() http.Handler {
 	h.serviceRoutes(mux)
 	h.pihole.routes(mux)
 	h.mail.routes(mux)
+	h.mail.noticeRoutes(mux)
 	h.phones.routes(mux)
 	h.backups.routes(mux)
 
