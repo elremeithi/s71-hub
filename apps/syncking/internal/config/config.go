@@ -75,6 +75,7 @@ type Config struct {
 	IdentitySkip      []string       `json:"identitySkip,omitempty"` // folders removed here that must not be auto-added again
 	EvictedHere       []string       `json:"evictedHere,omitempty"`  // folders another of my devices removed from this one
 	NetworkTime       int64          `json:"networkTime,omitempty"`  // version of the servers shared by my devices that this device uses
+	HubServers        []string       `json:"hubServers,omitempty"`   // addresses of the server S71 Hub runs next to this Syncking
 	Folders           []FolderConfig `json:"folders"`
 
 	path string

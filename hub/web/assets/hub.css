@@ -423,6 +423,11 @@ body.on-home .pn-btn { display: flex; }
 .ap-rec { padding: 8px 0; border-top: 1px solid var(--stroke); }
 .ap-rec .muted { overflow-wrap: anywhere; }
 
+/* file share prompts */
+.sw-line { overflow-wrap: anywhere; }
+.sw-list { margin-top: 12px; }
+.sw-list summary { cursor: pointer; padding: 6px 0; }
+
 /* podcasts */
 .pc-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .pc-card { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--stroke); }
@@ -556,3 +561,11 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
   .tl-list { max-height: none; }
   .tl-sum { margin-left: 0; width: 100%; }
 }
+
+/* ---- gateway (Settings) ---- */
+.gw-site code { font-size: 12px; }
+.gw-site table.t { margin-top: 8px; }
+.gw-btns { gap: 6px; }
+.gw-addr { align-items: flex-end; }
+.gw-addr .btn { margin-bottom: 12px; }
+@media (max-width: 700px) { .gw-addr .btn, .gw-btns .btn { flex: 1 1 auto; } .gw-addr label.f { flex-basis: 100%; } }

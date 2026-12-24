@@ -21,7 +21,7 @@ RUN mkdir /out \
  && cd /src/hub && go build -ldflags="-s -w -X main.version=${VERSION} -X 'main.build=${BUILD}'" -o /out/hub . \
  && cd /src/apps/shelf && go build -ldflags="-s -w" -o /out/shelf . \
  && cd /src/apps/fastdav && go build -ldflags="-s -w" -o /out/fastdav . \
- && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/syncking ./cmd/syncking \
+ && cd /src/apps/syncking && go build -ldflags="-s -w" -o /out/ ./cmd/syncking ./cmd/syncking-server \
  && cd /src/desktop && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui -X main.version=${VERSION}" -o /out/S71Hub.exe .
 
 # The assistant's engine: llama.cpp's server, CPU only, with a build for each CPU generation
@@ -49,7 +49,7 @@ RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp \
 COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
 COPY --from=go /out/fastdav /opt/s71/apps/fastdav/fastdav
-COPY --from=go /out/syncking /opt/s71/apps/syncking/syncking
+COPY --from=go /out/syncking /out/syncking-server /opt/s71/apps/syncking/
 # The S71 Hub app for Windows, offered for download on the Clipboard page.
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
@@ -60,7 +60,7 @@ COPY apps/flowchat/server.js /opt/s71/apps/flowchat/server.js
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
 COPY apps/dialdeck /opt/s71/apps/dialdeck
 ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
-EXPOSE 8080 8443 38400 8180 8181 8182 8183 8184 8185 51820/udp
+EXPOSE 8080 8443 38400 38401 8180 8181 8182 8183 8184 8185 51820/udp
 VOLUME ["/config", "/backups"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["hub", "healthcheck"]
 STOPSIGNAL SIGTERM

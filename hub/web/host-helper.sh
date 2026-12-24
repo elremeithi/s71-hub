@@ -1,6 +1,6 @@
 #!/bin/bash
 #name=S71 Hub helper
-#description=Lets S71 Hub reboot or shut down the server and turn file sharing (SMB, NFS) off and on, and installs s71-unlock. Schedule it Custom: * * * * *
+#description=Lets S71 Hub reboot or shut down the server, turn file sharing (SMB, NFS) off and on and watch who uses it, and installs s71-unlock. Schedule it Custom: * * * * *
 #
 # Unraid's API can't do these, so the hub leaves a request in its own appdata folder and this
 # script, run by the User Scripts plugin every minute, carries it out. The hub never needs the
@@ -20,7 +20,6 @@ __S71_UNLOCK__
 S71_UNLOCK_EOF
 if cmp -s "$U.new" "$U"; then rm -f "$U.new"; else chmod 755 "$U.new" && mv -f "$U.new" "$U"; fi
 
-[ -d "$D" ] || exit 0
 end=$((SECONDS + ${S71_HELPER_SECONDS:-57}))
 SAMBA=${S71_RC_SAMBA:-/etc/rc.d/rc.samba}
 NFSD=${S71_RC_NFSD:-/etc/rc.d/rc.nfsd}
@@ -40,6 +39,8 @@ power() {
   fi
 }
 
+__S71_SMB__
+[ -d "$D" ] || { smb_before; exit 0; }
 while [ $SECONDS -lt $end ]; do
   [ -d "$D" ] || exit 0
   if [ -f "$D/smb.locked" ] && smb_on; then
@@ -67,9 +68,10 @@ while [ $SECONDS -lt $end ]; do
       *) say "unknown request ($a)" ;;
     esac
   done
+  smb_step
   s=false; n=false
   smb_on && s=true
   nfs_on && n=true
-  printf '{"at":%s,"version":2,"smb":%s,"nfs":%s}\n' "$(date +%s)" "$s" "$n" > "$D/helper.json.tmp" && mv -f "$D/helper.json.tmp" "$D/helper.json"
+  printf '{"at":%s,"version":3,"smb":%s,"nfs":%s}\n' "$(date +%s)" "$s" "$n" > "$D/helper.json.tmp" && mv -f "$D/helper.json.tmp" "$D/helper.json"
   sleep 2
 done

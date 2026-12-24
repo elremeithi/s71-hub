@@ -95,7 +95,8 @@ func (h *Hub) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.Ways()})
+		f := h.gateway.loginFor(r.URL.Query().Get("gate"))
+		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person})
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -226,9 +227,11 @@ func (h *Hub) routes() http.Handler {
 	h.importRoutes(mux)
 	h.panicRoutes(mux)
 	h.serverRoutes(mux)
+	h.smbRoutes(mux)
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)
 	h.loginRoutes(mux)
+	h.gateway.routes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
 	h.downloads.routes(mux)
@@ -242,6 +245,7 @@ func (h *Hub) routes() http.Handler {
 	h.links.routes(mux)
 	h.timeline.routes(mux)
 	h.phones.routes(mux)
+	h.syncServer.routes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
@@ -283,7 +287,7 @@ func (h *Hub) allMenuIDs() []string {
 	// RaidPilot is the home page, so it has no menu entry of its own.
 	ids := []string{}
 	for _, d := range h.apps.Defs() {
-		if d.ID != "raidpilot" {
+		if d.ID != "raidpilot" && !d.NoPage {
 			ids = append(ids, d.ID)
 		}
 	}

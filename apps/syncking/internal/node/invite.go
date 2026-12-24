@@ -12,6 +12,7 @@ import (
 
 	"syncking/internal/config"
 	"syncking/internal/proto"
+	"syncking/internal/relay"
 	"syncking/internal/secret"
 )
 
@@ -45,6 +46,7 @@ type LinkOptions struct {
 	MaxUses     int    `json:"maxUses"`     // 0 = unlimited
 	Approval    bool   `json:"approval"`
 	KeyOnly     bool   `json:"keyOnly"` // link embeds the key itself (no approval possible)
+	Server      bool   `json:"server"`  // the device may use this one's private servers: for the user's own devices
 }
 
 const LinkScheme = "syncking://link"
@@ -66,6 +68,9 @@ func (n *Node) CreateLink(fid string, o LinkOptions) (*Invite, error) {
 	name := f.Cfg().Name
 	q := url.Values{}
 	q.Set("f", name)
+	if s := n.privateAddresses(); len(s) > 0 && (o.Server || f.Cfg().Identity) {
+		q.Set("s", strings.Join(s, ","))
+	}
 	if o.KeyOnly {
 		q.Set("k", key.At(lvl))
 		return &Invite{Fid: fid, Level: lvl.String(), Created: time.Now().Unix(), Link: LinkScheme + "#" + q.Encode()}, nil
@@ -115,6 +120,7 @@ type ParsedLink struct {
 	Issuer   string
 	Hosts    []string
 	Identity bool
+	Servers  []string // private servers the device gets with it
 }
 
 func ParseLink(link string) (*ParsedLink, error) {
@@ -136,6 +142,11 @@ func ParseLink(link string) (*ParsedLink, error) {
 		Identity: q.Get("x") == "identity"}
 	if h := q.Get("h"); h != "" {
 		p.Hosts = strings.Split(h, ",")
+	}
+	for _, s := range strings.Split(q.Get("s"), ",") {
+		if a, ok := relay.ParseAddress(s); ok && len(p.Servers) < 4 {
+			p.Servers = append(p.Servers, a.String())
+		}
 	}
 	if p.Key != "" {
 		k, err := secret.Parse(p.Key)
@@ -162,7 +173,11 @@ func (n *Node) AcceptLink(link string, o AddOptions) (string, error) {
 	}
 	if p.Key != "" {
 		o.Key = p.Key
-		return n.AddFolder(o)
+		fid, err := n.AddFolder(o)
+		if err == nil {
+			n.addServers(p.Servers)
+		}
+		return fid, err
 	}
 	if n.getFolder(p.Fid) != nil {
 		return p.Fid, errors.New("this folder is already synced on this device")
@@ -198,6 +213,7 @@ func (n *Node) AcceptLink(link string, o AddOptions) (string, error) {
 	if err := n.cfg.Save(); err != nil {
 		return "", err
 	}
+	n.addServers(p.Servers)
 	for _, h := range p.Hosts {
 		n.addCandidate(p.Issuer, h, "link")
 	}

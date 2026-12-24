@@ -6,7 +6,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 |---|---|---|
 | RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu); own port 8181 |
 | Shelf | File manager and gallery | Menu (also on its own port 8180) |
-| Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182 |
+| Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182; optional server for use away from home on port 38401 |
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
@@ -209,6 +209,28 @@ Docker's default bridge network keeps LAN broadcasts from reaching the container
 1. **Set `SYNCKING_ADDRESS`** to the server's LAN address, for example `192.168.1.10`. Syncking then puts that address in its invite links, QR codes and connection details, so your devices connect directly over the LAN. Automatic discovery stays off.
 2. **For full automatic discovery,** set the container's **Network Type** to `br0` with its own IP, or to `host`. With `host`, make sure ports 8080, 8443 and 38400 are free on the server.
 
+Or switch on the hub's own Syncking server (below) and add the server's LAN address to it: devices that have its address then find the hub, and each other, by themselves.
+
+## Syncking away from home
+
+Two Syncking devices that can't connect directly, such as a phone on mobile data and the hub, need a server both can reach: it tells each one where the other is and, when there's no direct way, passes their files along. Syncking has no public servers built in, so without one of your own it waits until the devices are on the same network. The hub can be that server. It's off until you switch it on.
+
+1. **Port.** The template maps TCP port **38401**. If you installed the hub before this version, add it yourself: Docker tab → S71Hub → Edit → Add another Path, Port, Variable → Port, container and host port 38401, TCP.
+2. **Switch it on:** Settings → Services → **Syncking server**, then **Set up**.
+3. **Add its address,** as your devices reach it. You can add up to three:
+   - **Away from home, without a VPN:** a name that points at your home connection, such as `sync.example.com`. Forward TCP port 38401 on your router to the server, and nothing else for this. In Cloudflare, set the name's DNS record to **DNS only** (grey cloud): this isn't web traffic, so Cloudflare's proxy, a Cloudflare tunnel and Nginx Proxy Manager's proxy hosts don't carry it.
+   - **Through a VPN home** (the hub's phone tunnel, Tailscale, WireGuard): the server's address in that VPN or its LAN address, such as `192.168.1.10`. Forward nothing.
+   - **At home:** the LAN address.
+4. **Your devices.** The hub's Syncking uses it at once. Linked devices get the address the next time they sync with the hub, and new ones get it in the QR code under Syncking → My devices. On any other device, copy the address from the page into Syncking → Preferences → Connection → **Syncking server**.
+
+**Who can use it.** Only devices that have the full address: it ends in a long random key, and without it the server neither answers lookups nor passes anything along. Keep it to your own devices. If one is lost, **Make a new address** stops the old one at once. The server never sees your files, which are encrypted from device to device; it does see your devices' IDs, their IP addresses and how much they send. The hub's country firewall doesn't cover this port.
+
+**Limits:** 50 Mbit/s for everything passed along (change it on the page), 64 connections passed along at once and 500 devices. Connections without the key are closed after 15 seconds at most.
+
+**Syncking 1.0.10 and older** works too, with the address in two places: the page shows what to paste. Those versions send the key unencrypted, so once every device is newer, switch off **Let in Syncking 1.0.10 and older** and make a new address.
+
+**If a device doesn't connect:** the page shows which devices are connected, through which address, and whether strangers were turned away. No sign of your device there means it doesn't reach the port: check the port forward and the DNS record. `ENABLE_SYNCSERVER=false` keeps the server off for good.
+
 ## Layout
 
 ```
@@ -222,7 +244,7 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 ## Known limitations
 
 - **FastDAV.** WebDAV clients connect to port 8443 directly, with FastDAV's own user and password. They don't go through the hub sign-in.
-- **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above.
+- **Syncking discovery.** Syncking can't find devices by itself on bridge networking. See "Syncking on bridge networking" above, and "Syncking away from home" for a server that solves it.
 
 ## Panic button
 
@@ -276,6 +298,36 @@ During your **away hours** a new sign-in waits: it gets in only after you approv
 
 With no answer in time (10 minutes unless you change it), the hub does what you chose: nothing, sign that device out, or press the panic button (internet, file sharing and containers, until you unlock). A held sign-in never gets in by itself. Change these on the **Server** page; it takes your password or code. With no phone set up, nothing is asked or held.
 
+### Prompts for file shares (SMB)
+
+The phone can also ask about your Unraid shares: **New computer on your file shares**, with the computer's name and address, the user, and the shares. It's off until you turn it on.
+
+1. Set up the S71 Hub helper (see Server controls). Already have it? Paste the script again: this needs version 3.
+2. On the **Server** page, under **File share prompts**, choose **Set up**, turn it on and enter your password or code.
+
+You choose what it asks about:
+- computers that haven't used the shares before (always, when it's on);
+- computers seen before, when they connect during your away hours;
+- many wrong passwords from one address within 10 minutes (5, unless you change it).
+
+For the first three days it only remembers who connects. Computers connected at the moment you turn it on are never asked about. Addresses, ranges and network cards on the quiet list aren't either. A computer unseen for 90 days is new again. At most three prompts wait at once, and eight are sent in an hour; the rest are listed on the Server page.
+
+**Block** closes that computer's connection and refuses its address, within about 15 seconds, until you choose **Undo** on the Server page. Everyone else stays connected. **Panic** does what it always does. An app's sign-in (the Windows app, the browser extension) can't answer these prompts, and can't block, undo or change settings. If Shelf says your phone was signed out since you set it up, set up unlocking again in Shelf, or use the Server page.
+
+How it works: Samba reads a file named after the computer that is connecting, and only a blocked computer has one. The helper adds one line for this to Samba's settings in memory. `smb-extra.conf` (SMB Extras) is never changed, and a reboot starts from Unraid's own settings. The blocked addresses are also kept in `/boot/config/plugins/s71-hub/smb-blocked`, so the helper blocks them again on its first run after a reboot, up to a minute after sharing starts.
+
+What to know:
+- The helper looks every 10 seconds. A shorter visit is seen only while wrong passwords are watched, because Samba then keeps a log of sign-ins (in memory). Nothing is seen while the helper isn't running.
+- A computer can call itself anything, so names decide nothing. It is recognised by address and network card. Phones and laptops with a random network card address can look new again.
+- A block goes by address. If the same network card comes back at another address, the phone asks again. Behind a router or VPN several computers can share one address, and a block stops them all.
+- Blocking is for SMB only. NFS has no sign-in and no user names, so the hub doesn't watch it. Limit NFS shares to the addresses you trust in Unraid's own share settings.
+
+To undo every block by hand, without the hub, turn off the `s71-hub-helper` schedule, wait a minute, and run this in the Unraid terminal:
+
+```bash
+rm -f /boot/config/plugins/s71-hub/smb-blocked /etc/samba/s71-hub/*.conf
+```
+
 ### The relay
 
 Your phone reaches the hub directly when it can: at home, over a VPN, or through your usual address. The relay is for when it can't, which is also when the panic button has stopped nginx. It's a tiny program, `relay/` in this repository, that runs on any machine **outside your home** with a public address (a small VPS, for example). The hub keeps one outgoing connection to it; phones send to it; the hub answers. It keeps working during a panic lock, unless the router cut-off took the internet away.
@@ -325,10 +377,11 @@ To set it up, once:
 3. Paste in the script from the Server page (**Copy the script**).
 4. Set its schedule to **Custom** with `* * * * *`.
 
-The helper only knows six actions:
+The helper only knows these actions:
 - reboot and shut down;
 - SMB off and on;
-- NFS off and on.
+- NFS off and on;
+- when you turn on the file share prompts: read who uses the SMB shares, and refuse the addresses you blocked.
 
 It ignores any request older than two minutes. Sharing turned off from the hub stays off until you turn it on there. Don't share the appdata folder itself over SMB.
 
@@ -341,8 +394,44 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 - **Where the country comes from:** the free [DB-IP](https://db-ip.com) "IP to Country Lite" database (CC BY 4.0), about 5 MB, downloaded to `/config/hub/geoip` when you turn the firewall on and refreshed monthly. Nothing is downloaded while the firewall is off. Visitors that come through Cloudflare use Cloudflare's own country (`CF-IPCountry`), which is trusted only when the request really came from a Cloudflare address.
 - **Behind a reverse proxy or Cloudflare:** the real visitor address is taken from `X-Forwarded-For`, trusting only hops that are local proxies or Cloudflare, so a visitor can't fake their address. (Sign-in limits use the same rule when `HUB_TRUST_PROXY=true`.)
 - **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
-- **Not covered:** FastDAV (port 8443) and Syncking's sync port are reached directly, not through the hub's web port.
+- **Not covered:** FastDAV (port 8443), Syncking's sync port and the Syncking server's port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
+
+## Gateway (the hub's sign-in for other sites)
+
+Puts the hub's sign-in in front of other sites on your server, such as Unraid's own page, Nginx Proxy Manager or your router: approve on your phone, a passkey, a QR code, or your password. nginx asks the hub before it lets each request through. A site you don't list is not touched.
+
+**You need** the hub and the site each on their own `https` name (`hub.example.com`, `unraid.example.com`), both going through Nginx Proxy Manager or another nginx. They can be on different domains.
+
+**Set it up**
+
+1. **Settings → Gateway.** Check the two addresses: the hub's own `https` address, and the one nginx reaches it at on your network, such as `http://192.168.1.10:8080`. Save.
+2. **Add a site:** its host name, a name, and how long a sign-in lasts. Turn on **Ask again** for sites that can do harm: being signed in to the hub is then not enough, and each new sign-in there takes your phone's prompt, a passkey or your password.
+3. **Copy the text** the hub shows. In Nginx Proxy Manager, edit that proxy host: **Force SSL** on, **Access List** on **Publicly Accessible**, and paste the text under **Advanced** (the gear). For a plain nginx, use the other tab.
+4. Press **Check it**. The hub opens the site signed out and says whether it's protected. If it says **Closed to everyone**, nginx can't reach the hub at the address from step 1.
+
+**Undo it:** take the text out of the proxy host, then press **Remove**. The other way round, the site stays closed until the text is gone.
+
+**If the hub is down,** or locked with the panic button, these sites stay closed and say so. At home, open them at their own address, which doesn't go through nginx: `http://192.168.1.10` for Unraid, `http://192.168.1.10:81` for Nginx Proxy Manager. Know these addresses before you start. Away from home, use your VPN.
+
+**Keep someone out:** sign their browser out under **Settings → Signed-in devices**. It's closed out of every site at its next click. **End** on the Gateway page ends one site only, and a browser that's still signed in to the hub gets back in by itself, unless the site asks again. Settings also lists who opened which site.
+
+**What stops working.** Anything that can't show a web page gets a 401 at that host name:
+
+- phone and desktop apps, and scripts: Unraid's API and the apps that use it, Home Assistant, Jellyfin, Plex and Nextcloud apps, WebDAV, webhooks, Nginx Proxy Manager's API. Let them use the site's own address at home or over a VPN, or don't put that site behind the gateway. The hub's own link to Unraid (`UNRAID_URL`) isn't affected when it uses the local address.
+- **Paths left open** let such an app through on one path, for example `/graphql` for Unraid's API. Anyone on the internet can then reach that path and everything under it, so only list one that checks a key of its own. Addresses written in an unusual way (`..`, `%2f`, `//`, `;`) are never let through.
+- The site's own sign-in stays. Unraid still asks for its password after the hub does.
+
+**Good to know**
+
+- **It only guards the way through nginx.** A forwarded port or a Cloudflare Tunnel that goes straight to the site skips it.
+- **An access list set to Satisfy Any lets people past the hub.** An access list with a password locks everyone out. **Check it** finds the first one.
+- **What's open stays open.** After you sign a browser out, a page's live connection (WebSocket) or a running download goes on until it closes. New requests are refused at once.
+- **Cloudflare may keep copies** of a site's pictures, scripts and styles and hand them out without asking nginx. Add a Cache Rule that bypasses the cache for these host names.
+- **The text holds the site's key,** which proves to the hub that nginx is asking. Don't post it. If it got out, remove the site and add it again.
+- **Port:** if the hub stops and another program takes over its port and answers every address, nginx takes that for a yes. Keep the hub's port for the hub.
+- Signing in to open a site also signs that browser in to the hub. Your country firewall applies to these sites too.
+- To switch the gateway off, set `ENABLE_GATEWAY=false`. Listed sites then stay closed until you take their text out of nginx.
 
 ## Public status page
 

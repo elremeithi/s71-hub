@@ -91,6 +91,10 @@ reconnecting after a restart. It needs Linux and root, for network namespaces.
 sudo scripts/internet-test/run.sh
 ```
 
+`scripts/internet-test/private.sh [old-syncking]` does the same for a private server (below) next to a Syncking in one
+home, with a phone that can only reach it through that server: linking, syncing both ways, strangers, restarts, a
+changed key and, given an old Syncking, an app from before private servers.
+
 ## Run
 
 - **Desktop:** run `syncking` (`Syncking.exe` / `Syncking.app`). It opens the UI in your browser. Run
@@ -100,6 +104,26 @@ sudo scripts/internet-test/run.sh
 - **Infrastructure:** run `syncking-server run` (tracker on :38380, relay on :38390), or the Syncking-Server app on
   Unraid. Then enter its address on one device under Preferences → Connection → Syncking server; linked devices get
   it automatically. You can also bake it in via `DefaultTracker`/`DefaultRelay` in `internal/config/config.go`.
+  Anyone who finds this server can use it, and there are few limits: run a private one instead if it's just for you.
+- **A private server:** run `SYNCKING_SERVER_KEY=$(syncking-server key) syncking-server private`. Lookup and relay share
+  one TCP port, 38401, and only devices that know the key get in. Its address is `http://<host>:38401/key-<key>`; enter
+  it in the same field. S71 Hub runs this one for you.
+
+### How a private server lets devices in
+
+- The device connects with TLS 1.3 and its own certificate, so the server knows its device ID. Both sides then prove
+  they know the key with an HMAC bound to that connection, so the key is never sent and a server that doesn't have it
+  is refused.
+- Syncking 1.0.10 and older use the address as an ordinary tracker (Tracker servers) and `<host>:38401` as a relay
+  (Relay servers). They send the key unencrypted. The server relays for such a device only after it announced itself
+  with the key, from the same IP address (IPv6: the same /64), in the last 15 minutes. With a provider that gives each
+  connection another address, such an app can't use the relay: update it. `-old-apps=false` refuses these apps.
+- Limits: 512 connections, of which 64 without the key (16 per IP address, 15 seconds each), 64 relayed at once,
+  500 devices, and `-mbps` for everything relayed.
+- Links that link a device to your identity carry the address (`s=`). Links to a folder carry it only when you say the
+  link is for a device of yours, because it lets the receiver use your server.
+- `SYNCKING_SERVER` (addresses, comma-separated) makes a Syncking use private servers without setting them up in the UI,
+  and `SYNCKING_SERVER_LOCAL` (`127.0.0.1:38401`) is where it reaches them when it runs next to the server.
 
 ## Unraid
 
