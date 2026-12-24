@@ -48,7 +48,7 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. PC tools' installer files are left out too, until you turn them on there. Their trash is never in a backup.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. PC tools' installer files are left out too, until you turn them on there.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
