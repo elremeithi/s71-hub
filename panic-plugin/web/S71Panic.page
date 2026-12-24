@@ -58,7 +58,7 @@ Markdown="false"
     <li>On the <b>Docker</b> tab, edit <b>S71 Hub</b> and turn on <b>Advanced View</b>.</li>
     <li>Paste this key in <b>Panic plugin key</b>: <button type="button" id="s7pKeyShow">Show the key</button> <code id="s7pKey" hidden></code> <button type="button" id="s7pKeyCopy" hidden>Copy</button></li>
     <li>Press <b>Apply</b>. Within a minute, <b>Hub</b> above says when it was last heard from.</li>
-    <li>In the Shelf app on your phone, <b>Clipboard sync &rarr; Unlock the server</b>, put <code id="s7pAddr"></code> as the address for when the usual one is cut off.</li>
+    <li>In the Shelf app on your phone, <b>Clipboard sync &rarr; Set up unlocking from this phone</b>, put <code id="s7pAddr"></code> as the hub&rsquo;s address at home. If the phone is set up already, tap <b>Stop using this phone to unlock</b> first, and set it up again.</li>
   </ol>
 
   <h3>Settings</h3>

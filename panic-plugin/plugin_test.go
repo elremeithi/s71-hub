@@ -974,3 +974,63 @@ func TestRC(t *testing.T) {
 	rc("restart")
 	wait("apply service apply service apply service")
 }
+
+// The relay as it's shipped (relay/), with the phone's side of it: what goes in at /v1/send comes
+// to the plugin and back.
+func TestRealRelay(t *testing.T) {
+	dir := t.TempDir()
+	b := exec.Command("go", "build", "-o", dir+"/relay", ".")
+	b.Dir = "../relay"
+	if out, err := b.CombinedOutput(); err != nil {
+		t.Skipf("can't build the relay here: %s", out)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	relay := exec.Command(dir + "/relay")
+	relay.Env = []string{"RELAY_ADDR=" + addr, "RELAY_TOKEN=relay-token-relay-token-relay"}
+	if err := relay.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = relay.Process.Kill(); _ = relay.Wait() }()
+
+	s, _, ph := testService(t)
+	s.a.fw.proc = t.TempDir()
+	_, _ = s.a.Lock(0, "me")
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	rc := &relayClient{url: "http://" + addr, token: "relay-token-relay-token-relay", hc: http.DefaultClient, ws: http.DefaultClient, handle: s.relayMessage, state: func(bool, error) {}}
+	go rc.run(ctx)
+
+	sk, _ := base64.StdEncoding.DecodeString(ph.Seal)
+	send := func(p string, body any) map[string]any {
+		t.Helper()
+		var last string
+		for range 60 {
+			req := ask(p, time.Now(), body)
+			plain, _ := json.Marshal(req)
+			e, _ := sealBox(sk, sealAAD("req", ph.ID, ""), plain)
+			e.K = ph.ID
+			j, _ := json.Marshal(e)
+			res, err := http.Post("http://"+addr+"/v1/send", "application/json", bytes.NewReader(j))
+			if err == nil {
+				b, _ := io.ReadAll(res.Body)
+				res.Body.Close()
+				if res.StatusCode == 200 {
+					return openAnswer(t, sk, ph.ID, req.N, b)
+				}
+				last = string(b)
+			}
+			time.Sleep(200 * time.Millisecond) // the plugin isn't connected yet
+		}
+		t.Fatalf("no answer through the relay: %s", last)
+		return nil
+	}
+	nonce, _ := send("challenge", nil)["b"].(map[string]any)["nonce"].(string)
+	if out := send("unlock", map[string]any{"nonce": nonce, "sig": ph.sign(nonce, false), "code": codeAt(time.Now())}); out["s"] != 200.0 || s.a.load().Locked {
+		t.Fatalf("unlock: %v", out)
+	}
+}
