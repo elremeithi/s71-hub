@@ -178,7 +178,7 @@ func TestArrDeckPort(t *testing.T) {
 	h.auth.NewSession(rec, httptest.NewRequest("POST", "/api/login", nil))
 	ck := rec.Result().Cookies()[0]
 	w := get("/", ck.Name+"="+ck.Value)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `location.hash='#/app/arrdeck'</script><script src="/assets/hub.js">`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `location.hash='#/app/arrdeck'</script><script src="/assets/hub.js?v=`) {
 		t.Fatalf("signed in: %d %s", w.Code, w.Body.String())
 	}
 	// other paths are the hub's own (here the test hub's sign-in route), not ArrDeck's

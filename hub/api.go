@@ -278,6 +278,9 @@ func serveFile(w http.ResponseWriter, fsys fs.FS, name string) {
 	} else if strings.HasSuffix(name, ".js") {
 		ct = "text/javascript; charset=utf-8"
 	}
+	if strings.HasSuffix(name, ".html") {
+		b = stampAssets(b)
+	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(b)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -33,5 +34,31 @@ func assetCache(fsys fs.FS, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		next.ServeHTTP(w, r)
+	})
+}
+
+var (
+	assetRefs   = regexp.MustCompile(`(src|href)="/assets/([A-Za-z0-9._/-]+)"`)
+	assetStamps sync.Map // file name -> short hash of its contents
+)
+
+// stampAssets adds ?v=<hash of the file> to a page's /assets/ links, so after an update every
+// browser and every cache in front of the hub (Cloudflare, NPM) fetches the new hub.js and
+// hub.css instead of reusing old ones.
+func stampAssets(html []byte) []byte {
+	return assetRefs.ReplaceAllFunc(html, func(m []byte) []byte {
+		sub := assetRefs.FindSubmatch(m)
+		name := string(sub[2])
+		v, ok := assetStamps.Load(name)
+		if !ok {
+			b, err := fs.ReadFile(webFS, "web/assets/"+name)
+			if err != nil {
+				return m
+			}
+			sum := sha256.Sum256(b)
+			v = hex.EncodeToString(sum[:5])
+			assetStamps.Store(name, v)
+		}
+		return []byte(string(sub[1]) + `="/assets/` + name + "?v=" + v.(string) + `"`)
 	})
 }
