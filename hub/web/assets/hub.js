@@ -87,13 +87,14 @@ const IC = {
   slides: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 17v3M8 21h8"/>',
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -109,6 +110,7 @@ function route() {
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
+  if (kind === 'mail' && S.me.mail?.enabled) return showPage('mail', pageMail);
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
@@ -2072,6 +2074,34 @@ const PH_STATUS = {
 };
 const PH_REPLY = { IP: 'An address', CNAME: 'An alias', NODATA: 'No such record', NXDOMAIN: 'No such name', DOMAIN: 'A name', RRNAME: 'A record name', SERVFAIL: 'Server failure', REFUSED: 'Refused', NOTIMP: 'Not supported', DNSSEC: 'DNSSEC data', BLOB: 'Other data', OTHER: 'Other', NONE: 'No reply', UNKNOWN: 'Unknown' };
 const phStatusName = (st) => (PH_STATUS[st] || [st])[0];
+
+// S71 Mail runs in its own container; this page checks it's up and opens it.
+async function pageMail(el, pg) {
+  let m = await api('GET', '/api/mail');
+  const draw = () => {
+    if (pg.dead) return;
+    const set = !!m.url;
+    el.innerHTML = `<h1>Mail</h1><p class="sub">S71 Mail: Gmail, Outlook and any IMAP account in one private client, with trackers and remote images blocked. It runs in its own container, S71-Mail.</p>
+      ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>S71 Mail <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${esc(m.version)}</span>` : ''}</b>
+          <span>${m.up ? 'Opens in a new tab: it keeps its own window so mail stays open while you use the hub.' : esc(m.problem || '')}</span></div>
+          <a class="btn primary" href="${esc(m.open)}" target="_blank" rel="noopener">Open S71 Mail</a></div>` : `<div class="card"><b>Set up S71 Mail</b>
+          <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
+            <li>In Unraid, add the <b>S71-Mail</b> container from its template (S71 Mail repository, <span class="mono">deploy/unraid/s71-mail.xml</span>), and set an admin password.</li>
+            <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8190</span>, and save.</li>
+            <li>Open it, sign in to the admin console with that password, and add your mail accounts.</li></ol></div>`}
+      <h2>Settings</h2>
+      <div class="cards">
+        <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches S71 Mail on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:8190" value="${esc(m.url)}"></div>
+        <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://mail.example.com" value="${esc(m.public)}"></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>`;
+    $('#mlSave').onclick = async () => {
+      try { await api('PUT', '/api/mail/settings', { url: $('#mlUrl').value, public: $('#mlPub').value }); m = await api('GET', '/api/mail'); toast(m.up ? 'Saved. S71 Mail is running.' : 'Saved, but S71 Mail isn\'t reachable yet.', m.up ? '' : 'bad'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+  draw();
+  every(pg, 30000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
+}
 
 async function pagePihole(el, pg, sub) {
   let tab = ['insights', 'lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';

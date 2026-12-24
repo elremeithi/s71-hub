@@ -158,6 +158,7 @@ type State struct {
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 	Approvals  ApprovalState `json:"approvals"`
 	Pihole     PiholeState   `json:"pihole"`
+	Mail       MailState     `json:"mail"`
 	WG         WGState       `json:"wireguard"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
@@ -247,6 +248,7 @@ type Hub struct {
 	clip      *Clipboard
 	ai        *Assistant
 	pihole    *Pihole
+	mail      *Mail
 	phones    *Phones
 }
 
@@ -308,6 +310,7 @@ func main() {
 	h.office = newOffice(h)
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
+	h.mail = newMail(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)

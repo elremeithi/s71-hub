@@ -237,6 +237,7 @@ func testHub(t *testing.T) *Hub {
 	h.office = newOffice(h)
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
+	h.mail = newMail(h)
 	h.phones = newPhones(h)
 	return h
 }
