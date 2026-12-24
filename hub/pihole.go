@@ -193,7 +193,8 @@ var domainRe = regexp.MustCompile(`^(?i)[a-z0-9_*]([a-z0-9_*-]*[a-z0-9_])?(\.[a-
 // apps (the service keeps working), whole services (the service stops working), and services
 // that let devices go around Pi-hole.
 var piholeSuggested = []piholeList{
-	{"basics", "HaGeZi Multi PRO", "Ads, tracking and telemetry everywhere. The best single list to start with.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt"},
+	{"basics", "HaGeZi Multi PRO", "Ads, tracking and telemetry everywhere, Google Analytics included. The best single list to start with.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt"},
+	{"basics", "HaGeZi Multi PRO++", "Everything in PRO, plus Google Tag Manager, Google ad clicks and DoubleClick: the rest of Google's tracking. Use it instead of PRO. A few sites and sponsored search results may not open.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt"},
 	{"basics", "HaGeZi Threat Intelligence", "Malware, phishing, scams and crypto-jacking.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"},
 	{"basics", "HaGeZi Pop-up ads", "Pop-up and pop-under networks on streaming and download sites.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt"},
 	{"makers", "Apple", "Telemetry built into iPhone, iPad, Mac and Apple TV. Apple services keep working.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt"},
