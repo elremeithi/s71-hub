@@ -108,8 +108,19 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 
 /* login */
 .login { min-height: 100%; display: grid; place-items: center; padding: 20px; background: radial-gradient(1200px 600px at 20% 0%, #1d3a4a 0%, transparent 60%), var(--bg); }
-.login form, .login #wait { width: min(380px, 100%); background: #2b2b2bd9; border: 1px solid var(--stroke2); border-radius: 10px; padding: 28px; backdrop-filter: blur(20px); }
+.login .lbox { width: min(380px, 100%); background: #2b2b2bd9; border: 1px solid var(--stroke2); border-radius: 10px; padding: 28px; backdrop-filter: blur(20px); }
 .login .brand { padding: 0 0 18px; }
+.login .way p { margin: 0 0 14px; }
+.btn.wide { width: 100%; height: 36px; }
+.match { font: 600 44px/1.1 var(--mono, ui-monospace, monospace); letter-spacing: 6px; text-align: center; color: #fff; margin: 6px 0 10px; }
+.login .qr { background: #fff; border-radius: 8px; padding: 10px; width: min(220px, 100%); margin: 0 auto 12px; }
+.login .qr svg { display: block; width: 100%; height: auto; }
+.login .others { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; margin-top: 14px; }
+.login .others:empty { display: none; }
+.signin-pop .who { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
+.signin-pop .row2 { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.signin-pop .row2 .inp { width: 80px; text-align: center; font-size: 18px; letter-spacing: 3px; }
+.signin-pop .row2 .btn { flex: 1; }
 
 @media (max-width: 860px) {
   .shell { flex-direction: column; height: 100dvh; }

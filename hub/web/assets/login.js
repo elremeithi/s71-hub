@@ -1,11 +1,18 @@
 'use strict';
+// The hub's sign-in: approve on a signed-in device, a passkey, a QR code, or the password
+// (always there). The best way that's set up shows first; the others are one click away.
 // On an app's own port the hub's sign-in lives under /.s71/, out of the app's way.
 const B = location.pathname.startsWith('/.s71/') ? '/.s71' : '';
-const f = document.getElementById('f');
-fetch(B + '/api/config').then((r) => r.json()).then((c) => {
-  if (c.totp) document.getElementById('codeRow').classList.remove('hidden');
-  document.getElementById('ver').textContent = 'Version ' + c.version;
-}).catch(() => {});
+const $ = (s) => document.querySelector(s);
+const f = $('#f');
+const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey', qr: 'Use a QR code', password: 'Use your password' };
+let ways = ['password'];
+let active = null; // the sign-in request waiting now: { id, ticket, expires, stop }
+
+function post(path, body) {
+  return fetch(B + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify(body || {}) })
+    .then(async (r) => { const j = await r.json().catch(() => ({})); return { r, j }; });
+}
 
 function go() {
   const next = new URLSearchParams(location.search).get('next');
@@ -13,33 +20,138 @@ function go() {
 }
 
 function showErr(msg) {
-  const err = document.getElementById('err');
+  const err = $('#err');
   err.innerHTML = '';
+  if (!msg) return;
   const div = document.createElement('div');
   div.className = 'err';
   div.textContent = msg;
   err.appendChild(div);
 }
 
+function stopRequest() {
+  if (!active) return;
+  active.stop = true;
+  post('/api/login/request/cancel', { id: active.id, ticket: active.ticket }).catch(() => {});
+  active = null;
+}
+
+function show(way) {
+  stopRequest();
+  showErr('');
+  document.querySelectorAll('.way').forEach((el) => el.classList.toggle('hidden', el.dataset.way !== way));
+  for (const s of ['#devStart', '#qrStart']) $(s).classList.remove('hidden');
+  for (const s of ['#devWait', '#qrWait']) $(s).classList.add('hidden');
+  const others = $('#others');
+  others.innerHTML = '';
+  for (const w of ways) {
+    if (w === way) continue;
+    const b = document.createElement('button');
+    b.className = 'btn link sm';
+    b.type = 'button';
+    b.textContent = NAMES[w];
+    b.onclick = () => show(w);
+    others.appendChild(b);
+  }
+  if (way === 'password') f.querySelector('input').focus();
+}
+
+fetch(B + '/api/config').then((r) => r.json()).then((c) => {
+  if (c.totp) $('#codeRow').classList.remove('hidden');
+  $('#ver').textContent = 'Version ' + c.version;
+  ways = (c.ways || ['password']).filter((w) => w !== 'passkey' || (window.PublicKeyCredential && window.isSecureContext));
+  show(ways[0]);
+}).catch(() => show('password'));
+
+// ---------- a request to a signed-in device (or by QR code) ----------
+async function request(qr) {
+  showErr('');
+  const { r, j } = await post('/api/login/request', { qr });
+  if (!r.ok) { showErr(j.error || 'That didn\'t work'); return; }
+  active = { id: j.id, ticket: j.ticket, expires: j.expires };
+  const me = active;
+  const wait = qr ? '#qrWait' : '#devWait';
+  $(qr ? '#qrStart' : '#devStart').classList.add('hidden');
+  $(wait).classList.remove('hidden');
+  if (qr) {
+    $('#qrImg').innerHTML = j.qr || '';
+    $('#qrCopy').onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(j.link).then(() => { e.target.textContent = 'copied'; }); };
+  } else {
+    $('#devCode').textContent = j.code;
+  }
+  const left = $(qr ? '#qrLeft' : '#devLeft');
+  const tick = async () => {
+    if (me.stop) return;
+    const s = Math.max(0, Math.round((me.expires - Date.now()) / 1000));
+    left.textContent = s > 0 ? `Waiting for an answer: ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left.` : '';
+    try {
+      const { j: w } = await post('/api/login/request/wait', { id: me.id, ticket: me.ticket });
+      if (me.stop) return;
+      if (w.state === 'approved') return go();
+      if (w.state !== 'waiting') {
+        active = null;
+        show(qr ? 'qr' : 'device');
+        return showErr(w.state === 'declined' ? 'This sign-in was turned down.' : 'Nobody answered in time. Try again, or use another way.');
+      }
+    } catch (_) { /* the network blinked: keep waiting */ }
+    setTimeout(tick, 1500);
+  };
+  tick();
+}
+$('#devGo').onclick = () => request(false);
+$('#qrGo').onclick = () => request(true);
+$('#devCancel').onclick = () => show('device');
+$('#qrCancel').onclick = () => show('qr');
+window.addEventListener('pagehide', stopRequest);
+
+// ---------- passkey ----------
+const b64 = {
+  dec: (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer,
+  enc: (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+$('#pkGo').onclick = async () => {
+  showErr('');
+  const btn = $('#pkGo');
+  btn.disabled = true;
+  try {
+    const { r, j } = await post('/api/login/passkey/begin');
+    if (!r.ok) throw new Error(j.error || 'Passkeys aren\'t available');
+    const pk = j.options.publicKey;
+    pk.challenge = b64.dec(pk.challenge);
+    (pk.allowCredentials || []).forEach((c) => { c.id = b64.dec(c.id); });
+    const cred = await navigator.credentials.get({ publicKey: pk });
+    const res = cred.response;
+    const out = { id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type, response: {
+      clientDataJSON: b64.enc(res.clientDataJSON), authenticatorData: b64.enc(res.authenticatorData), signature: b64.enc(res.signature),
+      userHandle: res.userHandle ? b64.enc(res.userHandle) : undefined } };
+    const fin = await post('/api/login/passkey/finish', { ceremony: j.ceremony, credential: out });
+    if (fin.r.status === 403 && fin.j.approval) return waitForPhone(fin.j.approval, fin.j.ticket, fin.j.expires);
+    if (!fin.r.ok) throw new Error(fin.j.error || 'Sign-in failed');
+    go();
+  } catch (x) {
+    showErr(x.name === 'NotAllowedError' ? 'The passkey wasn\'t used (cancelled or timed out).' : x.message);
+  } finally { btn.disabled = false; }
+};
+
+// ---------- the password ----------
 // During your away hours a sign-in waits until you approve it on your phone.
 function waitForPhone(id, ticket, expires) {
-  const box = document.getElementById('wait');
-  f.classList.add('hidden');
+  const box = $('#wait');
+  $('#box').classList.add('hidden');
   box.classList.remove('hidden');
-  const left = document.getElementById('waitLeft');
+  const left = $('#waitLeft');
   let stop = false;
-  document.getElementById('waitCancel').onclick = () => { stop = true; box.classList.add('hidden'); f.classList.remove('hidden'); };
+  $('#waitCancel').onclick = () => { stop = true; box.classList.add('hidden'); $('#box').classList.remove('hidden'); };
   const tick = async () => {
     if (stop) return;
     const mins = Math.max(0, Math.ceil((expires - Date.now()) / 60000));
     left.textContent = mins > 0 ? 'Waiting up to ' + mins + ' more minute' + (mins === 1 ? '' : 's') + '.' : '';
     try {
-      const r = await fetch(B + '/api/login/wait', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify({ id, ticket }) });
-      const j = await r.json();
+      const { j } = await post('/api/login/wait', { id, ticket });
       if (j.state === 'approved') return go();
       if (j.state !== 'waiting') {
         box.classList.add('hidden');
-        f.classList.remove('hidden');
+        $('#box').classList.remove('hidden');
         return showErr(j.state === 'refused' ? 'This sign-in was turned down on your phone, or nobody answered in time.' : 'This sign-in ran out. Sign in again.');
       }
     } catch (_) { /* the network blinked: keep waiting */ }
@@ -51,12 +163,11 @@ function waitForPhone(id, ticket, expires) {
 f.onsubmit = async (e) => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
-  document.getElementById('err').innerHTML = '';
+  showErr('');
   const btn = f.querySelector('button');
   btn.disabled = true;
   try {
-    const r = await fetch(B + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify(d) });
-    const j = await r.json().catch(() => ({}));
+    const { r, j } = await post('/api/login', d);
     if (r.status === 403 && j.approval) return waitForPhone(j.approval, j.ticket, j.expires);
     if (!r.ok) throw new Error(j.error || 'Sign-in failed');
     go();

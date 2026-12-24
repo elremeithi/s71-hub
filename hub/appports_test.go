@@ -135,6 +135,24 @@ func TestOwnPortHubLogin(t *testing.T) {
 	if w := do("GET", "/.s71/settings", ""); w.Code != 404 {
 		t.Fatalf("only the sign-in is served under /.s71/: %d", w.Code)
 	}
+	// the other ways of signing in work there too, and a QR code's link comes back to /.s71/
+	h.logins = newLogins(h)
+	h.loginRoutes(mux.(*http.ServeMux))
+	if w := do("POST", "/.s71/api/login/request", ""); w.Code != 200 {
+		t.Fatalf("sign-in request: %d %s", w.Code, w.Body.String())
+	}
+	r := httptest.NewRequest("POST", "http://server:8181/.s71/api/login/request", strings.NewReader(`{"qr":true}`))
+	r.Header.Set("X-S71", "1")
+	rec := httptest.NewRecorder()
+	h.auth.NewSession(rec, httptest.NewRequest("POST", "/api/login", nil)) // a device to scan it
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, r)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"link":"http://server:8181/.s71/login/approve#`) {
+		t.Fatalf("QR request: %d %s", rec.Code, rec.Body.String())
+	}
+	if w := do("GET", "/.s71/login/approve", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"/.s71/assets/approve.js"`) {
+		t.Fatalf("approve page: %d", w.Code)
+	}
 	w := do("POST", "/.s71/api/login", "")
 	ck := w.Result().Cookies()
 	if w.Code != 200 || len(ck) == 0 {

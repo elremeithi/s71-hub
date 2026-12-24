@@ -880,7 +880,7 @@ async function pageSettings(el, pg) {
     return `<a class="btn sm" href="/api/downloads/${id}" download title="Install it on a phone: open this page there and tap it">${esc(label)}${x?.version ? ' ' + esc(x.version) : ''}</a>`;
   };
   const draw = async () => {
-    const [me, ss] = await Promise.all([loadMe(), api('GET', '/api/sessions')]);
+    const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
@@ -903,9 +903,10 @@ async function pageSettings(el, pg) {
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
         ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
         ${(me.versions || []).map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.version || '–')}</td><td class="dim small">${esc(v.note || '')}</td></tr>`).join('')}</table></div>
+      ${lg ? signInSection(lg) : ''}
       <h2>Signed-in devices</h2>
-      <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>Last seen</th><th></th></tr>
-        ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
+      <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
+        ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
@@ -921,9 +922,112 @@ async function pageSettings(el, pg) {
       } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }
     }; });
     $$('[data-revoke]', el).forEach((b) => { b.onclick = async () => { await api('DELETE', '/api/sessions/' + b.dataset.revoke); draw(); }; });
+    if (lg) wireSignIn(el, lg, draw);
   };
   await draw();
   every(pg, 10000, () => { if (!$('.backdrop')) draw(); });
+}
+
+// ---------------------------------------------------------------- Settings: sign-in (login.go, passkey.go)
+const SIGNIN_HOW = { password: 'Password', device: 'Approved on a device', qr: 'QR code', passkey: 'Passkey', app: 'App' };
+const SIGNIN_WAYS = [['device', 'Approve on a signed-in device', 'The new screen shows a number; you type it here, or approve on the phone. The default once a device is signed in.'],
+  ['passkey', 'Passkeys', 'Sign in with a passkey saved on a computer, phone or security key.'],
+  ['qr', 'QR code', 'The new screen shows a QR code; a signed-in phone opens it and approves.']];
+const pkB64 = {
+  dec: (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer,
+  enc: (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+function signInSection(lg) {
+  const keys = lg.passkeys.map((p) => `<tr><td>${esc(p.name)}</td><td class="mono small">${esc(p.rpId)}</td><td>${when(p.created)}</td><td>${p.lastUsed ? ago(p.lastUsed) : 'never'}</td>
+    <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-pkren="${esc(p.id)}">Rename</button> <button class="btn sm danger" data-pkdel="${esc(p.id)}">Remove</button></td></tr>`).join('');
+  const rec = (lg.recent || []).slice(0, 12).map((r) => `<tr><td>${ago(r.at)}</td><td>${esc(SIGNIN_HOW[r.method] || r.method)}</td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? 'Signed in' : 'Refused'}</span></td>
+    <td>${esc(r.device)}</td><td class="mono small">${esc(r.ip)}${r.where ? ' · ' + esc(r.where) : ''}</td><td class="small muted">${esc(r.note || '')}</td></tr>`).join('');
+  return `<h2>Sign-in</h2><p class="sub">One sign-in for every app in the hub. The sign-in page offers the first way that's set up, in this order; your password (and authenticator code) always works too, so you can't lock yourself out.</p>
+    <div class="cards">${SIGNIN_WAYS.map(([k, t, d]) => `<div class="setting"><span style="color:var(--muted)">${icon(k === 'passkey' ? 'key' : k === 'qr' ? 'image' : 'shield', 22)}</span><div class="txt"><b>${t}</b><span>${d}</span></div>
+      <label class="switch"><input type="checkbox" data-way="${k}" ${lg.ways[k] ? 'checked' : ''} aria-label="${t} allowed"></label></div>`).join('')}
+      <div class="setting"><span style="color:var(--muted)">${icon('settings', 22)}</span><div class="txt"><b>Password</b><span>Always on: it's how the hub is first set up, and your way back in.</span></div>
+      <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div></div>
+    <h3 style="margin:18px 0 8px">Passkeys</h3>
+    ${lg.rpError ? `<div class="note">${esc(lg.rpError)}. Open the hub at its name over https (for example https://hub.example.com) to add one.</div>` : ''}
+    <div class="card" style="padding:4px 8px">${keys ? `<table class="t"><tr><th>Name</th><th>For</th><th>Added</th><th>Last used</th><th></th></tr>${keys}</table>` : '<p class="muted small" style="margin:8px">No passkeys yet.</p>'}
+      <div class="row" style="margin:8px 0"><button class="btn" id="pkAdd" ${lg.rpError || !window.PublicKeyCredential ? 'disabled' : ''}>Add a passkey…</button>
+      ${'BarcodeDetector' in window ? '<button class="btn" id="qrScan">Scan a sign-in QR code</button>' : ''}</div></div>
+    <h3 style="margin:18px 0 8px">Recent sign-ins</h3>
+    <div class="card" style="padding:4px 8px">${rec ? `<table class="t"><tr><th>When</th><th>How</th><th></th><th>Device</th><th>Address</th><th>Note</th></tr>${rec}</table>` : '<p class="muted small" style="margin:8px">None yet.</p>'}</div>`;
+}
+// askCode asks for the authenticator code (or the password when that's off) before a change.
+function askSignInCode(lg, title, extra = '') {
+  return new Promise((res) => {
+    const totp = lg.codeKind === 'totp';
+    const d = dialog(`<div class="body"><h3>${esc(title)}</h3>${extra}<label class="f"><span>${totp ? 'Code from your authenticator app' : 'Your hub password'}</span>
+      <input class="inp" id="acCode" ${totp ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="8"' : 'type="password" autocomplete="current-password"'}></label></div>
+      <div class="foot"><button class="btn primary" id="acOk">Continue</button><button class="btn" data-close>Cancel</button></div>`);
+    const inp = $('#acCode', d.el); inp.focus();
+    const ok = () => { const v = { code: inp.value.trim(), name: $('#acName', d.el)?.value.trim() || '' }; d.close(); res(v); };
+    $('#acOk', d.el).onclick = ok; inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    d.el.parentNode.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === d.el.parentNode) res(null); });
+  });
+}
+async function addPasskey(lg) {
+  const a = await askSignInCode(lg, 'Add a passkey', '<label class="f"><span>Name</span><input class="inp" id="acName" placeholder="For example: Work laptop" maxlength="40"></label>');
+  if (!a) return false;
+  const b = await api('POST', '/api/passkeys/begin', { code: a.code });
+  const pk = b.options.publicKey;
+  pk.challenge = pkB64.dec(pk.challenge); pk.user.id = pkB64.dec(pk.user.id);
+  (pk.excludeCredentials || []).forEach((c) => { c.id = pkB64.dec(c.id); });
+  let cred;
+  try { cred = await navigator.credentials.create({ publicKey: pk }); } catch (e) { throw new Error(e.name === 'InvalidStateError' ? 'This device already has a passkey for the hub' : e.name === 'NotAllowedError' ? 'Cancelled' : e.message); }
+  const r = cred.response;
+  await api('POST', '/api/passkeys/finish', { ceremony: b.ceremony, name: a.name, credential: { id: cred.id, rawId: pkB64.enc(cred.rawId), type: cred.type,
+    response: { clientDataJSON: pkB64.enc(r.clientDataJSON), attestationObject: pkB64.enc(r.attestationObject), transports: r.getTransports ? r.getTransports() : [] } } });
+  return true;
+}
+// Scans a sign-in request's QR code with this phone's camera and opens it (approve.js answers it).
+async function scanSignIn() {
+  const d = dialog(`<div class="body"><h3>Scan a sign-in QR code</h3><video id="scV" playsinline muted style="width:100%;border-radius:6px;background:#000"></video><p class="dim small">Point the camera at the code on the new screen.</p></div>
+    <div class="foot"><button class="btn" data-close>Cancel</button></div>`);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { d.close(); toast('No camera: ' + e.message, 'bad'); return; }
+  const v = $('#scV', d.el); v.srcObject = stream; await v.play().catch(() => {});
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  const stop = () => stream.getTracks().forEach((t) => t.stop());
+  d.el.parentNode.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === d.el.parentNode) stop(); });
+  const look = async () => {
+    if (!d.el.isConnected) return stop();
+    try {
+      const [c] = await det.detect(v);
+      const u = c && new URL(c.rawValue);
+      if (u && /\/login\/approve$/.test(u.pathname) && u.hash.length > 1) { stop(); d.close(); location.href = u.href; return; }
+    } catch {}
+    setTimeout(look, 300);
+  };
+  look();
+}
+function wireSignIn(el, lg, redraw) {
+  $$('[data-way]', el).forEach((c) => { c.onchange = async () => {
+    const ways = { ...lg.ways }; $$('[data-way]', el).forEach((x) => { ways[x.dataset.way] = x.checked; });
+    const a = await askSignInCode(lg, 'Change the ways to sign in');
+    if (!a) { c.checked = !c.checked; return; }
+    try { await api('PUT', '/api/login/settings', { ways, code: a.code }); toast('Saved'); } catch (e) { toast(e.message, 'bad'); }
+    redraw();
+  }; });
+  const add = $('#pkAdd', el);
+  if (add) add.onclick = async () => { try { if (await addPasskey(lg)) { toast('Passkey added'); redraw(); } } catch (e) { toast(e.message, 'bad'); } };
+  const scan = $('#qrScan', el);
+  if (scan) scan.onclick = scanSignIn;
+  $$('[data-pkren]', el).forEach((b) => { b.onclick = async () => {
+    const p = lg.passkeys.find((x) => x.id === b.dataset.pkren);
+    const d = dialog(`<div class="body"><h3>Rename the passkey</h3><label class="f"><span>Name</span><input class="inp" id="pkName" maxlength="40" value="${esc(p.name)}"></label></div>
+      <div class="foot"><button class="btn primary" id="pkSave">Save</button><button class="btn" data-close>Cancel</button></div>`);
+    const inp = $('#pkName', d.el); inp.select();
+    const save = async () => { try { await api('PUT', '/api/passkeys/' + p.id, { name: inp.value }); d.close(); redraw(); } catch (e) { toast(e.message, 'bad'); } };
+    $('#pkSave', d.el).onclick = save; inp.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+  }; });
+  $$('[data-pkdel]', el).forEach((b) => { b.onclick = async () => {
+    const p = lg.passkeys.find((x) => x.id === b.dataset.pkdel);
+    if (!(await confirmBox('Remove the passkey?', `<b>${esc(p.name)}</b> won't sign in to the hub any more. Also delete it from the device's passkey list.`, 'Remove', true))) return;
+    try { await api('DELETE', '/api/passkeys/' + p.id); toast('Removed'); redraw(); } catch (e) { toast(e.message, 'bad'); }
+  }; });
 }
 
 // ---------------------------------------------------------------- office
@@ -1516,7 +1620,9 @@ const Codes = {
   start() {
     if (this.es) return;
     const es = (this.es = new EventSource('/api/clip/stream'));
-    es.addEventListener('hello', (e) => { Object.assign(this.d, JSON.parse(e.data)); });
+    es.addEventListener('hello', (e) => { Object.assign(this.d, JSON.parse(e.data)); Signins.load(); });
+    es.addEventListener('signin-request', (e) => Signins.show(JSON.parse(e.data)));
+    es.addEventListener('signin-done', (e) => Signins.close(JSON.parse(e.data).id));
     es.addEventListener('devices', (e) => { this.d.devices = JSON.parse(e.data); });
     es.addEventListener('clip', async (e) => {
       const it = JSON.parse(e.data);
@@ -1603,6 +1709,52 @@ const Codes = {
     try { const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()); if (reg) (await reg.getNotifications({ tag: 'code-' + id })).forEach((n) => n.close()); } catch {}
   },
 };
+// Sign-in requests from a new browser (login.go): type the number it shows to let it in. They
+// come over the live connection; when that's off (clipboard sync off), the list is checked.
+const Signins = {
+  items: new Map(),
+  start() {
+    this.load();
+    setInterval(() => { if (!document.hidden && Codes.es?.readyState !== EventSource.OPEN) this.load(); }, 10000);
+  },
+  async load() {
+    try {
+      const d = await api('GET', '/api/login/requests');
+      const ids = new Set(d.pending.map((q) => q.id));
+      for (const id of [...this.items.keys()]) if (!ids.has(id)) this.close(id);
+      d.pending.forEach((q) => this.show(q));
+    } catch {}
+  },
+  show(q) {
+    if (this.items.has(q.id) || q.qr) return;
+    const el = document.createElement('div');
+    el.className = 'code-pop signin-pop';
+    el.setAttribute('role', 'alertdialog');
+    el.innerHTML = `<div class="hd">${icon('key', 16)}<b>Someone wants to sign in</b><button class="x" aria-label="Close">×</button></div>
+      <div class="who"><b style="color:#fff">${esc(q.device)}</b> · ${esc(q.ip)}${q.where ? ' (' + esc(q.where) + ')' : ''}</div>
+      <div class="fr">If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
+      <div class="row2"><input class="inp" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Number on the new screen"><button class="btn primary ok">Approve</button><button class="btn no">Turn down</button></div>`;
+    const inp = $('.inp', el);
+    const send = async (yes) => {
+      if (yes && !/^\d{2}$/.test(inp.value.trim())) { inp.focus(); toast('Type the two-digit number from the new screen', 'bad'); return; }
+      $$('button', el).forEach((b) => { b.disabled = true; });
+      try { const r = await api('POST', '/api/login/requests/' + encodeURIComponent(q.id), { answer: yes ? 'approve' : 'decline', code: inp.value.trim() }); toast(r.result === 'Approved' ? 'Approved: that device is signing in' : r.result); }
+      catch (e) { toast(e.message, 'bad'); }
+      this.close(q.id);
+    };
+    $('.x', el).onclick = () => this.close(q.id);
+    $('.ok', el).onclick = () => send(true);
+    $('.no', el).onclick = () => send(false);
+    inp.onkeydown = (e) => { if (e.key === 'Enter') send(true); };
+    Codes.box().appendChild(el);
+    this.items.set(q.id, { el, timer: setTimeout(() => this.close(q.id), Math.max(1000, q.expires - Date.now())) });
+    if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('Someone wants to sign in to the hub', { body: q.device + ' · ' + q.ip, tag: 'signin-' + q.id, icon: '/assets/icon.png' }); } catch {}
+    }
+  },
+  close(id) { const c = this.items.get(id); if (!c) return; clearTimeout(c.timer); c.el.remove(); this.items.delete(id); },
+};
+
 // A notification was clicked: the hub is in front now, so copy the code (or point at the button).
 navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 's71-code') Codes.copy(e.data.id); });
 
@@ -1628,6 +1780,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   window.onhashchange = route;
   route();
   Codes.start();
+  Signins.start();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
 })();
@@ -2067,7 +2220,7 @@ function approvalsCard(ap) {
   const st = ap.settings;
   const strip = (ap.usual || []).map((u, h) => `<span class="ap-h ${u ? 'on' : ''} ${h === ap.hour ? 'now' : ''}" title="${hh(h)}: ${u ? 'usually on the hub' : 'usually away'}"></span>`).join('');
   const relay = ap.relay.on ? (ap.relay.connected ? '<span class="pill ok">relay connected</span>' : `<span class="pill warn">relay: ${esc(ap.relay.error || 'not connected')}</span>`) : '<span class="pill">no relay</span>';
-  const pend = (ap.pending || []).map((p) => `<div class="row sv-row"><div><b>${esc(p.title)}</b><div class="muted small">${esc(p.text)}</div></div><div class="btns">
+  const pend = (ap.pending || []).filter((p) => p.kind !== 'login').map((p) => `<div class="row sv-row"><div><b>${esc(p.title)}</b><div class="muted small">${esc(p.text)}</div></div><div class="btns">
     ${p.held ? '' : '<button class="btn" data-id="' + esc(p.id) + '" data-ans="me">That was me</button>'}
     ${p.answers.includes('block') ? '<button class="btn" data-id="' + esc(p.id) + '" data-ans="block">Block</button>' : ''}
     <button class="btn danger" data-id="${esc(p.id)}" data-ans="panic">Panic</button></div></div>`).join('');
