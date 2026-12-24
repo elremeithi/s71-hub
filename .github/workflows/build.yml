@@ -25,6 +25,11 @@ jobs:
             hub/go.sum
             desktop/go.sum
             relay/go.sum
+      # the calendar tests run against the real Radicale, as it is in the image
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/radicale"
+          "$RUNNER_TEMP/radicale/bin/pip" install -q --require-hashes --only-binary :all: -r calendars/requirements.txt
+          echo "RADICALE_PYTHON=$RUNNER_TEMP/radicale/bin/python3" >> "$GITHUB_ENV"
       - run: cd hub && go vet ./... && go test -race ./...
       - run: cd desktop && go vet ./... && go test -race ./core && GOOS=windows go vet .
       - run: cd relay && go vet ./... && go test -race ./...
