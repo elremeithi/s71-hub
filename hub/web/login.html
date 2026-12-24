@@ -11,20 +11,60 @@
 </head>
 <body>
 <div class="login">
-  <form id="f" autocomplete="on">
-    <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">S71 Hub</b><div class="muted small">Sign in to your server</div></div></div>
-    <label class="f"><span>Username</span><input class="inp" name="user" autocomplete="username" required autofocus></label>
-    <label class="f"><span>Password</span><input class="inp" name="password" type="password" autocomplete="current-password" required></label>
-    <label class="f hidden" id="codeRow"><span>Code from your authenticator app</span><input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+  <div class="lbox" id="box">
+    <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">S71 Hub</b><div class="muted small" id="sub">Sign in to your server</div></div></div>
+
+    <!-- 1. approve on a signed-in device -->
+    <div class="way hidden" data-way="device">
+      <div class="step" id="devStart">
+        <p class="muted">Approve this sign-in on a device that's already signed in: the hub page on your computer or phone, or the phone app.</p>
+        <button class="btn primary wide" id="devGo">Ask my signed-in devices</button>
+      </div>
+      <div class="step hidden" id="devWait">
+        <p class="muted" style="margin-bottom:4px">On your signed-in device, enter this number:</p>
+        <div class="match" id="devCode" aria-live="polite"></div>
+        <p class="dim small" id="devLeft"></p>
+        <button class="btn wide" id="devCancel">Cancel</button>
+      </div>
+    </div>
+
+    <!-- 2. passkey -->
+    <div class="way hidden" data-way="passkey">
+      <p class="muted">Use the passkey saved on this device, a phone nearby or a security key.</p>
+      <button class="btn primary wide" id="pkGo">Sign in with a passkey</button>
+    </div>
+
+    <!-- 3. QR code -->
+    <div class="way hidden" data-way="qr">
+      <div class="step" id="qrStart">
+        <p class="muted">Scan a code with a phone that's signed in to the hub, then approve there.</p>
+        <button class="btn primary wide" id="qrGo">Show a QR code</button>
+      </div>
+      <div class="step hidden" id="qrWait">
+        <div class="qr" id="qrImg"></div>
+        <p class="dim small">Scan it with your phone's camera. Or open the link on any signed-in device: <a href="#" id="qrCopy">copy the link</a>.</p>
+        <p class="dim small" id="qrLeft"></p>
+        <button class="btn wide" id="qrCancel">Cancel</button>
+      </div>
+    </div>
+
+    <!-- 4. password, always there -->
+    <form class="way hidden" data-way="password" id="f" autocomplete="on">
+      <label class="f"><span>Username</span><input class="inp" name="user" autocomplete="username" required></label>
+      <label class="f"><span>Password</span><input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+      <label class="f hidden" id="codeRow"><span>Code from your authenticator app</span><input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+      <button class="btn primary wide" style="margin-top:6px">Sign in</button>
+    </form>
+
     <div id="err"></div>
-    <button class="btn primary" style="width:100%;height:36px;margin-top:6px">Sign in</button>
+    <div class="others" id="others"></div>
     <p class="dim small" id="ver" style="text-align:center;margin:16px 0 0"></p>
-  </form>
-  <div id="wait" class="hidden" style="width:100%;max-width:340px">
+  </div>
+  <div id="wait" class="lbox hidden">
     <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">Check your phone</b><div class="muted small">This sign-in needs your approval</div></div></div>
     <p class="muted" style="margin:0 0 10px">It's one of your away hours, so the hub asked your phone first. Approve it there with your fingerprint, face or PIN, and this page goes on by itself.</p>
     <p class="dim small" id="waitLeft" style="margin:0 0 16px"></p>
-    <button class="btn" id="waitCancel" style="width:100%;height:36px">Cancel</button>
+    <button class="btn wide" id="waitCancel">Cancel</button>
   </div>
 </div>
 <script src="/assets/login.js"></script>

@@ -128,10 +128,14 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 				return
 			}
 			h.ownPortLogin(w)
-		case strings.HasPrefix(rest, "assets/") || rest == "api/config" || rest == "api/login" || rest == "api/login/wait":
+		case r.Method == http.MethodGet && rest == "login/approve":
+			h.ownPortPage(w, "approve.html")
+		case strings.HasPrefix(rest, "assets/") || rest == "api/config" || rest == "api/login" || rest == "api/login/wait" ||
+			slicesContains(loginPublic, rest) || strings.HasPrefix(rest, "api/login/requests"):
 			r2 := r.Clone(r.Context())
 			r2.URL.Path = "/" + rest
 			r2.URL.RawPath = ""
+			r2.Header.Set("X-S71-Base", hubLoginPrefix) // so a QR code's link comes back here
 			h.mux.ServeHTTP(w, r2)
 		default:
 			http.NotFound(w, r)
@@ -161,8 +165,10 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 }
 
 // ownPortLogin is the hub's sign-in page, with its files under /.s71/.
-func (h *Hub) ownPortLogin(w http.ResponseWriter) {
-	b, err := fs.ReadFile(webFS, "web/login.html")
+func (h *Hub) ownPortLogin(w http.ResponseWriter) { h.ownPortPage(w, "login.html") }
+
+func (h *Hub) ownPortPage(w http.ResponseWriter, name string) {
+	b, err := fs.ReadFile(webFS, "web/"+name)
 	if err != nil {
 		http.Error(w, "missing page", 500)
 		return

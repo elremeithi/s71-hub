@@ -114,8 +114,9 @@ The hub builds on this, so a new tool would duplicate it:
   force update), VMs, storage, parity, disks with SMART, shares, notifications, logs with follow,
   plugins, and more than one server. API keys never reach the browser.
 - **Sign-in**: the hub's password or authenticator code. In away hours, a new sign-in waits
-  until you approve it on the phone (fingerprint, face or PIN) (`hub/approve.go`). Passkeys and a
-  QR sign-in aren't built yet.
+  until you approve it on the phone (fingerprint, face or PIN) (`hub/approve.go`). The "one login"
+  is now built (`hub/login.go`, `hub/passkey.go`): approve on a signed-in device (number matching),
+  then passkeys, then a QR code, with the password always kept as the way back in.
 
 ## 4. The options
 

@@ -161,11 +161,13 @@ type State struct {
 	Panic      PanicState    `json:"panic"`
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 	Approvals  ApprovalState `json:"approvals"`
+	Login      LoginState    `json:"login"`
 	Pihole     PiholeState   `json:"pihole"`
 	Mail       MailState     `json:"mail"`
 	Torrents   TorrentsState `json:"torrents"`
 	WG         WGState       `json:"wireguard"`
 	Links      LinksState    `json:"links"`
+	Timeline   TimelineState `json:"timeline"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
 
@@ -236,6 +238,7 @@ type Hub struct {
 	mux       http.Handler // the hub's routes, for the sign-in on apps' own ports
 	panic     *Panic
 	approvals *Approvals
+	logins    *Logins
 	relay     *RelayClient
 	cfg       *Config
 	store     *Store
@@ -257,6 +260,7 @@ type Hub struct {
 	mail      *Mail
 	torrents  *Torrents
 	links     *Links
+	timeline  *Timeline
 	phones    *Phones
 }
 
@@ -321,6 +325,7 @@ func main() {
 	h.mail = newMail(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
+	h.timeline = newTimeline(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
@@ -331,6 +336,7 @@ func main() {
 	h.ai = newAssistant(h, hubDir)
 	h.panic = newPanic(h, filepath.Join(hubDir, "panic"))
 	h.approvals = newApprovals(h)
+	h.logins = newLogins(h)
 	h.relay = newRelayClient(h)
 	h.guard.onAlert = h.approvals.Alert
 
@@ -349,6 +355,7 @@ func main() {
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
+	go h.timeline.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.status.Wrap(h.routes())))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,

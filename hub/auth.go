@@ -43,6 +43,8 @@ type Session struct {
 	App bool `json:"app,omitempty"`
 	// Kind is the app's platform: "windows" (the S71 Hub app) or "android" (Shelf).
 	Kind string `json:"kind,omitempty"`
+	// Method is how it signed in: password, device (approved on a signed-in device), qr or passkey.
+	Method string `json:"method,omitempty"`
 }
 
 type Auth struct {
@@ -249,11 +251,17 @@ func deviceName(r *http.Request) string {
 }
 
 func (a *Auth) NewSession(w http.ResponseWriter, r *http.Request) string {
+	return a.NewSessionVia(w, r, "password")
+}
+
+// NewSessionVia signs a browser in with the hub's cookie. Every way of signing in ends here, so
+// the apps behind the hub (which trust only this cookie) see the same kind of session.
+func (a *Auth) NewSessionVia(w http.ResponseWriter, r *http.Request, method string) string {
 	tok := randHex(32)
 	now := time.Now()
 	id := randHex(6)
 	a.mu.Lock()
-	a.sessions[hashToken(tok)] = &Session{ID: id, Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now}
+	a.sessions[hashToken(tok)] = &Session{ID: id, Device: deviceName(r), IP: clientIP(r), Created: now, Seen: now, Method: method}
 	a.dirty = true
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
@@ -272,7 +280,7 @@ func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Ses
 	if device == "" {
 		device = "App"
 	}
-	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind)}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password"}
 	a.mu.Lock()
 	a.sessions[hashToken(tok)] = s
 	a.dirty = true
@@ -336,6 +344,19 @@ func (a *Auth) List() []Session {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seen.After(out[j].Seen) })
 	return out
+}
+
+// Count is how many browsers are signed in (apps can't approve a sign-in, so they don't count).
+func (a *Auth) Count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for _, s := range a.sessions {
+		if !s.App && time.Since(s.Seen) <= s.ttl() {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *Auth) Revoke(id string) bool {
