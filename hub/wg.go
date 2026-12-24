@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"golang.org/x/net/dns/dnsmessage"
 	"io"
 	"net"
 	"net/http"
@@ -219,7 +220,7 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 		a, err = dnsExchange("tcp", up, q)
 	}
 	if err == nil && len(a) > 3 && a[3]&0x0f == 5 {
-		err = fmt.Errorf("Pi-hole at %s refused the lookup: set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up)
+		err = fmt.Errorf("Pi-hole at %s refused the lookup of %s. If every lookup fails, set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up, questionOf(q))
 		a = nil
 	}
 	p.mu.Lock()
@@ -234,6 +235,19 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	}
 	p.mu.Unlock()
 	return a, err
+}
+
+// questionOf names what a lookup asks for, e.g. "example.com (A)", for the log.
+func questionOf(q []byte) string {
+	var pr dnsmessage.Parser
+	if _, err := pr.Start(q); err != nil {
+		return "an unreadable name"
+	}
+	qq, err := pr.Question()
+	if err != nil {
+		return "an unreadable name"
+	}
+	return fmt.Sprintf("%s (%s)", strings.TrimSuffix(qq.Name.String(), "."), strings.TrimPrefix(qq.Type.String(), "Type"))
 }
 
 func dnsExchange(network, addr string, q []byte) ([]byte, error) {

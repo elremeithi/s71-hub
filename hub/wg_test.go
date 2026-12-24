@@ -277,3 +277,17 @@ func TestClientSubnet(t *testing.T) {
 		t.Fatal("ordinary address blocked")
 	}
 }
+
+func TestQuestionOf(t *testing.T) {
+	m := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName("example.com."), Type: dnsmessage.TypeAAAA, Class: dnsmessage.ClassINET}}}
+	q, err := m.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := questionOf(q); got != "example.com (AAAA)" {
+		t.Fatalf("questionOf: %q", got)
+	}
+	if got := questionOf([]byte{1}); got != "an unreadable name" {
+		t.Fatalf("questionOf(junk): %q", got)
+	}
+}
