@@ -540,3 +540,78 @@ func TestPasskeyRPID(t *testing.T) {
 		t.Fatal("not under the set RP ID")
 	}
 }
+
+// An app's token (made with the app password, no authenticator code) must not become a browser
+// sign-in by approving its own request.
+func TestAppTokenCantApprove(t *testing.T) {
+	h, mux, _, _ := loginEnv(t)
+	tok, _ := h.auth.NewAppSession(httptest.NewRequest("POST", "/api/app/login", nil), "Extension", "")
+	answer := func(j map[string]any, body string) int {
+		r := httptest.NewRequest("POST", "/api/login/requests/"+j["id"].(string), strings.NewReader(body))
+		r.Header.Set("X-S71", "1")
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	j := startReq(t, mux, false)
+	if c := answer(j, `{"answer":"approve","code":"`+j["code"].(string)+`"}`); c != 403 {
+		t.Fatalf("app approved a sign-in: %d", c)
+	}
+	if st, _ := waitReq(t, mux, j); st != "waiting" {
+		t.Fatalf("state %s", st)
+	}
+	q := startReq(t, mux, true)
+	key := strings.SplitN(q["link"].(string), ".", 99)
+	if c := answer(q, `{"answer":"approve","key":"`+key[len(key)-1]+`"}`); c != 403 {
+		t.Fatalf("app approved a QR sign-in: %d", c)
+	}
+	if c := answer(j, `{"answer":"decline"}`); c != 200 {
+		t.Fatalf("app can't turn one down: %d", c)
+	}
+	n := h.auth.Count()
+	h.auth.NewAppSession(httptest.NewRequest("POST", "/api/app/login", nil), "Phone", "android")
+	if h.auth.Count() != n {
+		t.Fatal("apps count as approvers")
+	}
+}
+
+func TestDeviceLoginOutsideLimit(t *testing.T) {
+	h, mux, _, _ := loginEnv(t)
+	h.logins.ways()
+	ok, limited := 0, 0
+	for i := 0; i < loginReqOutside+5; i++ {
+		ip := "203.0.113." + string(rune('1'+i%9)) + string(rune('0'+i/9))
+		w, j := loginDo(t, mux, loginCall{method: "POST", path: "/api/login/request", body: map[string]any{}, ip: ip})
+		switch w.Code {
+		case 200:
+			ok++
+			h.logins.Cancel(j["id"].(string), j["ticket"].(string)) // so the open limit isn't what stops it
+		case 429:
+			limited++
+		}
+	}
+	if ok != loginReqOutside || limited != 5 {
+		t.Fatalf("ok %d, limited %d", ok, limited)
+	}
+}
+
+func TestSignInHistoryKeepsRealOnes(t *testing.T) {
+	h, _, _, _ := loginEnv(t)
+	h.record(SignInRecord{Method: "password", OK: true, IP: "192.168.1.5"})
+	for i := 0; i < 7; i++ {
+		h.record(SignInRecord{Method: "password", IP: "203.0.113.9", Note: "wrong username or password"})
+	}
+	h.record(SignInRecord{Method: "password", IP: "203.0.113.9", Note: "too many attempts, try again in 30s"})
+	r := h.store.Get().Login.Recent
+	if len(r) != 2 || r[0].Tries != 7 || !r[1].OK {
+		t.Fatalf("%+v", r)
+	}
+	for i := 0; i < 80; i++ {
+		h.record(SignInRecord{Method: "password", IP: "198.51.100." + string(rune('0'+i%10)) + string(rune('0'+i/10)), Note: "wrong username or password"})
+	}
+	r = h.store.Get().Login.Recent
+	if len(r) != loginFailsKept+1 || !r[len(r)-1].OK {
+		t.Fatalf("%d kept, last %+v", len(r), r[len(r)-1])
+	}
+}
