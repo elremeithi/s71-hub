@@ -8,10 +8,11 @@ const GATE = location.pathname === '/gate/start' ? new URLSearchParams(location.
 const $ = (s) => document.querySelector(s);
 const f = $('#f');
 const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey', qr: 'Use a QR code', password: 'Use your password' };
-// Inside the S71 Hub app for Android. A sign-in asked for there can be approved right there: this
-// address makes the app show the phone's own prompt, which needs your fingerprint as always. The
-// name proves nothing (any browser can send it), so it only changes the words and shows the prompt.
-const APP = !GATE && / S71HubApp\//.test(navigator.userAgent);
+// Inside the S71 Hub app for Android, on a phone set up to approve (the app adds "(approve)" to its
+// name then). A sign-in asked for there can be approved right there: this address makes the app show
+// the phone's own prompt, which needs your fingerprint as always. The name proves nothing (any
+// browser can send it), so it only changes the words and shows the prompt.
+const APP = !GATE && / S71HubApp\/\S+ \(approve\)/.test(navigator.userAgent);
 const askApp = (what, id) => { if (APP) location.href = `s71hub:approve?${what}=${encodeURIComponent(id)}`; };
 let ways = ['password'];
 let strong = ''; // the site's name, when the password isn't enough for it
