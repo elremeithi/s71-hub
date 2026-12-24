@@ -60,6 +60,7 @@ type Phones struct {
 	priv [32]byte
 	dev  *device.Device
 	net  *wgNet
+	bind *heardBind
 	err  string
 	// peers by tunnel address, for the traffic policy
 	peers map[netip.Addr]WGPeer
@@ -146,7 +147,8 @@ func (p *Phones) Apply() {
 		n.self, n.dial = wgSelf, p.dial
 		n.policy, n.dns = p.allowed, p.lookup
 		logger := &device.Logger{Verbosef: device.DiscardLogf, Errorf: func(f string, a ...any) { L.Warnf("phones", "tunnel: "+f, a...) }}
-		p.dev, p.net = device.NewDevice(n, conn.NewDefaultBind(), logger), n
+		p.bind = &heardBind{Bind: conn.NewDefaultBind()}
+		p.dev, p.net = device.NewDevice(n, p.bind, logger), n
 	}
 	var cfg strings.Builder
 	fmt.Fprintf(&cfg, "private_key=%s\nlisten_port=%d\nreplace_peers=true\n", hex.EncodeToString(p.priv[:]), wgListenPort())
@@ -169,7 +171,7 @@ func (p *Phones) Apply() {
 func (p *Phones) stopLocked() {
 	if p.dev != nil {
 		p.dev.Close()
-		p.dev, p.net = nil, nil
+		p.dev, p.net, p.bind = nil, nil, nil
 	}
 }
 
@@ -336,9 +338,9 @@ func (p *Phones) routes(mux *http.ServeMux) {
 			list = append(list, view(x, stats))
 		}
 		p.mu.Lock()
-		running, perr := p.dev != nil, p.err
+		running, perr, bind := p.dev != nil, p.err, p.bind
 		p.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS()})
+		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS(), "heard": bind.last()})
 	}))
 	mux.HandleFunc("PUT /api/phones/settings", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {

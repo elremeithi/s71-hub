@@ -225,6 +225,9 @@ func TestPhonesTunnel(t *testing.T) {
 	if st[dnsOnly.Pub].Seen.IsZero() || st[everything.Pub].Rx == 0 {
 		t.Fatalf("stats: %+v", st)
 	}
+	if hd := h.phones.bind.last(); hd.Count == 0 || hd.At.IsZero() || hd.From == "" {
+		t.Fatalf("packets reaching the hub weren't counted: %+v", hd)
+	}
 
 	// Switching Pi-hole off stops the tunnel.
 	if err := h.setService("pihole", false); err != nil {
