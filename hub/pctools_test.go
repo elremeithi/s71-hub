@@ -953,6 +953,21 @@ func TestPCToolsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a restore can bring back other scripts: an app may not, and a browser needs the code
+	h.backups.routes(c.mux.(*http.ServeMux))
+	clear(h.pctools.unlock)
+	for _, part := range []string{"pctools", "pctools-files"} {
+		if w := c.do("POST", "/api/restore", map[string]any{"name": name, "parts": []string{part}}); w.Code != 403 || !strings.Contains(w.Body.String(), `"needCode":true`) {
+			t.Errorf("restoring %s without the code: %d %s", part, w.Code, w.Body)
+		}
+	}
+	c.unlockIt()
+	app := *c
+	app.cookie = ""
+	app.bearer, _ = h.auth.NewAppSession(httptest.NewRequest("GET", "/", nil), "Phone", "android")
+	if w := app.do("POST", "/api/restore", map[string]any{"name": name}); w.Code != 403 || h.backups.job != nil {
+		t.Errorf("an app restored it: %d %s", w.Code, w.Body)
+	}
 	if err := h.backups.restore(&Job{}, file, "", m, []string{"pctools", "pctools-files"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -963,5 +978,27 @@ func TestPCToolsBackup(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(h.pctools.dir, n)); string(b) != want {
 			t.Errorf("%s: %q", n, b)
 		}
+	}
+	aside, _ := filepath.Glob(filepath.Join(h.cfg.ConfigDir, ".before-restore-*")) // named by the second
+	for _, d := range aside {
+		_ = os.RemoveAll(d)
+	}
+	if w := c.do("POST", "/api/restore", map[string]any{"name": name, "parts": []string{"pctools"}}); w.Code != 200 {
+		t.Fatalf("restoring with the code: %d %s", w.Code, w.Body)
+	}
+	for i := 0; ; i++ {
+		h.backups.mu.Lock()
+		j := *h.backups.job
+		h.backups.mu.Unlock()
+		if !j.Finished.IsZero() {
+			if j.Error != "" {
+				t.Error(j.Error)
+			}
+			break
+		}
+		if i > 500 {
+			t.Fatal("the restore didn't finish")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

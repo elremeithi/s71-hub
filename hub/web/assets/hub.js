@@ -537,7 +537,7 @@ async function pageBackup(el, pg) {
       const parts = $$('[data-part]', d.el).filter((c) => c.checked).map((c) => c.dataset.part);
       if (!parts.length) return toast('Pick at least one part', 'bad');
       try {
-        b.job = (await api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' })).job;
+        b.job = (await ptWithCode(() => api('POST', '/api/restore', { name, parts, shares: !!$('#rsh', d.el)?.checked, password: $('#rpw', d.el)?.value || '' }))).job; // pctools.js
         d.close(); draw();
       } catch (e) { toast(e.message, 'bad'); }
     };

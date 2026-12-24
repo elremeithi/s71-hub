@@ -26,11 +26,11 @@ function ptCopy(text) {
 
 // ---------- the code, before anything that changes what PCs run ----------
 
-function ptAskCode() {
-  const totp = PT.d?.code !== 'password';
+function ptAskCode(kind) {
+  const totp = kind !== 'password';
   return new Promise((res) => {
     const d = dialog(`<form><div class="body"><h3>${totp ? 'Enter your code' : 'Enter your password'}</h3>
-      <p class="muted">What you save here runs on your PCs, often as administrator. The hub asks once, then not again for 15 minutes in this browser.</p>
+      <p class="muted">What is kept here runs on your PCs, often as administrator. The hub asks once, then not again for 15 minutes in this browser.</p>
       <label class="f"><span>${totp ? '6-digit code from your authenticator app' : 'The password you sign in to the hub with'}</span>
         <input class="inp" id="ptCode" ${totp ? 'inputmode="numeric" autocomplete="one-time-code"' : 'type="password" autocomplete="current-password"'}></label><div class="err hidden"></div></div>
       <div class="foot"><button class="btn primary">Continue</button><button class="btn" type="button" data-close>Cancel</button></div></form>`);
@@ -45,15 +45,17 @@ function ptAskCode() {
     };
   });
 }
-// ptDo sends something to the hub, and asks for the code when the hub wants it first.
-async function ptDo(method, path, body, raw) {
+// ptWithCode calls the hub, and asks for the code when the hub wants it first. Restoring a backup
+// uses it too.
+async function ptWithCode(call) {
   for (;;) {
-    try { return await api(method, '/api/pctools' + path, body, raw); } catch (e) {
+    try { return await call(); } catch (e) {
       if (!e.data?.needCode) throw e;
-      if (!(await ptAskCode())) throw Object.assign(new Error('Nothing was saved: the code is needed for this'), { status: 403 });
+      if (!(await ptAskCode(e.data.code))) throw Object.assign(new Error('Nothing was changed: the code is needed for this'), { status: 403 });
     }
   }
 }
+const ptDo = (method, path, body, raw) => ptWithCode(() => api(method, '/api/pctools' + path, body, raw));
 // ptForm: a dialog whose Save button sends it; the dialog stays open, with the reason, when that fails.
 function ptForm(title, html, onSave, { ok = 'Save', more = '', wide = false } = {}) {
   const d = dialog(`<form><div class="body"><h3>${esc(title)}</h3>${html}<div class="err hidden"></div></div>

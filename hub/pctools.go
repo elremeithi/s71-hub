@@ -10,7 +10,8 @@ package main
 //     Shelf, the browser extension) get nothing here, not even the list;
 //   - adding or changing what a PC will run (an app, a script, a command in the checklist, an
 //     installer file) also needs the authenticator code, or the password without two-step
-//     sign-in, once every pcUnlockFor. A stolen or forgotten browser session can't plant anything;
+//     sign-in, once every pcUnlockFor, and so does restoring them from a backup. A stolen or
+//     forgotten browser session can't plant anything;
 //   - the one address that works without signing in, /pc/<code>, gives one script, once, within
 //     pcLinkFor, over https or inside the home network.
 //
@@ -458,6 +459,35 @@ func (t *PCTools) unlocked(s *Session) time.Duration {
 	return d
 }
 
+// codeKind: what the hub asks for, the authenticator code or, without two-step sign-in, the password.
+func (t *PCTools) codeKind() string {
+	if t.h.auth.totpKey != nil {
+		return "totp"
+	}
+	return "password"
+}
+
+func (t *PCTools) askCode(w http.ResponseWriter) {
+	writeJSON(w, 403, map[string]any{"error": errPCLocked.Error(), "needCode": true, "code": t.codeKind()})
+}
+
+// mayRestore: a backup can bring back other scripts and installers, so restoring those is
+// changing them. It answers when it says no.
+func (t *PCTools) mayRestore(w http.ResponseWriter, s *Session, parts []string) bool {
+	if !slices.Contains(parts, "pctools") && !slices.Contains(parts, "pctools-files") {
+		return true
+	}
+	if s.App {
+		jsonErr(w, 403, errors.New("the backup has PC tools in it: restore that in a browser signed in to the hub"))
+		return false
+	}
+	if t.unlocked(s) == 0 {
+		t.askCode(w)
+		return false
+	}
+	return true
+}
+
 func (t *PCTools) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/pc/{code}", t.serveLink)
 
@@ -465,7 +495,7 @@ func (t *PCTools) routes(mux *http.ServeMux) {
 	// on: for a signed-in browser only
 	on := func(route string, fn handler) {
 		mux.HandleFunc(route, t.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-			if !t.Enabled() {
+			if !t.Enabled() && !strings.HasSuffix(route, "/unlock") { // restoring a backup needs the code even then
 				jsonErr(w, 404, errors.New("PC tools is switched off"))
 				return
 			}
@@ -480,7 +510,7 @@ func (t *PCTools) routes(mux *http.ServeMux) {
 					code = ce.code
 				}
 				if errors.Is(err, errPCLocked) {
-					writeJSON(w, 403, map[string]any{"error": err.Error(), "needCode": true})
+					t.askCode(w)
 					return
 				}
 				jsonErr(w, code, err)
@@ -787,7 +817,7 @@ func (t *PCTools) view(s *Session) map[string]any {
 	return map[string]any{
 		"apps": t.listLocked(), "tweaks": t.allTweaksLocked(), "zones": zones, "sets": orEmpty(t.d.Sets),
 		"steps": orEmpty(t.d.Steps), "pcs": orEmpty(t.d.PCs), "files": files, "links": links,
-		"unlocked": int(left.Seconds()), "code": map[bool]string{true: "totp", false: "password"}[t.h.auth.totpKey != nil],
+		"unlocked": int(left.Seconds()), "code": t.codeKind(),
 	}
 }
 

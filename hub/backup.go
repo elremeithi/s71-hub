@@ -967,7 +967,7 @@ owner and date; shares/<app>/ holds the shares when they were included.
 
 // ---------- restore ----------
 
-func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session) {
+func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, s *Session) {
 	var in struct {
 		Name     string
 		Password string
@@ -1001,6 +1001,9 @@ func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session)
 			jsonErr(w, 400, fmt.Errorf("the backup has no %s", p))
 			return
 		}
+	}
+	if !b.h.pctools.mayRestore(w, s, parts) {
+		return
 	}
 	b.mu.Lock()
 	if b.job != nil && b.job.Finished.IsZero() {
