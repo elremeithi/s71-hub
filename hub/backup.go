@@ -112,7 +112,7 @@ type Backups struct {
 	h       *Hub
 	mu      sync.Mutex
 	job     *Job
-	lastRun string // date of the last nightly run
+	lastRun string // the scheduled run last started (see backupDue)
 
 	// Folder sizes take a while on big libraries, so they are counted in the background and
 	// the page shows the last count; infos are read once per zip.
@@ -308,6 +308,23 @@ func (b *Backups) apiSettings(w http.ResponseWriter, r *http.Request, _ *Session
 	}
 	if in.Keep < 1 || in.Keep > 365 {
 		jsonErr(w, 400, errors.New("keep between 1 and 365 backups"))
+		return
+	}
+	switch in.Every {
+	case "", "daily", "1h", "3h", "6h", "12h":
+		in.Day = 0
+	case "weekly":
+		if in.Day < 0 || in.Day > 6 {
+			jsonErr(w, 400, errors.New("pick a day of the week"))
+			return
+		}
+	case "monthly":
+		if in.Day < 1 || in.Day > 28 {
+			jsonErr(w, 400, errors.New("pick a day of the month from 1 to 28"))
+			return
+		}
+	default:
+		jsonErr(w, 400, errors.New("how often: 1h, 3h, 6h, 12h, daily, weekly or monthly"))
 		return
 	}
 	_ = b.h.store.Update(func(s *State) error { s.Backup = in; return nil })
@@ -746,25 +763,53 @@ func (b *Backups) prune(label string) {
 	}
 }
 
+// backupDue says which run of the schedule is due at now: its key (so each runs once) and
+// whether it's due. A run is skipped if the hub was off when it was due, past a grace time.
+func backupDue(st BackupState, now time.Time) (key string, due bool) {
+	at, err := time.ParseInLocation("15:04", st.At, now.Location())
+	if err != nil {
+		return "", false
+	}
+	start := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
+	grace := 2 * time.Hour
+	switch st.Every {
+	case "1h", "3h", "6h", "12h":
+		n := map[string]int{"1h": 1, "3h": 3, "6h": 6, "12h": 12}[st.Every]
+		grace = min(grace, time.Duration(n)*time.Hour/2)
+		// the latest slot at or before now: At's time, then every n hours, through the day
+		if now.Before(start) {
+			start = start.Add(-24 * time.Hour)
+		}
+		steps := int(now.Sub(start) / (time.Duration(n) * time.Hour))
+		start = start.Add(time.Duration(steps*n) * time.Hour)
+	case "weekly":
+		if int(now.Weekday()) != st.Day {
+			return "", false
+		}
+	case "monthly":
+		if now.Day() != st.Day {
+			return "", false
+		}
+	}
+	if now.Before(start) || now.Sub(start) > grace {
+		return "", false
+	}
+	return start.Format("2006-01-02T15:04"), true
+}
+
 func (b *Backups) scheduler() {
 	for range time.Tick(30 * time.Second) {
 		st := b.h.store.Get().Backup
 		if !st.Nightly {
 			continue
 		}
-		now := time.Now()
-		today := now.Format("2006-01-02")
-		if now.Format("15:04") >= st.At && b.lastRun != today {
-			// only run once the set time has passed today, and not if the hub started long after it
-			at, _ := time.ParseInLocation("15:04", st.At, time.Local)
-			due := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.Local)
-			b.lastRun = today
-			if now.Sub(due) > 2*time.Hour {
-				continue
-			}
-			if _, err := b.start("full"); err != nil {
-				log.Printf("nightly backup: %v", err)
-			}
+		key, due := backupDue(st, time.Now())
+		if !due || key == b.lastRun {
+			continue
+		}
+		b.lastRun = key
+		if _, err := b.start("full"); err != nil {
+			log.Printf("scheduled backup: %v", err)
 		}
 	}
 }

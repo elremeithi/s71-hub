@@ -138,8 +138,12 @@ type DialDeckState struct {
 }
 
 type BackupState struct {
-	Nightly       bool   `json:"nightly"`
-	At            string `json:"at"` // HH:MM
+	Nightly bool   `json:"nightly"` // automatic backups on (named before there was a choice of how often)
+	At      string `json:"at"`      // HH:MM
+	// Every is how often: 1h, 3h, 6h or 12h (starting at At's time), daily, weekly (on Day:
+	// 0 Sunday … 6 Saturday) or monthly (on Day: 1-28). Empty means daily.
+	Every         string `json:"every,omitempty"`
+	Day           int    `json:"day,omitempty"`
 	Keep          int    `json:"keep"`
 	IncludeShares bool   `json:"includeShares"`
 }

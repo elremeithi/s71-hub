@@ -363,6 +363,20 @@ async function pageDialDeck(el, pg) {
 }
 
 // ---------------------------------------------------------------- Backup & restore
+// The backup schedule in words, e.g. "Every 6 hours, from 03:00" or "Every Monday at 03:00".
+const bkEveryText = (st) => {
+  const e = st.every || 'daily', at = st.at || '03:00';
+  if (/h$/.test(e)) { const n = parseInt(e, 10); return n === 1 ? `Every hour, at ${at.slice(3)} past` : `Every ${n} hours, from ${at}`; }
+  if (e === 'weekly') return `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][st.day || 0]} at ${at}`;
+  if (e === 'monthly') return `On day ${st.day || 1} of every month at ${at}`;
+  return `Every day at ${at}`;
+};
+// How far back the kept backups reach, e.g. "7 backups every day reach back a week."
+const bkKeepText = (st) => {
+  const h = { '1h': 1, '3h': 3, '6h': 6, '12h': 12, daily: 24, weekly: 168, monthly: 720 }[st.every || 'daily'] * (st.keep || 7);
+  const span = h < 48 ? h + ' hours' : h < 24 * 14 ? Math.round(h / 24) + ' days' : h < 24 * 90 ? Math.round(h / 168) + ' weeks' : Math.round(h / 720) + ' months';
+  return st.nightly ? `With this schedule they reach back about ${span}.` : '';
+};
 async function pageBackup(el, pg) {
   let b = await api('GET', '/api/backups');
   const partName = (id) => b.parts.find((p) => p.id === id)?.name || id;
@@ -386,10 +400,15 @@ async function pageBackup(el, pg) {
         <button class="btn primary" data-backup="full" ${running ? 'disabled' : ''}>Back up everything</button>
       </div>
       <div class="cards">
-        <div class="setting"><div class="txt"><b>Nightly backup</b><span>Runs a full backup every night and keeps the newest ones.</span></div>
+        <div class="setting"><div class="txt"><b>Automatic backups</b><span>Runs a full backup on the schedule below and keeps the newest ones.</span></div>
           <label class="switch"><input type="checkbox" id="nightly" ${st.nightly ? 'checked' : ''}></label></div>
-        <div class="setting"><div class="txt"><b>Time and copies</b><span>When to run, and how many full backups to keep.</span></div>
-          <input class="inp" id="at" type="time" value="${esc(st.at)}" style="width:120px"><input class="inp" id="keep" type="number" min="1" max="365" value="${st.keep}" style="width:90px"></div>
+        <div class="setting"><div class="txt"><b>How often</b><span>${bkEveryText(st)}</span></div>
+          <select class="inp" id="every" style="width:170px">${[['1h', 'Every hour'], ['3h', 'Every 3 hours'], ['6h', 'Every 6 hours'], ['12h', 'Every 12 hours'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month']].map(([v, t]) => `<option value="${v}" ${(st.every || 'daily') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+          ${st.every === 'weekly' ? `<select class="inp" id="day" style="width:140px">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => `<option value="${i}" ${st.day === i ? 'selected' : ''}>${d}</option>`).join('')}</select>` : ''}
+          ${st.every === 'monthly' ? `<select class="inp" id="day" style="width:140px">${Array.from({ length: 28 }, (_, i) => i + 1).map((d) => `<option value="${d}" ${st.day === d ? 'selected' : ''}>Day ${d}</option>`).join('')}</select>` : ''}
+          <input class="inp" id="at" type="time" value="${esc(st.at)}" style="width:120px" title="${/h$/.test(st.every || '') ? 'Starting at' : 'At'}"></div>
+        <div class="setting"><div class="txt"><b>Backups to keep</b><span>When there are more, the oldest automatic and manual full backups are deleted. ${bkKeepText(st)}</span></div>
+          <input class="inp" id="keep" type="number" min="1" max="365" value="${st.keep}" style="width:90px"></div>
         <div class="setting"><div class="txt"><b>Include shared folders</b><span>Also copy the shares the apps serve (Shelf, Syncking and FastDAV folders): ${b.sharesBytes == null ? 'counting' : bytes(b.sharesBytes) + ' now'}. They are usually backed up elsewhere, so this is off by default.</span></div>
           <label class="switch"><input type="checkbox" id="shares" ${st.includeShares ? 'checked' : ''}></label></div>
         <div class="setting"><div class="txt"><b>Unraid container template</b><span>${b.templateMounted ? 'Your saved template is read from the flash drive and put in every backup.' : 'Mount /boot/config/plugins/dockerMan/templates-user at /unraid-templates (read-only) to back up your exact template; otherwise one is rebuilt from the current settings.'}</span></div>
@@ -414,9 +433,11 @@ async function pageBackup(el, pg) {
         <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
 
     const saveSettings = async () => {
-      try { b.settings = (await api('PUT', '/api/backups/settings', { nightly: $('#nightly').checked, at: $('#at').value, keep: Number($('#keep').value), includeShares: $('#shares').checked })).settings; toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+      const every = $('#every').value, prev = b.settings.every || 'daily';
+      let day = $('#day') && every === prev ? Number($('#day').value) : every === 'monthly' ? 1 : 0;
+      try { b.settings = (await api('PUT', '/api/backups/settings', { nightly: $('#nightly').checked, at: $('#at').value, every, day, keep: Number($('#keep').value), includeShares: $('#shares').checked })).settings; toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
     };
-    ['#nightly', '#at', '#keep', '#shares'].forEach((s) => { $(s).onchange = saveSettings; });
+    ['#nightly', '#at', '#keep', '#shares', '#every', '#day'].forEach((s) => { if ($(s)) $(s).onchange = saveSettings; });
     $$('[data-backup]', el).forEach((x) => { x.onclick = async () => { try { b.job = (await api('POST', '/api/backups', { part: x.dataset.backup })).job; draw(); } catch (e) { toast(e.message, 'bad'); } }; });
     $$('[data-del]', el).forEach((x) => { x.onclick = async () => { if (!(await confirmBox('Delete this backup?', esc(x.dataset.del), 'Delete', true))) return; await api('DELETE', '/api/backups/file/' + encodeURIComponent(x.dataset.del)).catch((e) => toast(e.message, 'bad')); refresh(); }; });
     $$('[data-restore]', el).forEach((x) => { x.onclick = () => restoreDialog(x.dataset.restore); });
