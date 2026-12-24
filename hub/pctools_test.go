@@ -222,7 +222,7 @@ func TestPCToolsWhoMayUseIt(t *testing.T) {
 	browser := c.cookie
 	for _, r := range all {
 		c.cookie, c.bearer = "", tok
-		if w := c.do(r[0], r[1], map[string]any{}); w.Code != 403 || !strings.Contains(w.Body.String(), "not for apps") {
+		if w := c.do(r[0], r[1], map[string]any{}); w.Code != 403 || !strings.Contains(w.Body.String(), "an app can't do this") {
 			t.Errorf("an app got %d from %s %s: %s", w.Code, r[0], r[1], w.Body)
 		}
 		c.bearer = ""
