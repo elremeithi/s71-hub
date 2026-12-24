@@ -49,6 +49,10 @@ type Part struct {
 	App    string `json:"-"` // supervisor app to stop while copying ("" = none)
 	Skip   []string
 	Shares []string `json:"-"`
+	// Big: large files, left out of full backups unless switched on. They are restored into the
+	// folder as it is: what is there already stays, and isn't set aside.
+	Big    bool `json:"-"`
+	InFull bool `json:"-"`
 }
 
 func (b *Backups) parts() []Part {
@@ -65,6 +69,8 @@ func (b *Backups) parts() []Part {
 	ps = append(ps, Part{ID: "podcasts", Name: "Podcasts", Dir: cd("podcasts"), Skip: []string{"feeds"}})
 	ps = append(ps, Part{ID: "links", Name: "Reader & Links", Dir: cd("links")})
 	ps = append(ps, Part{ID: "timeline", Name: "Timeline (location history and places)", Dir: cd("timeline")})
+	ps = append(ps, Part{ID: "pctools", Name: "PC tools", Dir: cd("pctools")})
+	ps = append(ps, Part{ID: "pctools-files", Name: "PC tools: installer files", Dir: cd("pctools-files"), Big: true, InFull: b.h.pctools.filesInBackup()})
 	ps = append(ps, Part{ID: "office", Name: "Office (earlier versions of documents)", Dir: cd("office"), Skip: []string{"apps", "office-apps.tar.gz", "office-apps.tar.gz.installed"}})
 	return ps
 }
@@ -273,7 +279,11 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 				break
 			}
 		}
-		parts = append(parts, map[string]any{"id": p.ID, "name": p.Name, "size": size(p.ID), "last": last})
+		name := p.Name
+		if p.Big && !p.InFull {
+			name += " (not in full backups)"
+		}
+		parts = append(parts, map[string]any{"id": p.ID, "name": name, "size": size(p.ID), "last": last})
 	}
 	writeJSON(w, 200, map[string]any{
 		"settings": b.h.store.Get().Backup, "encrypted": b.h.cfg.BackupPassword != "", "dir": backupHostPath(b.h.cfg.BackupDir),
@@ -435,7 +445,7 @@ func (b *Backups) start(part string) (*Job, error) {
 	kind := "full"
 	if part == "" || part == "full" {
 		for _, p := range parts {
-			if p.App == "" || !b.h.apps.Get(p.App).def.Locked {
+			if (p.App == "" || !b.h.apps.Get(p.App).def.Locked) && (!p.Big || p.InFull) {
 				sel = append(sel, p)
 			}
 		}
@@ -957,7 +967,7 @@ owner and date; shares/<app>/ holds the shares when they were included.
 
 // ---------- restore ----------
 
-func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session) {
+func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, s *Session) {
 	var in struct {
 		Name     string
 		Password string
@@ -991,6 +1001,9 @@ func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session)
 			jsonErr(w, 400, fmt.Errorf("the backup has no %s", p))
 			return
 		}
+	}
+	if !b.h.pctools.mayRestore(w, s, parts) {
+		return
 	}
 	b.mu.Lock()
 	if b.job != nil && b.job.Finished.IsZero() {
@@ -1082,7 +1095,7 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		b.setPhase(j, "Restoring "+p.Name)
 		// keep the current folder, in case the restore is not what was wanted
 		aside := filepath.Join(b.h.cfg.ConfigDir, ".before-restore-"+stamp, id)
-		if _, err := os.Stat(p.Dir); err == nil {
+		if _, err := os.Stat(p.Dir); err == nil && !p.Big {
 			_ = os.MkdirAll(filepath.Dir(aside), 0o700)
 			if err := os.Rename(p.Dir, aside); err != nil {
 				return fmt.Errorf("could not set the current %s folder aside: %w", p.Name, err)
@@ -1105,6 +1118,9 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		}
 		if id == "timeline" {
 			b.h.timeline.reload()
+		}
+		if id == "pctools" {
+			b.h.pctools.reload()
 		}
 		if shares {
 			for _, s := range p.Shares {
