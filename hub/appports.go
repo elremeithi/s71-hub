@@ -187,6 +187,7 @@ func (h *Hub) appPortServers() []*http.Server {
 	taken := map[string]string{
 		"8443":                        "FastDAV",
 		env("SYNCKING_PORT", "38400"): "Syncking",
+		syncServerListenPort():        "the Syncking server",
 	}
 	taken[portOf(h.cfg.Listen)] = "the hub"
 	var out []*http.Server

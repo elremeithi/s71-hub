@@ -92,6 +92,7 @@ const IC = {
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
@@ -134,6 +135,8 @@ function route() {
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'server') return showPage('server', pageServer);
   if (kind === 'settings' && id === 'assistant') return showPage('settings', (el, pg) => pageAssistant(el, pg, 'setup'));
+  if (kind === 'settings' && id === 'gateway') return showPage('settings', pageGateway); // gateway.js
+  if (kind === 'settings' && id === 'syncserver') return showPage('settings', pageSyncServer); // syncserver.js
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') { if (id === 'setup' || !S.me.assistant?.on) { location.replace('#/settings/assistant'); return; } return showPage('assistant', (el, pg) => pageAssistant(el, pg, 'chat')); }
@@ -881,7 +884,7 @@ async function pageFirewall(el, pg) {
       <div class="card" style="padding:4px 8px">${d.visitors?.length ? `<table class="t"><tr><th>Address</th><th>Country</th><th>Requests</th><th>Last</th><th>Last page</th><th></th></tr>
         ${d.visitors.map((v) => `<tr><td class="mono small">${esc(v.ip)}</td><td>${flag(v.country)} ${esc(v.country ? countryName(v.country) : 'Unknown')}${v.via === 'cloudflare' ? ' <span class="dim small">via Cloudflare</span>' : ''}</td><td>${v.hits}</td><td>${ago(v.last)}</td><td class="mono small dim" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.path)}</td><td style="text-align:right"><span class="pill ${v.allowed ? 'ok' : 'bad'}">${v.allowed ? 'Let in' : 'Blocked'}</span></td></tr>`).join('')}</table>`
         : `<p class="empty">${d.settings.mode === 'off' ? 'Turn the firewall on to see who visits from the internet.' : 'No visitors from the internet yet.'}</p>`}</div>
-      <p class="muted small">Only what goes through the hub's web port is covered. FastDAV (port 8443) and Syncking's sync port are reached directly; block those at your router or with the Cloudflare rule if they go through Cloudflare.</p>`;
+      <p class="muted small">Only what goes through the hub's web port is covered. FastDAV (port 8443), Syncking's sync port and the Syncking server's port are reached directly; block those at your router or with the Cloudflare rule if they go through Cloudflare.</p>`;
 
     const change = (fn) => { edit = JSON.parse(JSON.stringify(edit || d.settings)); fn(edit); draw(); };
     $$('input[name=fwmode]', el).forEach((r) => { r.onchange = () => change((s) => { s.mode = r.value; }); });
@@ -927,7 +930,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>
+        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${v.id === 'syncserver' && !v.locked ? '<a class="btn sm" href="#/settings/syncserver">Set up</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -971,7 +974,7 @@ async function pageSettings(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings: sign-in (login.go, passkey.go)
-const SIGNIN_HOW = { password: 'Password', device: 'Approved on a device', qr: 'QR code', passkey: 'Passkey', app: 'App' };
+const SIGNIN_HOW = { password: 'Password', device: 'Approved on a device', qr: 'QR code', passkey: 'Passkey', app: 'App', gateway: 'Opened a site' };
 const SIGNIN_WAYS = [['device', 'Approve on a signed-in device', 'The new screen shows a number; you type it here, or approve on the phone. The default once a device is signed in.'],
   ['passkey', 'Passkeys', 'Sign in with a passkey saved on a computer, phone or security key.'],
   ['qr', 'QR code', 'The new screen shows a QR code; a signed-in phone opens it and approves.']];
@@ -988,7 +991,9 @@ function signInSection(lg) {
     <div class="cards">${SIGNIN_WAYS.map(([k, t, d]) => `<div class="setting"><span style="color:var(--muted)">${icon(k === 'passkey' ? 'key' : k === 'qr' ? 'image' : 'shield', 22)}</span><div class="txt"><b>${t}</b><span>${d}</span></div>
       <label class="switch"><input type="checkbox" data-way="${k}" ${lg.ways[k] ? 'checked' : ''} aria-label="${t} allowed"></label></div>`).join('')}
       <div class="setting"><span style="color:var(--muted)">${icon('settings', 22)}</span><div class="txt"><b>Password</b><span>Always on: it's how the hub is first set up, and your way back in.</span></div>
-      <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div></div>
+      <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div>
+      <div class="setting"><span style="color:var(--muted)">${icon('globe', 22)}</span><div class="txt"><b>Gateway</b><span>Put this sign-in in front of other sites on your server: Unraid's own page, Nginx Proxy Manager, your router.</span></div>
+      <a class="btn sm" href="#/settings/gateway">Set up sites</a></div></div>
     <h3 style="margin:18px 0 8px">Passkeys</h3>
     ${lg.rpError ? `<div class="note">${esc(lg.rpError)}. Open the hub at its name over https (for example https://hub.example.com) to add one.</div>` : ''}
     <div class="card" style="padding:4px 8px">${keys ? `<table class="t"><tr><th>Name</th><th>For</th><th>Added</th><th>Last used</th><th></th></tr>${keys}</table>` : '<p class="muted small" style="margin:8px">No passkeys yet.</p>'}
@@ -2008,7 +2013,7 @@ const Signins = {
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="hd">${icon('key', 16)}<b>Someone wants to sign in</b><button class="x" aria-label="Close">×</button></div>
       <div class="who"><b style="color:#fff">${esc(q.device)}</b> · ${esc(q.ip)}${q.where ? ' (' + esc(q.where) + ')' : ''}</div>
-      <div class="fr">If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
+      <div class="fr">${q.site ? 'It\'s to open ' + esc(q.site) + '. ' : ''}If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
       <div class="row2"><input class="inp" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Number on the new screen"><button class="btn primary ok">Approve</button><button class="btn no">Turn down</button></div>`;
     const inp = $('.inp', el);
     const send = async (yes) => {

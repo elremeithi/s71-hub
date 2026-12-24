@@ -25,7 +25,7 @@ async function load() {
   if (!r.ok) { body.innerHTML = `<p class="muted">${esc(j.error || 'This sign-in request ran out.')}</p>`; return; }
   if (j.state !== 'waiting') { body.innerHTML = '<p class="muted">This sign-in request was already answered, or it ran out.</p>'; return; }
   const where = j.where ? ' (' + esc(j.where) + ')' : '';
-  body.innerHTML = `<p class="muted">Let this device sign in to your hub?</p>
+  body.innerHTML = `<p class="muted">Let this device sign in to your hub${j.site ? ' and open ' + esc(j.site) : ''}?</p>
     <div class="note"><b style="color:#fff">${esc(j.device)}</b><br>${esc(j.ip)}${where}<br><span class="dim small">Asked ${new Date(j.at).toLocaleTimeString()}</span></div>
     <p class="dim small">Approve only if it's the screen in front of you.</p>
     <div style="display:flex;gap:8px"><button class="btn primary" style="flex:1;height:36px" id="yes">Approve</button><button class="btn" style="flex:1;height:36px" id="no">Turn down</button></div>`;

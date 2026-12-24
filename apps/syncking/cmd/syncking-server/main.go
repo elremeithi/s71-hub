@@ -1,7 +1,8 @@
 // Command syncking-server runs Syncking infrastructure: the tracker (peer
 // discovery over the internet) and the relay (connectivity through NAT/firewalls).
 //
-//	syncking-server run [-tracker :38380] [-relay :38390]
+//	syncking-server run [-tracker :38380] [-relay :38390]     for anyone who knows its address
+//	syncking-server private [-listen :38401]                  for the devices that know its key
 package main
 
 import (
@@ -14,7 +15,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"syncking/internal/node"
@@ -28,6 +28,10 @@ func main() {
 	switch os.Args[1] {
 	case "run":
 		run(os.Args[2:])
+	case "private":
+		private(os.Args[2:])
+	case "key":
+		fmt.Println(relay.NewKey())
 	default:
 		usage()
 	}
@@ -35,22 +39,20 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  syncking-server run [-tracker :38380] [-relay :38390] [-trust-proxy]`)
+  syncking-server run [-tracker :38380] [-relay :38390] [-trust-proxy]
+      anyone who knows the address can use it
+  syncking-server private [-listen :38401] [-status 127.0.0.1:38402] [-mbps 80] [-old-apps=false]
+      lookup and relay on one port, only for devices that know its key (SYNCKING_SERVER_KEY)
+  syncking-server key
+      makes a key`)
 	os.Exit(2)
 }
 
 // ---------- tracker ----------
 
-type entry struct {
-	addrs   []string
-	expires time.Time
-}
-
 type tracker struct {
-	mu         sync.Mutex
-	swarms     map[string]map[string]*entry // lookup -> device -> entry
+	*relay.Tracker
 	trustProxy bool
-	announces  int64
 }
 
 func (t *tracker) announce(w http.ResponseWriter, r *http.Request) {
@@ -58,8 +60,8 @@ func (t *tracker) announce(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", 405)
 		return
 	}
-	var a node.TrackerAnnounce
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&a); err != nil || len(a.Lookup) != 32 || a.Device == "" || len(a.Device) > 64 {
+	var a relay.Announce
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&a); err != nil || !a.Valid() {
 		http.Error(w, "bad request", 400)
 		return
 	}
@@ -75,49 +77,8 @@ func (t *tracker) announce(w http.ResponseWriter, r *http.Request) {
 	if a.Port > 0 && a.Port < 65536 && net.ParseIP(host) != nil {
 		addrs = append(addrs, net.JoinHostPort(host, strconv.Itoa(a.Port)))
 	}
-	for i, x := range a.Addrs {
-		if i >= 16 {
-			break
-		}
-		addrs = append(addrs, x)
-	}
-	t.mu.Lock()
-	t.announces++
-	sw := t.swarms[a.Lookup]
-	if sw == nil {
-		sw = map[string]*entry{}
-		t.swarms[a.Lookup] = sw
-	}
-	sw[a.Device] = &entry{addrs: addrs, expires: time.Now().Add(15 * time.Minute)}
-	resp := node.TrackerResponse{Interval: 240, Peers: []node.TrackerPeer{}}
-	for dev, e := range sw {
-		if dev != a.Device && time.Now().Before(e.expires) {
-			resp.Peers = append(resp.Peers, node.TrackerPeer{Device: dev, Addrs: e.addrs})
-		}
-		if len(resp.Peers) >= 100 {
-			break
-		}
-	}
-	t.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (t *tracker) gc() {
-	for range time.Tick(time.Minute) {
-		t.mu.Lock()
-		for k, sw := range t.swarms {
-			for d, e := range sw {
-				if time.Now().After(e.expires) {
-					delete(sw, d)
-				}
-			}
-			if len(sw) == 0 {
-				delete(t.swarms, k)
-			}
-		}
-		t.mu.Unlock()
-	}
+	_ = json.NewEncoder(w).Encode(t.Announce(a, addrs))
 }
 
 func run(args []string) {
@@ -127,6 +88,7 @@ func run(args []string) {
 	trustProxy := fs.Bool("trust-proxy", os.Getenv("SYNCKING_TRUST_PROXY") == "1", "use CF-Connecting-IP / X-Forwarded-For (only behind a reverse proxy or Cloudflare tunnel)")
 	_ = fs.Parse(args)
 
+	log.Print("anyone who knows this server's address can use it; \"syncking-server private\" takes only your own devices")
 	rs := relay.NewServer()
 	if *relayAddr != "" {
 		ln, err := net.Listen("tcp", *relayAddr)
@@ -137,14 +99,12 @@ func run(args []string) {
 		go func() { log.Fatal(rs.Serve(ln)) }()
 	}
 	if *trackerAddr != "" {
-		t := &tracker{swarms: map[string]map[string]*entry{}, trustProxy: *trustProxy}
-		go t.gc()
+		t := &tracker{Tracker: relay.NewTracker(), trustProxy: *trustProxy}
+		go t.GC()
 		mux := http.NewServeMux()
 		mux.HandleFunc("/announce", t.announce)
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			t.mu.Lock()
-			swarms, ann := len(t.swarms), t.announces
-			t.mu.Unlock()
+			swarms, ann := t.Stats()
 			devs, sess, bytes := rs.Stats()
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"service": "syncking-server", "version": node.Version,
@@ -155,4 +115,40 @@ func run(args []string) {
 		log.Fatal(srv.ListenAndServe())
 	}
 	select {}
+}
+
+// ---------- private ----------
+
+// private runs the server that only takes devices that know its key. The key comes from the
+// environment, not the command line, where every program on the machine could read it.
+func private(args []string) {
+	fs := flag.NewFlagSet("private", flag.ExitOnError)
+	listen := fs.String("listen", ":38401", "the one port: tracker and relay")
+	status := fs.String("status", "", "address of the status page, for this machine only, e.g. 127.0.0.1:38402 (empty for none)")
+	mbps := fs.Float64("mbps", envFloat("SYNCKING_SERVER_MBPS"), "speed limit for everything relayed, in Mbit/s (0 = none)")
+	oldApps := fs.Bool("old-apps", os.Getenv("SYNCKING_SERVER_OLD_APPS") != "0", "let in Syncking 1.0.10 and older, which send the key unencrypted")
+	_ = fs.Parse(args)
+
+	p, err := relay.NewPrivate(relay.PrivateOptions{Key: os.Getenv("SYNCKING_SERVER_KEY"), Rate: int64(*mbps * 1e6 / 8), OldApps: *oldApps, Version: node.Version})
+	if err != nil {
+		log.Fatalf("SYNCKING_SERVER_KEY: %v (make one with: syncking-server key)", err)
+	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("private server listening on %s", ln.Addr())
+	if *status != "" {
+		srv := &http.Server{Addr: *status, ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(p.Status())
+		})}
+		go func() { log.Fatal(srv.ListenAndServe()) }()
+	}
+	log.Fatal(p.Serve(ln))
+}
+
+func envFloat(k string) float64 {
+	f, _ := strconv.ParseFloat(os.Getenv(k), 64)
+	return max(f, 0)
 }
