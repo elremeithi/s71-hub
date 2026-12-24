@@ -107,7 +107,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),
-			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "pctools": map[string]any{"enabled": h.pctools.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
 	}))
@@ -244,6 +244,7 @@ func (h *Hub) routes() http.Handler {
 	h.torrents.routes(mux)
 	h.links.routes(mux)
 	h.timeline.routes(mux)
+	h.pctools.routes(mux)
 	h.phones.routes(mux)
 	h.syncServer.routes(mux)
 	h.backups.routes(mux)
@@ -291,7 +292,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, "dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline")
+	return append(ids, "dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline", "pctools")
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -351,6 +352,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == "timeline" {
 			if h.timeline.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Timeline"})
+			}
+			continue
+		}
+		if id == "pctools" {
+			if h.pctools.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "PC tools"})
 			}
 			continue
 		}
