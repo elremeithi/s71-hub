@@ -13,7 +13,18 @@ trap 'echo "--- container log"; docker logs tb 2>&1 | tail -80; docker rm -fv tb
 for i in $(seq 60); do curl -fs $B/healthz >/dev/null && break; sleep 1; done
 curl -fs $B/healthz >/dev/null || { echo "::error::it never answered /healthz"; exit 1; }
 curl -fs $B/api/version; echo
-[ "$(curl -s -o /dev/null -w '%{http_code}' $B/)" != 200 ] || { echo "::error::the page opens without signing in"; exit 1; }
+# Signed out, / is only the sign-in form, and nothing behind it is served.
+curl -fs -o "$W/form" $B/
+grep -q 'type="password"' "$W/form" || { echo "::error::no sign-in form"; exit 1; }
+if grep -qE 's71\.js|Client\.js' "$W/form"; then echo "::error::the page opens without signing in"; exit 1; fi
+for f in index.html s71.js js/Client.js connect.html; do
+  c=$(curl -s -o /dev/null -w '%{http_code}' $B/$f)
+  [ "$c" = 401 ] || { echo "::error::/$f answered $c without signing in"; exit 1; }
+done
+c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdHRlc3R0ZXN0dGVzdA==' $B/)
+[ "$c" = 401 ] || { echo "::error::a connection to the screen answered $c without signing in"; exit 1; }
+curl -s -o "$W/wrong" -w '%{http_code}' -d "password=wrong-password" $B/signin | grep -q 403 || { echo "::error::a wrong password wasn't refused"; exit 1; }
+echo "signed out: only the form"
 curl -fs -c "$W/jar" -o /dev/null -d "password=$PASS" $B/signin
 curl -fs -b "$W/jar" -o "$W/page" $B/; grep -q s71.js "$W/page" || { echo "::error::the page isn't there after signing in"; exit 1; }
 echo "sign-in ok"
