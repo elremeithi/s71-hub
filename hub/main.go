@@ -269,6 +269,7 @@ type Hub struct {
 	torrents  *Torrents
 	links     *Links
 	timeline  *Timeline
+	pctools   *PCTools
 	phones    *Phones
 
 	syncServer *SyncServer
@@ -344,6 +345,7 @@ func main() {
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
+	h.pctools = newPCTools(h)
 	h.phones = newPhones(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
@@ -377,6 +379,7 @@ func main() {
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
 	go h.timeline.Run(context.Background())
+	go h.pctools.Run(context.Background())
 	go h.smb.Run(context.Background())
 	go h.browser.Run()
 	go h.offsite.Run(context.Background())

@@ -48,7 +48,7 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. PC tools' installer files are left out too, until you turn them on there.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
 - **Nightly backups** are optional. They keep the newest N copies.
@@ -146,6 +146,21 @@ the hub's internal apps or other phones. Lookups reach Pi-hole with the phone's 
 attached (EDNS client subnet, which Pi-hole reads by default), so Pi-hole lists each phone on its
 own. On the phone, WG Tunnel can use Shizuku to switch the tunnel off on your home Wi-Fi; set
 Android's Private DNS to Off or Automatic, since a Private DNS name overrides the tunnel's DNS.
+
+## PC tools
+
+**PC tools** in the menu has what you need to set up a new Windows or Linux PC. Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.
+
+- **Apps.** Tick what you want and pick **See the script**. Windows uses winget. Linux uses apt, dnf or pacman, whichever fits the distribution you choose, and Flathub for what that doesn't have. The script skips what's installed, carries on when one fails, and lists what failed at the end. Add, change, hide and group apps with **Edit** and **Add an app**, and keep what's ticked as a named set, such as "Work laptop".
+- **Settings.** Common preferences for Windows and Linux (GNOME), and scripts of your own. Each says what it changes and shows its script. The PC notes the old value first, so **Undo the settings**, next to the script, can put it back. A few can't be undone, and say so.
+- **Checklist.** Your own steps in your own order, with notes, links and commands to copy. Add each PC by name to tick them off separately.
+- **Installer files.** Drivers, licensed apps and tools, with a version, notes and their SHA-256. Uploads carry on where they stopped.
+
+**Running the script on the new PC.** Download it, paste it, or pick **Make a one-time link** for a short line to type there. The script lists what it will do and asks before it starts. For settings marked *administrator*, run it in an administrator window. A one-time link works once, within 10 minutes, over https or on your home network only, and holds that script and nothing else. The scripts never contain the hub's passwords or keys.
+
+**Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use this page. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
+
+**Where the installer files are.** In `/config/pctools-files`. To keep them on a share, add a path to the container with that as its container path. Files you copy in yourself are listed too. Full backups leave them out unless you switch that on under Installer files; Backup & restore can always back them up on their own.
 
 ## Logs
 

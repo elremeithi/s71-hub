@@ -243,6 +243,7 @@ func testHub(t *testing.T) *Hub {
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
+	h.pctools = newPCTools(h)
 	h.phones = newPhones(h)
 	h.syncServer = newSyncServer(h)
 	h.calendars = newCalendars(h)
