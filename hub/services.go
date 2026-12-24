@@ -69,6 +69,13 @@ func (h *Hub) setService(id string, on bool) error {
 	if on && !envOn(id) {
 		return fmt.Errorf("it's switched off in the container settings (ENABLE_%s=false): change that in Unraid, Docker tab, Edit", strings.ToUpper(id))
 	}
+	if id == syncServer {
+		if err := h.syncServer.Switch(on); err != nil {
+			return err
+		}
+		go h.syncServer.Apply()
+		return nil
+	}
 	if err := h.store.Update(func(st *State) error {
 		st.Off = slices.DeleteFunc(st.Off, func(x string) bool { return x == id })
 		if !on {
@@ -103,6 +110,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			return
 		}
 		id := r.PathValue("id")
+		if id == syncServer && s.App { // it opens a port to the internet
+			jsonErr(w, 403, errAppSyncServer)
+			return
+		}
 		if err := h.setService(id, in.On); err != nil {
 			code := 409
 			if errors.Is(err, errNoService) {
@@ -123,6 +134,9 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 				note = "Mail is " + map[bool]string{true: "on", false: "off"}[in.On] + " in the hub, but its container wasn't changed: " + err.Error()
 			}
 			out["note"] = note
+		}
+		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {
+			out["note"] = "Switched on. Now add the address your devices reach it at: Set up, next to it."
 		}
 		writeJSON(w, 200, out)
 	}))

@@ -169,6 +169,8 @@ type State struct {
 	Links      LinksState    `json:"links"`
 	Timeline   TimelineState `json:"timeline"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
+
+	SyncServer SyncServerState `json:"syncServer"`
 }
 
 type Store struct {
@@ -262,6 +264,8 @@ type Hub struct {
 	links     *Links
 	timeline  *Timeline
 	phones    *Phones
+
+	syncServer *SyncServer
 }
 
 func main() {
@@ -315,7 +319,8 @@ func main() {
 		log.Fatal(err)
 	}
 	h.apps = newSupervisor(cfg, store.Get().Off...)
-	h.apps.Extra = h.importedEnv
+	h.apps.Extra = h.appEnv
+	h.syncServer = newSyncServer(h)
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)

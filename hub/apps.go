@@ -46,6 +46,9 @@ type AppDef struct {
 	// OwnPort, if set, is a port of the container where the hub serves the whole app on its own,
 	// with the app's own sign-in, as at an old address (see appports.go).
 	OwnPort string `json:"-"`
+	// OptIn: off until it's switched on in the hub. NoPage: it has no web page to show in the menu.
+	OptIn  bool `json:"-"`
+	NoPage bool `json:"-"`
 	// LogLine, if set, reads the level from the app's own log format.
 	LogLine func(string) (lvl, msg string) `json:"-"`
 }
@@ -150,10 +153,11 @@ func appDefs(cfg *Config) []*AppDef {
 				pass("RADARR_URL", "RADARR_API_KEY", "SONARR_URL", "SONARR_API_KEY", "PROWLARR_URL", "PROWLARR_API_KEY", "MANGARR_URL", "MANGARR_API_KEY", "MANGARR_FLAVOR", "MANGAHARBOR_URL")...),
 			OwnPort: ownPortSetting("arrdeck"), LogLine: arrDeckLogLine,
 		},
+		syncServerDef(ad),
 	}
 	for _, d := range defs {
 		d.Locked = !envOn(d.ID)
-		d.on.Store(!d.Locked)
+		d.on.Store(!d.Locked && !d.OptIn)
 		d.Env = append(append([]string{}, base...), d.Env...)
 		if d.OwnPort != "" {
 			d.External = append(d.External, "Own port "+d.OwnPort)
