@@ -534,6 +534,10 @@ func TestPCToolsRunShell(t *testing.T) {
 		shell := shells[i%len(shells)]
 		t.Run(distro+" "+shell, func(t *testing.T) {
 			bin, calls := standIns(t, progs)
+			// Whoever runs this test may be in the docker group: then there would be nothing to change.
+			if err := os.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\n[ \"$1\" = -nG ] && echo users || exec /usr/bin/id \"$@\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			dir, home := t.TempDir(), t.TempDir()
 			tt := testHub(t).pctools
 			run := func(text string, args ...string) string {
