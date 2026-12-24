@@ -198,7 +198,6 @@ var piholeSuggested = []piholeList{
 	{"basics", "HaGeZi Pop-up ads", "Pop-up and pop-under networks on streaming and download sites.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt"},
 	{"makers", "Apple", "Telemetry built into iPhone, iPad, Mac and Apple TV. Apple services keep working.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt"},
 	{"makers", "Google ads (DoubleClick)", "Google's ad servers. Search, Gmail, Maps and YouTube keep working.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/categories/doubleclickparsed"},
-	{"makers", "Google Analytics", "Google's visitor tracking on websites and in apps.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/categories/analyticsparsed"},
 	{"makers", "Samsung", "Telemetry built into Galaxy phones, tablets and TVs.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt"},
 	{"makers", "Xiaomi, Redmi and POCO", "Telemetry built into MIUI and HyperOS.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt"},
 	{"makers", "Huawei and Honor", "Telemetry built into Huawei devices.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.huawei.txt"},
@@ -221,6 +220,11 @@ var piholeSuggested = []piholeList{
 	{"services", "Adult sites", "Pornography and other adult content.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt"},
 	{"services", "All of Google", "Every Google service, including Search, Gmail, YouTube and Android's own services. Android phones won't work properly with this.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/pihole-google.txt"},
 	{"bypass", "Encrypted DNS, VPN and proxy services", "Stops apps and browsers from going around Pi-hole with their own DNS or a VPN. The hub's own tunnel isn't on it.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt"},
+}
+
+// piholeHarmful are lists that break things people rely on; the Lists tab says so beside them.
+var piholeHarmful = map[string]string{
+	"https://raw.githubusercontent.com/nickspaargaren/no-google/master/categories/analyticsparsed": "Despite its name it also blocks YouTube (youtube.googleapis.com) and Google's push notifications (fcm.googleapis.com), so apps stop getting notifications. HaGeZi Multi PRO already blocks Google Analytics. Remove it, then update the blocklists.",
 }
 
 type piholeList struct {
@@ -250,7 +254,7 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/pihole", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().Pihole
-		out := map[string]any{"url": st.URL, "dns": h.piholeDNS(), "passwordSet": st.Password != "", "suggested": piholeSuggested}
+		out := map[string]any{"url": st.URL, "dns": h.piholeDNS(), "passwordSet": st.Password != "", "suggested": piholeSuggested, "harmful": piholeHarmful}
 		if st.URL == "" {
 			writeJSON(w, 200, out)
 			return
@@ -404,18 +408,88 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("GET /api/pihole/queries", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var out struct {
-			Queries []map[string]any `json:"queries"`
-		}
-		q := url.Values{"length": {"300"}}
+		base := url.Values{"length": {"300"}}
 		if c := r.URL.Query().Get("client"); c != "" {
-			q.Set("client_ip", c)
+			base.Set("client_ip", c)
 		}
-		if err := p.call(r.Context(), "GET", "/queries?"+q.Encode(), nil, &out); err != nil {
-			fail(w, err)
+		// q searches names and devices at once: the name looked up, the device's address or
+		// name as Pi-hole knows it, and the names of the hub's phones. Pi-hole takes * wildcards.
+		search := strings.Trim(strings.TrimSpace(r.URL.Query().Get("q")), "*")
+		asks := []url.Values{base}
+		if search != "" {
+			with := func(k, v string) url.Values {
+				q := url.Values{}
+				for x, y := range base {
+					q[x] = y
+				}
+				q.Set(k, v)
+				return q
+			}
+			asks = []url.Values{with("domain", "*"+search+"*"), with("client_name", "*"+search+"*")}
+			if net.ParseIP(search) != nil || strings.Trim(search, "0123456789.") == "" {
+				asks = append(asks, with("client_ip", search+"*"))
+			}
+			for _, ph := range h.store.Get().WG.Peers {
+				if strings.Contains(strings.ToLower(ph.Name), strings.ToLower(search)) {
+					asks = append(asks, with("client_ip", ph.IP))
+				}
+			}
+		}
+		results := make([][]map[string]any, len(asks))
+		errs := make([]error, len(asks))
+		var wg sync.WaitGroup
+		for i, q := range asks {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var out struct {
+					Queries []map[string]any `json:"queries"`
+				}
+				errs[i] = p.call(r.Context(), "GET", "/queries?"+q.Encode(), nil, &out)
+				results[i] = out.Queries
+			}()
+		}
+		wg.Wait()
+		if errs[0] != nil {
+			fail(w, errs[0])
 			return
 		}
-		list := out.Queries
+		seen := map[float64]bool{}
+		list := []map[string]any{}
+		for _, rs := range results {
+			for _, x := range rs {
+				id, _ := x["id"].(float64)
+				if !seen[id] {
+					seen[id] = true
+					list = append(list, x)
+				}
+			}
+		}
+		if search != "" {
+			// Keep only real matches, in case a Pi-hole version ignores one of the filters.
+			low := strings.ToLower(search)
+			phone := map[string]bool{}
+			for _, ph := range h.store.Get().WG.Peers {
+				if strings.Contains(strings.ToLower(ph.Name), low) {
+					phone[ph.IP] = true
+				}
+			}
+			list = slices.DeleteFunc(list, func(x map[string]any) bool {
+				d, _ := x["domain"].(string)
+				c, _ := x["client"].(map[string]any)
+				ip, _ := c["ip"].(string)
+				name, _ := c["name"].(string)
+				return !strings.Contains(strings.ToLower(d), low) && !strings.HasPrefix(ip, search) && !strings.Contains(strings.ToLower(name), low) && !phone[ip]
+			})
+		}
+		if len(asks) > 1 {
+			slices.SortFunc(list, func(a, b map[string]any) int {
+				ta, _ := a["time"].(float64)
+				tb, _ := b["time"].(float64)
+				return cmp.Compare(tb, ta)
+			})
+			list = list[:min(len(list), 300)]
+		}
 		if r.URL.Query().Get("blocked") == "1" {
 			list = slices.DeleteFunc(list, func(x map[string]any) bool { st, _ := x["status"].(string); return !blockedStatus[st] })
 		}
@@ -423,7 +497,7 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 			st, _ := x["status"].(string)
 			x["blocked"] = blockedStatus[st]
 		}
-		writeJSON(w, 200, map[string]any{"queries": list})
+		writeJSON(w, 200, map[string]any{"queries": list, "searched": search != ""})
 	}))
 	mux.HandleFunc("GET /api/pihole/domains", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var out map[string]any

@@ -147,6 +147,15 @@ func TestPiholeAPI(t *testing.T) {
 	if do("GET", "/api/pihole/queries?blocked=1", "", &qs) != 200 || len(qs.Queries) != 1 || qs.Queries[0]["blocked"] != true {
 		t.Fatalf("blocked lookups: %+v", qs)
 	}
+	// Search asks Pi-hole for matching names and devices and merges the answers.
+	n := len(f.calls)
+	if do("GET", "/api/pihole/queries?q=example", "", &qs) != 200 || len(qs.Queries) != 2 {
+		t.Fatalf("search: %+v", qs)
+	}
+	got := strings.Join(f.calls[n:], " ")
+	if !strings.Contains(got, "domain=%2Aexample%2A") || !strings.Contains(got, "client_name=%2Aexample%2A") {
+		t.Fatalf("search calls: %s", got)
+	}
 	for _, bad := range []string{`{"domain":"not a domain","type":"deny"}`, `{"domain":"example.com","type":"everything"}`, `{"domain":"(","type":"deny","kind":"regex"}`} {
 		if do("POST", "/api/pihole/domains", bad, nil) != 400 {
 			t.Fatalf("accepted %s", bad)

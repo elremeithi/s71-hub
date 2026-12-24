@@ -2107,7 +2107,7 @@ async function pagePihole(el, pg, sub) {
   let tab = ['insights', 'lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
   let ov = await api('GET', '/api/pihole');
   let ph = await api('GET', '/api/phones').catch(() => ({ phones: [] }));
-  let onlyBlocked = false;
+  let onlyBlocked = false, pendingUpdate = false, search = ''; // pendingUpdate: list changes Pi-hole hasn't applied yet
   if (!ov.url) tab = 'settings';
   const phoneName = (ip) => ph.phones.find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
@@ -2293,13 +2293,16 @@ async function pagePihole(el, pg, sub) {
       el.innerHTML = head + tabs() + '<div class="card"><span class="spin"></span> Loading…</div>';
       wireTabs();
       let r;
-      try { r = await api('GET', '/api/pihole/queries' + (onlyBlocked ? '?blocked=1' : '')); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
+      const qs = new URLSearchParams(); if (onlyBlocked) qs.set('blocked', '1'); if (search) qs.set('q', search);
+      try { r = await api('GET', '/api/pihole/queries?' + qs); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
       if (pg.dead || tab !== 'lookups') return;
-      el.innerHTML = head + tabs() + `<label class="switch" style="margin-bottom:10px"><input type="checkbox" id="phBlk" ${onlyBlocked ? 'checked' : ''}><span>Only blocked</span></label>
+      el.innerHTML = head + tabs() + `<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><input class="inp grow" id="phSearch" type="search" style="max-width:420px" placeholder="Search by name or device, e.g. youtube or 10.71.0.2" value="${esc(search)}"><label class="switch"><input type="checkbox" id="phBlk" ${onlyBlocked ? 'checked' : ''}><span>Only blocked</span></label><span class="dim small">${r.queries.length >= 300 ? 'The newest 300' : fmtNum(r.queries.length)} ${search ? 'matching' : ''} lookups${r.searched ? ' from Pi-hole\'s whole history' : ''}</span></div>
         <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Time</th><th>Device</th><th>Domain</th><th></th><th></th></tr>
         ${r.queries.map((x) => `<tr><td class="small dim">${new Date(x.time * 1000).toLocaleTimeString()}</td><td class="small">${who(x.client)}</td><td class="mono small" style="word-break:break-all">${esc(x.domain)}</td><td>${x.blocked ? '<span class="pill bad">Blocked</span>' : '<span class="pill">Allowed</span>'}</td><td style="text-align:right">${domainAct(x.domain, x.blocked)}</td></tr>`).join('') || '<tr><td class="dim">No lookups.</td></tr>'}</table></div>`;
       wireTabs(); wireDomainActs();
       $('#phBlk').onchange = (e) => { onlyBlocked = e.target.checked; draw(); };
+      let tmr; const si = $('#phSearch');
+      si.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => { search = si.value.trim(); draw().then(() => { const n = $('#phSearch', el); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 400); };
       return;
     }
     if (tab === 'lists') {
@@ -2311,13 +2314,16 @@ async function pagePihole(el, pg, sub) {
       const doms = (t) => (d.domains || []).filter((x) => x.type === t);
       const domTable = (t) => `<table class="t">${doms(t).map((x) => `<tr><td class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}</td><td style="text-align:right"><button class="btn sm" data-rmdom="${esc(t)}|${esc(x.kind)}|${esc(x.domain)}">Remove</button></td></tr>`).join('') || '<tr><td class="dim">None.</td></tr>'}</table>`;
       const have = new Set((l.lists || []).map((x) => x.address));
+      const bad = (l.lists || []).filter((x) => ov.harmful?.[x.address]);
       el.innerHTML = head + tabs() + `
+        ${pendingUpdate ? `<div class="setting" style="border-left:3px solid var(--warn);margin-bottom:12px"><div class="txt"><b>Your list changes aren't working yet</b><span>Pi-hole applies added, removed and switched lists when it updates its blocklists.</span></div><button class="btn primary" data-gravity>Update blocklists now</button></div>` : ''}
+        ${bad.map((x) => `<div class="setting" style="border-left:3px solid var(--bad);margin-bottom:12px"><div class="txt"><b>This list breaks things <span class="pill bad">Remove it</span></b><span class="mono small" style="display:block;word-break:break-all">${esc(x.address)}</span><span style="display:block;margin-top:4px">${esc(ov.harmful[x.address])}</span></div><button class="btn danger" data-rmlist="${esc(x.address)}" data-norecheck>Remove</button></div>`).join('')}
         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
           <div class="card"><h3 style="margin-top:0">Always allowed</h3><div class="row"><input class="inp grow" id="phAllowIn" placeholder="e.g. login.example.com"><button class="btn" data-adddom="allow">Allow</button></div>${domTable('allow')}</div>
           <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable('deny')}</div>
         </div>
         <h2>Your other blocklists</h2>
-        <div class="cards">${(l.lists || []).filter((x) => x.type === 'block' && !ov.suggested.some((y) => y.url === x.address)).map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
+        <div class="cards">${(l.lists || []).filter((x) => x.type === 'block' && !ov.suggested.some((y) => y.url === x.address) && !ov.harmful?.[x.address]).map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
         ${[['basics', 'Well-kept general lists', 'Ads, trackers and threats on every device.'],
           ['makers', 'Trackers built into devices and apps', 'Blocks only their tracking and telemetry. The phone, TV or app keeps working.'],
           ['services', 'Block a whole service', 'The app or site stops working on every device that uses Pi-hole. Turn the list off to bring it back.'],
@@ -2334,17 +2340,20 @@ async function pagePihole(el, pg, sub) {
         try { await api('POST', '/api/pihole/domains', { domain: inp.value, type: t }); draw(); } catch (e) { toast(e.message, 'bad'); }
       }; });
       $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, dm] = b.dataset.rmdom.split('|'); await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
-      $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).catch((e) => toast(e.message, 'bad')); draw(); }; });
-      const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); toast('Added. It works after the next update.'); draw(); } catch (e) { toast(e.message, 'bad'); } };
+      $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).then(() => { pendingUpdate = true; }, (e) => toast(e.message, 'bad')); draw(); }; });
+      const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); pendingUpdate = true; draw(); } catch (e) { toast(e.message, 'bad'); } };
       $$('[data-addlist]', el).forEach((b) => { b.onclick = async () => { if (b.dataset.whole && !(await confirmBox('Block ' + esc(b.dataset.name) + '?', 'It stops working on every device that uses Pi-hole, after the next list update. You can turn the list off here later.', 'Block', true))) return; addList(b.dataset.addlist, b.dataset.name); }; });
-      $$('[data-togglelist]', el).forEach((c) => { c.onchange = async () => { try { await api('PUT', '/api/pihole/lists', { address: c.dataset.togglelist, enabled: c.checked }); toast(c.checked ? 'Turned on. It works after the next update.' : 'Turned off. It stops after the next update.'); draw(); } catch (e) { toast(e.message, 'bad'); c.checked = !c.checked; } }; });
+      $$('[data-togglelist]', el).forEach((c) => { c.onchange = async () => { try { await api('PUT', '/api/pihole/lists', { address: c.dataset.togglelist, enabled: c.checked }); pendingUpdate = true; draw(); } catch (e) { toast(e.message, 'bad'); c.checked = !c.checked; } }; });
       $('#phListAdd').onclick = () => addList($('#phListIn').value.trim(), '');
-      $('#phGravity').onclick = async (e) => {
-        e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Updating…';
+      const gravity = async () => {
+        const btns = $$('#phGravity,[data-gravity]', el); btns.forEach((x) => { x.disabled = true; x.innerHTML = '<span class="spin"></span> Updating…'; });
         const out = $('#phGravOut'); out.classList.remove('hidden'); out.textContent = 'This can take a minute or two…';
-        try { const r = await api('POST', '/api/pihole/gravity'); out.textContent = r.lines.join('\n'); toast('Blocklists updated'); } catch (x) { out.textContent = x.message; }
-        e.target.disabled = false; e.target.textContent = 'Update blocklists now';
+        let ok = false;
+        try { const r = await api('POST', '/api/pihole/gravity'); out.textContent = r.lines.join('\n'); toast('Blocklists updated. Your changes work now.'); ok = true; } catch (x) { out.textContent = x.message; }
+        btns.forEach((x) => { x.disabled = false; x.textContent = 'Update blocklists now'; });
+        if (ok) { pendingUpdate = false; const keep = out.textContent; await draw(); const o = $('#phGravOut', el); if (o) { o.classList.remove('hidden'); o.textContent = keep; } }
       };
+      $$('#phGravity,[data-gravity]', el).forEach((b) => { b.onclick = gravity; });
       return;
     }
     if (tab === 'phones') {
