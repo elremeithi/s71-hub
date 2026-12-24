@@ -143,6 +143,31 @@ func TestDeviceLoginApprove(t *testing.T) {
 	}
 }
 
+// The S71 Hub app's web view is a browser like any other: its name shows in the lists, and that's all.
+func TestHubAppNameGivesNothing(t *testing.T) {
+	_, mux, _, _ := loginEnv(t)
+	const ua = "Mozilla/5.0 (Linux; Android 15; Phone; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 S71HubApp/2.0"
+	for _, path := range []string{"/api/login/requests", "/api/approvals"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("User-Agent", ua)
+		r.Header.Set("X-S71", "1")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Errorf("%s without a sign-in: %d", path, w.Code)
+		}
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("User-Agent", ua)
+	if got := deviceName(r); got != "S71 Hub app on Android" {
+		t.Errorf("name %q", got)
+	}
+	r.Header.Set("User-Agent", strings.TrimSuffix(ua, " S71HubApp/2.0"))
+	if got := deviceName(r); got != "Chrome on Android" {
+		t.Errorf("name %q", got)
+	}
+}
+
 func TestDeviceLoginDecline(t *testing.T) {
 	_, mux, _, cookie := loginEnv(t)
 	j := startReq(t, mux, false)
@@ -227,7 +252,7 @@ func TestDeviceLoginFromPhone(t *testing.T) {
 	h, mux, priv, _ := loginEnv(t)
 	j := startReq(t, mux, false)
 	pend := h.approvals.Pending()
-	if len(pend) != 1 || pend[0]["kind"] != "login" || pend[0]["held"] != true || !strings.Contains(pend[0]["title"].(string), j["code"].(string)) {
+	if len(pend) != 1 || pend[0]["kind"] != "login" || pend[0]["held"] != true || pend[0]["login"] != j["id"] || !strings.Contains(pend[0]["title"].(string), j["code"].(string)) {
 		t.Fatalf("phone prompt: %v", pend)
 	}
 	id := pend[0]["id"].(string)

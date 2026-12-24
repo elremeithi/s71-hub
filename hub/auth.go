@@ -247,6 +247,9 @@ func deviceName(r *http.Request) string {
 			break
 		}
 	}
+	if strings.Contains(ua, " S71HubApp/") {
+		browser = "S71 Hub app" // only a name in the lists: anyone can send it, so nothing may depend on it
+	}
 	osName := ""
 	for _, o := range []struct{ k, n string }{{"Android", "Android"}, {"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Windows", "Windows"}, {"Mac OS", "Mac"}, {"Linux", "Linux"}} {
 		if strings.Contains(ua, o.k) {

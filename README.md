@@ -254,9 +254,21 @@ Deleting in Shelf (the page or the phone app) or through FastDAV moves the file 
 - **Not in the trash:** files replaced by a newer copy, files deleted over SMB or by Syncking (which has its own archive), and files deleted on the server itself. A whole share can't go to the trash: delete what is inside it, or delete the share on Unraid's **Shares** page.
 - **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final.
 
-## Shelf Android app and casting
+## S71 Hub app for Android
 
-The Shelf app works through the hub, including casting photos and videos to Chromecast, DLNA and Roku TVs.
+One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
+
+1. Install it from **Settings → Apps → Shelf → Android app**, or update Shelf the way you did before.
+2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.
+3. Sign in once on the hub's own page. A phone set up under **Unlock the server** can approve that sign-in right there with your fingerprint.
+
+- **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "S71 Hub app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
+- **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
+- **Passkeys** don't work inside the app; approve with your fingerprint instead.
+
+### Shelf in the app, sync folders and casting
+
+Shelf is in the menu. **Sync folders** and a Shelf server without a hub use a sign-in of their own:
 
 - **Server address:** `http://<server>:8080/app/shelf` (or your HTTPS address followed by `/app/shelf`).
 - **Username:** your hub username.
@@ -349,9 +361,9 @@ The unlock page only opens from a home address: no VPN, and nothing through Clou
 
 ### Unlocking from your phone
 
-Without it, the server unlocks only from your home network. To unlock from anywhere, set up a phone first, while the server is unlocked: in the Shelf app, **Clipboard sync → Set up unlocking from this phone**. The phone makes a key in Android's key store, which signs only after your fingerprint, face or the phone's PIN, and hands the hub its public half (with your hub code).
+Without it, the server unlocks only from your home network. To unlock from anywhere, set up a phone first, while the server is unlocked: in the S71 Hub app, **menu → Unlock the server**. The phone makes a key in Android's key store, which signs only after your fingerprint, face or the phone's PIN, and hands the hub its public half (with your hub code).
 
-During a lock, Shelf tells you the server is locked; tap **Unlock**, enter the hub code, and confirm with your fingerprint. It takes all three: the phone, you, and the code. Each try uses a one-time challenge that's good for two minutes. The lock's Cloudflare rule lets only these two calls through, so the usual address works if it still reaches the hub (nginx stopped means it won't). For that case, give the phone the hub's local address, which works at home or over a VPN that runs on Unraid itself (Tailscale or WireGuard plugins keep running during a lock; the router cut-off would stop them). The phones that can unlock are listed on the **Server** page, where you can remove one.
+During a lock, the app tells you the server is locked; tap **Unlock**, enter the hub code, and confirm with your fingerprint. It takes all three: the phone, you, and the code. Each try uses a one-time challenge that's good for two minutes. The lock's Cloudflare rule lets only these two calls through, so the usual address works if it still reaches the hub (nginx stopped means it won't). For that case, give the phone the hub's local address, which works at home or over a VPN that runs on Unraid itself (Tailscale or WireGuard plugins keep running during a lock; the router cut-off would stop them). The phones that can unlock are listed on the **Server** page, where you can remove one.
 
 ### Phone prompts
 
@@ -594,7 +606,7 @@ What it can't take care of:
 **Clipboard** in the menu passes copied text and pictures (screenshots, PrintScreen, Snipping Tool, "Copy image") between your devices the moment they're copied. Copied files are not synced.
 
 - **Windows:** the S71 Hub app, downloaded from the Clipboard page.
-- **Phone:** the Shelf app.
+- **Phone:** the S71 Hub app for Android (called Shelf before version 2.0).
 - **Any browser:** the Clipboard page itself.
 
 **One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
@@ -609,6 +621,6 @@ What it can't take care of:
 
 **Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
-**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (Shelf app, ⋮ → Clipboard sync). Receiving, and codes from notifications, work in the background.
+**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (S71 Hub app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
 
 The Windows app's source is in `desktop/`.

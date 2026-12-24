@@ -1,6 +1,6 @@
 package main
 
-// Unlocking from the phone. While the server is unlocked, the Shelf app makes a key on the phone
+// Unlocking from the phone. While the server is unlocked, the S71 Hub app makes a key on the phone
 // (in Android's hardware key store, usable only after a fingerprint, face or the phone's PIN) and
 // gives the hub its public half, with the hub code. During a lock, the app asks for a one-time
 // challenge, signs it with that key, and sends it with the hub code. A password alone can't
@@ -215,7 +215,7 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 			return
 		}
 		if !s.App {
-			jsonErr(w, 403, errors.New("add the key from the Shelf app"))
+			jsonErr(w, 403, errors.New("add the key from the S71 Hub app on the phone"))
 			return
 		}
 		if _, err := parseUnlockKey(in.Pub); err != nil {
