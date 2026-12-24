@@ -1,0 +1,17 @@
+# Tries Backrest's own image with our template, when the template changes and once a month: the
+# image isn't ours, so a new version of it could stop working with these settings.
+name: backrest
+on:
+  push:
+    paths: [backrest/**, .github/smoke-backrest.sh, .github/workflows/backrest.yml]
+  schedule:
+    - cron: "17 4 3 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/smoke-backrest.sh

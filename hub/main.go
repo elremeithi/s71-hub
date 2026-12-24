@@ -174,6 +174,7 @@ type State struct {
 
 	SyncServer SyncServerState `json:"syncServer"`
 	Browser    BrowserState    `json:"browser"`
+	Offsite    OffsiteState    `json:"offsite"`
 }
 
 type Store struct {
@@ -272,6 +273,7 @@ type Hub struct {
 	syncServer *SyncServer
 	smb        *SMBWatch
 	browser    *Browser
+	offsite    *Offsite
 }
 
 func main() {
@@ -335,6 +337,7 @@ func main() {
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)
 	h.browser = newBrowser(h)
+	h.offsite = newOffsite(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
@@ -373,6 +376,7 @@ func main() {
 	go h.timeline.Run(context.Background())
 	go h.smb.Run(context.Background())
 	go h.browser.Run()
+	go h.offsite.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,
