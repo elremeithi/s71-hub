@@ -36,7 +36,7 @@ RUN echo "packages of ${WEEK:-today}" && apt-get update && apt-get install -y --
 COPY defaults/s71.js /usr/lib/thunderbird/defaults/pref/s71.js
 COPY defaults/policies.json /usr/lib/thunderbird/distribution/policies.json
 COPY s71-link.desktop /usr/share/applications/s71-link.desktop
-RUN printf '[Default Applications]\nx-scheme-handler/http=s71-link.desktop\nx-scheme-handler/https=s71-link.desktop\n' > /etc/xdg/mimeapps.list \
+RUN mkdir -p /etc/xdg && printf '[Default Applications]\nx-scheme-handler/http=s71-link.desktop\nx-scheme-handler/https=s71-link.desktop\n' > /etc/xdg/mimeapps.list \
     && /usr/lib/thunderbird/thunderbird --version \
     && PYTHONPATH=/opt/xpra/lib/python3/dist-packages /opt/xpra/bin/xpra --version
 COPY --from=gate /gate /opt/s71/gate

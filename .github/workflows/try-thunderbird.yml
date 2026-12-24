@@ -18,5 +18,31 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: s71-thunderbird:try
+          cache-from: type=gha,scope=thunderbird-try
+          cache-to: type=gha,mode=max,scope=thunderbird-try
       - run: docker images s71-thunderbird:try
       - run: .github/smoke-thunderbird.sh s71-thunderbird:try
+      - name: Look at it in a browser
+        run: |
+          docker run -d --name look --shm-size=256m -p 8191:8191 -e TB_PASSWORD=look-test-password s71-thunderbird:try
+          for i in $(seq 60); do curl -fs http://127.0.0.1:8191/healthz && break; sleep 1; done
+          mkdir /tmp/look && cd /tmp/look && npm init -y >/dev/null && npm i --silent playwright-core
+          cat > look.js <<'JS'
+          const { chromium } = require('playwright-core');
+          (async () => {
+            const b = await chromium.launch({ channel: 'chrome' });
+            const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+            p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
+            await p.goto('http://127.0.0.1:8191/');
+            await p.fill('input[type=password]', 'look-test-password');
+            await p.keyboard.press('Enter');
+            await p.waitForTimeout(25000);
+            await p.screenshot({ path: 'one.jpg', type: 'jpeg', quality: 60 });
+            await b.close();
+          })();
+          JS
+          node look.js
+          echo "LOOK-BEGIN"; base64 -w 2000 one.jpg; echo "LOOK-END"
+          curl -fs http://127.0.0.1:8191/api/version; echo
+          docker stats --no-stream look
+          docker logs look 2>&1 | tail -40
