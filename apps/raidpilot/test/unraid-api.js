@@ -39,9 +39,9 @@ function unframe(buf) {
  * keys: { key: { read: true, change: true } }
  * missing: field names this (older) API doesn't know
  */
-async function startUnraid({ keys, missing = [] }) {
+async function startUnraid({ keys, missing = [], noSockets = false }) {
   const demo = new MockClient({ url: 'demo' });
-  const api = { calls: [], keys, missing: new Set(missing), sockets: new Set(), subs: new Map(), noSockets: false, answers: {} };
+  const api = { calls: [], keys, missing: new Set(missing), sockets: new Set(), subs: new Map(), noSockets, answers: {} };
   // as GraphQL says it: one error for each place in the text, with its line
   const lacks = (query) => query.split('\n').flatMap((l, i) => [...api.missing].filter((f) => new RegExp(`\\b${f}\\b`).test(l)).map((f) => ({ message: `Cannot query field "${f}" on type "Query".`, locations: [{ line: i + 1, column: 1 }] })));
 
@@ -71,7 +71,7 @@ async function startUnraid({ keys, missing = [] }) {
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: graphql-transport-ws\r\n\r\n`);
     api.sockets.add(sock);
     const say = (m) => { if (!sock.destroyed) sock.write(frame(JSON.stringify(m))); };
-    let buf = Buffer.alloc(0), k = null;
+    let buf = Buffer.alloc(0), k = null, key;
     const mine = new Set();
     const gone = () => { api.sockets.delete(sock); mine.forEach((s) => api.subs.delete(s)); };
     sock.on('close', gone);
@@ -84,17 +84,19 @@ async function startUnraid({ keys, missing = [] }) {
         if (f.op !== 1) continue;
         const m = JSON.parse(f.text);
         if (m.type === 'connection_init') {
-          k = keys[m.payload?.['x-api-key']];
+          key = m.payload?.['x-api-key']; k = keys[key];
           if (!k) { sock.end(); return; }
           say({ type: 'connection_ack' });
         } else if (m.type === 'subscribe') {
           const op = m.payload.operationName;
-          api.calls.push({ op, kind: 'subscription', vars: m.payload.variables });
+          api.calls.push({ op, kind: 'subscription', key, vars: m.payload.variables });
           const bad = lacks(m.payload.query);
           if (bad.length || !k?.read) { say({ id: m.id, type: 'error', payload: bad.length ? bad : [{ message: 'Forbidden resource' }] }); continue; }
           const s = Symbol(op);
           mine.add(s);
           api.subs.set(s, { op, vars: m.payload.variables, push: (data) => say({ id: m.id, type: 'next', payload: { data } }), end: () => say({ id: m.id, type: 'complete' }), id: m.id, sock });
+        } else if (m.type === 'ping') {
+          say({ type: 'pong' });
         } else if (m.type === 'complete') {
           for (const s of mine) if (api.subs.get(s)?.id === m.id) { api.subs.delete(s); mine.delete(s); }
         }

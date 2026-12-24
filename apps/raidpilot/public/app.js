@@ -91,6 +91,49 @@ const V = (k) => $('#v-' + k) || $('#v');
 const HUB = () => !!S.session?.hub;
 const sapi = (p, o) => api(`api/s/${enc(S.sid)}${p}`, o);
 
+// ---------------------------------------------------------------- live updates
+// Unraid's API can send CPU, memory, network, container load, notifications and new log lines as
+// they come. RaidPilot passes them on, and says every few seconds what is live. What isn't, or no
+// longer, is asked for on a timer as before: isLive() then turns false by itself.
+const Live = {
+  es: null, url: '', at: 0, is: {}, again: 0,
+  topics() {
+    const [a, b] = S.route, t = ['notify'];
+    if (a === 'home' || a === 'dashboard') t.push('metrics');
+    if ((a === 'home' || a === 'docker') && S.statsOn) t.push('stats');
+    if (S.follow) t.push('log');
+    return b === 'servers' ? [] : t;
+  },
+  // Connects for what's on the screen. A hidden page lets go: browsers allow only a few connections.
+  sync() {
+    const t = S.sid && S.session?.authed && !document.hidden ? Live.topics() : [];
+    const url = t.length ? `api/s/${enc(S.sid)}/live?${t.map((x) => 't=' + x).join('&')}${S.follow ? '&path=' + enc(S.follow.path) : ''}` : '';
+    if (url === Live.url && (!url || Live.es.readyState !== EventSource.CLOSED || Date.now() < Live.again)) return;
+    Live.es?.close();
+    Object.assign(Live, { url, es: null, is: {} });
+    if (!url) return;
+    const es = Live.es = new EventSource(url);
+    es.onerror = () => { Live.again = Date.now() + 60000; }; // it tries by itself, unless it was refused
+    es.addEventListener('state', (e) => {
+      const was = Live.is;
+      Object.assign(Live, { is: JSON.parse(e.data), at: Date.now() });
+      if (Live.is.log && !was.log) S.follow?.load();
+    });
+    es.onopen = () => { Live.is = {}; }; // what came in between is missing
+    es.addEventListener('metrics', (e) => { if (S.data.overview) { S.data.overview.Metrics = { metrics: JSON.parse(e.data) }; paintMetrics(); } });
+    es.addEventListener('stats', (e) => { S.stats = JSON.parse(e.data); paintStats(); });
+    es.addEventListener('log', (e) => { const d = JSON.parse(e.data); if (d.reload) S.follow?.load(); else S.follow?.add(d.add); });
+    es.addEventListener('notify', (e) => {
+      const o = S.data.overview, n = JSON.parse(e.data);
+      if (o) { o.NotifyCounts = { notifications: { overview: n } }; S.overviewAt = 0; paintHeader(); } // the next round also gets the alerts
+      if ($('#nchips')) VIEWS['more/notifications'].load().then(() => { if ($('#nchips') && !document.querySelector('.armed')) VIEWS['more/notifications'].paint(); }).catch(() => {});
+    });
+  },
+};
+const isLive = (topic) => !!Live.is[topic] && Date.now() - Live.at < 15000;
+// A round that can be left out: it comes live, and nobody asked for it.
+const canWait = (topic, first, at, ms) => !first && !S.asked && isLive(topic) && Date.now() - (at || 0) < ms;
+
 function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = kind;
@@ -210,6 +253,8 @@ function start() {
   setInterval(headerTick, 60000);
   setTimeout(headerTick, 300);
   window.onhashchange = () => route();
+  setInterval(Live.sync, 5000);
+  document.addEventListener('visibilitychange', Live.sync);
   route();
   resumeJobs();
 }
@@ -269,17 +314,27 @@ function showView() {
   S.refresh = refresh;
   refresh(true);
   if (v.every) S.timer = setInterval(() => { if (!document.hidden) refresh(false); }, v.every);
+  Live.sync();
 }
-const softRefresh = () => { if (S.route[0] === 'home') VIEWS.home.last = {}; return S.refresh ? S.refresh(false) : showView(); };
+const softRefresh = async () => {
+  if (S.route[0] === 'home') VIEWS.home.last = {};
+  if (!S.refresh) return showView();
+  S.asked = true;
+  try { await S.refresh(false); } finally { S.asked = false; }
+};
 const errBox = () => (S.errors.view ? `<div class="err-box"><b>Could not reach the server.</b><br>${esc(S.errors.view)}</div>` : '');
 
 // ---------------------------------------------------------------- dashboard
 const VIEWS = {};
 VIEWS.dashboard = {
   every: 5000,
-  async load() {
+  async load(first) {
+    if (S.data.overview && canWait('metrics', first, S.overviewAt, 15000)) return;
     try {
-      S.data.overview = await sapi('/overview');
+      const o = S.data.overview, live = isLive('metrics') && o?.Metrics;
+      const got = await sapi('/overview' + (live ? '?live=1' : ''));
+      S.data.overview = live ? { ...got, Metrics: S.data.overview.Metrics } : got;
+      S.overviewAt = Date.now();
       S.errors.conn = null;
     } catch (e) { S.errors.conn = e.message; throw e; }
     paintHeader();
@@ -291,14 +346,13 @@ VIEWS.dashboard = {
     const conts = o.Counts?.docker?.containers || [];
     const doms = o.VmCounts?.vms?.domains || [];
     const unread = o.NotifyCounts?.notifications?.overview?.unread;
-    const cpu = m?.cpu?.percentTotal, memInfo = m?.memory;
     const capK = arr?.capacity?.kilobytes;
     const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
     const capPct = capTotal ? (100 * capUsed) / capTotal : null;
     const pc = arr?.parityCheckStatus;
     const { temps, fans } = readSensors(o.Temps?.metrics?.temperature?.sensors || []);
     const ups = o.Ups?.upsDevices || [];
-    const nets = (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name));
+    const nets = netsOf(m);
     const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps', 'Alerts'].includes(k));
     V('dashboard').innerHTML = `${errBox()}${attentionCard(o)}
       <div class="grid">
@@ -313,17 +367,8 @@ VIEWS.dashboard = {
             ${info?.system?.model ? `<dt>Board</dt><dd class="ellipsis">${esc([info.system.manufacturer, info.system.model].filter(Boolean).join(' '))}</dd>` : ''}
           </dl>
         </div>
-        <div class="card">
-          <h3>CPU <span>${pct(cpu)}</span></h3>
-          <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
-          <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>
-        </div>
-        <div class="card">
-          <h3>Memory <span>${pct(memInfo?.percentTotal)}</span></h3>
-          <div class="bar ${lvl(memInfo?.percentTotal)}"><i style="width:${memInfo?.percentTotal || 0}%"></i></div>
-          <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(memInfo?.used)} of ${mem(memInfo?.total)}</dd><dt>Available</dt><dd>${mem(memInfo?.available)}</dd>
-          ${Number(memInfo?.swapTotal) ? `<dt>Swap</dt><dd>${mem(memInfo.swapUsed)} / ${mem(memInfo.swapTotal)}</dd>` : ''}</dl>
-        </div>
+        <div class="card" id="m-cpu">${cpuCard(m)}</div>
+        <div class="card" id="m-mem">${memCard(m)}</div>
         <div class="card" data-act="nav" data-to="storage" style="cursor:pointer">
           <h3>Array <span>${capPct != null ? pct(capPct) : ''}</span></h3>
           <div class="bar ${lvl(capPct)}"><i style="width:${capPct || 0}%"></i></div>
@@ -337,7 +382,7 @@ VIEWS.dashboard = {
         <div class="tile" data-act="nav" data-to="docker"><div class="muted small">Containers</div><div class="n">${conts.filter((c) => c.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${conts.length}</span></div><div class="small">${conts.filter((c) => c.isUpdateAvailable).length ? `<span class="pill accent">${conts.filter((c) => c.isUpdateAvailable).length} updates</span>` : '<span class="muted">running</span>'}</div></div>
         <div class="tile" data-act="nav" data-to="vms"><div class="muted small">VMs</div><div class="n">${doms.filter((d) => d.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${doms.length}</span></div><div class="small muted">running</div></div>
         <div class="tile" data-act="nav" data-to="more/notifications"><div class="muted small">Notifications</div><div class="n">${unread?.total ?? '–'}</div><div class="small">${unread?.alert ? `<span class="pill bad">${unread.alert} alert</span> ` : ''}${unread?.warning ? `<span class="pill warn">${unread.warning} warn</span>` : unread?.alert ? '' : '<span class="muted">unread</span>'}</div></div>
-        ${nets.slice(0, 2).map((n) => `<div class="tile"><div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div></div>`).join('')}
+        ${nets.map((n) => `<div class="tile" data-net="${esc(n.name)}">${netTile(n)}</div>`).join('')}
       </div>
       ${temps.length || fans.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
       ${temps.length ? `<div class="card"><h3>Temperatures</h3><dl class="kv">${temps.map((t) => `<dt class="ellipsis" title="${esc(t.raw)}">${esc(t.name)}</dt><dd class="disk-temp ${t.unsure ? '' : tempCls(t.value, t.warn, t.crit)}" ${t.unsure ? 'title="A spare input on the motherboard chip: often nothing is connected to it, so this reading may mean nothing."' : ''}>${Math.round(t.value)}°C${t.unsure ? ' <span class="muted small">?</span>' : ''}</dd>`).join('')}</dl></div>` : ''}
@@ -347,13 +392,36 @@ VIEWS.dashboard = {
       ${sectionErrs.length ? `<p class="small muted" style="margin-top:16px">Some sections could not load (${sectionErrs.map(([k]) => esc(k)).join(', ')}). The API key may be missing a permission.</p>` : ''}`;
   },
 };
+// The parts that change every second when they come live: only these are drawn again then.
+function cpuCard(m) {
+  const cpu = m?.cpu?.percentTotal;
+  return `<h3>CPU <span>${pct(cpu)}</span></h3>
+    <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
+    <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>`;
+}
+function memCard(m) {
+  const x = m?.memory;
+  return `<h3>Memory <span>${pct(x?.percentTotal)}</span></h3>
+    <div class="bar ${lvl(x?.percentTotal)}"><i style="width:${x?.percentTotal || 0}%"></i></div>
+    <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(x?.used)} of ${mem(x?.total)}</dd><dt>Available</dt><dd>${mem(x?.available)}</dd>
+    ${Number(x?.swapTotal) ? `<dt>Swap</dt><dd>${mem(x.swapUsed)} / ${mem(x.swapTotal)}</dd>` : ''}</dl>`;
+}
+const netsOf = (m) => (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name)).slice(0, 2);
+const netTile = (n) => `<div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div>`;
+function paintMetrics() {
+  const m = S.data.overview?.Metrics?.metrics;
+  if (!m || !$('#m-cpu')) return;
+  $('#m-cpu').innerHTML = cpuCard(m);
+  $('#m-mem').innerHTML = memCard(m);
+  for (const n of netsOf(m)) { const el = document.querySelector(`[data-net="${CSS.escape(n.name)}"]`); if (el) el.innerHTML = netTile(n); }
+}
 function attentionCard(o) {
   const upd = (o.Counts?.docker?.containers || []).filter((c) => c.isUpdateAvailable);
   const alerts = (o.Alerts?.notifications?.warningsAndAlerts || []).slice(0, 4);
   const pc = o.ArraySummary?.array?.parityCheckStatus;
   const stopped = o.ArraySummary?.array && o.ArraySummary.array.state !== 'STARTED';
   const rows = [];
-  if (stopped) rows.push(`<div class="act-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start" data-confirm="Start array?">Start</button></div>`);
+  if (stopped) rows.push(`<div class="act-row"><span class="pill warn">array</span><div class="grow">Array is ${esc(String(o.ArraySummary.array.state).toLowerCase())}</div><button class="btn sm primary" data-act="array-start">Start</button></div>`);
   if (pc?.errors && !pc.running) rows.push(`<div class="act-row"><span class="pill bad">parity</span><div class="grow">Last check found ${pc.errors} errors</div><button class="btn sm" data-act="nav" data-to="storage">View</button></div>`);
   for (const c of upd.slice(0, 5)) {
     const n = cname(c);
@@ -450,11 +518,11 @@ VIEWS.docker = {
     $('#dsearch').oninput = (e) => { S.dsearch = e.target.value; VIEWS.docker.paint(); };
   },
   async load() {
-    // Folders are asked for once; only an Unraid that has them is asked again.
-    const [list, folders] = await Promise.all([sapi('/docker'), S.data.folders && !S.data.folders.entries ? S.data.folders : sapi('/folders').catch(() => ({ entries: null }))]);
+    // Without folders there's nothing to ask again.
+    const [list, folders] = await Promise.all([sapi('/docker'), S.data.folders && !hasFolders() ? S.data.folders : sapi('/folders').catch(() => ({ entries: null }))]);
     S.data.containers = list; S.data.folders = folders;
     paintDockerBadge();
-    if (S.statsOn) loadStats();
+    if (S.statsOn && !isLive('stats')) loadStats();
   },
   paint() {
     const list = S.data.containers || [];
@@ -525,21 +593,19 @@ async function newFolder(items = []) {
 }
 function containerRow(c, depth = 0) {
   const n = cname(c);
-  const st = S.statsOn && S.stats[c.id];
   const sel = S.selected.has(n);
   const running = c.state === 'RUNNING', paused = c.state === 'PAUSED';
   const job = jobStatusOf(n);
   const web = webOf(c);
   const qb = (act, icon, title, extra = '', attrs = '') => `<button class="qbtn ${extra}" data-act="${act}" data-id="${esc(c.id)}" data-name="${esc(n)}" title="${title}" aria-label="${title} ${esc(n)}" ${attrs}>${sv(icon)}</button>`;
   const sub = job ? `<span style="color:var(--info)">${job === 'queued' ? 'Queued for update' : 'Updating…'}</span>`
-    : st ? `CPU ${st.cpuPercent.toFixed(1)}% · RAM ${esc(st.memUsage.split('/')[0].trim())}`
-    : esc(c.status || c.state?.toLowerCase());
+    : statsOf(c) || esc(c.status || c.state?.toLowerCase());
   return `<div class="item crow ${sel ? 'selected' : ''}" ${depth ? `style="padding-left:${14 + 18 * depth}px"` : ''} data-act="${S.selectMode ? 'dsel' : 'container'}" data-name="${esc(n)}">
     ${S.selectMode ? `<span class="check">${sel ? '✓' : ''}</span>` : ''}
     <div class="ico">${containerIcon(c)}<span class="sdot ${stateCls(c.state)}"></span></div>
     <div class="grow">
       <div class="row"><span class="title ellipsis">${esc(n)}</span>${c.isUpdateAvailable && !job ? '<span class="pill accent">update</span>' : ''}${c.isRebuildReady ? '<span class="pill info">rebuild</span>' : ''}</div>
-      <div class="muted small ellipsis">${sub}</div>
+      <div class="muted small ellipsis" ${job ? '' : `data-stats="${esc(c.id)}"`}>${sub}</div>
     </div>
     ${S.selectMode ? '' : `<div class="qa">
       ${job ? '<span class="spin"></span>' : `
@@ -551,6 +617,16 @@ function containerRow(c, depth = 0) {
       ${paused ? qb('c-do', I.play, 'Resume', 'ok', 'data-op="unpause"') : running ? qb('c-do', I.stop, 'Stop', 'bad', 'data-op="stop" data-confirm="Stop?"') : qb('c-do', I.play, 'Start', 'ok', 'data-op="start"')}`}
     </div>`}
   </div>`;
+}
+function statsOf(c) {
+  const st = S.statsOn && c.state === 'RUNNING' && S.stats[c.id];
+  return st ? `CPU ${st.cpuPercent.toFixed(1)}% · RAM ${esc(st.memUsage.split('/')[0].trim())}` : '';
+}
+function paintStats() {
+  for (const el of document.querySelectorAll('[data-stats]')) {
+    const c = (S.data.containers || []).find((x) => x.id === el.dataset.stats), text = c && statsOf(c);
+    if (text) el.innerHTML = text;
+  }
 }
 function paintSelectBar() {
   const el = $('#selbar');
@@ -930,7 +1006,7 @@ VIEWS.home = {
   mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
   async load(first) {
     const now = Date.now(), L = VIEWS.home.last;
-    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
+    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || (now - L[k] >= every && !(k === 'notifications' && canWait('notify', first, L[k], 300000))));
     const res = await Promise.allSettled(due.map(([k]) => homeView(k).load(first)));
     due.forEach(([k], i) => { if (res[i].status === 'fulfilled') L[k] = now; });
     const dash = due.findIndex(([k]) => k === 'dashboard');
@@ -1086,7 +1162,11 @@ VIEWS['more/notifications'] = {
   every: 30000,
   shell: () => `<div class="toolbar"><div class="chips" id="nchips"></div><div class="grow"></div>
     <button class="btn sm" data-act="n-test">Send test</button><button class="btn sm" id="n-bulk"></button></div><div id="v"></div>`,
-  async load() { S.data.notifs = await sapi(`/notifications?type=${S.nType}`); },
+  async load(first) {
+    if (S.route[0] !== 'home' && first === false && canWait('notify', first, S.notifsAt, 300000)) return;
+    S.data.notifs = await sapi(`/notifications?type=${S.nType}`);
+    S.notifsAt = Date.now();
+  },
   paint() {
     const n = S.data.notifs;
     if (!n) { V('notifications').innerHTML = errBox(); return; }
@@ -1112,23 +1192,41 @@ VIEWS['more/logs'] = {
   },
 };
 function logFileSheet(p) {
-  let lines = 300, follow = null;
+  let lines = 300, follow = null, fresh = false;
   const s = openSheet(`<div class="row between wrap"><h2 class="mono ellipsis">${esc(p.replace('/var/log/', ''))}</h2>
     <div class="row"><select id="ll" class="btn sm"><option>100</option><option selected>300</option><option>1000</option><option>5000</option></select>
     <label class="row small"><input type="checkbox" id="lf"> Follow</label><button class="btn sm" id="lr">Refresh</button></div></div>
-    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => clearInterval(follow) });
+    <pre class="console mono" id="lo"><span class="spin"></span></pre>`, { wide: true, onClose: () => { clearInterval(follow); S.follow = null; Live.sync(); } });
+  const draw = (text) => {
+    const pre = $('#lo', s);
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    pre.textContent = text || '(empty)';
+    if (atBottom || !follow) pre.scrollTop = pre.scrollHeight;
+  };
   const load = async () => {
-    try {
-      const r = await sapi(`/log?path=${enc(p)}&lines=${lines}`);
-      const pre = $('#lo', s);
-      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
-      pre.textContent = r.content || '(empty)';
-      if (atBottom || !follow) pre.scrollTop = pre.scrollHeight;
-    } catch (e) { $('#lo', s).textContent = e.message; }
+    try { draw((await sapi(`/log?path=${enc(p)}&lines=${lines}`)).content); fresh = true; } catch (e) { $('#lo', s).textContent = e.message; }
+  };
+  // New lines, live. The first ones after a load can be in it already.
+  const add = (more) => {
+    let have = $('#lo', s).textContent;
+    if (fresh) {
+      const all = more.split('\n');
+      let n = all.length;
+      while (n && !(all[n - 1] && have.trimEnd().endsWith(all.slice(0, n).join('\n')))) n--;
+      more = all.slice(n).join('\n');
+      have = have.trimEnd() + '\n';
+      fresh = false;
+    }
+    if (more) draw((have + more).split('\n').slice(-lines - 1).join('\n'));
   };
   $('#ll', s).onchange = (e) => { lines = Number(e.target.value); load(); };
   $('#lr', s).onclick = load;
-  $('#lf', s).onchange = (e) => { clearInterval(follow); follow = e.target.checked ? setInterval(load, 3000) : null; };
+  $('#lf', s).onchange = (e) => {
+    clearInterval(follow);
+    follow = e.target.checked ? setInterval(() => { if (!isLive('log')) load(); }, 3000) : null;
+    S.follow = follow && { path: p, load, add };
+    Live.sync();
+  };
   load();
 }
 
@@ -1312,7 +1410,7 @@ const ACTIONS = {
   },
   // docker
   dfilter: (d) => { S.dfilter = d.f; if (d.clear) { S.dsearch = ''; const i = $('#dsearch'); if (i) i.value = ''; } savePrefs(); VIEWS.docker.paint(); },
-  'toggle-stats': () => { S.statsOn = !S.statsOn; savePrefs(); VIEWS.docker.paint(); if (S.statsOn) loadStats(); },
+  'toggle-stats': () => { S.statsOn = !S.statsOn; savePrefs(); VIEWS.docker.paint(); Live.sync(); if (S.statsOn) loadStats(); },
   container: (d) => containerSheet(d.name),
   'c-do': async (d, el) => {
     busy(el);

@@ -68,6 +68,13 @@ const OPS = {
   RefreshDigests: `mutation RefreshDigests { refreshDockerDigests }`,
   Stats: `subscription Stats { dockerContainerStats { id cpuPercent memUsage memPercent netIO blockIO } }`,
 
+  // ---------- live updates (src/live.js) ----------
+  LiveCpu: `subscription LiveCpu { systemMetricsCpu { percentTotal cpus { percentTotal } } }`,
+  LiveMemory: `subscription LiveMemory { systemMetricsMemory { total used available percentTotal swapTotal swapUsed } }`,
+  LiveNetwork: `subscription LiveNetwork { systemMetricsNetwork { name operstate rxSec txSec } }`,
+  LiveNotify: `subscription LiveNotify { notificationsOverview { unread { info warning alert total } archive { total } } }`,
+  LiveLog: `subscription LiveLog($path: String!) { logFile(path: $path) { content totalLines } }`,
+
   // ---------- VMs ----------
   Vms: `query Vms { vms { domains { id name state } } }`,
   VmStart: `mutation VmStart($id: PrefixedID!) { vm { start(id: $id) } }`,

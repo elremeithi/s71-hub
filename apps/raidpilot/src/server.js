@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { UnraidClient, endpoint } = require('./unraid');
 const { MockClient } = require('./mock');
+const { Live, stream, TOPICS } = require('./live');
 
 const PORT = Number(process.env.PORT || 8484);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -111,6 +112,8 @@ function client(id) {
   if (!clients.has(id)) { const s = withKeys(server(id)); clients.set(id, s.url === 'demo' ? new MockClient(s) : new UnraidClient(s)); }
   return clients.get(id);
 }
+// Its address or a key changed: start over, live updates included.
+function forget(id) { clients.get(id)?.live?.stop(); clients.delete(id); }
 const gql = (sid, op, vars, opts) => client(sid).request(op, vars, opts);
 function httpErr(status, msg) { return Object.assign(new Error(msg), { status }); }
 const cname = (c) => (c.names?.[0] || c.id).replace(/^\//, '');
@@ -268,13 +271,13 @@ route('POST', '/api/servers', (req, res, p, b) => {
   if (b.actionKey) s.actionKey = String(b.actionKey).trim();
   else if (b.oneKey) delete s.actionKey;
   if (!existing) config.servers.push(s);
-  clients.delete(s.id);
+  forget(s.id);
   saveConfig();
   return publicServer(s);
 });
 route('DELETE', '/api/servers/:sid', (req, res, p) => {
   config.servers = config.servers.filter((s) => s.id !== p.sid);
-  clients.delete(p.sid);
+  forget(p.sid);
   saveConfig();
   return { ok: true };
 });
@@ -286,9 +289,19 @@ route('POST', '/api/servers/test', async (req, res, p, b) => {
   return { ok: true, hostname: d.info.os.hostname, unraid: d.info.versions.core.unraid, api: d.info.versions.core.api };
 });
 
+// ---------------- live updates ----------------
+// ?t=metrics&t=log&path=/var/log/syslog: events for the page, see src/live.js.
+route('GET', '/api/s/:sid/live', (req, res, p, b, url) => {
+  const c = client(p.sid), topics = [...new Set(url.searchParams.getAll('t'))];
+  if (!topics.length || topics.some((t) => !Object.hasOwn(TOPICS, t))) throw httpErr(400, 'Unknown topic');
+  if (!(c instanceof UnraidClient)) throw httpErr(501, 'The demo has no live updates');
+  stream(req, res, c.live ||= new Live(c), topics, url.searchParams.get('path') || '/var/log/syslog');
+});
+
 // ---------------- dashboard ----------------
-route('GET', '/api/s/:sid/overview', async (req, res, p) => {
-  const ops = ['Info', 'Metrics', 'Temps', 'ArraySummary', 'Counts', 'VmCounts', 'NotifyCounts', 'Alerts', 'Ups'];
+// ?live=1: the page gets the metrics as they come, so leave them out
+route('GET', '/api/s/:sid/overview', async (req, res, p, b, url) => {
+  const ops = ['Info', 'Metrics', 'Temps', 'ArraySummary', 'Counts', 'VmCounts', 'NotifyCounts', 'Alerts', 'Ups'].filter((op) => op !== 'Metrics' || !url.searchParams.has('live'));
   const results = await Promise.allSettled(ops.map((op) => gql(p.sid, op, {}, { partial: true, timeout: 20000 })));
   const out = { errors: {} };
   results.forEach((r, i) => {
@@ -595,7 +608,8 @@ const srv = http.createServer(async (req, res) => {
     try { r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); }); } catch (_) { return send(res, 400, { error: 'Bad URL' }); }
     try {
       const body = req.method === 'GET' ? {} : await readBody(req);
-      return send(res, 200, (await r.handler(req, res, params, body, url)) ?? { ok: true });
+      const out = await r.handler(req, res, params, body, url);
+      return res.headersSent ? undefined : send(res, 200, out ?? { ok: true }); // sent: live updates
     } catch (e) {
       return send(res, e.status && e.status < 600 ? e.status : 500, { error: e.message });
     }
