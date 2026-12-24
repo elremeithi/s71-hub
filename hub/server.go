@@ -124,6 +124,14 @@ func (h *Hub) checkCode(r *http.Request, code string) error {
 	return err
 }
 
+// codeKind says what checkCode asks for: "totp" or "password".
+func (h *Hub) codeKind() string {
+	if h.auth.totpKey != nil {
+		return "totp"
+	}
+	return "password"
+}
+
 func (h *Hub) arrayState(ctx context.Context) string {
 	var res struct{ Array struct{ State string } }
 	if err := h.unraidGQL(ctx, `query { array { state } }`, nil, &res); err != nil {
@@ -140,7 +148,7 @@ func (h *Hub) serverRoutes(mux *http.ServeMux) {
 		_, smbLocked := os.Stat(filepath.Join(h.hostDir(), "smb.locked"))
 		_, nfsLocked := os.Stat(filepath.Join(h.hostDir(), "nfs.locked"))
 		out := map[string]any{"helper": ok, "helperVersion": st.Version, "smb": st.SMB, "nfs": st.NFS, "smbLocked": smbLocked == nil, "nfsLocked": nfsLocked == nil,
-			"unraid": h.guard.url != "" && h.guard.key != "", "codeKind": map[bool]string{true: "totp", false: "password"}[h.auth.totpKey != nil],
+			"unraid": h.guard.url != "" && h.guard.key != "", "codeKind": h.codeKind(),
 			"dir": h.hostDirOnServer()}
 		if h.panic != nil {
 			out["plugin"] = h.panic.plugin.view()

@@ -12,9 +12,16 @@ import "strings"
 
 // gateNPM is what to paste into Nginx Proxy Manager's Advanced tab. It's also the part of a plain
 // nginx server block that does the work.
-func gateNPM(s GateSite, hub string) string {
+func gateNPM(s GateSite, hub string) string { return gateBlock(s, hub, true) }
+
+func gateBlock(s GateSite, hub string, npm bool) string {
+	const end = "# end of the S71 Hub gateway\n"
+	text := gateText
+	if s.Kind == gateUnraid {
+		text = strings.TrimSuffix(text, end) + "\n" + unraidNginx(s, npm) + end
+	}
 	return strings.NewReplacer("{label}", s.Label, "{host}", s.Host, "{hub}", hub, "{key}", s.ID+"."+s.Key, "{headers}", gateHeaders).Replace(
-		strings.ReplaceAll(gateText, "{headers}", gateHeaders))
+		strings.ReplaceAll(text, "{headers}", gateHeaders))
 }
 
 // gateHeaders is what the hub gets to see. The visitor's own headers aren't passed on, so nobody
@@ -84,9 +91,13 @@ func gateServer(s GateSite, hub string) string {
 	if _, p, ok := strings.Cut(s.Host, ":"); ok {
 		port = p
 	}
-	text := "    " + strings.ReplaceAll(strings.TrimSpace(gateNPM(s, hub)), "\n", "\n    ")
+	text := "    " + strings.ReplaceAll(strings.TrimSpace(gateBlock(s, hub, false)), "\n", "\n    ")
 	text = strings.ReplaceAll(text, "\n    \n", "\n\n")
-	return strings.NewReplacer("{name}", name, "{port}", port, "{text}", text).Replace(`server {
+	site := "http://192.168.1.10:80;   # change to the site's own address"
+	if s.Kind == gateUnraid {
+		site = s.Direct + ";   # Unraid's address at home"
+	}
+	return strings.NewReplacer("{name}", name, "{port}", port, "{text}", text, "{site}", site).Replace(`server {
     listen {port} ssl;
     server_name {name};
     ssl_certificate     /etc/nginx/certs/{name}.crt;   # your certificate
@@ -96,7 +107,7 @@ func gateServer(s GateSite, hub string) string {
 
     # the site itself
     location / {
-        proxy_pass http://192.168.1.10:80;   # change to the site's own address
+        proxy_pass {site}
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

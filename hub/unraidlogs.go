@@ -195,6 +195,12 @@ func (h *Hub) unraidGQL(ctx context.Context, query string, vars map[string]any, 
 	if g == nil || g.url == "" || g.key == "" {
 		return errors.New("set UNRAID_URL and UNRAID_API_KEY in the container settings so the hub can reach the Unraid API")
 	}
+	return h.unraidWith(ctx, g.unraidKeyFor(query), query, vars, out)
+}
+
+// unraidWith is unraidGQL with the given key.
+func (h *Hub) unraidWith(ctx context.Context, key, query string, vars map[string]any, out any) error {
+	g := h.guard
 	body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -203,7 +209,7 @@ func (h *Hub) unraidGQL(ctx context.Context, query string, vars map[string]any, 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", g.key)
+	req.Header.Set("x-api-key", key)
 	res, err := unraidHTTP.Do(req)
 	if err != nil {
 		L.Once("unraid-api-down", 5*time.Minute, "unraid-api", "error", "cannot reach the Unraid API at %s: %v", g.url, err)

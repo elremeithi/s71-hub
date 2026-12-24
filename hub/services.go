@@ -51,6 +51,7 @@ func (h *Hub) services() []Service {
 		out = append(out, Service{ID: id, Name: names[id], On: h.serviceOn(id), Locked: !envOn(id)})
 	}
 	out = append(out, Service{ID: isolatedBrowser, Name: "Isolated browser", On: h.browser.Enabled(), Locked: !h.browser.allowed()})
+	out = append(out, Service{ID: offsiteCopy, Name: "Off-site copy", On: h.offsite.Enabled(), Locked: !h.offsite.allowed()})
 	return append(out, Service{ID: "assistant", Name: "Assistant", On: h.store.Get().AI.On})
 }
 
@@ -64,7 +65,7 @@ func (h *Hub) setService(id string, on bool) error {
 		return nil
 	}
 	p := h.apps.Get(id)
-	if p == nil && id != isolatedBrowser && !slices.Contains(nativeServices, id) {
+	if p == nil && id != isolatedBrowser && id != offsiteCopy && !slices.Contains(nativeServices, id) {
 		return errNoService
 	}
 	if on && !envOn(id) {
@@ -79,6 +80,9 @@ func (h *Hub) setService(id string, on bool) error {
 	}
 	if id == isolatedBrowser { // off until it's switched on
 		return h.store.Update(func(st *State) error { st.Browser.On = on; return nil })
+	}
+	if id == offsiteCopy {
+		return h.store.Update(func(st *State) error { st.Offsite.On = on; return nil })
 	}
 	if err := h.store.Update(func(st *State) error {
 		st.Off = slices.DeleteFunc(st.Off, func(x string) bool { return x == id })
@@ -122,6 +126,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, errAppBrowser)
 			return
 		}
+		if id == offsiteCopy && s.App {
+			jsonErr(w, 403, errAppOffsite)
+			return
+		}
 		if err := h.setService(id, in.On); err != nil {
 			code := 409
 			if errors.Is(err, errNoService) {
@@ -149,6 +157,14 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			cancel()
 			if in.On && h.store.Get().Browser.URL == "" {
 				out["note"] = "Switched on. Now set it up: Isolated browser, in the menu."
+			}
+		}
+		if id == offsiteCopy {
+			ctx, cancel := context.WithTimeout(r.Context(), offsiteStart)
+			out["note"] = h.offsite.Switch(ctx, in.On)
+			cancel()
+			if in.On && !h.store.Get().Offsite.ready() {
+				out["note"] = "Switched on. Now set it up: Backup & restore, Off-site copy."
 			}
 		}
 		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {

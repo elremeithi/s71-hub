@@ -2,6 +2,7 @@
 // Demo mode (MOCK=1): a fake Unraid API that answers RaidPilot's named
 // GraphQL operations with plausible data and keeps a little state.
 
+const { FEATURES } = require('./unraid');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pid = (s) => 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2:' + s;
@@ -170,9 +171,48 @@ const handlers = {
   Plugins: () => ({ installedUnraidPlugins: ['community.applications.plg', 'unassigned.devices.plg', 'user.scripts.plg', 'dynamix.system.temp.plg', 'unraid.api.plg', 'appdata.backup.plg'], plugins: [{ name: 'unraid-api-plugin-connect', version: '4.36.0' }] }),
   LogFiles: () => ({ logFiles: [['syslog', 4211873], ['dmesg', 98211], ['docker.log', 120443], ['libvirt/libvirtd.log', 33120], ['nginx/error.log', 2210]].map(([n, s]) => ({ name: n.split('/').pop(), path: '/var/log/' + n, size: s, modifiedAt: new Date().toISOString() })) }),
   LogFile: ({ path, lines }) => ({ logFile: { path, totalLines: 48211, content: Array.from({ length: Math.min(lines || 300, 300) }, (_, i) => `Dec  8 0${i % 10}:${String(i % 60).padStart(2, '0')}:11 Tower ${['kernel', 'emhttpd', 'docker', 'nginx'][i % 4]}: ${path.split('/').pop()} sample line ${i}`).join('\n') } }),
+  Probe: () => ({ online: true }),
+  ApiKeys: () => ({ apiKeys: [
+    { id: pid('key1'), name: 'Hub viewer', description: 'Shows the dashboard', roles: ['VIEWER'], createdAt: '2026-11-02T10:00:00Z', permissions: [] },
+    { id: pid('key2'), name: 'Hub changes', description: '', roles: [], createdAt: '2026-11-02T10:05:00Z', permissions: [{ resource: 'DOCKER', actions: ['READ_ANY', 'UPDATE_ANY', 'DELETE_ANY'] }, { resource: 'ARRAY', actions: ['UPDATE_ANY'] }] },
+    { id: pid('key3'), name: 'Old key', description: 'Made in 2025', roles: ['ADMIN'], createdAt: '2025-02-11T09:00:00Z', permissions: [] },
+  ] }),
+  PluginInstall: ({ url }) => { install = { url, at: Date.now() }; return { unraidPlugins: { installPlugin: { id: 'demo-install', ...installState() } } }; },
+  PluginProgress: () => ({ pluginInstallOperation: install && installState() }),
+  Ssh: () => ({ vars: { ...ssh, port: 80, portssl: 443, useTelnet: false, porttelnet: 23 } }),
+  SshSet: async ({ enabled, port }) => { await sleep(800); ssh = { useSsh: enabled, portssh: port }; return { updateSshSettings: ssh }; },
+  UpsConfig: () => ({ upsConfiguration: ups }),
+  UpsSet: async ({ config }) => { await sleep(500); for (const [k, v] of Object.entries(config)) ups[k] = typeof v === 'string' && !['device', 'customUpsCable'].includes(k) ? v.toLowerCase() : v; return { configureUps: true }; },
+  Folders: () => ({ docker: { organizer: { views: [{ id: 'default', rootId: 'root', flatEntries: flatFolders() }] } } }),
+  FolderCreate: ({ name, items }) => { tree[name] = { name, children: [] }; tree.root.children.push(name); (items || []).forEach((id, i) => moveEntry(id, name, i)); return { createDockerFolderWithItems: { version: 1 } }; },
+  FolderRename: ({ id, name }) => { tree[id].name = name; return { renameDockerFolder: { version: 1 } }; },
+  FolderRemove: ({ id }) => { for (const f of Object.values(tree)) f.children = f.children.filter((x) => x !== id); delete tree[id]; return { deleteDockerEntries: { version: 1 } }; },
+  FolderMove: ({ id, to, position }) => { moveEntry(id, to, position); return { moveDockerItemsToPosition: { version: 1 } }; },
   Server: () => ({ vars: { name: 'Tower', version: '7.2.2', comment: 'Media server' }, server: { name: 'Tower', lanip: '192.168.1.10', localurl: 'http://192.168.1.10', remoteurl: '', status: 'ONLINE' } }),
   Ping: () => ({ online: true, info: { os: { hostname: 'Tower' }, versions: { core: { unraid: '7.2.2', api: '4.36.0' } } } }),
 };
+
+// Installing a plugin, SSH, the UPS and the container folders of the demo.
+let install = null, ssh = { useSsh: true, portssh: 22 };
+const ups = { service: 'enable', upsCable: 'usb', customUpsCable: null, upsType: 'usb', device: '', overrideUpsCapacity: null, batteryLevel: 10, minutes: 5, timeout: 0, killUps: 'no' };
+function installState() {
+  const name = install.url.split('/').pop(), n = Math.floor((Date.now() - install.at) / 700);
+  const lines = [`plugin: installing: ${name}`, `plugin: downloading: ${name} ... done`, 'Verifying package files ... done', 'Installing package ... done', `plugin: ${name} installed`, 'Updating the list of plugins ... done'];
+  return { status: n >= lines.length ? 'SUCCEEDED' : 'RUNNING', output: lines.slice(0, n) };
+}
+const tree = { root: { name: 'root', children: ['Media', '/nginx-proxy-manager'] }, Media: { name: 'Media', children: ['/plex', '/sonarr', '/radarr'] } };
+function moveEntry(id, to, position) {
+  for (const f of Object.values(tree)) f.children = f.children.filter((x) => x !== id);
+  tree[to].children.splice(position, 0, id);
+}
+function flatFolders() {
+  const all = containers.map((c) => c.names[0]), placed = new Set(Object.values(tree).flatMap((f) => f.children));
+  tree.root.children.push(...all.filter((id) => !placed.has(id)));
+  const walk = (id, parentId, depth, position) => (tree[id]
+    ? [{ id, type: 'folder', name: tree[id].name, parentId, depth, position }, ...tree[id].children.flatMap((x, i) => walk(x, id, depth + 1, i))]
+    : all.includes(id) ? [{ id, type: 'container', name: id, parentId, depth, position }] : []);
+  return walk('root', null, 0, 0);
+}
 
 function paritySnapshot() {
   if (parity.running && !parity.paused) parity.progress = Math.min(99, Math.floor((Date.now() - parity.started) / 2000));
@@ -190,6 +230,7 @@ class MockClient {
     if (!handlers[op]) throw Object.assign(new Error(`Demo has no ${op}`), { status: 500 });
     return JSON.parse(JSON.stringify(await handlers[op](vars)));
   }
+  async features() { return Object.fromEntries(Object.keys(FEATURES).map((k) => [k, true])); }
   async subscribeFor() {
     await sleep(800);
     return containers.filter((c) => c.state === 'RUNNING').map((c) => ({ dockerContainerStats: {
