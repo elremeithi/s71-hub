@@ -366,6 +366,7 @@ func main() {
 	go h.guard.Run(context.Background())
 	go h.relay.Run(context.Background())
 	go h.panic.watchHost(context.Background()) // an unlock done with s71-unlock in the Unraid terminal
+	go h.panic.plugin.keepInTouch(context.Background())
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
