@@ -914,6 +914,7 @@ async function pageOffice(el, pg, path) {
     el.innerHTML = `<div class="pb-head"><h1>Office</h1><div style="flex:1"></div>
         ${ov.apps.filter((a) => a.new && a.installed).map((a) => `<button class="btn" data-new="${a.id}">${icon(OFFICE_ICON[a.id], 16)} New ${esc(a.kind.toLowerCase())}</button>`).join('')}</div>
       <p class="sub">Your documents in Shelf. They open in a new tab, and every save goes straight back to the server.</p>
+      ${ov.local ? installCard() : ''}
       <div class="of-crumbs">${crumbs}</div>
       ${list.error ? `<div class="card">${esc(list.error)}</div>` : `<div class="card of-list">
         ${list.folders.map((f) => `<a class="of-row" href="#/office/${encodeURI((path ? path + '/' : '') + f)}">${icon('folder', 20)}<b>${esc(f)}</b><span></span><span></span></a>`).join('')}
@@ -924,6 +925,7 @@ async function pageOffice(el, pg, path) {
         <button class="btn sm link" id="ofCheck">Check for updates</button></p>
       <div id="ofUpd"></div>`;
     $$('[data-open]', el).forEach((b) => { b.onclick = () => openFile(b.dataset.open); });
+    if (ov.local) wireInstall();
     $$('[data-new]', el).forEach((b) => { b.onclick = () => newFile(b.dataset.new); });
     $('#ofCheck').onclick = async () => {
       ov = await api('GET', '/api/office?check=1');
