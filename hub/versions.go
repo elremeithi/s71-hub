@@ -49,7 +49,7 @@ func hubVersion() string {
 	if build == "" {
 		return version
 	}
-	return version + " (build " + build + ")"
+	return version + " build " + build
 }
 
 // appVersion is an app's version for the Apps list.

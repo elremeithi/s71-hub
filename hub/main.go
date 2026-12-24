@@ -28,7 +28,7 @@ import (
 
 var version = "dev"
 
-// build is the commit and date the image was built from (set by the Docker build).
+// build is the image's build number, counting up with every published image (set by the Docker build).
 var build = ""
 
 type Config struct {
@@ -286,7 +286,7 @@ func main() {
 	if err := L.Open(filepath.Join(hubDir, "logs")); err != nil {
 		log.Printf("logs: cannot keep them on disk: %v", err)
 	}
-	L.Infof("hub", "S71 Hub %s starting (Go %s, PUID %d, PGID %d, time zone %s)", version, runtime.Version(), cfg.PUID, cfg.PGID, time.Now().Format("MST -07:00"))
+	L.Infof("hub", "S71 Hub %s starting (Go %s, PUID %d, PGID %d, time zone %s)", hubVersion(), runtime.Version(), cfg.PUID, cfg.PGID, time.Now().Format("MST -07:00"))
 	store, err := openStore(filepath.Join(hubDir, "state.json"))
 	if err != nil {
 		log.Fatalf("reading hub state: %v", err)
