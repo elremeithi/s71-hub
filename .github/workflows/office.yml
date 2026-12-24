@@ -1,0 +1,91 @@
+# The office apps for the hub's Office page: ArtCraft's WordCraft, GridCraft, DeckCraft and
+# PdfCraft (MIT or Apache-2.0), built for the browser at the commits pinned in
+# office/versions.json, and published as one release "office-<date>-<run>" with
+# office-apps.tar.gz. Hubs install it from their Office page. Updating an app is just: change
+# its ref and version in office/versions.json, push. (Or run it by hand under Actions.)
+name: office apps
+on:
+  push:
+    branches: [main]
+    paths: ['office/versions.json', '.github/workflows/office.yml']
+  workflow_dispatch:
+permissions:
+  contents: write # the release
+concurrency:
+  group: office
+  cancel-in-progress: false
+jobs:
+  build:
+    name: build ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [wordcraft, gridcraft, deckcraft, pdfcraft]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the app's source at the pinned commit
+        run: |
+          ref=$(jq -r --arg a "${{ matrix.app }}" '.[$a].ref' office/versions.json)
+          test -n "$ref" && test "$ref" != null
+          git init -q src
+          cd src
+          git remote add origin "https://github.com/storytold/${{ matrix.app }}.git"
+          git fetch -q --depth 1 origin "$ref"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %cs %s'
+      - name: Rust for the browser
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          cargo install --locked trunk@0.22.3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: office-${{ matrix.app }}-${{ hashFiles('src/Cargo.lock') }}
+          restore-keys: office-${{ matrix.app }}-
+      - name: Build
+        working-directory: src/apps/${{ matrix.app }}-web
+        run: trunk build --release
+      - name: Pack
+        run: |
+          rm -f src/dist/web/.trunk-lock
+          rm -rf src/dist/web/.stage
+          ls -la src/dist/web
+          test -f src/dist/web/index.html
+          tar -C src/dist/web -czf "${{ matrix.app }}.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}
+          path: ${{ matrix.app }}.tar.gz
+          retention-days: 3
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: Make office-apps.tar.gz
+        run: |
+          mkdir office-apps
+          for a in wordcraft gridcraft deckcraft pdfcraft; do
+            mkdir "office-apps/$a"
+            tar -C "office-apps/$a" -xzf "parts/$a/$a.tar.gz"
+          done
+          cp office/versions.json office-apps/versions.json
+          tar -C office-apps -czf office-apps.tar.gz .
+          ls -la office-apps.tar.gz
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="office-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
+          notes=$(jq -r 'to_entries | map("- \(.key) \(.value.version) (storytold/\(.key)@\(.value.ref[0:12]))") | join("\n")' office/versions.json)
+          printf 'The office apps for the hub'"'"'s Office page, built for the browser:\n\n%s\n\nArtCraft'"'"'s apps are dual-licensed MIT or Apache-2.0; the ArtCraft name and logos are their trademarks. Install from the hub: Office -> Install.\n' "$notes" > notes.md
+          gh release create "$tag" office-apps.tar.gz --title "Office apps ($tag)" --notes-file notes.md --latest=false

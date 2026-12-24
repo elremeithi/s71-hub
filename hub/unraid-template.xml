@@ -115,6 +115,7 @@
   <!-- DialDeck -->
   <Config Name="DialDeck: on" Target="ENABLE_DIALDECK" Default="true" Description="Sync storage for the DialDeck speed-dial extension, with sign-in and background screenshots. Storage and the screenshot service are set on the DialDeck page." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="Podcasts: on" Target="ENABLE_PODCASTS" Default="true" Description="A podcast server with a web player. AntennaPod syncs with it by signing in as a Nextcloud or gpodder.net server; it can move your podcasts in from Nextcloud gPodder Sync or a gPodder server." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
+  <Config Name="Office: on" Target="ENABLE_OFFICE" Default="true" Description="Edit Word, Excel, PowerPoint and PDF files in Shelf's folder from any browser, with ArtCraft's open-source WordCraft, GridCraft, DeckCraft and PdfCraft. The apps are installed once from the Office page (about 160 MB)." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="DialDeck: screenshot check interval (s)" Target="DIALDECK_POLL_SECONDS" Default="20" Description="How often the screenshot worker looks for new requests." Type="Variable" Display="advanced" Required="false" Mask="false">20</Config>
 
   <!-- ArrDeck -->

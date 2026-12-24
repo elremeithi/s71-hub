@@ -1,0 +1,6 @@
+{
+  "wordcraft": { "version": "0.22.0", "ref": "f0bb9f725efbd99f862451c152d6a49fc432948a" },
+  "gridcraft": { "version": "0.20.0", "ref": "75bd528a468fd42a1ad2855fd82a1d691c35bcec" },
+  "deckcraft": { "version": "0.20.0", "ref": "e26adcac8c633d4c84476c1c86a93edc62b5c6d6" },
+  "pdfcraft": { "version": "0.23.1", "ref": "483627ad3e4edf9567e01d14dd4f19754957858d" }
+}

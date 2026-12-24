@@ -234,6 +234,7 @@ type Hub struct {
 	dialdeck  *DialDeck
 	downloads *Downloads
 	podcasts  *Podcasts
+	office    *Office
 	arrdeck   *ArrDeck
 	backups   *Backups
 	sampler   *Sampler
@@ -299,6 +300,7 @@ func main() {
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)
+	h.office = newOffice(h)
 	h.arrdeck = newArrDeck(h)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)

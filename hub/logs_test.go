@@ -234,6 +234,7 @@ func testHub(t *testing.T) *Hub {
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)
+	h.office = newOffice(h)
 	h.arrdeck = newArrDeck(h)
 	return h
 }

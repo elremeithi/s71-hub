@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Office · S71 Hub</title>
+<link rel="stylesheet" href="/assets/hub.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  .oe-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--pane); border-bottom: 1px solid var(--stroke); min-height: 40px; flex: none; }
+  .oe-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .oe-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .oe-name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .oe-state { white-space: nowrap; }
+  #oeFrame { flex: 1; border: 0; width: 100%; background: #e6e6e6; }
+  .oe-note { padding: 6px 12px; font-size: 13px; flex: none; }
+  .oe-note.warn { background: #fce10022; color: var(--warn); }
+  .oe-note.bad { background: #ff99a422; color: var(--bad); }
+  .oe-msg { margin: auto; max-width: 480px; text-align: center; padding: 30px; }
+</style>
+</head>
+<body>
+<div class="oe-bar">
+  <a class="btn sm" id="oeBack" href="/#/office">← Office</a>
+  <div class="oe-name"><b id="oeTitle">Office</b><span class="dim small" id="oeWhere"></span></div>
+  <span class="oe-state small" id="oeState"></span>
+  <button class="btn sm" id="oeVersions" hidden>Earlier versions</button>
+</div>
+<div id="oeNotes"></div>
+<div id="oeBody" style="flex:1;display:flex;flex-direction:column;min-height:0"></div>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = new URLSearchParams(location.search);
+const tab = Math.random().toString(36).slice(2, 12);
+const H = { 'X-S71': '1' };
+const S = { app: null, cur: null, dir: '', newName: '', dirty: false, frame: null, saving: 0 };
+
+const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const extOf = (n) => (n.includes('.') ? n.slice(n.lastIndexOf('.')).toLowerCase() : '');
+function note(text, kind) {
+  const el = document.createElement('div');
+  el.className = 'oe-note ' + (kind || '');
+  el.innerHTML = text + ' <button class="btn sm link" style="float:right">Dismiss</button>';
+  el.querySelector('button').onclick = () => el.remove();
+  $('#oeNotes').appendChild(el);
+}
+function state() {
+  $('#oeState').innerHTML = S.saving ? '<span class="spin"></span> Saving…' : S.dirty ? '<span class="pill warn">Unsaved changes</span>' : S.cur ? '<span class="pill ok">Saved</span>' : '<span class="pill">Not saved yet</span>';
+}
+function setCur(cur) {
+  S.cur = cur;
+  const name = cur ? cur.name : S.newName || 'New file';
+  document.title = name + ' · Office';
+  $('#oeTitle').textContent = name;
+  $('#oeWhere').textContent = 'Shelf / ' + (cur ? dirOf(cur.path) : S.dir || '').split('/').filter(Boolean).join(' / ');
+  $('#oeBack').href = '/#/office/' + encodeURI(cur ? dirOf(cur.path) : S.dir);
+  $('#oeVersions').hidden = !cur;
+  if (cur) history.replaceState(null, '', '/office/edit?path=' + encodeURIComponent(cur.path));
+  state();
+}
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: H, body });
+  const j = r.headers.get('Content-Type')?.includes('json') ? await r.json().catch(() => ({})) : {};
+  if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
+  return j;
+}
+function post(m, transfer) { S.frame.contentWindow.postMessage(m, location.origin, transfer || []); }
+
+// A new file: GridCraft and DeckCraft start with an empty one when hosted; WordCraft waits for a
+// document, so it is asked for a blank one through its page command API.
+const NEW_CMD = { wordcraft: 'file.new' };
+async function openInApp() {
+  if (!S.cur) {
+    const cmd = NEW_CMD[S.app.id], w = S.frame.contentWindow;
+    if (cmd) {
+      for (let i = 0; i < 40 && !w[S.app.id]?.execute; i++) await new Promise((r) => setTimeout(r, 250));
+      try { await w[S.app.id].execute(cmd, {}); } catch (e) { note('Could not start a new file: ' + esc(e.message || e), 'bad'); }
+    }
+    return;
+  }
+  try {
+    const r = await fetch('/api/office/file?path=' + encodeURIComponent(S.cur.path), { headers: H });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+    S.cur.version = r.headers.get('X-Office-Version') || '';
+    const bytes = await r.arrayBuffer();
+    post({ type: S.app.id + ':open', name: S.cur.name, bytes }, [bytes]);
+  } catch (e) { note('Could not open the file: ' + esc(e.message), 'bad'); }
+}
+
+// One save from the app: the document itself (over its file, or as a new one) or a copy beside it.
+async function onSave(m) {
+  const bytes = m.bytes instanceof ArrayBuffer ? m.bytes : m.bytes?.buffer ? new Uint8Array(m.bytes).slice().buffer : null;
+  if (!bytes) return;
+  let name = String(m.name || 'Untitled');
+  const ext = extOf(name);
+  const stem = (n) => n.slice(0, n.length - extOf(n).length);
+  // The app may call the file by its own name (an untitled document is named after its first
+  // line): saves under that name are the document, and exports take the document's name.
+  const own = S.cur && S.cur.appName && stem(name) === stem(S.cur.appName);
+  if (own && ext === extOf(S.cur.appName)) name = S.cur.name;
+  else if (own && S.cur) name = stem(S.cur.name) + ext;
+  const docFormat = S.app.exts.includes(ext);
+  let kind; // over | asDoc | copy
+  if (m.export === true) kind = 'copy';
+  else if (S.cur && !m.saveAs && name === S.cur.name) kind = 'over';
+  else if (!S.cur && docFormat) kind = 'asDoc';
+  else if (m.saveAs && docFormat) kind = 'asDoc';
+  else kind = 'copy';
+  S.saving++; state();
+  try {
+    if (kind === 'over') {
+      try {
+        const r = await api('PUT', `/api/office/file?path=${encodeURIComponent(S.cur.path)}&version=${encodeURIComponent(S.cur.version || '')}`, bytes);
+        S.cur.version = r.version;
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        const base = S.cur.name.slice(0, S.cur.name.length - extOf(S.cur.name).length);
+        const r = await api('POST', `/api/office/file?dir=${encodeURIComponent(dirOf(S.cur.path))}&name=${encodeURIComponent(base + ' (your copy)' + extOf(S.cur.name))}`, bytes);
+        note(`<b>${esc(S.cur.name)}</b> was changed on the server while you had it open, so your work was saved as <b>${esc(r.name)}</b>. Nothing was overwritten.`, 'warn');
+        setCur({ path: r.path, name: r.name, version: r.version, appName: S.cur.appName });
+      }
+    } else {
+      const dir = S.cur ? dirOf(S.cur.path) : S.dir;
+      let want = name;
+      if (kind === 'asDoc' && !S.cur && S.newName) want = S.newName + ext;
+      const r = await api('POST', `/api/office/file?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(want)}`, bytes);
+      if (kind === 'asDoc') setCur({ path: r.path, name: r.name, version: r.version, appName: String(m.name || '') });
+      else note(`Saved <b>${esc(r.name)}</b> next to the document, in Shelf / ${esc(dir.split('/').filter(Boolean).join(' / ')) || 'the top folder'}.`);
+      if (kind === 'asDoc' && r.name !== want) note(`A file named ${esc(want)} was already there, so this one is <b>${esc(r.name)}</b>.`, 'warn');
+    }
+    if (m.id != null) post({ type: S.app.id + ':saved', id: m.id });
+  } catch (e) {
+    note('Saving failed: ' + esc(e.message) + '. Your changes are still in the app; try saving again.', 'bad');
+  } finally { S.saving--; state(); }
+}
+
+function onMessage(e) {
+  if (e.origin !== location.origin || !S.frame || e.source !== S.frame.contentWindow) return;
+  const m = e.data || {};
+  const pre = S.app.id + ':';
+  if (typeof m.type !== 'string' || !m.type.startsWith(pre)) return;
+  const kind = m.type.slice(pre.length);
+  if (kind === 'ready') { post({ type: pre + 'host', version: '1' }); openInApp(); }
+  else if (kind === 'dirty') { S.dirty = !!m.dirty; state(); }
+  else if (kind === 'save') onSave(m);
+  else if (kind === 'failed') note(esc(S.app.name) + ': ' + esc(m.error || 'something went wrong'), 'bad');
+}
+
+async function lock() {
+  if (!S.cur) return;
+  try {
+    const r = await api('POST', `/api/office/lock?path=${encodeURIComponent(S.cur.path)}&tab=${tab}`);
+    const o = r.others || [];
+    const el = $('#oeOthers');
+    if (o.length && !el) {
+      const d = document.createElement('div'); d.id = 'oeOthers'; d.className = 'oe-note warn';
+      $('#oeNotes').appendChild(d);
+    }
+    if (o.length) $('#oeOthers').innerHTML = `Also open on ${o.map((x) => esc(x.who)).join(', ')}. If both of you save, the later save becomes a separate copy.`;
+    else el?.remove();
+  } catch {}
+}
+
+async function versions() {
+  const r = await api('GET', '/api/office/versions?path=' + encodeURIComponent(S.cur.path)).catch((e) => ({ error: e.message }));
+  const bd = document.createElement('div');
+  bd.className = 'backdrop';
+  bd.innerHTML = `<div class="dialog"><div class="body"><h3>Earlier versions of ${esc(S.cur.name)}</h3>
+    <p class="muted small">The hub keeps the last 10 versions, from before each save.</p>
+    ${r.error ? `<p class="bad">${esc(r.error)}</p>` : r.versions.length ? `<div class="cards">${r.versions.map((v) => `<div class="setting"><div class="txt"><b>${new Date(v.when).toLocaleString()}</b><span>${(v.size / 1024).toFixed(0)} KB</span></div>
+      <a class="btn sm" href="/api/office/versions/file?path=${encodeURIComponent(S.cur.path)}&id=${encodeURIComponent(v.id)}">Download</a><button class="btn sm" data-restore="${esc(v.id)}">Put back</button></div>`).join('')}</div>` : '<div class="empty">None yet: one is kept at your next save.</div>'}
+    </div><div class="foot"><button class="btn" data-close>Close</button></div></div>`;
+  document.body.appendChild(bd);
+  bd.querySelector('[data-close]').onclick = () => bd.remove();
+  bd.querySelectorAll('[data-restore]').forEach((b) => { b.onclick = async () => {
+    if (S.dirty && !confirm('You have unsaved changes. Putting back an earlier version reloads the file and loses them. Go on?')) return;
+    try { await api('POST', `/api/office/versions/restore?path=${encodeURIComponent(S.cur.path)}&id=${encodeURIComponent(b.dataset.restore)}`); S.dirty = false; location.reload(); }
+    catch (e) { alert(e.message); }
+  }; });
+}
+
+(async () => {
+  let me, ov;
+  try { [me, ov] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/office')]); }
+  catch (e) { $('#oeBody').innerHTML = `<div class="oe-msg">${esc(e.message)}</div>`; return; }
+  const path = q.get('path');
+  if (path) {
+    const name = path.split('/').pop();
+    S.app = ov.apps.find((a) => a.exts.includes(extOf(name)));
+    S.cur = { path, name, version: '' };
+  } else {
+    S.app = ov.apps.find((a) => a.id === q.get('app'));
+    S.dir = q.get('dir') || '';
+    S.newName = (q.get('name') || '').trim();
+  }
+  if (!S.app) { $('#oeBody').innerHTML = '<div class="oe-msg">No office app opens this kind of file.</div>'; return; }
+  if (!ov.installed || !S.app.installed) { $('#oeBody').innerHTML = `<div class="oe-msg">${esc(S.app.name)} isn't installed yet. <a href="/#/office">Install the office apps</a> on the Office page first.</div>`; return; }
+  setCur(S.cur);
+  addEventListener('message', onMessage);
+  S.frame = document.createElement('iframe');
+  S.frame.id = 'oeFrame';
+  S.frame.allow = 'clipboard-read; clipboard-write; fullscreen; local-fonts';
+  S.frame.src = `/office/app/${S.app.id}/index.html?host=parent&author=${encodeURIComponent(me.user || '')}`;
+  $('#oeBody').appendChild(S.frame);
+  $('#oeVersions').onclick = versions;
+  lock(); setInterval(lock, 30000);
+  addEventListener('beforeunload', (e) => { if (S.dirty || S.saving) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('pagehide', () => { if (S.cur) fetch(`/api/office/lock?path=${encodeURIComponent(S.cur.path)}&tab=${tab}`, { method: 'DELETE', headers: H, keepalive: true }); });
+})();
+</script>
+</body>
+</html>
