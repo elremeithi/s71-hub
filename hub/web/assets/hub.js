@@ -2430,7 +2430,7 @@ async function openPanic() {
     const row = (k, on, title, text, why) => `<label class="${why ? 'off' : ''}"><input type="checkbox" data-k="${k}" ${on && !why ? 'checked' : ''} ${why ? 'disabled' : ''}><div>${title}<br><span>${why || text}</span></div></label>`;
     $('#pnList', el).innerHTML = [
       '<label><input type="checkbox" checked disabled><div>Lock the hub<br><span>Everyone is signed out, open pages and apps are cut off, and every app stops. Only your home network sees the unlock page.</span></div></label>',
-      row('internet', o.internet, 'Cut the internet off', 'Cloudflare blocks every visitor to your domain.', d.cloudflare ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
+      row('internet', o.internet, 'Cut the internet off', !d.plugin ? 'Cloudflare blocks every visitor to your domain.' : (d.cloudflare ? 'Cloudflare blocks every visitor to your domain, and Unraid\u2019s' : 'Unraid\u2019s') + ' firewall cuts the server and its containers off. Your home network stays open.' + (d.plugin.ok ? '' : ' The S71 Panic plugin isn\u2019t answering right now: see the Server page.'), d.cloudflare || d.plugin ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
       row('shares', o.shares, 'Lock up file sharing (SMB, NFS)', 'Shares go off at once, so no computer can change another file, and stay off until you unlock.', d.helper ? '' : 'Needs the S71 Hub helper on the server: set it up on the Server page.'),
       row('containers', o.containers, 'Stop every container and VM', `nginx, tunnels, Plex and the rest. Their autostart stays off until you unlock.${count}`, d.unraid ? '' : 'Needs UNRAID_URL and UNRAID_API_KEY in the container settings.'),
       row('array', o.array && hold, 'Stop the array', 'File sharing stops, so no PC can change a file. The hub stops too: at home, start the array in Unraid, then unlock here.', !d.unraid ? 'Needs the Unraid API.' : hold ? '' : 'Only when locking until you unlock it: nothing could start it again by itself.'),
@@ -2472,6 +2472,16 @@ async function openPanic() {
 }
 
 // ---------- Server: power, array, file sharing ----------
+// The S71 Panic plugin on Unraid; nothing without it.
+function pluginCard(p) {
+  if (!p) return '';
+  const bad = (p.problems || []).map((t) => `<li>${esc(t)}</li>`).join('');
+  return `<div class="card"><h3 class="sv-h">S71 Panic plugin ${p.ok ? (p.locked ? '<span class="pill warn">locked</span>' : '<span class="pill ok">connected</span>') : '<span class="pill warn">not answering</span>'}</h3>
+    ${p.error ? `<p class="small" style="margin:0 0 6px">${esc(p.error)}</p>` : ''}${bad ? `<ul class="small" style="margin:0 0 6px;padding-left:18px">${bad}</ul>` : ''}
+    <p class="muted small" style="margin:0">During a lock, Unraid\u2019s own firewall cuts the internet off for the server and its containers. If the hub can\u2019t unlock it, unlock in Unraid: <b>Settings \u2192 S71 Panic</b>, or <code>s71-panic unlock</code> in its terminal.</p>
+    ${p.ok ? `<p class="dim small" style="margin:6px 0 0">${p.phoneWhy ? 'Phones can\u2019t unlock through it: ' + esc(p.phoneWhy) : `${p.phones} phone${p.phones === 1 ? '' : 's'} can unlock through it${p.relay ? ', over the relay too' : ''}`}. Version ${esc(p.version)}.</p>` : ''}
+  </div>`;
+}
 async function askCode(title, text, kind, danger = true) {
   return new Promise((res) => {
     const pw = kind !== 'totp';
@@ -2599,6 +2609,7 @@ async function pageServer(el, pg) {
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
+      ${pluginCard(d.plugin)}
       <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 2 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">

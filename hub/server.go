@@ -137,6 +137,9 @@ func (h *Hub) serverRoutes(mux *http.ServeMux) {
 		out := map[string]any{"helper": ok, "helperVersion": st.Version, "smb": st.SMB, "nfs": st.NFS, "smbLocked": smbLocked == nil, "nfsLocked": nfsLocked == nil,
 			"unraid": h.guard.url != "" && h.guard.key != "", "codeKind": map[bool]string{true: "totp", false: "password"}[h.auth.totpKey != nil],
 			"dir": h.hostDirOnServer()}
+		if h.panic != nil {
+			out["plugin"] = h.panic.plugin.view()
+		}
 		if st.At > 0 {
 			out["seen"] = st.At * 1000
 		}

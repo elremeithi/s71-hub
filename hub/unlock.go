@@ -239,6 +239,7 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 			return
 		}
 		L.Warnf("panic", "%s can now unlock the server (%s)", s.Device, clientIP(r))
+		h.panic.plugin.Changed()
 		go func() {
 			_ = h.guard.sendFn("A phone can now unlock the server", s.Device+" was set up to unlock the server after the panic button. If this wasn't you, remove it on the hub's Server page.")
 		}()
@@ -273,6 +274,7 @@ func (h *Hub) unlockKeyRoutes(mux *http.ServeMux) {
 			return
 		}
 		L.Infof("panic", "a phone can no longer unlock the server (removed by %s)", who(s))
+		h.panic.plugin.Changed()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
 }
