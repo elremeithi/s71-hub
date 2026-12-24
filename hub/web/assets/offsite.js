@@ -10,7 +10,7 @@ function offsitePart(pg) {
   const PLAN = { never: ['No copy yet', ''], ok: ['Good', 'ok'], partly: ['Some files skipped', 'warn'], failed: ['Failed', 'bad'] };
   const pill = (p) => { const [t, c] = p.running ? ['Copying now', 'accent'] : p.state === 'ok' && p.late ? ['Overdue', 'warn'] : PLAN[p.state] || [p.state, '']; return `<span class="pill ${c}">${esc(t)}</span>`; };
   const plan = (p) => `<div class="setting"><div class="txt"><b>${esc(p.id)}</b><span>${p.good ? `Last good copy ${ago(p.good)}${p.size ? `, ${bytes(p.size)}` : ''}${p.kept > 1 ? `, ${p.kept} dates to go back to` : ''}.` : 'No good copy yet.'}${p.next ? ` Next ${when(p.next)}.` : ' Not on a schedule.'}</span>
-      ${p.state === 'failed' && !p.running ? `<span style="color:var(--bad)">${esc(p.problem || 'The last copy failed.')}</span>` : p.state === 'partly' ? '<span>Some files couldn\'t be read, often because they were in use. Backrest lists them.</span>' : ''}</div>
+      ${p.state === 'failed' && !p.running ? `<span style="display:block;color:var(--bad);overflow-wrap:anywhere">${esc(p.problem || 'The last copy failed.')}</span>` : p.state === 'partly' ? '<span style="display:block">Some files couldn\'t be read, often because they were in use. Backrest lists them.</span>' : ''}</div>
       ${pill(p)}<button class="btn sm" data-copy-now="${esc(p.id)}" ${p.running ? 'disabled' : ''}>Copy now</button></div>`;
   const form = () => `<div class="cards">
       <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches Backrest on your network.</span></div><input class="inp" id="osUrl" style="max-width:320px" placeholder="http://192.168.1.10:9898" value="${esc(d.url)}" aria-label="Address from the hub"></div>
