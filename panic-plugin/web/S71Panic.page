@@ -1,0 +1,159 @@
+Menu="Utilities"
+Title="S71 Panic"
+Icon="shield"
+Tag="shield"
+Markdown="false"
+---
+<?php
+// Settings > S71 Panic. The page only draws; action.php asks the s71-panic command for everything.
+// It works with Docker and the array stopped, and with the plugin's service stopped too.
+?>
+<style>
+.s7p{max-width:900px;line-height:1.5}
+.s7p h3{margin:26px 0 6px;font-size:1.3em}
+.s7p p{margin:6px 0;text-align:left}
+.s7p-state{border:1px solid rgba(128,128,128,.4);border-left:6px solid #888;border-radius:6px;padding:14px 16px;margin:10px 0}
+.s7p-state.on{border-left-color:#c4281b}
+.s7p-state.off{border-left-color:#2e8b3d}
+.s7p-state b{font-size:1.4em}
+.s7p-state ul{margin:8px 0 0;padding-left:18px}
+.s7p-go{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.s7p-go button,.s7p-go select,.s7p button{margin:0}
+.s7p-row{display:grid;grid-template-columns:210px 1fr;gap:4px 16px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25)}
+.s7p-row input[type=text]{width:100%;max-width:420px;box-sizing:border-box;margin:0}
+.s7p-row small{display:block;opacity:.75;margin-top:3px}
+.s7p pre{white-space:pre;overflow:auto;max-height:420px;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:10px;font-size:12px;line-height:1.4}
+#s7pOut{white-space:pre-wrap}
+#s7pKey{word-break:break-all}
+.s7p ol{padding-left:20px;margin:6px 0}
+.s7p li{margin:4px 0}
+.s7p [hidden]{display:none!important}
+@media (max-width:640px){.s7p-row{grid-template-columns:1fr}}
+</style>
+<div class="s7p" id="s7p">
+  <div class="s7p-state" id="s7pState"><b id="s7pHead">Looking&hellip;</b>
+    <div id="s7pText"></div>
+    <ul id="s7pBad" hidden></ul>
+    <div class="s7p-go" id="s7pLockGo" hidden>
+      <button type="button" id="s7pLock">Lock the server&hellip;</button>
+      <span id="s7pLockSure" hidden>
+        <select id="s7pFor"><option value="">until I unlock it</option><option value="10m">for 10 minutes</option><option value="1h">for 1 hour</option></select>
+        <button type="button" id="s7pLockYes">Yes, cut the internet off</button>
+        <button type="button" id="s7pLockNo">No</button>
+      </span>
+    </div>
+    <div class="s7p-go" id="s7pUnlockGo">
+      <button type="button" id="s7pUnlock">Unlock</button>
+      <label><input type="checkbox" id="s7pRestore"> and start again the containers, VMs and file sharing that the hub&rsquo;s lock stopped</label>
+    </div>
+  </div>
+  <pre id="s7pOut" hidden></pre>
+  <p>A lock cuts the internet off for this server and its containers, with the server&rsquo;s own firewall. Your home network, this page, the terminal and the console stay open. It lasts through a restart, until you unlock.</p>
+
+  <h3>What works</h3>
+  <div id="s7pRows"></div>
+
+  <h3>Connect the hub</h3>
+  <ol>
+    <li>On the <b>Docker</b> tab, edit <b>S71 Hub</b> and turn on <b>Advanced View</b>.</li>
+    <li>Paste this key in <b>Panic plugin key</b>: <button type="button" id="s7pKeyShow">Show the key</button> <code id="s7pKey" hidden></code> <button type="button" id="s7pKeyCopy" hidden>Copy</button></li>
+    <li>Press <b>Apply</b>. Within a minute, <b>Hub</b> above says when it was last heard from.</li>
+    <li>In the Shelf app on your phone, <b>Clipboard sync &rarr; Unlock the server</b>, put <code id="s7pAddr"></code> as the address for when the usual one is cut off.</li>
+  </ol>
+
+  <h3>Settings</h3>
+  <form id="s7pForm" autocomplete="off">
+    <div class="s7p-row"><label for="s7pRANGES">Also keep open</label><div><input type="text" id="s7pRANGES" name="RANGES" placeholder="for example 100.64.0.0/10"><small>VPN address ranges, and other networks at home with public addresses. Every private range (192.168.x.x, 10.x.x.x, 172.16&ndash;31.x.x) is open already.</small></div></div>
+    <div class="s7p-row"><label for="s7pVPN_PORTS">VPN ports</label><div><input type="text" id="s7pVPN_PORTS" name="VPN_PORTS" placeholder="for example 51820"><small>UDP ports of a WireGuard server on this machine, so you can still connect from outside. <span id="s7pWg"></span></small></div></div>
+    <div class="s7p-row"><label for="s7pTAILSCALE">Tailscale</label><div><select id="s7pTAILSCALE" name="TAILSCALE"><option value="no">Cut off during a lock</option><option value="yes">Stays connected</option></select><small>For Tailscale on this server. Also add 100.64.0.0/10 above.</small></div></div>
+    <div class="s7p-row"><label for="s7pRELAY">The hub&rsquo;s relay</label><div><select id="s7pRELAY" name="RELAY"><option value="yes">Phones can unlock through it</option><option value="no">Cut off during a lock</option></select><small>During a lock this plugin answers there in the hub&rsquo;s place. It uses the relay in the hub&rsquo;s container settings.</small></div></div>
+    <div class="s7p-row"><label for="s7pPORT">Port</label><div><input type="text" id="s7pPORT" name="PORT"><small>Where the hub and phones reach this plugin, from home and VPN addresses only. <b>off</b>: nothing listens, and only this page and the terminal unlock.</small></div></div>
+    <div class="s7p-go"><button type="submit" id="s7pSave">Apply</button><span id="s7pSaved"></span></div>
+  </form>
+
+  <h3>The firewall rules</h3>
+  <p><button type="button" id="s7pRules">Show what a lock would load</button> It changes nothing.</p>
+  <pre id="s7pRulesOut" hidden></pre>
+
+  <h3>If this page doesn&rsquo;t open</h3>
+  <p>At the server&rsquo;s keyboard or over SSH, sign in as root and run <code>s71-panic unlock</code>. If even that fails, start Unraid in <b>Safe Mode</b> (at the boot menu): plugins don&rsquo;t load then, so nothing is locked.</p>
+</div>
+<script>
+(() => {
+  const token = <?= json_encode($var['csrf_token'] ?? '') ?>;
+  const $ = (id) => document.getElementById('s7p' + id);
+  const show = (el, on) => { el.hidden = !on; };
+  async function ask(what, more) {
+    const b = new URLSearchParams({ csrf_token: token, token, do: what, ...more });
+    const r = await fetch('/plugins/s71-panic/include/action.php', { method: 'POST', body: b });
+    const j = await r.json().catch(() => null);
+    if (!j || j.error) throw new Error(j ? j.error : 'The page got no answer (HTTP ' + r.status + '). Reload it.');
+    return j;
+  }
+  const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  let busy = false, filled = false;
+  function row(name, text) {
+    const d = document.createElement('div'); d.className = 's7p-row';
+    for (const t of [name, text]) { const e = document.createElement('div'); e.textContent = t; d.append(e); }
+    return d;
+  }
+  function draw(s) {
+    const l = s.lock;
+    $('State').className = 's7p-state ' + (l.locked ? 'on' : 'off');
+    $('Head').textContent = l.locked ? 'Locked' : 'Not locked';
+    $('Text').textContent = l.locked ? `Since ${when(l.since)}, by ${l.by}. ${l.until ? 'Until ' + when(l.until) : 'Until you unlock it'}.`
+      : l.ended ? `The last lock ended ${when(l.ended)}, by ${l.endedBy}.` : '';
+    const bad = [...(l.problems || [])];
+    if (s.uncovered?.length) bad.push('Not covered, because they have their own address on your network: ' + s.uncovered.join(', ') + '. Stop them if they shouldn\u2019t reach the internet.');
+    $('Bad').replaceChildren(...bad.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+    show($('Bad'), bad.length);
+    show($('LockGo'), !l.locked);
+    $('Unlock').textContent = l.locked ? 'Unlock' : 'Undo the hub\u2019s lock';
+    const rel = s.relay || {};
+    $('Rows').replaceChildren(
+      row('Service', s.service ? 'Running' : 'Not running. Start it in the terminal: /etc/rc.d/rc.s71-panic start'),
+      row('Hub', s.hubSeen ? 'Last heard from ' + when(s.hubSeen) : 'Not heard from since the service started. See \u201cConnect the hub\u201d below.'),
+      row('Phones', s.phoneWhy ? 'Can\u2019t unlock here: ' + s.phoneWhy + '.' : `${s.phones} can unlock at home and over your VPN, with the fingerprint and your hub code.`),
+      row('Relay', rel.error ? rel.error : rel.connected ? 'Connected: phones can unlock from anywhere.' : rel.on ? 'Ready. It\u2019s used during a lock.' : 'Not used.'),
+      row('Version', s.version));
+    $('Wg').textContent = s.wireguard?.length ? `WireGuard uses UDP ${s.wireguard.join(', ')} here, which isn\u2019t in the list.` : '';
+    $('Addr').textContent = `http://${location.hostname}:${s.port || 5371}`;
+    if (!filled) { filled = true; for (const [k, v] of Object.entries(s.settings)) if ($(k)) $(k).value = v; }
+  }
+  async function look() {
+    if (busy) return;
+    try { draw(await ask('status')); } catch (e) { $('Head').textContent = 'Can\u2019t tell'; $('Text').textContent = e.message; }
+  }
+  async function act(btn, what, more) {
+    busy = true; const was = btn.textContent;
+    document.querySelectorAll('#s7p button').forEach((b) => { b.disabled = true; });
+    btn.textContent = 'Working\u2026';
+    try { const r = await ask(what, more); $('Out').textContent = r.text; } catch (e) { $('Out').textContent = e.message; }
+    show($('Out'), true); btn.textContent = was; busy = false;
+    document.querySelectorAll('#s7p button').forEach((b) => { b.disabled = false; });
+    sure(false); look();
+  }
+  const sure = (on) => { show($('LockSure'), on); show($('Lock'), !on); };
+  $('Lock').onclick = () => sure(true);
+  $('LockNo').onclick = () => sure(false);
+  $('LockYes').onclick = () => act($('LockYes'), 'lock', { for: $('For').value });
+  $('Unlock').onclick = () => act($('Unlock'), 'unlock', { restore: $('Restore').checked ? '1' : '' });
+  $('Rules').onclick = async () => { try { $('RulesOut').textContent = (await ask('rules')).text; } catch (e) { $('RulesOut').textContent = e.message; } show($('RulesOut'), true); };
+  $('KeyShow').onclick = async () => {
+    try { $('Key').textContent = (await ask('key')).text.trim(); show($('KeyShow'), false); show($('KeyCopy'), true); } catch (e) { $('Key').textContent = e.message; }
+    show($('Key'), true);
+  };
+  $('KeyCopy').onclick = async () => {
+    const r = document.createRange(); r.selectNodeContents($('Key'));
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    let ok = false;
+    try { await navigator.clipboard.writeText($('Key').textContent); ok = true; } catch { ok = document.execCommand('copy'); }
+    $('KeyCopy').textContent = ok ? 'Copied' : 'Press Ctrl+C';
+  };
+  $('Form').onsubmit = async (e) => {
+    e.preventDefault(); $('Saved').textContent = 'Saving\u2026';
+    try { $('Saved').textContent = (await ask('save', Object.fromEntries(new FormData($('Form'))))).text; filled = false; look(); } catch (err) { $('Saved').textContent = err.message; }
+  };
+  look(); setInterval(look, 5000);
+})();
+</script>
