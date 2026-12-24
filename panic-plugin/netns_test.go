@@ -127,7 +127,9 @@ func (n *netLab) sh(script string) string {
 
 func (n *netLab) srv(script string) string {
 	n.t.Helper()
-	return n.sh("ip netns exec srv bash -euc '" + script + "'")
+	// The service may be busy with the firewall just then: wait for it, as Docker does.
+	const wait = `iptables() { command iptables -w 20 "$@"; }; ip6tables() { command ip6tables -w 20 "$@"; }; `
+	return n.sh("ip netns exec srv bash -euc '" + wait + script + "'")
 }
 
 func (n *netLab) panic(args ...string) string {
