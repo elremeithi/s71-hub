@@ -71,7 +71,7 @@ type ApprovalState struct {
 
 type Approval struct {
 	ID      string `json:"id"`
-	Kind    string `json:"kind"` // signin | alert
+	Kind    string `json:"kind"` // signin | alert | login (a request to sign in, from login.go)
 	Title   string `json:"title"`
 	Text    string `json:"text"`
 	Device  string `json:"device,omitempty"`
@@ -86,8 +86,11 @@ type Approval struct {
 	Done    int64  `json:"done,omitempty"`
 	Result  string `json:"result,omitempty"`
 
+	Login string `json:"login,omitempty"` // the sign-in request (kind login)
+
 	ticket string // the waiting browser's, to collect its sign-in
 	app    bool
+	ttl    time.Duration // how long it waits, when not the settings' timeout
 }
 
 func (a *Approval) answers() []string {
@@ -254,13 +257,17 @@ func (a *Approvals) add(ap *Approval) {
 	now := a.now()
 	ap.ID = randHex(8)
 	ap.At = now.UnixMilli()
-	ap.Expires = now.Add(time.Duration(st.Timeout) * time.Minute).UnixMilli()
+	ttl := time.Duration(st.Timeout) * time.Minute
+	if ap.ttl > 0 {
+		ttl = ap.ttl
+	}
+	ap.Expires = now.Add(ttl).UnixMilli()
 	a.mu.Lock()
 	a.pending[ap.ID] = ap
 	a.signal()
 	a.mu.Unlock()
 	id := ap.ID
-	a.after(time.Duration(st.Timeout)*time.Minute, func() { _, _ = a.finish(id, "timeout", "nobody (no answer in time)") })
+	a.after(ttl, func() { _, _ = a.finish(id, "timeout", "nobody (no answer in time)") })
 	L.Warnf("approvals", "asked on the phone: %s: %s", ap.Title, ap.Text)
 	if a.h.clip != nil {
 		a.h.clip.toPhones(clipEvent{"approval", ap.public()})
@@ -357,6 +364,9 @@ func (a *Approvals) finish(id, answer, by string) (string, error) {
 	delete(a.pending, id)
 	a.signal()
 	a.mu.Unlock()
+	if ap.Kind == "login" {
+		return a.finishLogin(ap, answer, by), nil
+	}
 	st := a.settings()
 	act := answer
 	if answer == "timeout" {
@@ -531,6 +541,7 @@ func (h *Hub) approvalRoutes(mux *http.ServeMux) {
 		if ap != nil {
 			h.auth.NewSession(w, r)
 			L.Infof("auth", "signed in on the web page after approval on the phone: %s from %s", deviceName(r), clientIP(r))
+			h.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "held, then let in on the phone"})
 		}
 		writeJSON(w, 200, map[string]any{"state": state})
 	})

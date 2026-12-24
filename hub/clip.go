@@ -503,6 +503,21 @@ func (c *Clipboard) toPhones(ev clipEvent) {
 	}
 }
 
+// toDesks sends to everything but the phone apps: hub pages in browsers and the Windows app
+// (sign-in requests from login.go; the phones get those as prompts).
+func (c *Clipboard) toDesks(ev clipEvent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for cl := range c.clients {
+		if !(cl.app && cl.kind == "android") {
+			select {
+			case cl.ch <- ev:
+			default:
+			}
+		}
+	}
+}
+
 // Kick ends the live connections of a session that was signed out.
 func (c *Clipboard) Kick(sessionID string) {
 	c.mu.Lock()

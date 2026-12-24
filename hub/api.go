@@ -87,6 +87,8 @@ func (h *Hub) routes() http.Handler {
 		}
 		serveFile(w, static, "index.html")
 	})
+	// a signed-in device opens a sign-in request's QR code here (the request is in the #fragment)
+	mux.HandleFunc("GET /login/approve", func(w http.ResponseWriter, r *http.Request) { serveFile(w, static, "approve.html") })
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) { serveFile(w, static, "manifest.webmanifest") })
 	// The service worker only shows code notifications and brings the hub forward when one is clicked.
 	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
@@ -94,32 +96,9 @@ func (h *Hub) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version})
+		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.Ways()})
 	})
-	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ User, Password, Code string }
-		if readJSON(r, &in) != nil {
-			jsonErr(w, 400, errors.New("bad request"))
-			return
-		}
-		if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
-			jsonErr(w, 401, err)
-			return
-		}
-		held, ask, away := h.approvals.SignIn(r, deviceName(r), false)
-		if held != nil {
-			L.Warnf("auth", "sign-in held for approval on the phone: %s from %s", deviceName(r), clientIP(r))
-			writeJSON(w, 403, map[string]any{"error": "This sign-in waits for your approval on your phone.", "approval": held.ID, "ticket": held.ticket, "expires": held.Expires})
-			return
-		}
-		id := h.auth.NewSession(w, r)
-		h.approvals.MarkActive(time.Now())
-		if ask {
-			h.approvals.Signed(id, deviceName(r), clientIP(r), away)
-		}
-		L.Infof("auth", "signed in on the web page: %s from %s", deviceName(r), clientIP(r))
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	})
+	mux.HandleFunc("POST /api/login", h.loginPassword)
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		h.auth.EndSession(w, r)
 		L.Infof("auth", "signed out: %s", who(s))
@@ -222,6 +201,7 @@ func (h *Hub) routes() http.Handler {
 		if ask {
 			h.approvals.Signed(s.ID, s.Device, s.IP, away)
 		}
+		h.record(SignInRecord{Method: "app", OK: true, Device: s.Device, IP: s.IP, Where: h.where(r)})
 		L.Infof("auth", "app signed in: %s (%s) from %s", s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
 		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
 	})
@@ -249,6 +229,7 @@ func (h *Hub) routes() http.Handler {
 	h.serverRoutes(mux)
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)
+	h.loginRoutes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
 	h.downloads.routes(mux)
@@ -381,4 +362,32 @@ func (h *Hub) menu() []MenuItem {
 		}
 	}
 	return out
+}
+
+// loginPassword is the sign-in with the password (and authenticator code): always there.
+func (h *Hub) loginPassword(w http.ResponseWriter, r *http.Request) {
+	var in struct{ User, Password, Code string }
+	if readJSON(r, &in) != nil {
+		jsonErr(w, 400, errors.New("bad request"))
+		return
+	}
+	if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
+		h.record(SignInRecord{Method: "password", Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: err.Error()})
+		jsonErr(w, 401, err)
+		return
+	}
+	held, ask, away := h.approvals.SignIn(r, deviceName(r), false)
+	if held != nil {
+		L.Warnf("auth", "sign-in held for approval on the phone: %s from %s", deviceName(r), clientIP(r))
+		writeJSON(w, 403, map[string]any{"error": "This sign-in waits for your approval on your phone.", "approval": held.ID, "ticket": held.ticket, "expires": held.Expires})
+		return
+	}
+	id := h.auth.NewSession(w, r)
+	h.approvals.MarkActive(time.Now())
+	if ask {
+		h.approvals.Signed(id, deviceName(r), clientIP(r), away)
+	}
+	L.Infof("auth", "signed in on the web page: %s from %s", deviceName(r), clientIP(r))
+	h.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r)})
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }

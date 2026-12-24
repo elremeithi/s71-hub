@@ -161,6 +161,7 @@ type State struct {
 	Panic      PanicState    `json:"panic"`
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 	Approvals  ApprovalState `json:"approvals"`
+	Login      LoginState    `json:"login"`
 	Pihole     PiholeState   `json:"pihole"`
 	Mail       MailState     `json:"mail"`
 	Torrents   TorrentsState `json:"torrents"`
@@ -236,6 +237,7 @@ type Hub struct {
 	mux       http.Handler // the hub's routes, for the sign-in on apps' own ports
 	panic     *Panic
 	approvals *Approvals
+	logins    *Logins
 	relay     *RelayClient
 	cfg       *Config
 	store     *Store
@@ -331,6 +333,7 @@ func main() {
 	h.ai = newAssistant(h, hubDir)
 	h.panic = newPanic(h, filepath.Join(hubDir, "panic"))
 	h.approvals = newApprovals(h)
+	h.logins = newLogins(h)
 	h.relay = newRelayClient(h)
 	h.guard.onAlert = h.approvals.Alert
 
