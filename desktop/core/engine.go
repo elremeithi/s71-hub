@@ -25,6 +25,7 @@ type Note struct {
 	// A one-time code delivered from another device, already on the clipboard when Copied.
 	Code, From string
 	Copied     bool
+	Signin     string // set: a new browser asks to sign in (signin.go)
 	At         time.Time
 }
 
@@ -62,6 +63,8 @@ type App struct {
 	imgCache  map[string][]byte // recently fetched pictures, for the window
 	note      Note              // the last thing the pop-up was opened for
 	imgOrder  []string
+	signins   []Signin // new browsers waiting to be let in
+	signDone  []string // requests that ended a moment ago
 	cancel    context.CancelFunc
 	runID     int
 	now       func() time.Time
@@ -120,10 +123,14 @@ func (a *App) run(ctx context.Context, id int) {
 		}
 		a.setState(false, errText(err))
 		if errors.Is(err, ErrSignedOut) {
+			a.mu.Lock()
+			a.signins = nil
+			a.mu.Unlock()
 			a.Cfg.SetToken("")
 			a.notify(Note{Title: "S71 Hub", Body: "This PC was signed out of the hub. Open S71 Hub to sign in again."})
 			return
 		}
+		a.loadSignins(ctx)
 		if time.Since(start) > time.Minute {
 			wait = 2 * time.Second // it had been working: retry soon
 		}
@@ -194,6 +201,17 @@ func (a *App) onEvent(ev Event) {
 		a.mu.Unlock()
 		a.log(h.Items...)
 		a.setState(true, "")
+		go a.loadSignins(context.Background())
+	case "signin-request":
+		var q Signin
+		if json.Unmarshal(ev.Data, &q) == nil {
+			a.addSignin(q)
+		}
+	case "signin-done":
+		var d struct{ ID string }
+		if json.Unmarshal(ev.Data, &d) == nil {
+			a.endSignin(d.ID)
+		}
 	case "clip":
 		var it Item
 		if json.Unmarshal(ev.Data, &it) == nil {
@@ -559,7 +577,7 @@ func (a *App) SignOut() {
 	a.Stop()
 	a.Cfg.SetToken("")
 	a.mu.Lock()
-	a.items, a.devices, a.connected = nil, nil, false
+	a.items, a.devices, a.signins, a.connected = nil, nil, nil, false
 	a.mu.Unlock()
 	a.setState(false, "")
 }
@@ -585,5 +603,5 @@ func (a *App) State() map[string]any {
 	}
 	return map[string]any{"signedIn": a.Cfg.Token() != "", "server": server, "user": user, "device": firstNonEmpty(device, DefaultDeviceName()),
 		"connected": a.connected, "error": a.lastErr, "others": others, "items": items, "settings": s,
-		"hubOff": a.rules.Off, "version": a.Version, "you": a.you, "note": a.note}
+		"hubOff": a.rules.Off, "version": a.Version, "you": a.you, "note": a.note, "signins": a.waitingSignins()}
 }

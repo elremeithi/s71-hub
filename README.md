@@ -637,8 +637,10 @@ What it can't take care of:
 
 **Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
 
-**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
+**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, seeing and turning down sign-in requests, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
 **Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (S71 Hub app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
+
+**Sign-in requests on the PC:** when a new browser asks to sign in to the hub, the Windows app's pop-up opens too, with **Turn down**. Approving stays on the phone or on a hub page, with the number on the new screen.
 
 The Windows app's source is in `desktop/`.

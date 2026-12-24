@@ -26,10 +26,11 @@ type Settings struct {
 	NoReceive     bool `json:"noReceive"`     // don't put text from other devices on this PC's clipboard
 	AutoCopyCodes bool `json:"autoCopyCodes"` // no longer used: codes are always copied at once
 	Autostart     bool `json:"autostart"`
-	NoHistory     bool `json:"noHistory"`   // don't keep a history of synced items on this PC
-	NoCodePopup   bool `json:"noCodePopup"` // don't open the pop-up for one-time codes (still copied, and in the history)
-	PopText       bool `json:"popText"`     // pop up text from other devices too
-	PopImages     bool `json:"popImages"`   // pop up pictures from other devices too
+	NoHistory     bool `json:"noHistory"`     // don't keep a history of synced items on this PC
+	NoCodePopup   bool `json:"noCodePopup"`   // don't open the pop-up for one-time codes (still copied, and in the history)
+	PopText       bool `json:"popText"`       // pop up text from other devices too
+	PopImages     bool `json:"popImages"`     // pop up pictures from other devices too
+	NoSigninPopup bool `json:"noSigninPopup"` // don't open the pop-up when a new browser asks to sign in
 }
 
 type Config struct {
