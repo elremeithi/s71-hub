@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -510,9 +511,9 @@ func TestReaderParse(t *testing.T) {
 
 func TestReaderFlowAndOPML(t *testing.T) {
 	h, srv, cookie := linksEnv(t)
-	hits := 0
+	var hits atomic.Int64 // the feed fetches run in their own goroutines
 	feedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		if r.Header.Get("If-None-Match") == `"v1"` {
 			w.WriteHeader(304)
 			return
@@ -559,9 +560,9 @@ func TestReaderFlowAndOPML(t *testing.T) {
 		t.Fatal("starred")
 	}
 	// refreshing asks with the ETag and keeps read marks
-	before := hits
-	if w := lcall(srv, "POST", "hub.example.org", "/api/reader/refresh", cookie, `{}`, nil); w.Code != 200 || hits != before+2 {
-		t.Fatalf("refresh: %d hits %d", w.Code, hits-before)
+	before := hits.Load()
+	if w := lcall(srv, "POST", "hub.example.org", "/api/reader/refresh", cookie, `{}`, nil); w.Code != 200 || hits.Load() != before+2 {
+		t.Fatalf("refresh: %d hits %d", w.Code, hits.Load()-before)
 	}
 	var mk map[string]int
 	lcall(srv, "POST", "hub.example.org", "/api/reader/read-all", cookie, `{"feed":"`+feedSrv.URL+`/rss"}`, &mk)
