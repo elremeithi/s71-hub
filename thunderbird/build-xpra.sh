@@ -24,6 +24,12 @@ printf '%s  xpra.tgz\n%s  html5.tgz\n%s  cython.zip\n' "$XPRA_SUM" "$HTML5_SUM" 
 PY=${PYTHON:-/usr/bin/python3}
 "$PY" -m zipfile -e cython.zip "$W/cython"
 export PYTHONPATH="$W/cython"
+# Xpra's build also runs the cython command, which a wheel only has once it's installed.
+mkdir "$W/bin"
+printf '#!/bin/sh\nexec "%s" -c "from Cython.Compiler.Main import setuptools_main as m; m()" "$@"\n' "$PY" > "$W/bin/cython"
+chmod +x "$W/bin/cython"
+export PATH="$W/bin:$PATH"
+cython --version
 tar xzf xpra.tgz
 tar xzf html5.tgz
 
