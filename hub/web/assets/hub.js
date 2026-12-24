@@ -88,13 +88,14 @@ const IC = {
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, links: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -119,6 +120,7 @@ function route() {
     return showPage('mail', pageMail);
   }
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
+  if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -162,7 +164,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', links: 'Reader & Links', office: 'Office', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -1184,7 +1186,169 @@ async function pagePodcasts(el, pg, sub) {
 // ---------------------------------------------------------------- logs
 // One place to troubleshoot: the hub, its services and apps (live), Unraid's own logs, and both on
 // one timeline. "Download troubleshooting bundle" gets everything in one zip, secrets masked.
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office' };
+// ---------------------------------------------------------------- reader & links
+// An RSS and Atom reader, short links on a short domain of your own, and QR codes.
+async function pageLinks(el, pg, sub) {
+  let tab = ['links', 'qr'].includes(sub) ? sub : 'reader';
+  let lk = null, rd = null;
+  const rs = { feed: '', show: 'unread', offset: 0, items: [] };
+  const head = `<h1>Reader &amp; Links</h1><p class="sub">Follow news feeds, make short links that anyone can open, and QR codes for them.</p>`;
+  const tabs = () => `<div class="lg-tabs">${[['reader', 'Reader' + (rd?.unread ? ` (${rd.unread})` : '')], ['links', 'Links'], ['qr', 'QR codes']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/links/' + tab); draw(); }; });
+  const wireCopy = () => $$('[data-copy]', el).forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied')); });
+  const loadLinks = async () => { lk = await api('GET', '/api/links'); };
+  const loadReader = async (more) => {
+    const r = await api('GET', `/api/reader?show=${rs.show}&feed=${encodeURIComponent(rs.feed)}&offset=${more ? rs.items.length : 0}`);
+    rs.items = more ? rs.items.concat(r.items) : r.items;
+    rd = r;
+  };
+  const qrBox = (src, size = 180) => `<div class="lk-qr"><img src="${esc(src)}" alt="QR code" width="${size}" height="${size}"></div>`;
+
+  const showLinkQR = (x) => {
+    const url = lk.base + x.slug, img = lk.qrBase + x.slug;
+    const d = dialog(`<div class="body"><h3>QR code</h3><p class="muted small mono" style="word-break:break-all">${esc(url)}</p>
+      ${qrBox('/api/qr?link=' + encodeURIComponent(x.slug), 220)}
+      <div class="row" style="margin-top:12px"><a class="btn" href="/api/qr?link=${encodeURIComponent(x.slug)}&fmt=svg&dl=1">Download SVG</a><a class="btn" href="/api/qr?link=${encodeURIComponent(x.slug)}&fmt=png&dl=1">Download PNG</a></div>
+      <p class="small muted" style="margin-top:14px">Image address that doesn't change${lk.public ? ' (anyone can open it)' : ''}:</p>
+      <div class="row"><code class="mono small grow" style="word-break:break-all">${esc(img)}.svg</code><button class="btn sm" data-copy="${esc(img)}.svg">Copy</button></div></div>
+      <div class="foot"><button class="btn" data-close>Close</button></div>`);
+    $$('[data-copy]', d.el).forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied')); });
+  };
+  const editLink = (x) => {
+    const d = dialog(`<div class="body"><h3>Edit ${esc(lk.base + x.slug)}</h3>
+      <label class="f"><span>Goes to</span><input class="inp" id="leT" value="${esc(x.target)}"></label>
+      <label class="f"><span>Note (only you see it)</span><input class="inp" id="leN" value="${esc(x.title || '')}" maxlength="200"></label>
+      <label class="f"><span>Kind of redirect</span><select class="inp" id="leC"><option value="302">Temporary (302): you can change where it goes later</option><option value="301" ${x.code === 301 ? 'selected' : ''}>Permanent (301): browsers remember it, clicks may not all be counted</option></select></label></div>
+      <div class="foot"><button class="btn primary" id="leSave">Save</button><button class="btn" data-close>Cancel</button></div>`);
+    $('#leSave', d.el).onclick = async () => {
+      try { await api('PUT', '/api/links/' + encodeURIComponent(x.slug), { target: $('#leT', d.el).value.trim(), title: $('#leN', d.el).value, code: +$('#leC', d.el).value }); d.close(); await loadLinks(); draw(); toast('Saved'); } catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+
+  const drawReader = () => {
+    const feeds = rd.feeds;
+    const opt = (v, t) => `<option value="${esc(v)}" ${rs.feed === v ? 'selected' : ''}>${esc(t)}</option>`;
+    const items = rs.items.map((it) => `<div class="lk-item ${it.read ? 'read' : ''}" data-id="${it.id}">
+        <button class="btn icon sm lk-star ${it.star ? 'on' : ''}" data-star="${it.id}" title="${it.star ? 'Unstar' : 'Star'}" aria-label="Star">${it.star ? '★' : '☆'}</button>
+        <div class="lk-txt">${it.link ? `<a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" data-open="${it.id}"><b>${esc(it.title)}</b></a>` : `<b>${esc(it.title)}</b>`}
+          <span class="dim small">${esc(it.feedTitle)}${it.author ? ' · ' + esc(it.author) : ''} · ${ago(it.date)}</span>
+          ${it.summary ? `<span class="small muted lk-sum">${esc(it.summary)}</span>` : ''}</div>
+        <button class="btn sm" data-read="${it.id}" title="${it.read ? 'Mark as unread' : 'Mark as read'}">${it.read ? 'Unread' : 'Read'}</button></div>`).join('');
+    const empty = !feeds.length ? 'No feeds yet. Add one below, or import an OPML file from another reader.' : rs.show === 'unread' ? 'Nothing unread.' : rs.show === 'starred' ? 'Nothing starred yet.' : 'Nothing here yet.';
+    el.innerHTML = head + tabs() + `
+      <div class="row lk-bar">
+        <select class="inp lk-feedsel" id="rdFeed" aria-label="Feed">${opt('', `All feeds (${rd.unread} unread)`)}${feeds.map((f) => opt(f.url, `${f.title}${f.unread ? ` (${f.unread})` : ''}${f.error ? ' ⚠' : ''}`)).join('')}</select>
+        <select class="inp lk-showsel" id="rdShow" aria-label="Show">${[['unread', 'Unread'], ['all', 'All'], ['starred', `Starred (${rd.starred})`]].map(([v, t]) => `<option value="${v}" ${rs.show === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <button class="btn" id="rdRefresh">Check for new</button><button class="btn" id="rdAll">Mark all read</button></div>
+      ${rs.feed && feeds.find((f) => f.url === rs.feed)?.error ? `<div class="err">This feed didn't answer: ${esc(feeds.find((f) => f.url === rs.feed).error)}</div>` : ''}
+      <div class="card lk-list">${items || `<div class="empty">${empty}</div>`}</div>
+      ${rd.total > rs.items.length ? `<div class="row" style="margin-top:10px"><button class="btn" id="rdMore">Show more (${rd.total - rs.items.length})</button></div>` : ''}
+      <h2>Feeds</h2>
+      <div class="setting"><div class="txt"><b>Follow a feed</b><span>The address of an RSS or Atom feed. New items are fetched every hour.</span></div>
+        <input class="inp grow" id="rdUrl" placeholder="https://example.com/feed.xml" style="flex:1;min-width:200px"><button class="btn primary" id="rdAdd">Follow</button></div>
+      <div class="cards" style="margin-top:4px">${feeds.map((f) => `<div class="setting"><div class="txt"><b>${esc(f.title)}</b><span class="mono" style="word-break:break-all">${esc(f.url)}</span><span> · ${f.error ? `<span class="pill warn">${esc(f.error)}</span>` : 'checked ' + ago(f.checked)}</span></div>
+        ${f.site ? `<a class="btn sm" href="${esc(f.site)}" target="_blank" rel="noopener noreferrer">Site</a>` : ''}<button class="btn sm danger" data-unsub="${esc(f.url)}">Unfollow</button></div>`).join('')}</div>
+      <div class="row" style="margin-top:12px"><label class="btn"><input type="file" id="rdOpml" class="hidden" accept=".opml,.xml,text/xml">Import OPML…</label><a class="btn" href="/api/reader/export.opml" download>Export OPML</a>
+        <span class="muted small">OPML is the list of feeds every reader can export and import.</span></div>`;
+    wireTabs();
+    $('#rdFeed').onchange = async (e) => { rs.feed = e.target.value; await loadReader(); drawReader(); };
+    $('#rdShow').onchange = async (e) => { rs.show = e.target.value; await loadReader(); drawReader(); };
+    $('#rdRefresh').onclick = async (e) => { e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Checking…'; await api('POST', '/api/reader/refresh', { url: rs.feed }).catch((x) => toast(x.message, 'bad')); await loadReader(); drawReader(); };
+    $('#rdAll').onclick = async () => { const r = await api('POST', '/api/reader/read-all', { feed: rs.feed }); toast(`Marked ${r.marked} as read`); await loadReader(); drawReader(); };
+    if ($('#rdMore')) $('#rdMore').onclick = async () => { await loadReader(true); drawReader(); };
+    const setItem = async (id, ch) => { const it = rs.items.find((x) => x.id === id); Object.assign(it, ch); await api('POST', '/api/reader/items/' + id, ch).catch((x) => toast(x.message, 'bad')); };
+    $$('[data-open]', el).forEach((a) => { a.addEventListener('click', () => { const it = rs.items.find((x) => x.id === a.dataset.open); if (!it.read) { setItem(it.id, { read: true }); rd.unread = Math.max(0, rd.unread - 1); a.closest('.lk-item').classList.add('read'); } }); });
+    $$('[data-read]', el).forEach((b) => { b.onclick = async () => { const it = rs.items.find((x) => x.id === b.dataset.read); await setItem(it.id, { read: !it.read }); rd.unread += it.read ? -1 : 1; drawReader(); }; });
+    $$('[data-star]', el).forEach((b) => { b.onclick = async () => { const it = rs.items.find((x) => x.id === b.dataset.star); await setItem(it.id, { star: !it.star }); rd.starred += it.star ? 1 : -1; drawReader(); }; });
+    $$('[data-unsub]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Unfollow this feed?', 'Its items go too, starred ones included.', 'Unfollow', true))) return; await api('DELETE', '/api/reader/feeds?url=' + encodeURIComponent(b.dataset.unsub)); if (rs.feed === b.dataset.unsub) rs.feed = ''; await loadReader(); drawReader(); }; });
+    $('#rdAdd').onclick = async () => {
+      const url = $('#rdUrl').value.trim(); if (!url) return;
+      $('#rdAdd').disabled = true;
+      try { const r = await api('POST', '/api/reader/feeds', { url }); toast('Following ' + r.title); rs.feed = r.url; rs.show = 'all'; await loadReader(); drawReader(); } catch (e) { toast(e.message, 'bad'); $('#rdAdd').disabled = false; }
+    };
+    $('#rdUrl').onkeydown = (e) => { if (e.key === 'Enter') $('#rdAdd').click(); };
+    $('#rdOpml').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const r = await api('POST', '/api/reader/import.opml', undefined, f); toast(`Imported ${r.feeds} feeds: their items arrive in a minute`); await loadReader(); drawReader(); } catch (x) { toast(x.message, 'bad'); }
+    };
+  };
+
+  const drawLinks = () => {
+    const rows = lk.links.map((x) => `<div class="lk-link ${x.off ? 'off' : ''}">
+        <div class="lk-txt"><div class="row" style="gap:6px"><a class="mono" href="${esc(lk.base + x.slug)}" target="_blank" rel="noopener noreferrer">${esc(lk.base.replace(/^https?:\/\//, '') + x.slug)}</a>${x.off ? '<span class="pill">Off</span>' : ''}${x.code === 301 ? '<span class="pill">301</span>' : ''}</div>
+          <span class="small muted lk-sum" title="${esc(x.target)}">→ ${esc(x.target)}</span>
+          <span class="dim small">${x.title ? esc(x.title) + ' · ' : ''}${x.clicks} click${x.clicks === 1 ? '' : 's'} · last ${ago(x.lastUsed)}</span></div>
+        <div class="lk-acts"><button class="btn sm" data-copy="${esc(lk.base + x.slug)}">Copy</button><button class="btn sm" data-qr="${esc(x.slug)}">QR</button><button class="btn sm" data-edit="${esc(x.slug)}">Edit</button>
+          <label class="switch" title="${x.off ? 'Switched off' : 'On'}"><input type="checkbox" data-on="${esc(x.slug)}" ${x.off ? '' : 'checked'} aria-label="On"></label>
+          <button class="btn sm danger" data-del="${esc(x.slug)}">Delete</button></div></div>`).join('');
+    el.innerHTML = head + tabs() + `
+      <div class="card"><h3 style="margin:0 0 10px">New short link</h3>
+        <label class="f"><span>Goes to</span><input class="inp" id="lnT" placeholder="https://example.com/a/long/address"></label>
+        <div class="row lk-new"><label class="f grow"><span>Name (optional: a random one otherwise)</span><div class="lk-slug"><span class="dim mono small">${esc(lk.base.replace(/^https?:\/\//, ''))}</span><input class="inp mono" id="lnS" placeholder="my-link" maxlength="48"></div></label>
+          <label class="f"><span>Redirect</span><select class="inp" id="lnC"><option value="302">Temporary (302)</option><option value="301">Permanent (301)</option></select></label></div>
+        <div class="row"><button class="btn primary" id="lnAdd">Make short link</button><span class="small muted">Names: letters, digits and -, 3 to 48 characters.</span></div></div>
+      <h2>Your links (${lk.links.length})</h2>
+      <div class="card lk-list">${rows || '<div class="empty">No short links yet.</div>'}</div>
+      <h2>Short domain</h2>
+      <div class="setting"><div class="txt"><b>Domain for short links</b><span>A short domain of its own, such as go.example.com, pointed at this hub (for example through your Cloudflare tunnel). Only short links answer there. Without one, links start with ${esc(location.origin)}/s/.</span></div>
+        <input class="inp" id="lnHost" placeholder="go.example.com" value="${esc(lk.host)}" style="flex:0 1 260px"></div>
+      <div class="setting"><label class="switch txt" style="flex:1"><span style="flex:1"><b style="display:block;font-weight:400">Anyone can open short links</b><span>Off: only you, signed in to the hub, can open them.</span></span><input type="checkbox" id="lnPub" ${lk.public ? 'checked' : ''}></label></div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="lnSaveSet">Save</button></div>`;
+    wireTabs(); wireCopy();
+    $('#lnAdd').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/links', { target: $('#lnT').value.trim(), slug: $('#lnS').value.trim(), code: +$('#lnC').value });
+        navigator.clipboard?.writeText(r.url).catch(() => {});
+        toast('Made ' + r.url + ' (copied)'); await loadLinks(); drawLinks();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#lnSaveSet').onclick = async () => { try { await api('PUT', '/api/links/settings', { host: $('#lnHost').value.trim(), public: $('#lnPub').checked }); toast('Saved'); await loadLinks(); drawLinks(); } catch (e) { toast(e.message, 'bad'); } };
+    const find = (s) => lk.links.find((x) => x.slug === s);
+    $$('[data-qr]', el).forEach((b) => { b.onclick = () => showLinkQR(find(b.dataset.qr)); });
+    $$('[data-edit]', el).forEach((b) => { b.onclick = () => editLink(find(b.dataset.edit)); });
+    $$('[data-on]', el).forEach((c) => { c.onchange = async () => { try { await api('PUT', '/api/links/' + encodeURIComponent(c.dataset.on), { off: !c.checked }); await loadLinks(); drawLinks(); } catch (e) { toast(e.message, 'bad'); } }; });
+    $$('[data-del]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Delete this short link?', esc(lk.base + b.dataset.del) + ' stops working, and its QR codes too.', 'Delete', true))) return; await api('DELETE', '/api/links/' + encodeURIComponent(b.dataset.del)); await loadLinks(); drawLinks(); }; });
+  };
+
+  let qrText = '';
+  const drawQR = () => {
+    const src = (fmt, dl) => '/api/qr?fmt=' + fmt + (dl ? '&dl=1' : '') + '&text=' + encodeURIComponent(qrText);
+    el.innerHTML = head + tabs() + `
+      <div class="lk-qrmake">
+        <div class="card"><label class="f"><span>Text or address</span><textarea class="inp" id="qrT" maxlength="2000" placeholder="https://example.com, or any text">${esc(qrText)}</textarea></label>
+          <div class="row"><a class="btn" id="qrSvg">Download SVG</a><a class="btn" id="qrPng">Download PNG</a></div>
+          <label class="f" style="margin-top:14px"><span>Name (to find it again)</span><input class="inp" id="qrN" maxlength="120" placeholder="Guest Wi-Fi"></label>
+          <div class="row"><button class="btn primary" id="qrSave">Save and host it</button></div>
+          <p class="small muted">Saved codes get an image address that doesn't change. For short links, use QR on the Links tab: the code then holds the short address, so you can change where it goes later.</p></div>
+        <div class="card lk-qrprev" id="qrPrev"></div></div>
+      <h2>Saved QR codes (${lk.qrs.length})</h2>
+      <div class="card lk-list">${lk.qrs.map((q) => `<div class="lk-link"><img src="${esc('/qr/t/' + q.id + '.svg')}" alt="" width="56" height="56" class="lk-thumb" loading="lazy">
+          <div class="lk-txt"><b>${esc(q.name || 'QR code')}</b><span class="small muted lk-sum">${esc(q.text)}</span><span class="mono dim small" style="word-break:break-all">${esc(lk.qrBase + 't/' + q.id)}.svg</span></div>
+          <div class="lk-acts"><button class="btn sm" data-copy="${esc(lk.qrBase + 't/' + q.id)}.svg">Copy address</button><a class="btn sm" href="/qr/t/${q.id}.png?dl=1">PNG</a><a class="btn sm" href="/qr/t/${q.id}.svg?dl=1">SVG</a><button class="btn sm danger" data-delqr="${q.id}">Delete</button></div></div>`).join('') || '<div class="empty">None saved yet.</div>'}</div>
+      ${lk.public ? '<p class="small muted">Anyone with an image address can see the code, and so the text in it.</p>' : ''}`;
+    wireTabs(); wireCopy();
+    const upd = () => {
+      const has = qrText.trim() !== '';
+      $('#qrPrev').innerHTML = has ? qrBox(src('svg'), 240) : '<div class="empty">The code appears here as you type.</div>';
+      for (const [id, f] of [['#qrSvg', 'svg'], ['#qrPng', 'png']]) { const a = $(id); if (has) a.href = src(f, true); else a.removeAttribute('href'); a.classList.toggle('disabled', !has); }
+    };
+    let tm; $('#qrT').oninput = (e) => { qrText = e.target.value; clearTimeout(tm); tm = setTimeout(upd, 250); };
+    upd();
+    $('#qrSave').onclick = async () => { try { await api('POST', '/api/qr', { text: qrText, name: $('#qrN').value }); toast('Saved'); await loadLinks(); drawQR(); } catch (e) { toast(e.message, 'bad'); } };
+    $$('[data-delqr]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Delete this QR code?', 'Its image address stops working.', 'Delete', true))) return; await api('DELETE', '/api/qr/' + b.dataset.delqr); await loadLinks(); drawQR(); }; });
+  };
+
+  const draw = async () => {
+    if (pg.dead) return;
+    if (!lk) await loadLinks();
+    if (!rd) await loadReader();
+    if (tab === 'links') drawLinks(); else if (tab === 'qr') drawQR(); else drawReader();
+  };
+  every(pg, 5 * 60000, async () => { if (tab === 'reader' && !$('.dialog')) { await loadReader(); drawReader(); } });
+  await draw();
+}
+
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {
