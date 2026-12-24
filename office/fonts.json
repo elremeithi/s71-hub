@@ -1,0 +1,16 @@
+{
+  "fonts": {
+    "about": "Open Arabic fonts (SIL Open Font License) the hub gives WordCraft in the browser, from github.com/google/fonts at this commit.",
+    "ref": "ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9",
+    "files": [
+      "ofl/notonaskharabic/NotoNaskhArabic[wght].ttf",
+      "ofl/notosansarabic/NotoSansArabic[wdth,wght].ttf",
+      "ofl/amiri/Amiri-Regular.ttf",
+      "ofl/amiri/Amiri-Bold.ttf",
+      "ofl/amiri/Amiri-Italic.ttf",
+      "ofl/amiri/Amiri-BoldItalic.ttf",
+      "ofl/vazirmatn/Vazirmatn[wght].ttf"
+    ],
+    "licenses": ["ofl/notonaskharabic/OFL.txt", "ofl/notosansarabic/OFL.txt", "ofl/amiri/OFL.txt", "ofl/vazirmatn/OFL.txt"]
+  }
+}

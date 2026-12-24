@@ -7,7 +7,7 @@ name: office apps
 on:
   push:
     branches: [main]
-    paths: ['office/versions.json', '.github/workflows/office.yml']
+    paths: ['office/**', '.github/workflows/office.yml']
   workflow_dispatch:
 permissions:
   contents: write # the release
@@ -79,6 +79,17 @@ jobs:
             tar -C "office-apps/$a" -xzf "parts/$a/$a.tar.gz"
           done
           cp office/versions.json office-apps/versions.json
+          # Open Arabic fonts (OFL) for WordCraft, whose browser build carries Latin fonts only:
+          # the editor hands them to it. Pinned to one commit of google/fonts.
+          mkdir office-apps/fonts
+          ref=$(jq -r '.fonts.ref' office/fonts.json)
+          jq -r '.fonts.files[]' office/fonts.json | while read -r f; do
+            curl -fsSL --retry 3 -o "office-apps/fonts/$(basename "$f")" "https://raw.githubusercontent.com/google/fonts/$ref/$(jq -rn --arg f "$f" '$f|@uri' | sed 's/%2F/\//g')"
+          done
+          jq -r '.fonts.licenses[]' office/fonts.json | while read -r f; do
+            curl -fsSL --retry 3 -o "office-apps/fonts/OFL-$(basename "$(dirname "$f")").txt" "https://raw.githubusercontent.com/google/fonts/$ref/$f"
+          done
+          ls -la office-apps/fonts
           tar -C office-apps -czf office-apps.tar.gz .
           ls -la office-apps.tar.gz
       - name: Publish the release

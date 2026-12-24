@@ -182,6 +182,29 @@ async function versions() {
   }; });
 }
 
+// WordCraft's browser build has Latin fonts only, and may fetch nothing from the internet. It
+// reloads the fonts a person added from its IndexedDB store at start, and this page shares its
+// origin: so the hub's fonts (Arabic among them) are put there once per browser, before it starts.
+function idb(req) { return new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error); }); }
+async function provideFonts(files) {
+  if (!files.length || !window.indexedDB) return;
+  let db;
+  try {
+    const open = indexedDB.open('wordcraft', 1);
+    open.onupgradeneeded = () => { if (!open.result.objectStoreNames.contains('fonts')) open.result.createObjectStore('fonts'); };
+    db = await idb(open);
+    const have = new Set(await idb(db.transaction('fonts').objectStore('fonts').getAllKeys()));
+    for (const f of files) {
+      if (have.has(f)) continue;
+      const r = await fetch('/office/app/fonts/' + encodeURIComponent(f));
+      if (!r.ok) continue;
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      await idb(db.transaction('fonts', 'readwrite').objectStore('fonts').put(bytes, f));
+    }
+  } catch (e) { console.warn('fonts', e); }
+  finally { if (db) db.close(); }
+}
+
 (async () => {
   let me, ov;
   try { [me, ov] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/office')]); }
@@ -200,6 +223,7 @@ async function versions() {
   if (!ov.installed || !S.app.installed) { $('#oeBody').innerHTML = `<div class="oe-msg">${esc(S.app.name)} isn't installed yet. <a href="/#/office">Install the office apps</a> on the Office page first.</div>`; return; }
   setCur(S.cur);
   addEventListener('message', onMessage);
+  if (S.app.id === 'wordcraft') await provideFonts(ov.fonts || []);
   S.frame = document.createElement('iframe');
   S.frame.id = 'oeFrame';
   S.frame.allow = 'clipboard-read; clipboard-write; fullscreen; local-fonts';

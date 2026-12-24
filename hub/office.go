@@ -309,6 +309,25 @@ func (o *Office) localPackage() string {
 	return ""
 }
 
+// officeFonts lists the fonts in the package's fonts/ folder (open Arabic fonts, for instance),
+// which the editor hands WordCraft: the browser builds carry Latin fonts only, and the apps may
+// not fetch fonts from the internet.
+func officeFonts(dir string) []string {
+	out := []string{}
+	if dir == "" {
+		return out
+	}
+	des, _ := os.ReadDir(filepath.Join(dir, "fonts"))
+	for _, de := range des {
+		n := strings.TrimSuffix(de.Name(), ".gz")
+		switch strings.ToLower(filepath.Ext(n)) {
+		case ".ttf", ".otf", ".woff", ".woff2":
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session) {
 	tag, dir := o.installed()
 	apps := []map[string]any{}
@@ -327,7 +346,7 @@ func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session)
 		}
 		apps = append(apps, e)
 	}
-	out := map[string]any{"installed": tag, "apps": apps, "local": o.localPackage() != ""}
+	out := map[string]any{"installed": tag, "apps": apps, "local": o.localPackage() != "", "fonts": officeFonts(dir)}
 	if fi, err := os.Stat(shelfRoot()); err != nil || !fi.IsDir() {
 		out["noFolder"] = true
 	}

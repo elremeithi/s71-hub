@@ -55,6 +55,8 @@ func TestOfficeInstallAndServe(t *testing.T) {
 	pkg := officePackage(t, map[string][]byte{
 		"./wordcraft/index.html":           []byte("<html>WordCraft</html>"),
 		"./wordcraft/wordcraft-ab_bg.wasm": wasm,
+		"./fonts/Amiri-Regular.ttf":        []byte("font"),
+		"./fonts/OFL-amiri.txt":            []byte("licence"),
 		"./versions.json":                  []byte(`{"wordcraft":{"version":"0.22.0"}}`),
 	})
 	_ = os.MkdirAll(o.dir(), 0o755)
@@ -111,9 +113,11 @@ func TestOfficeInstallAndServe(t *testing.T) {
 	var ov struct {
 		Installed string
 		Apps      []map[string]any
+		Fonts     []string
 	}
 	officeCall{t, o, &Session{ID: "s1"}}.do(o.apiOverview, "GET", "/api/office", nil, &ov)
-	if ov.Installed != tag || ov.Apps[0]["version"] != "0.22.0" || ov.Apps[0]["installed"] != true || ov.Apps[1]["installed"] != false {
+	if ov.Installed != tag || ov.Apps[0]["version"] != "0.22.0" || ov.Apps[0]["installed"] != true || ov.Apps[1]["installed"] != false ||
+		len(ov.Fonts) != 1 || ov.Fonts[0] != "Amiri-Regular.ttf" {
 		t.Fatalf("%+v", ov)
 	}
 }
