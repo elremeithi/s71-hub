@@ -26,6 +26,7 @@
   <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Description="The hub: sign in here for every app." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="FastDAV WebDAV (HTTPS) port" Target="8443" Default="8443" Mode="tcp" Description="WebDAV clients (Windows, macOS, phones) connect here. Set FASTDAV_PUBLIC_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">8443</Config>
   <Config Name="Syncking sync port" Target="38400" Default="38400" Mode="tcp" Description="Peer-to-peer sync with your devices. Set SYNCKING_PORT to the same number if you change it." Type="Port" Display="always" Required="false" Mask="false">38400</Config>
+  <Config Name="Syncking server port" Target="38401" Default="38401" Mode="tcp" Description="Lets your Syncking devices find and reach each other away from home. Closed until you switch on Syncking server in the hub: Settings, Services. Forward this TCP port on your router for use away from home; not needed with a VPN. If you change the number, add it to the address in the hub, for example sync.example.com:40000." Type="Port" Display="always" Required="false" Mask="false">38401</Config>
   <Config Name="WireGuard port (phones)" Target="51820" Default="51820" Mode="udp" Description="Your phones' tunnel to Pi-hole (Pi-hole page, Phones). Forward this UDP port on your router to the server." Type="Port" Display="always" Required="false" Mask="false">51820</Config>
   <Config Name="Shelf port" Target="8180" Default="8180" Mode="tcp" Description="Shelf on its own, with its own sign-in, as its old container was: point a reverse proxy or Cloudflare Tunnel here. Change only this number to move it on the server. Set SHELF_PORT to the same number only if you change the container port." Type="Port" Display="always" Required="false" Mask="false">8180</Config>
 
@@ -93,6 +94,8 @@
   <!-- Syncking -->
   <Config Name="Syncking: on" Target="ENABLE_SYNCKING" Default="true" Description="Private peer-to-peer sync with your PCs and phones." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="Syncking: sync port" Target="SYNCKING_PORT" Default="38400" Description="Must match the Syncking sync port above." Type="Variable" Display="advanced" Required="false" Mask="false">38400</Config>
+  <Config Name="Syncking server: allowed" Target="ENABLE_SYNCSERVER" Default="true" Description="true lets you switch the Syncking server on in the hub (it starts off). false keeps it off for good." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+  <Config Name="Syncking server: container port" Target="SYNCSERVER_PORT" Default="38401" Description="The container port it listens on. Needed only with Network Type host or br0, when 38401 is taken." Type="Variable" Display="advanced" Required="false" Mask="false">38401</Config>
   <Config Name="Syncking: server address" Target="SYNCKING_ADDRESS" Default="" Description="This server's LAN address, e.g. 192.168.1.10 (comma-separate several, add :port if the sync port is mapped differently). Put into invites so your devices connect directly. Not needed with Network Type host or br0." Type="Variable" Display="always" Required="false" Mask="false"></Config>
 
   <!-- FastDAV -->

@@ -79,9 +79,10 @@ type Node struct {
 	evSeq  int64
 	evCond *sync.Cond
 
-	listener net.Listener
-	relays   *relayClient
-	OnEvent  func(Event)
+	listener   net.Listener
+	relays     *relayClient
+	srvClients sync.Map // relay.Address -> *http.Client, for private servers
+	OnEvent    func(Event)
 }
 
 type candidate struct {
@@ -141,6 +142,7 @@ func (n *Node) Start(ctx context.Context) error {
 		_ = n.cfg.Save()
 	}
 	n.listener = ln
+	n.relays = newRelayClient(n) // before the folders: each announces itself with it
 	go n.acceptLoop()
 
 	n.cfg.Lock()
@@ -154,7 +156,7 @@ func (n *Node) Start(ctx context.Context) error {
 			log.Printf("folder %s: %v", fc.Name, err)
 		}
 	}
-	n.relays = newRelayClient(n)
+	n.useHubServers()
 	go n.relays.run(n.ctx)
 	go n.lanLoop(n.ctx)
 	go n.trackerLoop(n.ctx)

@@ -244,6 +244,7 @@ func (h *Hub) routes() http.Handler {
 	h.links.routes(mux)
 	h.timeline.routes(mux)
 	h.phones.routes(mux)
+	h.syncServer.routes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
@@ -285,7 +286,7 @@ func (h *Hub) allMenuIDs() []string {
 	// RaidPilot is the home page, so it has no menu entry of its own.
 	ids := []string{}
 	for _, d := range h.apps.Defs() {
-		if d.ID != "raidpilot" {
+		if d.ID != "raidpilot" && !d.NoPage {
 			ids = append(ids, d.ID)
 		}
 	}

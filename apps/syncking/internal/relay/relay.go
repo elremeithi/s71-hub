@@ -8,16 +8,24 @@
 package relay
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log"
 	"net"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/time/rate"
 )
+
+// relayIdle ends a relayed connection when nothing passes for this long. Devices ping each other
+// every minute, so only a dead one is cut.
+const relayIdle = 5 * time.Minute
 
 // ReadLine reads one '\n'-terminated line byte-by-byte so no payload bytes
 // after the line are consumed (TLS starts right after it).
@@ -37,16 +45,22 @@ func ReadLine(c net.Conn, max int) (string, error) {
 }
 
 type Server struct {
-	mu       sync.Mutex
-	ctrl     map[string]net.Conn
-	waiting  map[string]chan net.Conn
-	Sessions int64
-	Bytes    int64
-	MaxRate  int // bytes/sec per session, 0 = unlimited
+	mu      sync.Mutex
+	ctrl    map[string][]net.Conn // a device's control connections, newest last
+	waiting map[string]chan net.Conn
+	active  int          // connections being relayed now
+	total   atomic.Int64 // and since the start
+	bytes   atomic.Int64
+
+	// The private server (private.go) sets these; without them anyone may use the relay.
+	Allow       func(c net.Conn, dev string) bool // may this connection act as this device
+	Limit       *rate.Limiter                     // bytes/sec for everything relayed, nil = no limit
+	MaxSessions int                               // relayed connections at once, 0 = no limit
+	PerDevice   int                               // control connections a device may keep; the oldest goes first
 }
 
 func NewServer() *Server {
-	return &Server{ctrl: map[string]net.Conn{}, waiting: map[string]chan net.Conn{}}
+	return &Server{ctrl: map[string][]net.Conn{}, waiting: map[string]chan net.Conn{}, PerDevice: 1}
 }
 
 func (s *Server) Serve(ln net.Listener) error {
@@ -62,8 +76,21 @@ func (s *Server) Serve(ln net.Listener) error {
 func (s *Server) Stats() (devices int, sessions int64, bytes int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.ctrl), s.Sessions, s.Bytes
+	return len(s.ctrl), s.total.Load(), s.bytes.Load()
 }
+
+// registered lists the devices that can be reached through the relay now.
+func (s *Server) registered() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.ctrl))
+	for dev := range s.ctrl {
+		out[dev] = true
+	}
+	return out
+}
+
+func (s *Server) allowed(c net.Conn, dev string) bool { return s.Allow == nil || s.Allow(c, dev) }
 
 func (s *Server) handle(c net.Conn) {
 	_ = c.SetReadDeadline(time.Now().Add(20 * time.Second))
@@ -95,36 +122,50 @@ func (s *Server) handle(c net.Conn) {
 			c.Close()
 			return
 		}
+		_ = c.SetDeadline(time.Time{})
 		s.mu.Lock()
 		ch := s.waiting[f[1]]
 		delete(s.waiting, f[1])
+		if ch != nil {
+			ch <- c // never blocks: the token is used once
+		}
 		s.mu.Unlock()
 		if ch == nil {
 			c.Close()
-			return
+		} else if k, ok := c.(interface{ known() }); ok {
+			k.known()
 		}
-		_ = c.SetReadDeadline(time.Time{})
-		ch <- c
 	default:
 		c.Close()
 	}
 }
 
 func (s *Server) register(dev string, c net.Conn) {
-	s.mu.Lock()
-	if old := s.ctrl[dev]; old != nil {
-		old.Close()
+	if !s.allowed(c, dev) {
+		_, _ = c.Write([]byte("ERR not-allowed\n"))
+		c.Close()
+		return
 	}
-	s.ctrl[dev] = c
+	s.mu.Lock()
+	list := append(s.ctrl[dev], c)
+	for len(list) > max(s.PerDevice, 1) {
+		list[0].Close()
+		list = list[1:]
+	}
+	s.ctrl[dev] = slices.Clone(list)
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		if s.ctrl[dev] == c {
+		left := slices.DeleteFunc(slices.Clone(s.ctrl[dev]), func(x net.Conn) bool { return x == c })
+		if len(left) == 0 {
 			delete(s.ctrl, dev)
+		} else {
+			s.ctrl[dev] = left
 		}
 		s.mu.Unlock()
 		c.Close()
 	}()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 	_, _ = c.Write([]byte("OK\n"))
 	for {
 		_ = c.SetReadDeadline(time.Now().Add(3 * time.Minute))
@@ -135,52 +176,84 @@ func (s *Server) register(dev string, c net.Conn) {
 }
 
 func (s *Server) connect(target, from string, c net.Conn) {
-	s.mu.Lock()
-	ctrl := s.ctrl[target]
+	refuse := func(why string) {
+		_, _ = c.Write([]byte("ERR " + why + "\n"))
+		c.Close()
+	}
+	if !s.allowed(c, from) {
+		refuse("not-allowed")
+		return
+	}
 	tok := make([]byte, 16)
 	_, _ = rand.Read(tok)
 	token := hex.EncodeToString(tok)
 	ch := make(chan net.Conn, 1)
-	if ctrl != nil {
+	s.mu.Lock()
+	ctrl := s.ctrl[target]
+	busy := s.MaxSessions > 0 && s.active+len(s.waiting) >= s.MaxSessions
+	if len(ctrl) > 0 && !busy {
 		s.waiting[token] = ch
 	}
 	s.mu.Unlock()
-	if ctrl == nil {
-		_, _ = c.Write([]byte("ERR not-registered\n"))
-		c.Close()
+	if len(ctrl) == 0 {
+		refuse("not-registered")
 		return
 	}
-	if _, err := ctrl.Write([]byte("INCOMING " + token + " " + from + "\n")); err != nil {
-		_, _ = c.Write([]byte("ERR unreachable\n"))
-		c.Close()
+	if busy {
+		refuse("busy")
 		return
 	}
-	select {
-	case other := <-ch:
-		_ = c.SetReadDeadline(time.Time{})
-		_, _ = c.Write([]byte("OK\n"))
-		_, _ = other.Write([]byte("OK\n"))
-		s.mu.Lock()
-		s.Sessions++
-		s.mu.Unlock()
-		s.splice(c, other)
-	case <-time.After(20 * time.Second):
-		s.mu.Lock()
-		delete(s.waiting, token)
-		s.mu.Unlock()
-		_, _ = c.Write([]byte("ERR timeout\n"))
-		c.Close()
+	// Every control connection of the device gets the call: one may be dead without the relay
+	// knowing yet (a phone that changed network). The first answer takes it.
+	told := false
+	for _, x := range ctrl {
+		_ = x.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := x.Write([]byte("INCOMING " + token + " " + from + "\n")); err == nil {
+			told = true
+		} else {
+			x.Close()
+		}
 	}
+	var other net.Conn
+	why := "unreachable"
+	if told {
+		why = "timeout"
+		select {
+		case other = <-ch:
+		case <-time.After(20 * time.Second):
+		}
+	}
+	s.mu.Lock()
+	delete(s.waiting, token)
+	if other == nil {
+		select {
+		case other = <-ch: // it answered at the last moment
+		default:
+		}
+	}
+	if other != nil {
+		s.active++
+	}
+	s.mu.Unlock()
+	if other == nil {
+		refuse(why)
+		return
+	}
+	s.total.Add(1)
+	_ = c.SetDeadline(time.Time{})
+	_, _ = c.Write([]byte("OK\n"))
+	_, _ = other.Write([]byte("OK\n"))
+	s.splice(c, other)
+	s.mu.Lock()
+	s.active--
+	s.mu.Unlock()
 }
 
 func (s *Server) splice(a, b net.Conn) {
 	var wg sync.WaitGroup
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
-		n, _ := io.Copy(dst, src)
-		s.mu.Lock()
-		s.Bytes += n
-		s.mu.Unlock()
+		s.pass(dst, src)
 		dst.Close()
 		src.Close()
 	}
@@ -189,4 +262,26 @@ func (s *Server) splice(a, b net.Conn) {
 	go cp(b, a)
 	wg.Wait()
 	log.Printf("relay session closed")
+}
+
+// pass moves bytes one way until either side ends, counting them as they go.
+func (s *Server) pass(dst, src net.Conn) {
+	buf := make([]byte, 32<<10)
+	for {
+		_ = src.SetReadDeadline(time.Now().Add(relayIdle))
+		n, err := src.Read(buf)
+		if n > 0 {
+			if s.Limit != nil {
+				_ = s.Limit.WaitN(context.Background(), n)
+			}
+			_ = dst.SetWriteDeadline(time.Now().Add(2 * time.Minute))
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return
+			}
+			s.bytes.Add(int64(n))
+		}
+		if err != nil {
+			return
+		}
+	}
 }
