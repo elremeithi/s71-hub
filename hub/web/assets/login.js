@@ -3,6 +3,8 @@
 // (always there). The best way that's set up shows first; the others are one click away.
 // On an app's own port the hub's sign-in lives under /.s71/, out of the app's way.
 const B = location.pathname.startsWith('/.s71/') ? '/.s71' : '';
+// Opened for a site behind the gateway (gateway.go): signed in, the same address goes on to it.
+const GATE = location.pathname === '/gate/start' ? new URLSearchParams(location.search).get('r') || '' : '';
 const $ = (s) => document.querySelector(s);
 const f = $('#f');
 const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey', qr: 'Use a QR code', password: 'Use your password' };
@@ -15,6 +17,7 @@ function post(path, body) {
 }
 
 function go() {
+  if (GATE) return location.reload();
   const next = new URLSearchParams(location.search).get('next');
   location.replace(next && next.startsWith('/') && !/^\/[\/\\]/.test(next) ? next : '/');
 }
@@ -56,9 +59,15 @@ function show(way) {
   if (way === 'password') f.querySelector('input').focus();
 }
 
-fetch(B + '/api/config').then((r) => r.json()).then((c) => {
+fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).then((r) => r.json()).then((c) => {
   if (c.totp) $('#codeRow').classList.remove('hidden');
   $('#ver').textContent = 'Version ' + c.version;
+  if (c.person) { // a site that asks every time: only the phone's own prompt will do, not another hub page
+    NAMES.device = 'Approve on your phone';
+    $('#devAsk').textContent = 'Approve this sign-in on your phone, with your fingerprint, face or PIN.';
+    $('#devGo').textContent = 'Ask my phone';
+    $('#devHow').textContent = 'Approve it on your phone if it shows this number:';
+  }
   ways = (c.ways || ['password']).filter((w) => w !== 'passkey' || (window.PublicKeyCredential && window.isSecureContext));
   show(ways[0]);
 }).catch(() => show('password'));
@@ -66,7 +75,7 @@ fetch(B + '/api/config').then((r) => r.json()).then((c) => {
 // ---------- a request to a signed-in device (or by QR code) ----------
 async function request(qr) {
   showErr('');
-  const { r, j } = await post('/api/login/request', { qr });
+  const { r, j } = await post('/api/login/request', { qr, gate: GATE });
   if (!r.ok) { showErr(j.error || 'That didn\'t work'); return; }
   active = { id: j.id, ticket: j.ticket, expires: j.expires };
   const me = active;

@@ -95,7 +95,8 @@ func (h *Hub) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.Ways()})
+		f := h.gateway.loginFor(r.URL.Query().Get("gate"))
+		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person})
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -229,6 +230,7 @@ func (h *Hub) routes() http.Handler {
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)
 	h.loginRoutes(mux)
+	h.gateway.routes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
 	h.downloads.routes(mux)

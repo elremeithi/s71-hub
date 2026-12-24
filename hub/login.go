@@ -54,7 +54,7 @@ func (w LoginWays) norm() LoginWays {
 // SignInRecord is one line of the recent sign-ins (Settings).
 type SignInRecord struct {
 	At     int64  `json:"at"`
-	Method string `json:"method"` // password | device | qr | passkey | app
+	Method string `json:"method"` // password | device | qr | passkey | app | gateway
 	OK     bool   `json:"ok"`
 	Device string `json:"device"`
 	IP     string `json:"ip"`
@@ -84,10 +84,21 @@ type loginReq struct {
 	State   string // waiting | approved | declined | expired
 	By      string
 	Prompt  string // the phone prompt's id (approve.go)
+	Phone   bool   // approved on the phone, with its fingerprint, face or PIN
+	For     loginFor
+}
+
+// loginFor is what a sign-in is for, when it's to open a site behind the gateway (gateway.go).
+type loginFor struct {
+	Site string // its name, shown where the sign-in is approved
+	// Person: the site asks for the person every time. An approval typed on a hub page isn't
+	// enough then, since anyone at a computer left signed in could give it: only the phone's
+	// prompt (fingerprint, face or PIN), a passkey or the password are.
+	Person bool
 }
 
 func (q *loginReq) public() map[string]any {
-	return map[string]any{"id": q.ID, "device": q.Device, "ip": q.IP, "where": q.Where, "at": q.At.UnixMilli(), "expires": q.Expires.UnixMilli(), "qr": q.QR}
+	return map[string]any{"id": q.ID, "device": q.Device, "ip": q.IP, "where": q.Where, "at": q.At.UnixMilli(), "expires": q.Expires.UnixMilli(), "qr": q.QR, "site": q.For.Site}
 }
 
 type Logins struct {
@@ -109,10 +120,16 @@ func (l *Logins) ways() LoginWays { return l.h.store.Get().Login.Ways.norm() }
 func (l *Logins) approvers() int { return l.h.auth.Count() + len(l.h.store.Get().UnlockKeys) }
 
 // Ways lists the ways the sign-in page offers, best first. The password is always last.
-func (l *Logins) Ways() []string {
+func (l *Logins) Ways() []string { return l.WaysFor(loginFor{}) }
+
+// WaysFor lists the ways that are enough for what the sign-in is for.
+func (l *Logins) WaysFor(f loginFor) []string {
 	w := l.ways()
 	out := []string{}
 	n := l.approvers()
+	if f.Person {
+		n, w.QR = len(l.h.store.Get().UnlockKeys), false
+	}
 	if w.Device && n > 0 {
 		out = append(out, "device")
 	}
@@ -170,6 +187,12 @@ func (h *Hub) record(rec SignInRecord) {
 		return // locked out: the failures before it are on record
 	}
 	_ = h.store.Update(func(s *State) error {
+		if rec.Method == "gateway" {
+			// opening one site again and again is one line, so it can't push out the others
+			s.Login.Recent = slices.DeleteFunc(s.Login.Recent, func(o SignInRecord) bool {
+				return o.Method == rec.Method && o.Note == rec.Note && o.IP == rec.IP && o.Device == rec.Device && rec.At-o.At < loginReqWindow.Milliseconds()
+			})
+		}
 		if !rec.OK {
 			// tries in a row from one address are one line, with how many
 			rec.Tries = 1
@@ -198,9 +221,11 @@ var errLoginLimit = errors.New("too many sign-in requests from here: wait a few 
 
 // Start makes a sign-in request for the browser r. With qr it's answered by opening the QR
 // code's link on a signed-in device; otherwise every signed-in device is asked.
-func (l *Logins) Start(r *http.Request, qr bool) (*loginReq, error) {
+func (l *Logins) Start(r *http.Request, qr bool, f loginFor) (*loginReq, error) {
 	w := l.ways()
 	switch {
+	case f.Person && (qr || len(l.h.store.Get().UnlockKeys) == 0):
+		return nil, errors.New(f.Site + " takes your phone's prompt, a passkey or your password")
 	case qr && (!w.QR || l.h.auth.Count() == 0):
 		return nil, errors.New("signing in with a QR code isn't available")
 	case !qr && (!w.Device || l.approvers() == 0):
@@ -218,7 +243,7 @@ func (l *Logins) Start(r *http.Request, qr bool) (*loginReq, error) {
 	}
 	now := l.now()
 	q := &loginReq{ID: randHex(8), Ticket: randHex(16), Code: twoDigits(), QR: qr, Device: deviceName(r), IP: ip, Where: where,
-		At: now, Expires: now.Add(loginReqTTL), State: "waiting"}
+		At: now, Expires: now.Add(loginReqTTL), State: "waiting", For: f}
 	if qr {
 		q.QRKey = randHex(16)
 	}
@@ -240,15 +265,20 @@ func (l *Logins) Start(r *http.Request, qr bool) (*loginReq, error) {
 	if qr {
 		how = "a QR code"
 	}
+	to := "to sign in"
+	if f.Site != "" {
+		how += ", to open " + f.Site
+		to += " to open " + f.Site
+	}
 	L.Infof("auth", "sign-in request (%s): %s from %s%s", how, q.Device, q.IP, whereSuffix(q.Where))
 	if !qr {
-		if l.h.clip != nil {
+		if l.h.clip != nil && !f.Person {
 			l.h.clip.toDesks(clipEvent{"signin-request", q.public()})
 		}
 		if l.h.approvals != nil && len(l.h.store.Get().UnlockKeys) > 0 {
 			ap := &Approval{Kind: "login", Held: true, Login: q.ID, Device: q.Device, IP: q.IP, ttl: loginReqTTL,
 				Title: "Sign-in request: number " + q.Code,
-				Text:  q.Device + " from " + q.IP + whereSuffix(q.Where) + " wants to sign in. Approve only if " + q.Code + " shows on the screen you're signing in on."}
+				Text:  q.Device + " from " + q.IP + whereSuffix(q.Where) + " wants " + to + ". Approve only if " + q.Code + " shows on the screen you're signing in on."}
 			l.h.approvals.add(ap)
 			l.mu.Lock()
 			q.Prompt = ap.ID
@@ -285,7 +315,7 @@ func (l *Logins) Pending() []map[string]any {
 	l.sweepLocked()
 	out := []map[string]any{}
 	for _, q := range l.reqs {
-		if q.State == "waiting" && !q.QR {
+		if q.State == "waiting" && !q.QR && !q.For.Person {
 			out = append(out, q.public())
 		}
 	}
@@ -317,6 +347,10 @@ func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, 
 		l.mu.Unlock()
 		return "", errors.New("this sign-in request ran out, or the link is wrong")
 	}
+	if approve && q.For.Person {
+		l.mu.Unlock()
+		return "", errors.New(q.For.Site + " takes the phone's own prompt, a passkey or the password")
+	}
 	if q.State != "waiting" {
 		st := q.State
 		l.mu.Unlock()
@@ -325,14 +359,15 @@ func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, 
 	wrong := approve && !q.QR && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(q.Code)) != 1
 	l.mu.Unlock()
 	if wrong {
-		l.decide(id, false, by, "the wrong number was entered")
+		l.decide(id, false, false, by, "the wrong number was entered")
 		return "", errors.New("that's not the number on the new screen, so the request was turned down. Start again there")
 	}
-	return l.decide(id, approve, by, ""), nil
+	return l.decide(id, approve, false, by, ""), nil
 }
 
-// decide ends a waiting request once, from any device. why is set when it was turned down for a reason.
-func (l *Logins) decide(id string, approve bool, by, why string) string {
+// decide ends a waiting request once, from any device; phone is set when it was approved with the
+// phone's own key. why is set when it was turned down for a reason.
+func (l *Logins) decide(id string, approve, phone bool, by, why string) string {
 	l.mu.Lock()
 	q := l.reqs[id]
 	if q == nil || q.State != "waiting" {
@@ -347,7 +382,7 @@ func (l *Logins) decide(id string, approve bool, by, why string) string {
 	q.By = by
 	result := "Approved"
 	if approve {
-		q.State = "approved"
+		q.State, q.Phone = "approved", phone
 	} else {
 		q.State = "declined"
 		result = "Turned down"
@@ -408,7 +443,7 @@ func (l *Logins) Collect(w http.ResponseWriter, r *http.Request, id, ticket stri
 	if cp.QR {
 		method = "qr"
 	}
-	l.h.auth.NewSessionVia(w, r, method)
+	l.h.auth.newSession(w, r, method, cp.Phone)
 	l.h.approvals.MarkActive(time.Now())
 	L.Infof("auth", "signed in on the web page with %s: %s from %s (approved by %s)", map[string]string{"device": "approval on a signed-in device", "qr": "a QR code"}[method], deviceName(r), clientIP(r), cp.By)
 	l.h.record(SignInRecord{Method: method, OK: true, Device: deviceName(r), IP: clientIP(r), Where: l.h.where(r), Note: "approved by " + cp.By})
@@ -439,11 +474,11 @@ func (a *Approvals) finishLogin(ap *Approval, answer, by string) string {
 	var result string
 	switch answer {
 	case "me":
-		result = a.h.logins.decide(ap.Login, true, by, "")
+		result = a.h.logins.decide(ap.Login, true, true, by, "")
 	case "block":
-		result = a.h.logins.decide(ap.Login, false, by, "")
+		result = a.h.logins.decide(ap.Login, false, false, by, "")
 	case "panic":
-		a.h.logins.decide(ap.Login, false, by, "the panic button")
+		a.h.logins.decide(ap.Login, false, false, by, "the panic button")
 		result = "Panic button pressed"
 		go a.panic(by)
 	default:
@@ -494,12 +529,15 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 	l := h.logins
 	// the new browser: ask, wait, give up
 	mux.HandleFunc("POST /api/login/request", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ QR bool }
+		var in struct {
+			QR   bool
+			Gate string // from the gateway's sign-in page: what it's to open
+		}
 		if readJSON(r, &in) != nil || r.Header.Get("X-S71") != "1" {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
 		}
-		q, err := l.Start(r, in.QR)
+		q, err := l.Start(r, in.QR, h.gateway.loginFor(in.Gate))
 		if err != nil {
 			code := 409
 			if errors.Is(err, errLoginLimit) {

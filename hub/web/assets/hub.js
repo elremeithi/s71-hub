@@ -134,6 +134,7 @@ function route() {
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'server') return showPage('server', pageServer);
   if (kind === 'settings' && id === 'assistant') return showPage('settings', (el, pg) => pageAssistant(el, pg, 'setup'));
+  if (kind === 'settings' && id === 'gateway') return showPage('settings', pageGateway); // gateway.js
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') { if (id === 'setup' || !S.me.assistant?.on) { location.replace('#/settings/assistant'); return; } return showPage('assistant', (el, pg) => pageAssistant(el, pg, 'chat')); }
@@ -971,7 +972,7 @@ async function pageSettings(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings: sign-in (login.go, passkey.go)
-const SIGNIN_HOW = { password: 'Password', device: 'Approved on a device', qr: 'QR code', passkey: 'Passkey', app: 'App' };
+const SIGNIN_HOW = { password: 'Password', device: 'Approved on a device', qr: 'QR code', passkey: 'Passkey', app: 'App', gateway: 'Opened a site' };
 const SIGNIN_WAYS = [['device', 'Approve on a signed-in device', 'The new screen shows a number; you type it here, or approve on the phone. The default once a device is signed in.'],
   ['passkey', 'Passkeys', 'Sign in with a passkey saved on a computer, phone or security key.'],
   ['qr', 'QR code', 'The new screen shows a QR code; a signed-in phone opens it and approves.']];
@@ -988,7 +989,9 @@ function signInSection(lg) {
     <div class="cards">${SIGNIN_WAYS.map(([k, t, d]) => `<div class="setting"><span style="color:var(--muted)">${icon(k === 'passkey' ? 'key' : k === 'qr' ? 'image' : 'shield', 22)}</span><div class="txt"><b>${t}</b><span>${d}</span></div>
       <label class="switch"><input type="checkbox" data-way="${k}" ${lg.ways[k] ? 'checked' : ''} aria-label="${t} allowed"></label></div>`).join('')}
       <div class="setting"><span style="color:var(--muted)">${icon('settings', 22)}</span><div class="txt"><b>Password</b><span>Always on: it's how the hub is first set up, and your way back in.</span></div>
-      <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div></div>
+      <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div>
+      <div class="setting"><span style="color:var(--muted)">${icon('globe', 22)}</span><div class="txt"><b>Gateway</b><span>Put this sign-in in front of other sites on your server: Unraid's own page, Nginx Proxy Manager, your router.</span></div>
+      <a class="btn sm" href="#/settings/gateway">Set up sites</a></div></div>
     <h3 style="margin:18px 0 8px">Passkeys</h3>
     ${lg.rpError ? `<div class="note">${esc(lg.rpError)}. Open the hub at its name over https (for example https://hub.example.com) to add one.</div>` : ''}
     <div class="card" style="padding:4px 8px">${keys ? `<table class="t"><tr><th>Name</th><th>For</th><th>Added</th><th>Last used</th><th></th></tr>${keys}</table>` : '<p class="muted small" style="margin:8px">No passkeys yet.</p>'}
@@ -2008,7 +2011,7 @@ const Signins = {
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="hd">${icon('key', 16)}<b>Someone wants to sign in</b><button class="x" aria-label="Close">×</button></div>
       <div class="who"><b style="color:#fff">${esc(q.device)}</b> · ${esc(q.ip)}${q.where ? ' (' + esc(q.where) + ')' : ''}</div>
-      <div class="fr">If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
+      <div class="fr">${q.site ? 'It\'s to open ' + esc(q.site) + '. ' : ''}If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
       <div class="row2"><input class="inp" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Number on the new screen"><button class="btn primary ok">Approve</button><button class="btn no">Turn down</button></div>`;
     const inp = $('.inp', el);
     const send = async (yes) => {

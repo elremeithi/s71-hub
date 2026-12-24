@@ -556,3 +556,11 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
   .tl-list { max-height: none; }
   .tl-sum { margin-left: 0; width: 100%; }
 }
+
+/* ---- gateway (Settings) ---- */
+.gw-site code { font-size: 12px; }
+.gw-site table.t { margin-top: 8px; }
+.gw-btns { gap: 6px; }
+.gw-addr { align-items: flex-end; }
+.gw-addr .btn { margin-bottom: 12px; }
+@media (max-width: 700px) { .gw-addr .btn, .gw-btns .btn { flex: 1 1 auto; } .gw-addr label.f { flex-basis: 100%; } }
