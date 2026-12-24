@@ -78,7 +78,7 @@ $('#paste').onclick = async () => {
   if (shown === 'paste') return drop('');
   const box = el('textarea', '', { placeholder: 'Paste or type here' });
   const send = () => { if (box.value) frame?.contentWindow.postMessage({ s71: 'paste', text: box.value }, '*'); drop(''); frame?.focus(); };
-  drop('paste', el('p', 'This text goes to the field you last clicked in the isolated browser. Ctrl+V in the browser does the same.'), box, foot(el('button', 'Send', { className: 'main', onclick: send }), close()));
+  drop('paste', el('p', 'This text goes to the field you last clicked in the isolated browser.' + (matchMedia('(pointer: coarse)').matches ? '' : ' Ctrl+V in the browser does the same.')), box, foot(el('button', 'Send', { className: 'main', onclick: send }), close()));
   box.focus();
 };
 let loads = [];
@@ -104,6 +104,9 @@ addEventListener('message', (e) => {
       setTimeout(() => { if (!gone) $('#cover').hidden = true; }, 600);
       $('#paste').hidden = false;
       frame.focus();
+      break;
+    case 'lost':
+      setTimeout(look, 300);
       break;
     case 'used':
       drop('');

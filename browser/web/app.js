@@ -66,6 +66,10 @@ document.title = S71_APP.title;
   const hello = C._process_hello;
   C._process_hello = function (packet) { tell('connected'); return hello.call(this, packet); };
 
+  // It tries again a few times by itself; meanwhile the page around it looks whether there is still something to connect to.
+  const again = C.do_reconnect;
+  C.do_reconnect = function () { tell('lost'); return again.call(this); };
+
   // ---- workers. A page with an origin of its own can't start one from a file; one that loads
   // the file itself works the same.
   const Base = window.Worker;
