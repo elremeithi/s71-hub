@@ -291,3 +291,47 @@ func TestQuestionOf(t *testing.T) {
 		t.Fatalf("questionOf(junk): %q", got)
 	}
 }
+
+// A Pi-hole (or the server behind it) that refuses lookups carrying the phone's address
+// still answers the phone: the hub asks again without it.
+func TestLookupRetriesWithoutClientSubnet(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(buf[:n]) != nil {
+				continue
+			}
+			m.Header.Response = true
+			if len(m.Additionals) > 0 {
+				m.Header.RCode = dnsmessage.RCodeRefused
+			}
+			m.Additionals = nil
+			b, _ := m.Pack()
+			_, _ = pc.WriteTo(b, from)
+		}
+	}()
+	phone := netip.MustParseAddr("10.71.0.2")
+	p := &Phones{peers: map[netip.Addr]WGPeer{phone: {Name: "test"}}, upstream: func() string { return pc.LocalAddr().String() }}
+	q, _ := (&dnsmessage.Message{Header: dnsmessage.Header{ID: 7, RecursionDesired: true}, Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName("example.com."), Type: dnsmessage.TypeAAAA, Class: dnsmessage.ClassINET}}}).Pack()
+	a, err := p.lookup(phone, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m dnsmessage.Message
+	if err := m.Unpack(a); err != nil || m.Header.RCode != dnsmessage.RCodeSuccess || m.Header.ID != 7 {
+		t.Fatalf("answer: %+v %v", m.Header, err)
+	}
+	if p.lookups.OK != 1 || p.lookups.Failed != 0 {
+		t.Fatalf("counts: %+v", p.lookups)
+	}
+}

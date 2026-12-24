@@ -212,24 +212,37 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	if up == "" {
 		return nil, errors.New("no Pi-hole set")
 	}
-	if withECS, err := withClientSubnet(q, src); err == nil {
-		q = withECS
+	ask := func(q []byte) ([]byte, error) {
+		a, err := dnsExchange("udp", up, q)
+		if err == nil && len(a) > 2 && a[2]&0x02 != 0 { // truncated: ask again over TCP
+			a, err = dnsExchange("tcp", up, q)
+		}
+		return a, err
 	}
-	a, err := dnsExchange("udp", up, q)
-	if err == nil && len(a) > 2 && a[2]&0x02 != 0 { // truncated: ask again over TCP
-		a, err = dnsExchange("tcp", up, q)
+	refused := func(a []byte) bool { return len(a) > 3 && a[3]&0x0f == 5 }
+	a, err := []byte(nil), errors.New("no answer")
+	if withECS, e := withClientSubnet(q, src); e == nil {
+		a, err = ask(withECS)
 	}
-	if err == nil && len(a) > 3 && a[3]&0x0f == 5 {
-		err = fmt.Errorf("Pi-hole at %s refused the lookup of %s. If every lookup fails, set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up, questionOf(q))
-		a = nil
+	// Without the phone's address, or when Pi-hole (or the server it asks) refuses a lookup
+	// that carries it, ask plainly: Pi-hole then credits the hub, but the phone gets its answer.
+	if err != nil || refused(a) {
+		a, err = ask(q)
+	}
+	var fail error
+	if err != nil {
+		fail = err
+	} else if refused(a) {
+		// The refusal still goes back to the phone, so it gives up at once instead of waiting.
+		fail = fmt.Errorf("Pi-hole at %s refused the lookup of %s. If every lookup fails, set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up, questionOf(q))
 	}
 	p.mu.Lock()
-	if err != nil {
+	if fail != nil {
 		p.lookups.Failed++
 		if time.Since(p.lookups.LastErrAt) > time.Minute {
-			L.Warnf("phones", "a lookup from %s failed: %v", src, err)
+			L.Warnf("phones", "a lookup from %s failed: %v", src, fail)
 		}
-		p.lookups.LastErr, p.lookups.LastErrAt = err.Error(), time.Now()
+		p.lookups.LastErr, p.lookups.LastErrAt = fail.Error(), time.Now()
 	} else {
 		p.lookups.OK++
 	}
