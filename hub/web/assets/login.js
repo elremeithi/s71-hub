@@ -16,7 +16,7 @@ function post(path, body) {
 
 function go() {
   const next = new URLSearchParams(location.search).get('next');
-  location.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+  location.replace(next && next.startsWith('/') && !/^\/[\/\\]/.test(next) ? next : '/');
 }
 
 function showErr(msg) {

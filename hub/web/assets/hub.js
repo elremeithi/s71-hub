@@ -940,7 +940,7 @@ function signInSection(lg) {
   const keys = lg.passkeys.map((p) => `<tr><td>${esc(p.name)}</td><td class="mono small">${esc(p.rpId)}</td><td>${when(p.created)}</td><td>${p.lastUsed ? ago(p.lastUsed) : 'never'}</td>
     <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-pkren="${esc(p.id)}">Rename</button> <button class="btn sm danger" data-pkdel="${esc(p.id)}">Remove</button></td></tr>`).join('');
   const rec = (lg.recent || []).slice(0, 12).map((r) => `<tr><td>${ago(r.at)}</td><td>${esc(SIGNIN_HOW[r.method] || r.method)}</td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? 'Signed in' : 'Refused'}</span></td>
-    <td>${esc(r.device)}</td><td class="mono small">${esc(r.ip)}${r.where ? ' · ' + esc(r.where) : ''}</td><td class="small muted">${esc(r.note || '')}</td></tr>`).join('');
+    <td>${esc(r.device)}</td><td class="mono small">${esc(r.ip)}${r.where ? ' · ' + esc(r.where) : ''}</td><td class="small muted">${esc(r.note || '')}${r.tries > 1 ? ` (${r.tries} tries)` : ''}</td></tr>`).join('');
   return `<h2>Sign-in</h2><p class="sub">One sign-in for every app in the hub. The sign-in page offers the first way that's set up, in this order; your password (and authenticator code) always works too, so you can't lock yourself out.</p>
     <div class="cards">${SIGNIN_WAYS.map(([k, t, d]) => `<div class="setting"><span style="color:var(--muted)">${icon(k === 'passkey' ? 'key' : k === 'qr' ? 'image' : 'shield', 22)}</span><div class="txt"><b>${t}</b><span>${d}</span></div>
       <label class="switch"><input type="checkbox" data-way="${k}" ${lg.ways[k] ? 'checked' : ''} aria-label="${t} allowed"></label></div>`).join('')}

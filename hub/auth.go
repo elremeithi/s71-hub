@@ -346,13 +346,13 @@ func (a *Auth) List() []Session {
 	return out
 }
 
-// Count is how many devices are signed in (browsers and apps).
+// Count is how many browsers are signed in (apps can't approve a sign-in, so they don't count).
 func (a *Auth) Count() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	n := 0
 	for _, s := range a.sessions {
-		if time.Since(s.Seen) <= s.ttl() {
+		if !s.App && time.Since(s.Seen) <= s.ttl() {
 			n++
 		}
 	}

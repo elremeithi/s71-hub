@@ -32,6 +32,8 @@ const (
 	loginReqPerIP   = 5 // requests an address may make in loginReqWindow
 	loginReqWindow  = 10 * time.Minute
 	loginReqMaxOpen = 10 // waiting requests at once, from everyone
+	loginReqOutside = 15 // requests from outside the home network in loginReqWindow, all addresses together
+	loginFailsKept  = 25 // failed sign-ins kept, so a flood of them can't push out the real ones
 )
 
 // LoginWays are the ways of signing in that are allowed. The password is always allowed.
@@ -58,6 +60,7 @@ type SignInRecord struct {
 	IP     string `json:"ip"`
 	Where  string `json:"where,omitempty"`
 	Note   string `json:"note,omitempty"`
+	Tries  int    `json:"tries,omitempty"` // failed tries in a row from this address
 }
 
 type LoginState struct {
@@ -102,7 +105,7 @@ func newLogins(h *Hub) *Logins {
 
 func (l *Logins) ways() LoginWays { return l.h.store.Get().Login.Ways.norm() }
 
-// approvers: signed-in devices, plus phones set up to answer prompts.
+// approvers: signed-in browsers, plus phones set up to answer prompts.
 func (l *Logins) approvers() int { return l.h.auth.Count() + len(l.h.store.Get().UnlockKeys) }
 
 // Ways lists the ways the sign-in page offers, best first. The password is always last.
@@ -163,7 +166,26 @@ func (h *Hub) where(r *http.Request) string {
 
 func (h *Hub) record(rec SignInRecord) {
 	rec.At = time.Now().UnixMilli()
+	if !rec.OK && strings.HasPrefix(rec.Note, "too many") {
+		return // locked out: the failures before it are on record
+	}
 	_ = h.store.Update(func(s *State) error {
+		if !rec.OK {
+			// tries in a row from one address are one line, with how many
+			rec.Tries = 1
+			fails := 0
+			s.Login.Recent = slices.DeleteFunc(s.Login.Recent, func(o SignInRecord) bool {
+				if o.OK {
+					return false
+				}
+				if o.IP == rec.IP && o.Method == rec.Method && rec.At-o.At < loginReqWindow.Milliseconds() {
+					rec.Tries += max(o.Tries, 1)
+					return true
+				}
+				fails++
+				return fails >= loginFailsKept
+			})
+		}
 		s.Login.Recent = append([]SignInRecord{rec}, s.Login.Recent...)
 		if len(s.Login.Recent) > 50 {
 			s.Login.Recent = s.Login.Recent[:50]
@@ -189,8 +211,13 @@ func (l *Logins) Start(r *http.Request, qr bool) (*loginReq, error) {
 		L.Warnf("auth", "sign-in requests refused for %s: too many", ip)
 		return nil, errLoginLimit
 	}
+	where := l.h.where(r)
+	if !qr && where != "local network" && l.limited("outside", loginReqOutside) {
+		L.Warnf("auth", "sign-in request refused for %s: too many from outside in the last 10 minutes", ip)
+		return nil, errLoginLimit
+	}
 	now := l.now()
-	q := &loginReq{ID: randHex(8), Ticket: randHex(16), Code: twoDigits(), QR: qr, Device: deviceName(r), IP: ip, Where: l.h.where(r),
+	q := &loginReq{ID: randHex(8), Ticket: randHex(16), Code: twoDigits(), QR: qr, Device: deviceName(r), IP: ip, Where: where,
 		At: now, Expires: now.Add(loginReqTTL), State: "waiting"}
 	if qr {
 		q.QRKey = randHex(16)
@@ -527,6 +554,12 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 		var in struct{ Answer, Code, Key string }
 		if readJSON(r, &in) != nil || in.Answer != "approve" && in.Answer != "decline" {
 			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		// An app signs in with its own password, without the authenticator code, so its token must
+		// never turn into a browser sign-in. Phones approve with their unlock key (approve.go).
+		if s.App && in.Answer == "approve" {
+			jsonErr(w, 403, errors.New("apps can't approve a sign-in: use a signed-in browser"))
 			return
 		}
 		res, err := l.Answer(r.PathValue("id"), in.Answer == "approve", in.Code, in.Key, s.Device+" ("+clientIP(r)+")")
