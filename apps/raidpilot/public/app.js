@@ -640,7 +640,9 @@ function paintSelectBar() {
 }
 async function loadStats() {
   try {
-    S.stats = await sapi('/docker/stats');
+    const got = await sapi('/docker/stats');
+    if (isLive('stats')) return; // it came live in the meantime
+    S.stats = got;
     if (S.route[0] === 'docker') VIEWS.docker.paint();
   } catch (e) { toast(e.message, 'bad'); S.statsOn = false; savePrefs(); }
 }
