@@ -27,7 +27,7 @@ type dlDef struct {
 func dlDefs() []dlDef {
 	owner := env("DOWNLOADS_GITHUB_OWNER", "elremeithi")
 	return []dlDef{
-		{ID: "shelf-android", Name: "Shelf for Android", Repo: owner + "/shelf", Asset: regexp.MustCompile(`^shelf-android-[0-9.]+\.apk$`)},
+		{ID: "shelf-android", Name: "S71 Hub for Android", Repo: owner + "/shelf", Asset: regexp.MustCompile(`^shelf-android-[0-9.]+\.apk$`)},
 		{ID: "dialdeck-android", Name: "DialDeck for Android", Repo: owner + "/Dialdeck", Asset: regexp.MustCompile(`^dialdeck-android-[0-9.]+\.apk$`)},
 	}
 }

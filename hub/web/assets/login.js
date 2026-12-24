@@ -8,6 +8,11 @@ const GATE = location.pathname === '/gate/start' ? new URLSearchParams(location.
 const $ = (s) => document.querySelector(s);
 const f = $('#f');
 const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey', qr: 'Use a QR code', password: 'Use your password' };
+// Inside the S71 Hub app for Android. A sign-in asked for there can be approved right there: this
+// address makes the app show the phone's own prompt, which needs your fingerprint as always. The
+// name proves nothing (any browser can send it), so it only changes the words and shows the prompt.
+const APP = !GATE && / S71HubApp\//.test(navigator.userAgent);
+const askApp = (what, id) => { if (APP) location.href = `s71hub:approve?${what}=${encodeURIComponent(id)}`; };
 let ways = ['password'];
 let active = null; // the sign-in request waiting now: { id, ticket, expires, stop }
 
@@ -68,6 +73,12 @@ fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).the
     $('#devGo').textContent = 'Ask my phone';
     $('#devHow').textContent = 'Approve it on your phone if it shows this number:';
   }
+  if (APP) {
+    NAMES.device = 'Approve on this phone';
+    $('#devAsk').textContent = 'Approve this sign-in here with your fingerprint, face or PIN, or on another device that\'s signed in.';
+    $('#devGo').textContent = 'Approve on this phone';
+    $('#devHow').textContent = 'Approve it in the prompt. Or on another signed-in device, enter this number:';
+  }
   ways = (c.ways || ['password']).filter((w) => w !== 'passkey' || (window.PublicKeyCredential && window.isSecureContext));
   show(ways[0]);
 }).catch(() => show('password'));
@@ -87,6 +98,7 @@ async function request(qr) {
     $('#qrCopy').onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(j.link).then(() => { e.target.textContent = 'copied'; }); };
   } else {
     $('#devCode').textContent = j.code;
+    askApp('request', j.id);
   }
   const left = $(qr ? '#qrLeft' : '#devLeft');
   const tick = async () => {
@@ -150,6 +162,7 @@ function waitForPhone(id, ticket, expires) {
   box.classList.remove('hidden');
   const left = $('#waitLeft');
   let stop = false;
+  askApp('prompt', id);
   $('#waitCancel').onclick = () => { stop = true; box.classList.add('hidden'); $('#box').classList.remove('hidden'); };
   const tick = async () => {
     if (stop) return;

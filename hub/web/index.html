@@ -8,6 +8,8 @@
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/hub.css">
+<!-- Inside the S71 Hub app, which has the menu and the top bar itself (.in-app in hub.css). It only changes the look. -->
+<script>if (/ S71HubApp\//.test(navigator.userAgent)) document.documentElement.classList.add('in-app');</script>
 </head>
 <body>
 <div class="shell">

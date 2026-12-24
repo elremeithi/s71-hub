@@ -401,6 +401,8 @@ body.on-home .pn-btn { display: flex; }
 .lk-go { width: 100%; height: 40px; margin-top: 6px; }
 
 @media (max-width: 860px) { main.content > .pn-btn { display: none !important; } }
+/* The S71 Hub app shows the menu, the title and Panic itself (index.html). */
+.in-app :is(.mobile-top, nav.side, .scrim, .pn-btn) { display: none !important; }
 
 /* ---- server page ---- */
 .sv { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }

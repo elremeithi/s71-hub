@@ -1055,7 +1055,7 @@ func (h *Hub) shareAnswer(s *Session, promptID, keyID, answer string) error {
 		}
 	}
 	// Shelf takes "signed out" as a reason to try the relay, where the phone's own key counts.
-	return errors.New("this phone was signed out since it was set up to unlock the server: set that up again in Shelf, or answer on the hub's Server page")
+	return errors.New("this phone was signed out since it was set up to unlock the server: set that up again in the S71 Hub app, or answer on the hub's Server page")
 }
 
 // ---------- routes ----------

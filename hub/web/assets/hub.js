@@ -330,7 +330,7 @@ async function pageDialDeck(el, pg) {
       <h2>Connect a browser</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Sign in from DialDeck</b><span>In DialDeck: Settings → Sync → <b>S71 Hub account</b>. Enter this address and your hub username and password. The browser gets its own device password, listed below.</span></div><code class="mono">${esc(location.origin)}</code><button class="btn sm" data-copy="${esc(location.origin)}">Copy</button></div>
-        <div class="setting"><div class="txt"><b>On a phone</b><span>Install the DialDeck Android app from here (open this page on the phone), then sign in the same way. Sharing a link to S71 Hub in the Shelf app can also add it as a speed dial.</span></div><a class="btn sm" href="/api/downloads/dialdeck-android" download>Download the Android app</a></div>
+        <div class="setting"><div class="txt"><b>On a phone</b><span>Install the DialDeck Android app from here (open this page on the phone), then sign in the same way. Sharing a link to the S71 Hub app can also add it as a speed dial.</span></div><a class="btn sm" href="/api/downloads/dialdeck-android" download>Download the Android app</a></div>
         <div class="setting"><div class="txt"><b>Or set it up by hand</b><span>Create a device password and enter the WebDAV address, username and password in DialDeck's WebDAV fields (also works for other WebDAV clients).</span></div><button class="btn" id="newDev">Create device password</button></div>
       </div>
 
@@ -591,7 +591,7 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
         <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes are copied at once and shown in its pop-up by the tray. Click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the Shelf app: ⋮ → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings. With Shizuku, turn on "Send what I copy right away" there: what you copy on the phone is sent at once, with no tap (Android otherwise doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the S71 Hub app: menu → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings. With Shizuku, turn on "Send what I copy right away" there: what you copy on the phone is sent at once, with no tap (Android otherwise doesn't let apps read the clipboard in the background).</span></div></div>
         <div class="setting"><div class="txt"><b>Copy here at once</b><span>Text and codes copied on your other devices go straight on this computer's clipboard while a hub page is open and in front${Codes.appHere() ? ' (not needed on this PC: the S71 Hub app already does it, in the background too)' : ''}. Browsers only allow this while the page has the focus; otherwise they pop up with Copy as before.</span></div>
           <label class="switch"><input type="checkbox" id="cbAuto" ${Codes.auto() ? 'checked' : ''} aria-label="Copy here at once"></label></div>
         <div class="row"><b style="flex:1">Pop-ups in this browser</b><span class="muted small">At the bottom right of any hub page. Off: items only join the list here.</span>
@@ -1504,7 +1504,7 @@ async function pageLinks(el, pg, sub) {
 }
 
 // ---------------------------------------------------------------- timeline
-// Your own location history: the Shelf phone app records where you go; each day shows on a map
+// Your own location history: the S71 Hub phone app records where you go; each day shows on a map
 // with its stays and trips, and stays can be saved as named places for map apps.
 let leafletLoad = null;
 function loadLeaflet() {
@@ -1583,7 +1583,7 @@ async function pageTimeline(el, pg, sub) {
   const drawDay = async () => {
     const list = items();
     const has = (iso) => month[iso] ? ' has' : '';
-    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the Shelf app on your phone.';
+    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the S71 Hub app on your phone.';
     const rows = list.map((x, n) => x.kind === 'stay'
       ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${x.s.place ? esc(x.s.place.name) : 'A place'}</b>
           <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}</span></span>
@@ -1694,7 +1694,7 @@ async function pageTimeline(el, pg, sub) {
     const keepName = (d) => (d === 0 ? 'Forever' : d % 365 === 0 ? (d / 365) + (d === 365 ? ' year' : ' years') : d + ' days');
     el.innerHTML = head + tabs() + `
       <h2>Your phone</h2>
-      <div class="card"><p style="margin:0">In the Shelf app: ⋮ → Clipboard sync → sign in to this hub, then turn on <b>Timeline</b>. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
+      <div class="card"><p style="margin:0">In the S71 Hub app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
         <p class="small muted" style="margin-bottom:0">${cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice)}.` : 'Nothing sent yet.'} ${cfg.days} day${cfg.days === 1 ? '' : 's'} recorded${cfg.first ? `, from ${esc(cfg.first)}` : ''}.</p></div>
       <h2>Stays</h2>
       <div class="setting"><div class="txt"><b>A stay is</b><span>Staying within this distance of one spot for at least this long.</span></div>
@@ -2522,7 +2522,7 @@ function approvalsCard(ap) {
   return `<div class="card"><h3 class="sv-h">Phone prompts ${ap.away ? '<span class="pill warn">away hours now</span>' : ''} ${relay}</h3>
     <p class="muted small" style="margin:0 0 8px">The phones above get a prompt with <b>That was me</b>, <b>Block</b> and <b>Panic</b> for ${st.signIns === 'off' ? 'ransomware alerts' : st.signIns === 'away' ? 'sign-ins during away hours and ransomware alerts' : 'every new sign-in and ransomware alerts'}.
     ${st.hold ? 'During away hours a new sign-in waits until you approve it.' : ''} With no answer in ${st.timeout} minutes: ${esc(AP_TIMEOUT[st.onTimeout].toLowerCase())}.</p>
-    ${ap.phones ? '' : '<p class="small" style="margin:0 0 8px"><b>Set up a phone first</b> (Shelf: Clipboard sync \u2192 Set up unlocking from this phone). Until then, nothing is asked or held.</p>'}
+    ${ap.phones ? '' : '<p class="small" style="margin:0 0 8px"><b>Set up a phone first</b> (S71 Hub app: menu \u2192 Unlock the server). Until then, nothing is asked or held.</p>'}
     ${pend}
     <div class="ap-strip" aria-label="Your usual hours">${strip}</div>
     <div class="ap-legend dim small"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
@@ -2612,7 +2612,7 @@ async function pageServer(el, pg) {
         ${share('nfs', 'NFS', d.nfs, d.nfsLocked, 'Linux computers')}
       </div>
       <div class="card"><h3 class="sv-h">Phones that can unlock the server</h3>
-        <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the Shelf app: Clipboard sync → Unlock the server from this phone.</p>
+        <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the S71 Hub app: menu → Unlock the server.</p>
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
