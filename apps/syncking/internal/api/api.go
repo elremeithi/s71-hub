@@ -237,7 +237,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]any{"name": pl.Name, "fid": pl.Fid, "hasKey": pl.Key != "", "identity": pl.Identity,
-			"approval": pl.Token != "", "exists": s.n.FolderObj(pl.Fid) != nil})
+			"approval": pl.Token != "", "exists": s.n.FolderObj(pl.Fid) != nil, "server": len(pl.Servers) > 0})
 	case p[0] == "server-check" && m == "POST":
 		var req struct{ Host string }
 		_ = decode(r, &req)
@@ -548,6 +548,7 @@ func (s *Server) patchSettings(r *http.Request) error {
 	if p.Relays != nil {
 		c.Relays = cleanList(*p.Relays)
 	}
+	c.Trackers, c.Relays = node.NormalizeServers(c.Trackers, c.Relays)
 	serversChanged := oldServers != strings.Join(c.Trackers, "\n")+"|"+strings.Join(c.Relays, "\n")
 	if p.UploadLimit != nil {
 		c.UploadLimit = max(*p.UploadLimit, 0)

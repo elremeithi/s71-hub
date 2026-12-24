@@ -314,23 +314,6 @@ func (n *Node) announceFolder(fid string) {
 
 // ---------- tracker ----------
 
-type TrackerAnnounce struct {
-	Lookup string   `json:"lookup"`
-	Device string   `json:"device"`
-	Port   int      `json:"port"`
-	Addrs  []string `json:"addrs,omitempty"`
-}
-
-type TrackerPeer struct {
-	Device string   `json:"device"`
-	Addrs  []string `json:"addrs"`
-}
-
-type TrackerResponse struct {
-	Peers    []TrackerPeer `json:"peers"`
-	Interval int           `json:"interval"`
-}
-
 var httpClient = &http.Client{Timeout: 15 * time.Second}
 
 // trackerLoop announces every 4 minutes, or every 30 seconds while some
@@ -387,8 +370,11 @@ func (n *Node) trackerAnnounce() {
 	n.cfg.Unlock()
 	var extra []string
 	if n.relays != nil {
+		private := n.privateServers() // these tell each device themselves who can be reached through them
 		for _, r := range n.relays.registered() {
-			extra = append(extra, "relay://"+r)
+			if _, ok := private[strings.ToLower(r)]; !ok {
+				extra = append(extra, "relay://"+r)
+			}
 		}
 	}
 	extra = append(extra, n.localAddrs()...)
@@ -399,12 +385,12 @@ func (n *Node) trackerAnnounce() {
 			tr = "https://" + tr
 		}
 		for _, fid := range fids {
-			body, _ := json.Marshal(TrackerAnnounce{Lookup: TrackerLookup(fid), Device: n.DeviceID, Port: n.ListenPort(), Addrs: extra})
-			resp, err := httpClient.Post(tr+"/announce", "application/json", bytes.NewReader(body))
+			body, _ := json.Marshal(relay.Announce{Lookup: TrackerLookup(fid), Device: n.DeviceID, Port: n.ListenPort(), Addrs: extra})
+			resp, err := n.trackerClient(tr).Post(tr+"/announce", "application/json", bytes.NewReader(body))
 			if err != nil {
 				continue
 			}
-			var tr TrackerResponse
+			var tr relay.AnnounceResponse
 			_ = json.NewDecoder(resp.Body).Decode(&tr)
 			resp.Body.Close()
 			for _, p := range tr.Peers {
@@ -461,7 +447,8 @@ func (r *relayClient) run(ctx context.Context) {
 		r.n.cfg.Lock()
 		want := map[string]bool{}
 		if r.n.cfg.UseRelay {
-			for _, a := range r.n.cfg.Relays {
+			_, relays := NormalizeServers(r.n.cfg.Trackers, r.n.cfg.Relays)
+			for _, a := range relays {
 				want[a] = true
 			}
 		}
@@ -490,28 +477,30 @@ func (r *relayClient) run(ctx context.Context) {
 
 func (r *relayClient) keep(ctx context.Context, addr string) {
 	for ctx.Err() == nil {
+		start := time.Now()
 		r.session(ctx, addr)
+		again := 30 * time.Second
+		if time.Since(start) > time.Minute { // it was connected: a restart or a change of network
+			again = 3 * time.Second
+		}
 		r.mu.Lock()
 		r.reg[addr] = false
 		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(30 * time.Second):
+		case <-time.After(again):
 		}
 	}
 }
 
 func (r *relayClient) session(ctx context.Context, addr string) {
-	c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	c, err := r.n.dialRelay(addr)
 	if err != nil {
 		return
 	}
 	defer c.Close()
-	go func() {
-		<-ctx.Done()
-		c.Close()
-	}()
+	defer context.AfterFunc(ctx, func() { c.Close() })()
 	if _, err := c.Write([]byte("REGISTER " + r.n.DeviceID + "\n")); err != nil {
 		return
 	}
@@ -523,12 +512,14 @@ func (r *relayClient) session(ctx context.Context, addr string) {
 	r.mu.Unlock()
 	// Peers can now reach us through this relay: tell the trackers right away.
 	go r.n.trackerAnnounce()
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		t := time.NewTicker(60 * time.Second)
 		defer t.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-done:
 				return
 			case <-t.C:
 				if _, err := c.Write([]byte("PING\n")); err != nil {
@@ -551,7 +542,7 @@ func (r *relayClient) session(ctx context.Context, addr string) {
 }
 
 func (r *relayClient) accept(addr, token string) {
-	c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	c, err := r.n.dialRelay(addr)
 	if err != nil {
 		return
 	}
@@ -571,7 +562,7 @@ func (r *relayClient) accept(addr, token string) {
 }
 
 func (r *relayClient) dial(addr, dev string) (*Conn, error) {
-	c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	c, err := r.n.dialRelay(addr)
 	if err != nil {
 		return nil, err
 	}

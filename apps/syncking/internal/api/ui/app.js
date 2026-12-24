@@ -372,8 +372,8 @@ async function viewSettings(v) {
   </div>
   <div data-tab="conn" class="hidden">
     <div class="card section"><h3>Syncking server</h3>
-      <p class="muted small">Lets your devices find and reach each other over the internet, for example phones on mobile data. Run <b>Syncking-Server</b> (on Unraid: Apps → Private Apps) and forward TCP ports 38380 and 38390 to it. It never sees your files. ${S.status.identity ? 'Your linked devices get this setting automatically.' : ''}</p>
-      <label>Server address<div class="keybox"><input id="srvHost" placeholder="sync.example.com or 203.0.113.5"><button id="srvTest">Test</button><button class="primary" id="srvUse">Use this server</button></div></label>
+      <p class="muted small">Lets your devices find and reach each other over the internet, for example phones on mobile data. In S71 Hub, switch on <b>Syncking server</b> under Settings → Services, then paste the address it shows here. Or run <b>Syncking-Server</b> (on Unraid: Apps → Private Apps) and forward TCP ports 38380 and 38390 to it. It never sees your files. ${S.status.identity ? 'Your linked devices get this setting automatically.' : ''}</p>
+      <label>Server address<div class="keybox"><input id="srvHost" placeholder="http://sync.example.com:38401/key-…, or sync.example.com"><button id="srvTest">Test</button><button class="primary" id="srvUse">Use this server</button></div></label>
       <div id="srvRes" class="small"></div></div>
     <label>Listening port (restart required)<input id="listenPort" type="number" value="${s.listenPort}"></label>
     <label class="check"><input type="checkbox" id="lan" ${s.lan ? 'checked' : ''}> Search the local network (LAN)</label>
@@ -501,7 +501,7 @@ function addFolderDialog(tab = 'new') {
     $('#kl', d).oninput = async () => {
       try {
         const info = await post('parse-link', { link: $('#kl', d).value });
-        $('#klInfo', d).textContent = info.exists ? 'You already sync this folder.' : `Folder “${info.name || info.fid.slice(0, 8)}”${info.approval ? ' — the owner may need to approve you' : ''}`;
+        $('#klInfo', d).textContent = info.exists ? 'You already sync this folder.' : `Folder “${info.name || info.fid.slice(0, 8)}”${info.approval ? ' — the owner may need to approve you' : ''}${info.server ? '. This link also lets this device use the owner’s private server.' : ''}`;
         if (!$('#kp', d).value) $('#kp', d).value = S.status.defaultFolderPath + sep() + (info.name || 'Folder-' + info.fid.slice(0, 6));
       } catch (e) { $('#klInfo', d).textContent = ''; }
     };
@@ -558,6 +558,7 @@ async function shareDialog(f) {
   const full = await get('folders/' + f.id);
   const keys = full.keys;
   const canRW = !!keys.rw, canRO = !!keys.ro;
+  const priv = (await get('settings')).trackers.some(t => /:\d+\/key-\w+$/.test(t));
   modal(`<h2>Share “${esc(f.name)}”</h2>
     <div class="tabs"><a data-t="link" class="active">Link</a><a data-t="key">Key</a><a data-t="active">Active links</a></div>
     <div data-tab="link">
@@ -567,6 +568,7 @@ async function shareDialog(f) {
         <label>Number of uses<select id="uses"><option value="1">1 use</option><option value="5">5 uses</option><option value="0">unlimited</option></select></label>
         <label class="check" style="margin-top:28px"><input type="checkbox" id="appr" checked> Require my approval</label>
       </div>
+      ${priv ? '<label class="check"><input type="checkbox" id="srv"> It’s for a device of mine: let it use my private Syncking server</label>' : ''}
       <button class="primary" id="mk">Create link</button>
       <div id="out"></div>
     </div>
@@ -587,7 +589,7 @@ async function shareDialog(f) {
       $$('[data-rev]', d).forEach(b => b.onclick = async () => { await api('DELETE', 'links/' + b.dataset.rev); b.closest('.fileitem').remove(); });
     });
     $('#mk', d).onclick = async () => {
-      const inv = await post(`folders/${f.id}/links`, { level: $('#lvl', d).value, expireHours: +$('#exp', d).value, maxUses: +$('#uses', d).value, approval: $('#appr', d).checked });
+      const inv = await post(`folders/${f.id}/links`, { level: $('#lvl', d).value, expireHours: +$('#exp', d).value, maxUses: +$('#uses', d).value, approval: $('#appr', d).checked, server: !!$('#srv', d)?.checked });
       $('#out', d).innerHTML = `<div class="qr"><img src="${qrImg(inv.link)}" alt="QR"></div><div class="keybox"><code>${esc(inv.link)}</code><button id="cp">Copy</button>${Android ? '<button id="sh">Share…</button>' : ''}</div>
         <p class="muted small">The recipient opens this link in Syncking (Add folder → Enter a key or link, or scan the QR code).</p>`;
       $('#cp', d).onclick = () => copy(inv.link);

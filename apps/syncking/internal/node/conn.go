@@ -4,10 +4,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"net"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"syncking/internal/proto"
+	"syncking/internal/relay"
 	"syncking/internal/secret"
 )
 
@@ -53,10 +52,7 @@ type Conn struct {
 	lastIn, lastOut int64
 }
 
-func DeviceIDFromPub(pub ed25519.PublicKey) string {
-	h := sha256.Sum256(pub)
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(h[:])[:40]
-}
+func DeviceIDFromPub(pub ed25519.PublicKey) string { return relay.DeviceID(pub) }
 
 func ShortID(dev string) string {
 	if len(dev) > 12 {
