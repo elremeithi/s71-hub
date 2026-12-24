@@ -5,7 +5,7 @@
 const $ = (s) => document.querySelector(s);
 const id = location.pathname.split('/')[2];
 if (location.search) history.replaceState(null, '', location.pathname);
-let frame = null, gone = false, copied = '', shown = '', warned = false, problem = '';
+let frame = null, gone = false, copied = '', shown = '', warned = false, problem = '', met = false;
 
 const api = async (method, path = '') => {
   const r = await fetch('/api/sessions/' + id + path, { method, headers: { 'X-S71': '1' } });
@@ -100,6 +100,7 @@ addEventListener('message', (e) => {
   if (!frame || e.source !== frame.contentWindow || !e.data) return;
   switch (e.data.s71) {
     case 'connected':
+      met = true;
       setTimeout(() => { if (!gone) $('#cover').hidden = true; }, 600);
       $('#paste').hidden = false;
       frame.focus();
@@ -118,7 +119,13 @@ addEventListener('message', (e) => {
       frame = null;
       // It ended, or it was opened on another device: look which.
       setTimeout(async () => {
-        try { const s = await api('GET'); if (!gone) over('Shown somewhere else', 'This browser was opened on another device or in another tab.', 'Show it here', () => { over('Connecting', ''); start(s.screen); }); } catch (err) { if (err.code === 404) ended(); }
+        try {
+          const s = await api('GET'), again = () => { over('Connecting', ''); start(s.screen); };
+          if (gone) return;
+          if (met) over('Shown somewhere else', 'This browser was opened on another device or in another tab.', 'Show it here', again);
+          else over('No connection to its screen', 'If this page comes through a reverse proxy, turn on WebSockets there.', 'Try again', again);
+          met = false;
+        } catch (err) { if (err.code === 404) ended(); }
       }, 1500);
   }
 });
