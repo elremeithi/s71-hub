@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isolated browser</title>
+<link rel="stylesheet" href="/pages/browser.css">
+<script src="/pages/start.js" defer></script>
+</head>
+<body>
+<main class="start">
+<h1>Isolated browser</h1>
+<p class="muted">Opens a link in a browser that runs on your server, not on this device. It starts clean, can't reach your home network, and is wiped when you close it.</p>
+<form class="go" id="go"><input id="url" name="url" placeholder="Paste a link, or leave this empty" aria-label="Link" autocomplete="off" spellcheck="false" autofocus><button class="main">Open</button></form>
+<p class="bad" id="problem" role="alert"></p>
+<section id="open" hidden><h2>Open now</h2><div id="list"></div></section>
+</main>
+</body>
+</html>

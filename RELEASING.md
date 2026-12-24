@@ -6,6 +6,7 @@ first time.
 | What | Where it ends up | How it gets there |
 |---|---|---|
 | S71 Hub Docker image | `ghcr.io/elremeithi/s71-hub` (`latest`, the version, the commit) | Every push to `main` (workflow **build**) |
+| Isolated browser image | `ghcr.io/elremeithi/s71-browser` (`latest`, the commit) | Every push to `main`, once its network block and wiping were tested (workflow **build**) |
 | S71 Hub release: `S71Hub.exe`, `s71-hub.xml` (Unraid template) | [Releases](https://github.com/elremeithi/s71-hub/releases), tag `v<VERSION>` | Pushing a new number in `VERSION` |
 | S71 Panic plugin for Unraid | [Release `s71-panic`](https://github.com/elremeithi/s71-hub/releases/tag/s71-panic), always the same address | Pushing a new date in `panic-plugin/VERSION` to `main` (workflow **panic plugin**) |
 | Shelf Docker image (standalone Shelf) | `ghcr.io/elremeithi/shelf` | Every push to Shelf's `main` (workflow **docker**) |
