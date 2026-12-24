@@ -82,6 +82,11 @@ func TestSyncRWROEncrypted(t *testing.T) {
 	big := strings.Repeat("0123456789abcdef", 200000) // 3.2 MB, multi-block
 	os.WriteFile(filepath.Join(pa, "sub", "big.bin"), []byte(big), 0o644)
 
+	// The hub's trash in a synced share stays there (v.Files below doesn't count it either).
+	trashed := filepath.Join(".s71-trash", "20261224-195601-1f2e3d4c", "deleted.txt")
+	os.MkdirAll(filepath.Dir(filepath.Join(pa, trashed)), 0o755)
+	os.WriteFile(filepath.Join(pa, trashed), []byte("deleted"), 0o644)
+
 	fid := mustAdd(t, a, AddOptions{Path: pa, Name: "Shared"})
 	fv, _ := a.Folder(fid)
 
@@ -89,6 +94,9 @@ func TestSyncRWROEncrypted(t *testing.T) {
 	mustAdd(t, b, AddOptions{Path: pb, Key: fv.Keys["rw"]}, a.addr())
 	waitFor(t, "B gets hello", 20*time.Second, fileIs(filepath.Join(pb, "hello.txt"), "hello world"))
 	waitFor(t, "B gets big", 20*time.Second, fileIs(filepath.Join(pb, "sub", "big.bin"), big))
+	if !gone(filepath.Join(pb, ".s71-trash"))() {
+		t.Error("deleted files were synced")
+	}
 
 	// encrypted peer only talks to A
 	pe := filepath.Join(t.TempDir(), "fe")

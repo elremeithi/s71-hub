@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -267,6 +268,40 @@ func (u *uiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.setSessionCookie(w, r, pr.User, remember)
 		writeJSON(w, 200, map[string]bool{"ok": true})
 
+	// ---- trash ----
+	case api == "trash" && r.Method == http.MethodGet:
+		writeJSON(w, 200, map[string]any{"days": s.opt.TrashDays, "read_only": pr.ReadOnly || s.opt.ReadOnly, "items": newTrash(pr.Home, s.opt.TrashDays).list()})
+
+	case strings.HasPrefix(api, "trash/") && r.Method == http.MethodPost:
+		if pr.ReadOnly || s.opt.ReadOnly {
+			jerr(w, 403, errors.New("read-only access"))
+			return
+		}
+		var in struct{ ID string }
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			jerr(w, 400, errors.New("bad request"))
+			return
+		}
+		t := newTrash(pr.Home, s.opt.TrashDays)
+		out := map[string]string{}
+		var err error
+		switch api {
+		case "trash/restore":
+			out["path"], err = t.restore(in.ID)
+		case "trash/delete":
+			err = t.remove(in.ID)
+		case "trash/empty":
+			err = t.purge(time.Now().Add(time.Hour))
+		default:
+			jerr(w, 404, errors.New("not found"))
+			return
+		}
+		if err != nil {
+			jerr(w, 400, trashError(err))
+			return
+		}
+		writeJSON(w, 200, out)
+
 	// ---- admin ----
 	case strings.HasPrefix(api, "users") && !pr.Admin:
 		jerr(w, 403, errors.New("admin only"))
@@ -324,6 +359,21 @@ func (u *uiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		jerr(w, 404, errors.New("not found"))
 	}
+}
+
+// trashError is err without the folder's place on the server.
+func trashError(err error) error {
+	var pe *fs.PathError
+	var le *os.LinkError
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return errors.New("permission denied: FastDAV's user (PUID/PGID) can't write to that folder")
+	case errors.As(err, &pe):
+		return pe.Err
+	case errors.As(err, &le):
+		return le.Err
+	}
+	return err
 }
 
 func connInfo(r *http.Request) map[string]any {

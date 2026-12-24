@@ -151,7 +151,7 @@ func (b *Backups) countSizes() {
 			}
 			out[p.ID], _ = dirSize(p.Dir, p.Skip)
 			for _, s := range p.Shares {
-				n, _ := dirSize(s, nil)
+				n, _ := dirSize(s, shareSkip)
 				shares += n
 			}
 		}
@@ -281,6 +281,9 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 		"templateMounted": b.unraidTemplateFile() != "",
 	})
 }
+
+// shareSkip is left out of a backup of the shared folders: what Shelf and FastDAV keep of deleted files.
+var shareSkip = []string{".s71-trash"}
 
 func dirSize(dir string, skip []string) (int64, int) {
 	var n int64
@@ -496,7 +499,7 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		total += n
 		if shares {
 			for _, s := range p.Shares {
-				n, _ := dirSize(s, nil)
+				n, _ := dirSize(s, shareSkip)
 				total += n
 			}
 		}
@@ -555,7 +558,7 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		if shares {
 			for _, s := range p.Shares {
 				b.setPhase(j, "Copying the "+p.Name+" share")
-				if err := addTree(zw, pw, s, "shares/"+p.ID, nil, &m, prog); err != nil {
+				if err := addTree(zw, pw, s, "shares/"+p.ID, shareSkip, &m, prog); err != nil {
 					return "", fmt.Errorf("%s share: %w", p.Name, err)
 				}
 			}
