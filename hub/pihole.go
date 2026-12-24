@@ -251,6 +251,7 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 		_ = h.store.Update(func(st *State) error { st.Pihole = in; return nil })
 		var ver any
 		if err := p.call(r.Context(), "GET", "/info/version", nil, &ver); err != nil {
+			L.Warnf("pihole", "connecting to Pi-hole at %s failed: %v", in.URL, err)
 			_ = h.store.Update(func(st *State) error { st.Pihole = old; return nil })
 			fail(w, err)
 			return
