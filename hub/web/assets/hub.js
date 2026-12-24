@@ -2127,8 +2127,11 @@ async function pagePihole(el, pg, sub) {
       <div class="row" style="margin-top:14px"><button class="btn primary" id="phSave">Connect</button></div>
       <p class="dim small">For phones' lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
     wireTabs();
-    $('#phSave').onclick = async () => {
-      try { await api('PUT', '/api/pihole/settings', { url: $('#phUrl').value, password: $('#phPass').value, dns: $('#phDns').value }); ov = await api('GET', '/api/pihole'); toast('Connected to Pi-hole'); tab = 'overview'; draw(); } catch (e) { toast(e.message, 'bad'); }
+    $('#phSave').onclick = async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true; b.innerHTML = '<span class="spin"></span> Connecting…';
+      try { await api('PUT', '/api/pihole/settings', { url: $('#phUrl').value, password: $('#phPass').value, dns: $('#phDns').value }); ov = await api('GET', '/api/pihole'); toast('Connected to Pi-hole'); tab = 'overview'; draw(); }
+      catch (e) { toast(/timeout|deadline|reach/i.test(e.message) ? e.message + '. If Pi-hole has its own IP on this server, turn on Unraid Settings → Docker → Host access to custom networks.' : e.message, 'bad'); b.disabled = false; b.textContent = 'Connect'; }
     };
   };
 
