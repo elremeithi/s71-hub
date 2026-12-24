@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -187,14 +189,45 @@ var blockedStatus = map[string]bool{"GRAVITY": true, "REGEX": true, "DENYLIST": 
 var domainRe = regexp.MustCompile(`^(?i)[a-z0-9_*]([a-z0-9_*-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*\.?$`)
 
 // suggested blocklists, one click each on the page
-var piholeSuggested = []struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-}{
-	{"HaGeZi Multi PRO: ads, tracking, telemetry", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt"},
-	{"HaGeZi Threat Intelligence: malware, phishing, scams", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"},
-	{"HaGeZi Samsung: the phone's own tracking", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt"},
-	{"HaGeZi Xiaomi: the phone's own tracking", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt"},
+// piholeSuggested are well-kept lists, grouped: general ones, the trackers built into devices and
+// apps (the service keeps working), whole services (the service stops working), and services
+// that let devices go around Pi-hole.
+var piholeSuggested = []piholeList{
+	{"basics", "HaGeZi Multi PRO", "Ads, tracking and telemetry everywhere. The best single list to start with.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt"},
+	{"basics", "HaGeZi Threat Intelligence", "Malware, phishing, scams and crypto-jacking.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt"},
+	{"basics", "HaGeZi Pop-up ads", "Pop-up and pop-under networks on streaming and download sites.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt"},
+	{"makers", "Apple", "Telemetry built into iPhone, iPad, Mac and Apple TV. Apple services keep working.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt"},
+	{"makers", "Google ads (DoubleClick)", "Google's ad servers. Search, Gmail, Maps and YouTube keep working.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/categories/doubleclickparsed"},
+	{"makers", "Google Analytics", "Google's visitor tracking on websites and in apps.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/categories/analyticsparsed"},
+	{"makers", "Samsung", "Telemetry built into Galaxy phones, tablets and TVs.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt"},
+	{"makers", "Xiaomi, Redmi and POCO", "Telemetry built into MIUI and HyperOS.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt"},
+	{"makers", "Huawei and Honor", "Telemetry built into Huawei devices.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.huawei.txt"},
+	{"makers", "OnePlus, OPPO and Realme", "Telemetry of ColorOS and OxygenOS, which report to OPPO's HeyTap.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.oppo-realme.txt"},
+	{"makers", "Vivo", "Telemetry built into Vivo phones.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.vivo.txt"},
+	{"makers", "TikTok tracking", "TikTok's fingerprinting and tracking. TikTok itself keeps working.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.tiktok.txt"},
+	{"makers", "TikTok tracking, aggressive", "More of TikTok's tracking; can break parts of the app.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.tiktok.extended.txt"},
+	{"makers", "Amazon", "Telemetry of Echo, Fire TV, Kindle and the Amazon apps.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.amazon.txt"},
+	{"makers", "Microsoft", "Telemetry of Windows, Office and MSN.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.winoffice.txt"},
+	{"makers", "LG TVs (webOS)", "Telemetry and ads built into LG TVs.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.lgwebos.txt"},
+	{"makers", "Roku", "Telemetry and ads built into Roku players and TVs.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.roku.txt"},
+	{"services", "Facebook, Instagram and Messenger", "All of Meta's social apps stop working, not only their tracking.", "https://blocklistproject.github.io/Lists/facebook.txt"},
+	{"services", "WhatsApp", "WhatsApp stops working.", "https://blocklistproject.github.io/Lists/whatsapp.txt"},
+	{"services", "TikTok", "TikTok stops working.", "https://blocklistproject.github.io/Lists/tiktok.txt"},
+	{"services", "X (Twitter)", "X stops working.", "https://blocklistproject.github.io/Lists/twitter.txt"},
+	{"services", "YouTube", "YouTube stops working, in the app and on the web.", "https://blocklistproject.github.io/Lists/youtube.txt"},
+	{"services", "Snapchat, Facebook, Instagram, TikTok, X and other social networks", "Every major social network at once (not WhatsApp or Twitch).", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/social.txt"},
+	{"services", "Fortnite", "Fortnite stops working.", "https://blocklistproject.github.io/Lists/fortnite.txt"},
+	{"services", "Gambling", "Betting and casino sites and apps.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/gambling.txt"},
+	{"services", "Adult sites", "Pornography and other adult content.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt"},
+	{"services", "All of Google", "Every Google service, including Search, Gmail, YouTube and Android's own services. Android phones won't work properly with this.", "https://raw.githubusercontent.com/nickspaargaren/no-google/master/pihole-google.txt"},
+	{"bypass", "Encrypted DNS, VPN and proxy services", "Stops apps and browsers from going around Pi-hole with their own DNS or a VPN. The hub's own tunnel isn't on it.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt"},
+}
+
+type piholeList struct {
+	Group string `json:"group"`
+	Name  string `json:"name"`
+	Note  string `json:"note"`
+	URL   string `json:"url"`
 }
 
 func (p *Pihole) routes(mux *http.ServeMux) {
@@ -241,6 +274,84 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 		}
 		out["summary"], out["blocking"], out["topBlocked"], out["topClients"] = sum, blocking, topB, topC
 		writeJSON(w, 200, out)
+	}))
+	// insights gathers everything the Overview and Insights tabs show, in one round of calls.
+	mux.HandleFunc("GET /api/pihole/insights", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		parts := []struct{ key, path string }{
+			{"summary", "/stats/summary"},
+			{"blocking", "/dns/blocking"},
+			{"history", "/history"},
+			{"clientHistory", "/history/clients?N=6"},
+			{"upstreams", "/stats/upstreams"},
+			{"topAllowed", "/stats/top_domains?count=10"},
+			{"topBlocked", "/stats/top_domains?blocked=true&count=10"},
+			{"topClients", "/stats/top_clients?count=10"},
+			{"topBlockedClients", "/stats/top_clients?blocked=true&count=10"},
+			{"recentBlocked", "/stats/recent_blocked?count=12"},
+			{"ftl", "/info/ftl"},
+			{"metrics", "/info/metrics"},
+			{"messages", "/info/messages"},
+			{"version", "/info/version"},
+			{"system", "/info/system"},
+			{"lists", "/lists?type=block"},
+		}
+		out := map[string]any{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		var first error
+		for _, x := range parts {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var v any
+				err := p.call(r.Context(), "GET", x.path, nil, &v)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					if x.key == "summary" {
+						first = err
+					}
+					return
+				}
+				out[x.key] = v
+			}()
+		}
+		wg.Wait()
+		if first != nil {
+			fail(w, first)
+			return
+		}
+		writeJSON(w, 200, out)
+	}))
+	// live returns the counters and the lookups newer than ?after= (a lookup id), for the live view.
+	mux.HandleFunc("GET /api/pihole/live", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		var sum map[string]any
+		var qs struct {
+			Queries []map[string]any `json:"queries"`
+		}
+		var wg sync.WaitGroup
+		var e1, e2 error
+		wg.Add(2)
+		go func() { defer wg.Done(); e1 = p.call(r.Context(), "GET", "/stats/summary", nil, &sum) }()
+		go func() { defer wg.Done(); e2 = p.call(r.Context(), "GET", "/queries?length=100", nil, &qs) }()
+		wg.Wait()
+		if e1 != nil || e2 != nil {
+			fail(w, cmp.Or(e1, e2))
+			return
+		}
+		var newest int64
+		fresh := []map[string]any{}
+		for _, x := range qs.Queries {
+			id, _ := x["id"].(float64)
+			newest = max(newest, int64(id))
+			if int64(id) > after {
+				st, _ := x["status"].(string)
+				x["blocked"] = blockedStatus[st]
+				fresh = append(fresh, x)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"summary": sum, "queries": fresh, "newest": newest, "at": time.Now().UnixMilli()})
 	}))
 	mux.HandleFunc("PUT /api/pihole/settings", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in PiholeState
@@ -391,6 +502,44 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 			return
 		}
 		L.Infof("pihole", "%s added the blocklist %s", who(s), u.String())
+		writeJSON(w, 200, out)
+	}))
+	mux.HandleFunc("PUT /api/pihole/lists", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct {
+			Address string `json:"address"`
+			Enabled bool   `json:"enabled"`
+		}
+		if err := readJSON(r, &in); err != nil || in.Address == "" {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		var cur struct {
+			Lists []struct {
+				Address string `json:"address"`
+				Type    string `json:"type"`
+				Comment string `json:"comment"`
+				Groups  []int  `json:"groups"`
+			} `json:"lists"`
+		}
+		if err := p.call(r.Context(), "GET", "/lists/"+url.PathEscape(in.Address), nil, &cur); err != nil {
+			fail(w, err)
+			return
+		}
+		if len(cur.Lists) == 0 {
+			jsonErr(w, 404, errors.New("Pi-hole has no such list"))
+			return
+		}
+		x := cur.Lists[0]
+		if len(x.Groups) == 0 {
+			x.Groups = []int{0} // the Default group
+		}
+		var out map[string]any
+		body := map[string]any{"comment": x.Comment, "type": x.Type, "groups": x.Groups, "enabled": in.Enabled}
+		if err := p.call(r.Context(), "PUT", "/lists/"+url.PathEscape(in.Address)+"?type="+url.QueryEscape(x.Type), body, &out); err != nil {
+			fail(w, err)
+			return
+		}
+		L.Infof("pihole", "%s turned the blocklist %s %s", who(s), in.Address, map[bool]string{true: "on", false: "off"}[in.Enabled])
 		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("DELETE /api/pihole/lists", on(func(w http.ResponseWriter, r *http.Request, s *Session) {

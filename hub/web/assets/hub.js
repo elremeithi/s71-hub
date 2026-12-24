@@ -1982,8 +1982,99 @@ async function pageServer(el, pg) {
 const fmtSize = (n) => !n ? '0 B' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 const fmtNum = (n) => (n ?? 0).toLocaleString();
 
+// Pi-hole charts. Allowed and blocked keep these two colours everywhere (checked for
+// colour-blind separation and 3:1 contrast on the dark card).
+const PH_C = { allowed: '#338ced', blocked: '#e76624' };
+const phTip = (() => {
+  let t;
+  return {
+    show(html, x, y) {
+      if (!t) { t = document.createElement('div'); t.className = 'ph-tip'; document.body.appendChild(t); }
+      t.innerHTML = html; t.style.display = 'block';
+      const r = t.getBoundingClientRect();
+      t.style.left = Math.max(8, Math.min(x + 14, innerWidth - r.width - 8)) + 'px';
+      t.style.top = Math.max(8, y - r.height - 12) + 'px';
+    },
+    hide() { if (t) t.style.display = 'none'; },
+  };
+})();
+const phClock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const phDur = (sec) => { sec = Math.max(0, Math.round(sec)); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+const phPct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '0%';
+// A round axis top: 1, 2 or 5 times a power of ten.
+const phNice = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((x) => x >= v); };
+
+// Lookups per 10 minutes over the last day: allowed stacked on blocked, one shared axis.
+function phHistory(box, hist) {
+  hist = (hist || []).filter((h) => h && h.timestamp);
+  if (!hist.length) { box.innerHTML = '<div class="empty">No history yet.</div>'; return; }
+  const W = Math.max(320, box.clientWidth || 800), H = 190, top = 8, base = H - 22, left = 0, right = 40;
+  const n = hist.length, step = (W - left - right) / n, gap = step >= 5 ? 2 : step >= 3 ? 1 : 0, bw = Math.max(1, step - gap);
+  const labelEvery = step * 18 >= 80 ? 3 : step * 36 >= 80 ? 6 : 12; // hours between time labels
+  const max = phNice(Math.max(1, ...hist.map((h) => h.total || 0)));
+  const y = (v) => (base - top) * v / max;
+  let g = '';
+  for (const f of [0.5, 1]) g += `<line x1="${left}" x2="${W - right}" y1="${base - y(max * f)}" y2="${base - y(max * f)}" stroke="#ffffff1a"/><text x="${W - right + 6}" y="${base - y(max * f) + 4}" class="ph-ax">${fmtNum(max * f)}</text>`;
+  g += `<line x1="${left}" x2="${W - right}" y1="${base}" y2="${base}" stroke="#ffffff33"/>`;
+  let bars = '';
+  hist.forEach((h, i) => {
+    const x = left + i * step + gap / 2, hb = y(h.blocked || 0), ha = y(Math.max(0, (h.total || 0) - (h.blocked || 0)));
+    const r = Math.min(2, bw / 2);
+    if (hb >= 0.5) bars += `<rect x="${x.toFixed(1)}" y="${(base - hb).toFixed(1)}" width="${bw.toFixed(1)}" height="${hb.toFixed(1)}" rx="${r}" fill="${PH_C.blocked}"/>`;
+    if (ha >= 0.5) bars += `<rect x="${x.toFixed(1)}" y="${(base - hb - (hb >= 0.5 ? gap : 0) - ha).toFixed(1)}" width="${bw.toFixed(1)}" height="${ha.toFixed(1)}" rx="${r}" fill="${PH_C.allowed}"/>`;
+    const d = new Date(h.timestamp * 1000);
+    if (d.getMinutes() < 10 && d.getHours() % labelEvery === 0) g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ph-ax">${phClock(h.timestamp)}</text>`;
+  });
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Lookups per 10 minutes over the last day, allowed and blocked">${g}${bars}<rect class="ph-hl" x="0" y="${top}" width="${step}" height="${base - top}" fill="#ffffff12" style="display:none"/><rect x="0" y="0" width="${W - right}" height="${H}" fill="transparent" class="ph-hit"/></svg>`;
+  const svg = box.firstChild, hl = svg.querySelector('.ph-hl');
+  svg.querySelector('.ph-hit').onmousemove = (e) => {
+    const i = Math.min(n - 1, Math.max(0, Math.floor((e.offsetX - left) / step))), h = hist[i];
+    hl.setAttribute('x', left + i * step); hl.style.display = '';
+    const al = Math.max(0, h.total - h.blocked);
+    phTip.show(`<b>${phClock(h.timestamp)}–${phClock(h.timestamp + 600)}</b><div><i style="background:${PH_C.allowed}"></i>Allowed ${fmtNum(al)}</div><div><i style="background:${PH_C.blocked}"></i>Blocked ${fmtNum(h.blocked)} (${phPct(h.blocked, h.total)})</div><div class="dim">From cache ${fmtNum(h.cached)}</div>`, e.clientX, e.clientY);
+  };
+  svg.querySelector('.ph-hit').onmouseleave = () => { hl.style.display = 'none'; phTip.hide(); };
+}
+
+// Lookups a minute, as the live view measures them: one line, with a hover readout.
+function phSpark(box, pts) {
+  const W = Math.max(240, box.clientWidth || 500), H = 90, top = 16, base = H - 4;
+  if (pts.length < 2) { box.innerHTML = '<div class="dim small" style="padding:30px 0;text-align:center">Measuring… the line starts after a few seconds.</div>'; return; }
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, span = Math.max(1, t1 - t0);
+  const max = phNice(Math.max(1, ...pts.map((p) => p.v)));
+  const X = (t) => (t - t0) / span * (W - 4) + 2, Y = (v) => base - (base - top) * v / max;
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Lookups a minute, last few minutes"><line x1="0" x2="${W}" y1="${Y(max)}" y2="${Y(max)}" stroke="#ffffff1a"/><text x="${W - 4}" y="${Y(max) - 3 > 10 ? Y(max) - 3 : Y(max) + 12}" text-anchor="end" class="ph-ax">${fmtNum(max)}/min</text><line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#ffffff33"/><path d="${d}" fill="none" stroke="${PH_C.allowed}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><line class="ph-cx" y1="${top}" y2="${base}" stroke="#ffffff55" style="display:none"/><circle class="ph-dot" r="4" fill="${PH_C.allowed}" stroke="var(--card)" stroke-width="2" style="display:none"/><rect width="${W}" height="${H}" fill="transparent" class="ph-hit"/></svg>`;
+  const svg = box.firstChild, cx = svg.querySelector('.ph-cx'), dot = svg.querySelector('.ph-dot');
+  svg.querySelector('.ph-hit').onmousemove = (e) => {
+    const t = t0 + (e.offsetX - 2) / (W - 4) * span;
+    const p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+    cx.setAttribute('x1', X(p.t)); cx.setAttribute('x2', X(p.t)); cx.style.display = '';
+    dot.setAttribute('cx', X(p.t)); dot.setAttribute('cy', Y(p.v)); dot.style.display = '';
+    phTip.show(`<b>${new Date(p.t).toLocaleTimeString()}</b><div>${fmtNum(Math.round(p.v))} lookups a minute</div>`, e.clientX, e.clientY);
+  };
+  svg.querySelector('.ph-hit').onmouseleave = () => { cx.style.display = 'none'; dot.style.display = 'none'; phTip.hide(); };
+}
+
+// A ranked breakdown: one hue, the value and share written out on every row.
+const phBreak = (rows, total) => {
+  rows = rows.filter((r) => r[1] > 0).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return '<div class="dim small">Nothing yet.</div>';
+  const max = rows[0][1];
+  return rows.map(([k, v, hint]) => `<div class="ph-bar"${hint ? ` title="${esc(hint)}"` : ''}><span class="k">${esc(k)}</span><span class="b"><i style="width:${Math.max(1, 100 * v / max)}%"></i></span><span class="v">${fmtNum(v)}<span class="dim"> · ${phPct(v, total)}</span></span></div>`).join('');
+};
+const PH_STATUS = {
+  FORWARDED: ['Asked the internet', 'Pi-hole asked its upstream server'], CACHE: ['Answered from cache', 'Pi-hole already knew the answer'], CACHE_STALE: ['From cache (refreshing)', 'An expired answer served while Pi-hole fetched a new one'],
+  GRAVITY: ['Blocked by a list', 'On one of your blocklists'], REGEX: ['Blocked by a pattern', 'Matched one of your block patterns'], DENYLIST: ['Blocked by you', 'On your Always blocked list'],
+  GRAVITY_CNAME: ['Blocked (hidden behind an alias)', 'The name pointed to a blocked name'], REGEX_CNAME: ['Blocked by a pattern (alias)', ''], DENYLIST_CNAME: ['Blocked by you (alias)', ''],
+  EXTERNAL_BLOCKED_IP: ['Blocked upstream', 'The upstream server blocked it'], EXTERNAL_BLOCKED_NULL: ['Blocked upstream', ''], EXTERNAL_BLOCKED_NXRA: ['Blocked upstream', ''], EXTERNAL_BLOCKED_EDE15: ['Blocked upstream', ''],
+  RETRIED: ['Retried', 'Pi-hole asked again after no answer'], RETRIED_DNSSEC: ['Retried for DNSSEC', ''], IN_PROGRESS: ['Still waiting', ''], DBBUSY: ['Refused while busy', 'Pi-hole was updating its lists'], SPECIAL_DOMAIN: ['Special name', 'e.g. a canary domain that turns off encrypted DNS in browsers'], UNKNOWN: ['Unknown', ''],
+};
+const PH_REPLY = { IP: 'An address', CNAME: 'An alias', NODATA: 'No such record', NXDOMAIN: 'No such name', DOMAIN: 'A name', RRNAME: 'A record name', SERVFAIL: 'Server failure', REFUSED: 'Refused', NOTIMP: 'Not supported', DNSSEC: 'DNSSEC data', BLOB: 'Other data', OTHER: 'Other', NONE: 'No reply', UNKNOWN: 'Unknown' };
+const phStatusName = (st) => (PH_STATUS[st] || [st])[0];
+
 async function pagePihole(el, pg, sub) {
-  let tab = ['lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
+  let tab = ['insights', 'lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
   let ov = await api('GET', '/api/pihole');
   let ph = await api('GET', '/api/phones').catch(() => ({ phones: [] }));
   let onlyBlocked = false;
@@ -1991,7 +2082,7 @@ async function pagePihole(el, pg, sub) {
   const phoneName = (ip) => ph.phones.find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
   const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere through the hub's own WireGuard tunnel.</p>`;
-  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
   const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
   const wireDomainActs = () => {
@@ -2001,26 +2092,171 @@ async function pagePihole(el, pg, sub) {
     }; });
   };
 
+  // Live view: the hub asks Pi-hole every 3 seconds for its counters and the newest lookups.
+  const live = { after: 0, feed: [], samples: [], pts: [], paused: false };
+  let ins = null; // the Insights data, shared with the Overview's chart and tables
+  const listName = (id) => { const l = (ins?.lists?.lists || []).find((x) => x.id === id); if (!l) return ''; const s = ov.suggested.find((x) => x.url === l.address); return s ? s.name : l.comment || l.address.replace(/^https?:\/\//, '').slice(0, 48); };
+  const loadInsights = async () => { try { ins = await api('GET', '/api/pihole/insights'); } catch (e) { ins = { error: e.message }; } };
+  const setLive = (onAir) => { const s = $('#phLiveSt', el), b = $('#phLivePause', el); if (!s) return; s.className = 'pill ' + (onAir ? 'ok' : ''); s.textContent = onAir ? '● Live' : 'Paused'; b.textContent = onAir ? 'Pause' : 'Resume'; };
+  const rateNow = () => live.pts.length ? live.pts[live.pts.length - 1].v : null;
+  const drawTiles = () => {
+    const box = $('#phTiles', el); if (!box) return;
+    const s = ov.summary || {}, q = s.queries || {}, r = rateNow();
+    const tiles = [
+      ['Lookups today', fmtNum(q.total), `${fmtNum(q.unique_domains)} different names`],
+      ['Blocked', fmtNum(q.blocked), `${(q.percent_blocked ?? 0).toFixed(1)}% of all lookups`],
+      ['Right now', r == null ? '…' : fmtNum(Math.round(r)) + '/min', `Pi-hole's average: ${fmtNum(Math.round((q.frequency || 0) * 60))}/min`],
+      ['From cache', phPct(q.cached, q.total), `${fmtNum(q.forwarded)} asked upstream`],
+      ['Devices using it', fmtNum(s.clients?.active), `of ${fmtNum(s.clients?.total)} seen`],
+      ['Domains on blocklists', fmtNum(s.gravity?.domains_being_blocked), s.gravity?.last_update ? 'lists updated ' + ago(s.gravity.last_update * 1000) : ''],
+    ];
+    box.innerHTML = tiles.map(([k, v, sub]) => `<div class="card"><div class="dim small">${k}</div><div style="font-size:26px;font-weight:600">${v}</div><div class="dim small">${esc(sub)}</div></div>`).join('');
+  };
+  const feedRow = (x) => {
+    const ms = x.reply?.time > 0.0005 && !x.blocked ? ' · ' + Math.round(x.reply.time * 1000) + ' ms' : '';
+    return `<tr class="${x.isNew ? 'ph-new' : ''}"><td class="small dim" data-l="Time">${new Date(x.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td class="small ph-cut" data-l="Device">${who(x.client)}</td>
+    <td data-l="Name"><div class="mono small" style="word-break:break-all">${esc(x.domain)}</div><div class="dim small">${esc(x.type)}${ms}</div></td>
+    <td data-l="Result">${x.blocked ? `<span class="pill bad" title="${esc(phStatusName(x.status))}">Blocked</span>${x.list_id ? `<div class="dim small ph-cut">${esc(listName(x.list_id))}</div>` : `<div class="dim small">${esc(phStatusName(x.status))}</div>`}` : `<span class="pill">${x.status === 'CACHE' || x.status === 'CACHE_STALE' ? 'Cache' : 'Allowed'}</span>`}</td></tr>`;
+  };
+  const drawFeed = () => { const t = $('#phFeed', el); if (t) t.innerHTML = live.feed.length ? '<colgroup><col style="width:100px"><col style="width:22%"><col><col style="width:30%"></colgroup><tr><th>Time</th><th>Device</th><th>Name</th><th>Result</th></tr>' + live.feed.map(feedRow).join('') : '<tr><td class="dim">Waiting for lookups…</td></tr>'; };
+  const tick = async () => {
+    if (tab !== 'overview' || live.paused || !$('#phFeed', el)) return;
+    let r;
+    try { r = await api('GET', '/api/pihole/live?after=' + live.after); } catch { const s = $('#phLiveSt', el); if (s) { s.className = 'pill warn'; s.textContent = 'No answer'; } return; }
+    if (pg.dead) return;
+    const total = r.summary?.queries?.total ?? 0;
+    const last = live.samples[live.samples.length - 1];
+    if (last && total < last.total) live.samples = []; // Pi-hole's day rolled over or it restarted
+    live.samples.push({ t: r.at, total });
+    live.samples = live.samples.filter((x) => x.t > r.at - 6 * 60000);
+    // Each point is the rate over the 30 seconds before it, so single lookups don't spike the line.
+    const pts = [];
+    for (const x of live.samples) { const from = live.samples.find((y) => y.t >= x.t - 30000); if (from && x.t - from.t >= 10000) pts.push({ t: x.t, v: (x.total - from.total) * 60000 / (x.t - from.t) }); }
+    live.pts = pts.filter((p) => p.t > r.at - 5 * 60000);
+    const first = !live.after;
+    live.after = Math.max(live.after, r.newest || 0);
+    const fresh = (r.queries || []).sort((a, b) => b.id - a.id).map((x) => ({ ...x, isNew: !first }));
+    live.feed = fresh.concat(live.feed.map((x) => ({ ...x, isNew: false }))).slice(0, 25);
+    ov.summary = r.summary;
+    if (tab !== 'overview') return;
+    setLive(true); drawTiles(); drawFeed(); phSpark($('#phSpark', el), live.pts);
+    const rt = $('#phRate', el); if (rt) rt.textContent = fresh.length && !first ? `+${fresh.length} new` : '';
+  };
+  const drawOverviewInsights = () => {
+    if (!ins || ins.error || !$('#phHist', el)) return;
+    const hist = ins.history?.history || [];
+    phHistory($('#phHist', el), hist);
+    $('#phHistT', el).innerHTML = `<table class="t"><tr><th>From</th><th>Allowed</th><th>Blocked</th><th>From cache</th></tr>${hist.slice().reverse().map((h) => `<tr><td data-l="From">${phClock(h.timestamp)}</td><td data-l="Allowed">${fmtNum(Math.max(0, h.total - h.blocked))}</td><td data-l="Blocked">${fmtNum(h.blocked)}</td><td data-l="From cache">${fmtNum(h.cached)}</td></tr>`).join('')}</table>`;
+    $('#phTopB', el).innerHTML = (ins.topBlocked?.domains || []).map((d) => `<tr><td class="mono small" style="word-break:break-all">${esc(d.domain)}</td><td class="dim small">${fmtNum(d.count)}</td><td style="text-align:right">${domainAct(d.domain, true)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>';
+    $('#phTopC', el).innerHTML = (ins.topClients?.clients || []).map((c) => `<tr><td>${who(c)}</td><td class="mono small dim">${esc(c.ip)}</td><td class="dim small">${fmtNum(c.count)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>';
+    $('#phRecent', el).innerHTML = (ins.recentBlocked?.blocked || []).map((d) => `<span class="pill" style="margin:2px">${esc(d)}</span>`).join('') || '<span class="dim small">Nothing yet.</span>';
+    wireDomainActs();
+  };
+  const insightsHTML = (recent) => {
+    const s = ins.summary || {}, q = s.queries || {}, f = ins.ftl?.ftl || {}, m = ins.metrics?.metrics || {}, v = ins.version?.version || {}, sys = ins.system?.system || {};
+    const card = (title, body, sub) => `<div class="card"><h3 style="margin:0 0 4px">${title}</h3>${sub ? `<div class="dim small" style="margin-bottom:10px">${sub}</div>` : ''}${body}</div>`;
+    const kv = (rows) => `<table class="t">${rows.filter((r) => r[1] !== undefined && r[1] !== '').map(([k, x]) => `<tr><td class="dim small">${k}</td><td style="text-align:right">${x}</td></tr>`).join('')}</table>`;
+    // Status: merge the blocked kinds under readable names.
+    const st = {}; for (const [k, n] of Object.entries(q.status || {})) { const name = phStatusName(k); st[name] = (st[name] || 0) + n; }
+    const statusRows = Object.entries(st).map(([k, n]) => [k, n, Object.values(PH_STATUS).find((x) => x[0] === k)?.[1]]);
+    const types = Object.entries(q.types || {}).map(([k, n]) => [k, n, { A: 'IPv4 address', AAAA: 'IPv6 address', HTTPS: 'Encrypted-connection hints', PTR: 'Name of an address', SRV: 'Service location', TXT: 'Text record', SVCB: 'Service binding', MX: 'Mail server', SOA: 'Zone info', CNAME: 'Alias', NS: 'Name server', ANY: 'Everything' }[k]]);
+    const replies = Object.entries(q.replies || {}).map(([k, n]) => [PH_REPLY[k] || k, n]);
+    // Upstreams: share and average answer time.
+    const ups = (ins.upstreams?.upstreams || []).filter((u) => u.count > 0).sort((a, b) => b.count - a.count);
+    const upTotal = ins.upstreams?.total_queries || q.total;
+    const upRows = ups.map((u) => {
+      const name = u.ip === 'blocklist' ? 'Blocked by Pi-hole' : u.ip === 'cache' ? 'Pi-hole\'s cache' : (u.name && u.name !== u.ip ? esc(u.name) + ' ' : '') + `<span class="mono small dim">${esc(u.ip)}${u.port > 0 ? '#' + u.port : ''}</span>`;
+      const ms = u.statistics?.response > 0 ? (u.statistics.response * 1000).toFixed(1) + ' ms' : '';
+      return `<tr><td>${name}</td><td class="small" style="text-align:right">${fmtNum(u.count)} <span class="dim">· ${phPct(u.count, upTotal)}</span></td><td class="small dim" style="text-align:right">${ms}${u.statistics?.variance > 0 ? ' ± ' + (Math.sqrt(u.statistics.variance) * 1000).toFixed(1) : ''}</td></tr>`;
+    }).join('');
+    // Slowest of the recent lookups that went to the internet.
+    const slow = (recent || []).filter((x) => x.reply?.time > 0 && x.status === 'FORWARDED').sort((a, b) => b.reply.time - a.reply.time).slice(0, 8);
+    // Which lists catch the most, among recent lookups.
+    const byList = {}; for (const x of recent || []) if (x.blocked && x.list_id) byList[x.list_id] = (byList[x.list_id] || 0) + 1;
+    const listRows = Object.entries(byList).map(([id, n]) => [listName(+id) || 'List ' + id, n]);
+    const nBlockedRecent = (recent || []).filter((x) => x.blocked).length;
+    const domRows = (arr, blocked) => (arr || []).map((d) => `<tr><td class="mono small" style="word-break:break-all">${esc(d.domain)}</td><td class="dim small">${fmtNum(d.count)}</td><td style="text-align:right">${domainAct(d.domain, blocked)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>';
+    const cliRows = (arr) => (arr || []).map((c) => `<tr><td>${who(c)}</td><td class="mono small dim">${esc(c.ip)}</td><td class="dim small" style="text-align:right">${fmtNum(c.count)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>';
+    const cache = m.dns?.cache || {};
+    const msgs = (ins.messages?.messages || []).slice().sort((a, b) => b.timestamp - a.timestamp);
+    const upd = (k) => { const l = v[k]?.local?.version || v[k]?.local, r = v[k]?.remote?.version || v[k]?.remote; return l ? esc(l) + (r && r !== l ? ` <span class="pill warn">${esc(r)} available</span>` : '') : ''; };
+    const ver = v.docker?.local ? `Docker ${upd('docker')}` : `Core ${upd('core')}, FTL ${upd('ftl')}`;
+    const ram = sys.memory?.ram;
+    return `
+      ${msgs.length ? `<div class="card" style="margin-bottom:12px;border-left:3px solid var(--warn)"><h3 style="margin:0 0 6px">Pi-hole says <span class="pill warn">${msgs.length}</span></h3>${msgs.slice(0, 6).map((x) => `<div class="small" style="margin:4px 0"><span class="dim">${ago(x.timestamp * 1000)}</span> · ${esc(x.plain)}</div>`).join('')}</div>` : ''}
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+        ${card('What happened to the lookups', phBreak(statusRows, q.total), 'Today, by how Pi-hole answered them.')}
+        ${card('What was asked for', phBreak(types, q.total), 'Kinds of lookup. Hover a row to see what it means.')}
+        ${card('What came back', phBreak(replies, q.total), 'The answers devices got.')}
+        ${card('Which lists catch the most', listRows.length ? phBreak(listRows, nBlockedRecent) : '<div class="dim small">None of the recent lookups were blocked by a list.</div>', `Among the last ${fmtNum((recent || []).length)} lookups.`)}
+        ${card('Upstream servers', `<table class="t"><tr><th>Answered by</th><th style="text-align:right">Lookups</th><th style="text-align:right">Average time</th></tr>${upRows || '<tr><td class="dim">Nothing yet.</td></tr>'}</table>`, 'Where Pi-hole got the answers, and how fast.')}
+        ${card('Slowest recent lookups', `<table class="t">${slow.map((x) => `<tr><td class="mono small" style="word-break:break-all">${esc(x.domain)}</td><td class="small dim">${who(x.client)}</td><td class="small" style="text-align:right">${Math.round(x.reply.time * 1000)} ms</td></tr>`).join('') || '<tr><td class="dim">Nothing slow.</td></tr>'}</table>`, 'Names that took longest to answer from the internet.')}
+        ${card('Most looked-up', `<table class="t">${domRows(ins.topAllowed?.domains, false)}</table>`, 'Allowed names, today.')}
+        ${card('Most blocked', `<table class="t">${domRows(ins.topBlocked?.domains, true)}</table>`, 'Blocked names, today.')}
+        ${card('Busiest devices', `<table class="t">${cliRows(ins.topClients?.clients)}</table>`)}
+        ${card('Devices with the most blocked', `<table class="t">${cliRows(ins.topBlockedClients?.clients)}</table>`, 'Often a phone or TV full of trackers.')}
+        ${card('Cache', kv([
+          ['Answered from cache today', phPct(q.cached, q.total)],
+          ['Names it can hold', fmtNum(cache.size)],
+          ['Stored since start', fmtNum(cache.inserted)],
+          ['Pushed out early', cache.live_freed ? `${fmtNum(cache.live_freed)} <span class="pill warn">cache too small</span>` : fmtNum(cache.live_freed)],
+          ['Expired', fmtNum(cache.expired)],
+        ]), 'Names pushed out early mean a bigger cache would help (Settings, DNS, cache size).')}
+        ${card('Pi-hole itself', kv([
+          ['Version', ver],
+          ['Running for', f.uptime ? phDur(f.uptime / 1000) : ''],
+          ['Its CPU / memory', f['%cpu'] != null ? `${(+f['%cpu']).toFixed(1)}% / ${(+f['%mem']).toFixed(1)}%` : ''],
+          ['Server load', sys.cpu?.load?.raw ? sys.cpu.load.raw.map((x) => x.toFixed(2)).join(' · ') : ''],
+          ['Server memory used', ram?.['%used'] != null ? (+ram['%used']).toFixed(0) + '%' : ''],
+          ['Your own allowed / blocked names', f.database ? `${fmtNum(f.database.domains?.allowed?.enabled)} / ${fmtNum(f.database.domains?.denied?.enabled)}` : ''],
+          ['Lists on / all', f.database?.lists ? `${fmtNum(f.database.lists.enabled)} / ${fmtNum(f.database.lists.total)}` : ''],
+          ['Privacy level', f.privacy_level != null ? ['Show everything', 'Hide names', 'Hide names and devices', 'Anonymous'][f.privacy_level] || f.privacy_level : ''],
+          ['Blocklists updated', s.gravity?.last_update ? ago(s.gravity.last_update * 1000) : ''],
+        ]))}
+      </div>`;
+  };
+
   const draw = async () => {
     if (pg.dead) return;
     if (tab === 'overview') {
       if (ov.error) { el.innerHTML = head + tabs() + `<div class="card"><span class="pill bad">Can't reach Pi-hole</span> <span class="muted">${esc(ov.error)}</span></div>`; wireTabs(); return; }
-      const s = ov.summary || {}, q = s.queries || {}, b = ov.blocking || {};
+      const b = ov.blocking || {};
       const on = b.blocking === 'enabled';
       el.innerHTML = head + tabs() + `
         <div class="setting"><div class="txt"><b>Blocking <span class="pill ${on ? 'ok' : 'warn'}">${on ? 'On' : b.blocking === 'disabled' ? 'Paused' : esc(b.blocking || '…')}</span></b>
           <span>${on ? 'Ads and trackers are blocked.' : b.timer ? 'Back on in ' + Math.ceil(b.timer / 60) + ' min.' : 'Nothing is blocked until you turn it back on.'}</span></div>
           ${on ? '<button class="btn" data-pause="5">Pause 5 min</button><button class="btn" data-pause="60">Pause 1 hour</button><button class="btn danger" data-pause="0">Turn off</button>' : '<button class="btn primary" id="phOn">Turn on</button>'}</div>
-        <div class="grid" style="margin:12px 0">
-          ${[['Lookups today', fmtNum(q.total)], ['Blocked', fmtNum(q.blocked)], ['Share blocked', (q.percent_blocked ?? 0).toFixed(1) + '%'], ['Devices using it', fmtNum(s.clients?.active)], ['Domains on blocklists', fmtNum(s.gravity?.domains_being_blocked)]].map(([k, v]) => `<div class="card"><div class="dim small">${k}</div><div style="font-size:26px;font-weight:600">${v}</div></div>`).join('')}
-        </div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
-          <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Most blocked</h3><table class="t">${(ov.topBlocked?.domains || []).map((d) => `<tr><td class="mono small">${esc(d.domain)}</td><td class="dim small">${fmtNum(d.count)}</td><td style="text-align:right">${domainAct(d.domain, true)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>'}</table></div>
-          <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Busiest devices</h3><table class="t">${(ov.topClients?.clients || []).map((c) => `<tr><td>${who(c)}</td><td class="mono small dim">${esc(c.ip)}</td><td class="dim small">${fmtNum(c.count)}</td></tr>`).join('') || '<tr><td class="dim">Nothing yet.</td></tr>'}</table></div>
+        <div class="grid" id="phTiles" style="margin:12px 0"></div>
+        <div class="card"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0">Last 24 hours</h3><span class="ph-leg"><i style="background:${PH_C.allowed}"></i>Allowed<i style="background:${PH_C.blocked}"></i>Blocked</span></div>
+          <div id="phHist"><span class="spin"></span></div>
+          <details class="small"><summary class="dim">Show as a table</summary><div id="phHistT" style="max-height:260px;overflow:auto"></div></details></div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-top:12px">
+          <div class="card"><div class="row"><h3 class="grow" style="margin:0">Live <span class="pill ok" id="phLiveSt">● Live</span></h3><span class="dim small" id="phRate"></span><button class="btn sm" id="phLivePause">Pause</button></div>
+            <div id="phSpark" style="margin:8px 0"></div><table class="t ph-feed" id="phFeed"></table></div>
+          <div style="display:grid;gap:12px;align-content:start">
+            <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Most blocked</h3><table class="t" id="phTopB"></table></div>
+            <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Busiest devices</h3><table class="t" id="phTopC"></table></div>
+            <div class="card" style="padding:4px 8px"><h3 style="margin:10px 8px">Just blocked</h3><div id="phRecent" style="padding:0 8px 10px"></div></div>
+          </div>
         </div>`;
-      wireTabs(); wireDomainActs();
+      wireTabs();
+      drawTiles(); drawFeed(); phSpark($('#phSpark', el), live.pts); drawOverviewInsights();
       $$('[data-pause]', el).forEach((x) => { x.onclick = async () => { await api('POST', '/api/pihole/blocking', { on: false, minutes: +x.dataset.pause }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); }; });
       if ($('#phOn')) $('#phOn').onclick = async () => { await api('POST', '/api/pihole/blocking', { on: true }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); };
+      $('#phLivePause').onclick = () => { live.paused = !live.paused; setLive(!live.paused); if (!live.paused) tick(); };
+      setLive(!live.paused);
+      if (!ins) loadInsights().then(() => { if (tab === 'overview') drawOverviewInsights(); });
+      if (!live.after) tick();
+      return;
+    }
+    if (tab === 'insights') {
+      if (!ins) { el.innerHTML = head + tabs() + '<div class="card"><span class="spin"></span> Gathering statistics…</div>'; wireTabs(); await loadInsights(); if (pg.dead || tab !== 'insights') return; }
+      if (ins.error) { el.innerHTML = head + tabs() + `<div class="card">${esc(ins.error)}</div>`; wireTabs(); return; }
+      let recent = [];
+      try { recent = (await api('GET', '/api/pihole/queries')).queries; } catch {}
+      if (pg.dead || tab !== 'insights') return;
+      el.innerHTML = head + tabs() + insightsHTML(recent);
+      wireTabs(); wireDomainActs();
       return;
     }
     if (tab === 'lookups') {
@@ -2050,10 +2286,15 @@ async function pagePihole(el, pg, sub) {
           <div class="card"><h3 style="margin-top:0">Always allowed</h3><div class="row"><input class="inp grow" id="phAllowIn" placeholder="e.g. login.example.com"><button class="btn" data-adddom="allow">Allow</button></div>${domTable('allow')}</div>
           <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable('deny')}</div>
         </div>
-        <h2>Blocklists</h2>
-        <div class="cards">${(l.lists || []).filter((x) => x.type === 'block').map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
-        <h3>Add a well-kept list</h3>
-        <div class="cards">${ov.suggested.map((x) => `<div class="setting"><div class="txt"><b>${esc(x.name)}</b><span class="mono">${esc(x.url)}</span></div>${have.has(x.url) ? '<span class="pill ok">Added</span>' : `<button class="btn sm" data-addlist="${esc(x.url)}" data-name="${esc(x.name)}">Add</button>`}</div>`).join('')}
+        <h2>Your other blocklists</h2>
+        <div class="cards">${(l.lists || []).filter((x) => x.type === 'block' && !ov.suggested.some((y) => y.url === x.address)).map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
+        ${[['basics', 'Well-kept general lists', 'Ads, trackers and threats on every device.'],
+          ['makers', 'Trackers built into devices and apps', 'Blocks only their tracking and telemetry. The phone, TV or app keeps working.'],
+          ['services', 'Block a whole service', 'The app or site stops working on every device that uses Pi-hole. Turn the list off to bring it back.'],
+          ['bypass', 'Stop devices going around Pi-hole', '']].map(([g, t, note]) => `<h3>${t}</h3>${note ? `<p class="dim small" style="margin-top:-6px">${note}</p>` : ''}
+          <div class="cards">${ov.suggested.filter((x) => x.group === g).map((x) => { const cur = (l.lists || []).find((y) => y.address === x.url); return `<div class="setting"><div class="txt"><b>${esc(x.name)}${cur ? ` <span class="pill ${cur.enabled ? 'ok' : ''}">${cur.enabled ? fmtNum(cur.number) + ' domains' : 'Off'}</span>` : ''}</b><span>${esc(x.note)}</span></div>${cur ? `<label class="switch" title="Use this list"><input type="checkbox" data-togglelist="${esc(x.url)}" ${cur.enabled ? 'checked' : ''}></label>` : `<button class="btn sm${g === 'services' ? ' danger' : ''}" data-addlist="${esc(x.url)}" data-name="${esc(x.name)}"${g === 'services' ? ' data-whole="1"' : ''}>${g === 'services' ? 'Block' : 'Add'}</button>`}</div>`; }).join('')}</div>`).join('')}
+        <h3>Another list</h3>
+        <div class="cards">
           <div class="setting"><div class="row grow"><input class="inp grow" id="phListIn" placeholder="Another list's address, https://…"><button class="btn" id="phListAdd">Add</button></div></div></div>
         <div class="row" style="margin-top:12px"><button class="btn primary" id="phGravity">Update blocklists now</button><span class="dim small">Pi-hole also updates them every week on its own. New lists start working after an update.</span></div>
         <pre class="card mono small hidden" id="phGravOut" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>`;
@@ -2065,7 +2306,8 @@ async function pagePihole(el, pg, sub) {
       $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, dm] = b.dataset.rmdom.split('|'); await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
       $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).catch((e) => toast(e.message, 'bad')); draw(); }; });
       const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); toast('Added. It works after the next update.'); draw(); } catch (e) { toast(e.message, 'bad'); } };
-      $$('[data-addlist]', el).forEach((b) => { b.onclick = () => addList(b.dataset.addlist, b.dataset.name); });
+      $$('[data-addlist]', el).forEach((b) => { b.onclick = async () => { if (b.dataset.whole && !(await confirmBox('Block ' + esc(b.dataset.name) + '?', 'It stops working on every device that uses Pi-hole, after the next list update. You can turn the list off here later.', 'Block', true))) return; addList(b.dataset.addlist, b.dataset.name); }; });
+      $$('[data-togglelist]', el).forEach((c) => { c.onchange = async () => { try { await api('PUT', '/api/pihole/lists', { address: c.dataset.togglelist, enabled: c.checked }); toast(c.checked ? 'Turned on. It works after the next update.' : 'Turned off. It stops after the next update.'); draw(); } catch (e) { toast(e.message, 'bad'); c.checked = !c.checked; } }; });
       $('#phListAdd').onclick = () => addList($('#phListIn').value.trim(), '');
       $('#phGravity').onclick = async (e) => {
         e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span> Updating…';
@@ -2148,7 +2390,8 @@ async function pagePihole(el, pg, sub) {
   await draw();
   every(pg, 10000, async () => {
     if ($('.backdrop') || (el.contains(document.activeElement) && document.activeElement.matches('input,select'))) return;
-    if (tab === 'overview') { ov = await api('GET', '/api/pihole').catch(() => ov); draw(); }
-    else if (tab === 'phones' || tab === 'lookups') draw();
+    if (tab === 'phones' || tab === 'lookups') draw();
   });
+  every(pg, 3000, tick); // the live view
+  every(pg, 60000, async () => { await loadInsights(); if (tab === 'overview') { ov = await api('GET', '/api/pihole').catch(() => ov); drawOverviewInsights(); } }); // the chart's newest bar
 }

@@ -56,6 +56,12 @@ func (f *fakePihole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"domains":[{"domain":"tracker.example.com","count":12}],"clients":[{"ip":"10.71.0.2","name":"","count":40}]}`)
 	case r.URL.Path == "/api/queries":
 		io.WriteString(w, `{"queries":[{"id":1,"domain":"tracker.example.com","status":"GRAVITY","client":{"ip":"10.71.0.2"}},{"id":2,"domain":"example.com","status":"FORWARDED","client":{"ip":"10.71.0.2"}}]}`)
+	case r.URL.Path == "/api/history":
+		io.WriteString(w, `{"history":[{"timestamp":1700000000,"total":40,"cached":10,"blocked":12,"forwarded":18}]}`)
+	case strings.HasPrefix(r.URL.Path, "/api/lists/") && r.Method == "GET":
+		io.WriteString(w, `{"lists":[{"address":"https://lists.example.com/a.txt","type":"block","comment":"mine","groups":[0,2],"enabled":true}]}`)
+	case strings.HasPrefix(r.URL.Path, "/api/info/messages"):
+		w.WriteHeader(500)
 	case r.URL.Path == "/api/action/gravity":
 		io.WriteString(w, "\x1b[1m[i] Neutrino emissions detected...\x1b[0m\n\n[✓] Swapping databases\n")
 	case r.Method == "DELETE":
@@ -162,6 +168,25 @@ func TestPiholeAPI(t *testing.T) {
 	if do("DELETE", "/api/pihole/lists?address="+strings.ReplaceAll(list, ":", "%3A"), "", nil) != 200 || !strings.Contains(f.calls[len(f.calls)-1], "/api/lists/https:%2F%2Fcdn.jsdelivr.net%2Fgh%2Fhagezi") {
 		t.Fatalf("delete list: %v", f.calls[len(f.calls)-1])
 	}
+	// Turning a list off keeps its comment and groups.
+	if do("PUT", "/api/pihole/lists", `{"address":"https://lists.example.com/a.txt","enabled":false}`, nil) != 200 ||
+		f.calls[len(f.calls)-1] != "PUT /api/lists/https:%2F%2Flists.example.com%2Fa.txt?type=block" ||
+		!strings.Contains(f.bodies[len(f.bodies)-1], `"groups":[0,2]`) || !strings.Contains(f.bodies[len(f.bodies)-1], `"enabled":false`) || !strings.Contains(f.bodies[len(f.bodies)-1], `"comment":"mine"`) {
+		t.Fatalf("list off: %v %v", f.calls[len(f.calls)-1], f.bodies[len(f.bodies)-1])
+	}
+	// Insights: one part failing (messages) doesn't stop the rest.
+	var in map[string]any
+	if do("GET", "/api/pihole/insights", "", &in) != 200 || in["history"] == nil || in["upstreams"] == nil || in["summary"] == nil || in["messages"] != nil {
+		t.Fatalf("insights: %v", in)
+	}
+	// Live: only the lookups newer than the one the page last saw.
+	var lv struct {
+		Queries []map[string]any
+		Newest  int64
+	}
+	if do("GET", "/api/pihole/live?after=1", "", &lv) != 200 || lv.Newest != 2 || len(lv.Queries) != 1 || lv.Queries[0]["domain"] != "example.com" || lv.Queries[0]["blocked"] != false {
+		t.Fatalf("live: %+v", lv)
+	}
 	var g struct{ Lines []string }
 	if do("POST", "/api/pihole/gravity", "", &g) != 200 || len(g.Lines) != 2 || g.Lines[0] != "[i] Neutrino emissions detected..." {
 		t.Fatalf("gravity: %q", g.Lines)
@@ -173,5 +198,16 @@ func TestPiholeAPI(t *testing.T) {
 	}
 	if do("GET", "/api/pihole", "", nil) != 404 {
 		t.Fatal("still answering while switched off")
+	}
+}
+
+func TestPiholeSuggestedLists(t *testing.T) {
+	seen := map[string]bool{}
+	groups := map[string]bool{"basics": true, "makers": true, "services": true, "bypass": true}
+	for _, x := range piholeSuggested {
+		if !strings.HasPrefix(x.URL, "https://") || seen[x.URL] || !groups[x.Group] || x.Name == "" || x.Note == "" {
+			t.Errorf("bad suggested list %+v", x)
+		}
+		seen[x.URL] = true
 	}
 }
