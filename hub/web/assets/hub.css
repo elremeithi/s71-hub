@@ -569,3 +569,11 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .gw-addr { align-items: flex-end; }
 .gw-addr .btn { margin-bottom: 12px; }
 @media (max-width: 700px) { .gw-addr .btn, .gw-btns .btn { flex: 1 1 auto; } .gw-addr label.f { flex-basis: 100%; } }
+
+/* Settings → Unraid keys (unraid.js) */
+.uk-line { margin: 8px 0 0; font-size: 13px; color: var(--muted); padding-left: 10px; border-left: 3px solid var(--stroke); }
+.uk-line.warn { border-color: var(--warn); } .uk-line.bad { border-color: var(--bad); }
+.uk-all summary, .note summary { cursor: pointer; }
+.uk-t { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.uk-t th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px 6px 0; }
+.uk-t td { padding: 6px 8px 6px 0; border-top: 1px solid var(--stroke); }

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "demo": "MOCK=1 node src/server.js",
+    "test": "node --test test/*.test.js",
     "check": "node --check src/server.js && node --check src/unraid.js && node --check src/mock.js && node --check public/app.js"
   },
   "engines": { "node": ">=20" },

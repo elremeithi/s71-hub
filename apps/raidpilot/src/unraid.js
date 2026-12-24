@@ -132,8 +132,17 @@ function endpoint(server) {
   return u;
 }
 
+// Reads that a key for showing things can't do: Unraid's role Viewer leaves out the API keys.
+const ACTION_READS = new Set(['ApiKeys']);
+
 class UnraidClient {
   constructor(server) { this.server = server; }
+
+  // One key, or two: apiKey shows things, actionKey (if set) makes the changes.
+  keyFor(op) {
+    const changes = OPS[op].startsWith('mutation') || ACTION_READS.has(op);
+    return (changes && this.server.actionKey) || this.server.apiKey;
+  }
 
   async request(op, variables = {}, { timeout = 30000, partial = false } = {}) {
     const query = OPS[op];
@@ -147,7 +156,7 @@ class UnraidClient {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          'x-api-key': this.server.apiKey,
+          'x-api-key': this.keyFor(op),
           'User-Agent': 'RaidPilot/1.0',
         },
         body: JSON.stringify({ operationName: op, query, variables }),
@@ -193,7 +202,7 @@ class UnraidClient {
         err && !events.length ? reject(err) : resolve(events);
       };
       const timer = setTimeout(() => done(), ms);
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'connection_init', payload: { 'x-api-key': this.server.apiKey } }));
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'connection_init', payload: { 'x-api-key': this.keyFor(op) } }));
       ws.onerror = () => done(new GqlError('Live stats need a WebSocket connection to /graphql, which failed'));
       ws.onmessage = (ev) => {
         let m; try { m = JSON.parse(ev.data); } catch (_) { return; }

@@ -227,6 +227,7 @@ func (h *Hub) routes() http.Handler {
 	h.importRoutes(mux)
 	h.panicRoutes(mux)
 	h.serverRoutes(mux)
+	h.unraidKeyRoutes(mux)
 	h.smbRoutes(mux)
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)

@@ -65,9 +65,12 @@ re-created, and only then marks it done.
 
 Needs Unraid 7.x with the Unraid API built in, or 6.12+ with the Unraid Connect plugin.
 
-*Settings → Management Access → API Keys → Create*. Give it the **Admin** role, or at
-least read access plus update rights on Docker, VMs, Array and Notifications. If a
-dashboard section is missing permissions, RaidPilot says which one.
+*Settings → Management Access → API Keys → Create*. Give it read access plus update rights on
+Docker, VMs, Array and Notifications. If a dashboard section is missing permissions, RaidPilot
+says which one.
+
+Or make two keys: one with the role **Viewer** that shows things, and a second, with those
+update rights, that RaidPilot uses only for changes.
 
 ### 2. Run RaidPilot
 
@@ -97,6 +100,7 @@ Open `http://<host>:8484`, create the login password, then add a server:
 - **URL**: your domain (for example `https://tower.example.com`) or a LAN address
   (`http://192.168.1.10`). `/graphql` is added for you.
 - **API key**: the key from step 1. Press **Test connection** before saving.
+- **Key for changes**: the second key, if you made two.
 
 Environment variables (all optional):
 
@@ -106,6 +110,7 @@ Environment variables (all optional):
 | `DATA_DIR` | Where config is stored, default `./data` (`/config` in Docker) |
 | `ADMIN_PASSWORD` | Sets the login password on first start |
 | `UNRAID_URL`, `UNRAID_API_KEY`, `UNRAID_NAME` | Adds a server on first start |
+| `UNRAID_ACTION_API_KEY` | The key for changes for that server. Both keys then always come from here, and this one isn't saved |
 | `COOKIE_SECURE=1` | Set when RaidPilot itself is served over HTTPS |
 | `MOCK=1` | Demo mode with a fake server, for trying the UI |
 

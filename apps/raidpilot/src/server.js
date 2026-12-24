@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { UnraidClient } = require('./unraid');
+const { UnraidClient, endpoint } = require('./unraid');
 const { MockClient } = require('./mock');
 
 const PORT = Number(process.env.PORT || 8484);
@@ -27,10 +27,19 @@ if (MOCK && !config.servers.some((s) => s.url === 'demo')) {
 }
 if (process.env.ADMIN_PASSWORD && !config.passwordHash) { config.passwordHash = hashPassword(process.env.ADMIN_PASSWORD); saveConfig(); }
 // Optional first-run seed from environment variables.
-if (process.env.UNRAID_URL && process.env.UNRAID_API_KEY && !config.servers.some((s) => s.url === process.env.UNRAID_URL)) {
-  config.servers.push({ id: crypto.randomBytes(4).toString('hex'), name: process.env.UNRAID_NAME || 'Unraid', url: process.env.UNRAID_URL, apiKey: process.env.UNRAID_API_KEY });
+const ENV = { url: process.env.UNRAID_URL, apiKey: process.env.UNRAID_API_KEY, actionKey: process.env.UNRAID_ACTION_API_KEY };
+const isEnvServer = (s) => !!ENV.url && !!ENV.apiKey && s.url !== 'demo' && endpoint(s) === endpoint(ENV);
+if (ENV.url && ENV.apiKey) {
+  let s = config.servers.find(isEnvServer);
+  if (!s) config.servers.push(s = { id: crypto.randomBytes(4).toString('hex'), name: process.env.UNRAID_NAME || 'Unraid', url: ENV.url, apiKey: ENV.apiKey, env: true });
+  // Two keys there: they replace the one saved here, so an old key with every right doesn't stay in
+  // use. A key that came from the settings follows them; one typed into RaidPilot is left alone.
+  if (ENV.actionKey) { delete s.actionKey; s.env = true; }
+  if (s.env || s.apiKey === ENV.apiKey) { s.env = true; s.apiKey = ENV.apiKey; }
   saveConfig();
 }
+// The server with its keys. The settings' key for changes isn't written to the disk.
+const withKeys = (s) => (ENV.actionKey && s.env && isEnvServer(s) ? { ...s, actionKey: ENV.actionKey } : s);
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -81,7 +90,7 @@ function server(id) {
   return s;
 }
 function client(id) {
-  if (!clients.has(id)) { const s = server(id); clients.set(id, s.url === 'demo' ? new MockClient(s) : new UnraidClient(s)); }
+  if (!clients.has(id)) { const s = withKeys(server(id)); clients.set(id, s.url === 'demo' ? new MockClient(s) : new UnraidClient(s)); }
   return clients.get(id);
 }
 const gql = (sid, op, vars, opts) => client(sid).request(op, vars, opts);
@@ -179,7 +188,12 @@ function serveStatic(req, res, pathname) {
     res.end(data);
   });
 }
-const publicServer = (s) => ({ id: s.id, name: s.name, url: s.url, demo: s.url === 'demo', keyHint: s.apiKey ? '••••' + String(s.apiKey).slice(-4) : '' });
+// What the page may know of a server: never a key, nor a piece of one. fixed: both keys come from the container settings.
+const publicServer = (s) => ({ id: s.id, name: s.name, url: s.url, demo: s.url === 'demo', hasKey: !!s.apiKey, hasActionKey: !!withKeys(s).actionKey, fixed: !!withKeys(s).actionKey && !s.actionKey });
+// A saved key only goes to the address it was given for: another one needs it typed again.
+function sameAddress(s, url) {
+  if (url && url !== s.url && (s.url === 'demo' || endpoint({ url }) !== endpoint(s))) throw httpErr(400, 'The address is different, so enter the API key again');
+}
 function withCookie(res, body) {
   const secure = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `rp_session=${newSession()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`);
@@ -232,9 +246,13 @@ route('POST', '/api/servers', (req, res, p, b) => {
   const existing = b.id && config.servers.find((s) => s.id === b.id);
   if (!existing && !b.apiKey) throw httpErr(400, 'API key is required');
   const s = existing || { id: crypto.randomBytes(4).toString('hex') };
+  const url = String(b.url).trim();
+  if (existing && !b.apiKey) sameAddress(s, url);
   s.name = String(b.name).slice(0, 60);
-  s.url = String(b.url).trim();
-  if (b.apiKey) s.apiKey = String(b.apiKey).trim();
+  if (b.apiKey) { s.apiKey = String(b.apiKey).trim(); delete s.actionKey; delete s.env; } // a new first key drops the second: it may be for another address
+  s.url = url;
+  if (b.actionKey) s.actionKey = String(b.actionKey).trim();
+  else if (b.oneKey) delete s.actionKey;
   if (!existing) config.servers.push(s);
   clients.delete(s.id);
   saveConfig();
@@ -247,7 +265,8 @@ route('DELETE', '/api/servers/:sid', (req, res, p) => {
   return { ok: true };
 });
 route('POST', '/api/servers/test', async (req, res, p, b) => {
-  const s = b.id ? { ...server(b.id), ...(b.url ? { url: b.url } : {}), ...(b.apiKey ? { apiKey: b.apiKey } : {}) } : { url: b.url, apiKey: b.apiKey };
+  if (b.id && !b.apiKey) sameAddress(server(b.id), String(b.url || '').trim());
+  const s = b.id && !b.apiKey ? server(b.id) : { url: String(b.url || '').trim(), apiKey: b.apiKey };
   const c = s.url === 'demo' ? new MockClient(s) : new UnraidClient(s);
   const d = await c.request('Ping', {}, { timeout: 15000 });
   return { ok: true, hostname: d.info.os.hostname, unraid: d.info.versions.core.unraid, api: d.info.versions.core.api };

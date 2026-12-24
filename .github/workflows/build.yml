@@ -30,6 +30,10 @@ jobs:
       - run: cd relay && go vet ./... && go test -race ./...
       - run: cd apps/syncking && go vet ./... && go test -race ./...
       - run: cd thunderbird/gate && go vet ./... && go test -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd apps/raidpilot && npm run check && npm test
       - run: node --check relay/worker/src/index.js && node --check thunderbird/web/s71.js
 
   relay:

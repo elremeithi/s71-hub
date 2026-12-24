@@ -1098,9 +1098,12 @@ function serverSheet(id) {
   const sh = openSheet(`<h2>${id ? 'Edit server' : 'Add server'}</h2>
     <form id="sf" autocomplete="off" style="margin-top:12px">
       <label class="field"><span>Name</span><input name="name" required value="${esc(s.name || '')}" placeholder="Tower"></label>
-      <label class="field"><span>Server URL</span><input name="url" required value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
-      <label class="field"><span>API key${id ? ` <span class="muted">(saved ${esc(s.keyHint || '')}; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
-      <p class="muted small">Give the key the <b>Admin</b> role, or at least read access plus update rights on Docker, VMs, Array and Notifications. RaidPilot sends it as the <span class="mono">x-api-key</span> header to <span class="mono">/graphql</span>. It is stored on the RaidPilot server and never sent to your browser.</p>
+      <label class="field"><span>Server URL</span><input name="url" required ${s.fixed ? 'readonly' : ''} value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
+      ${s.fixed ? '<p class="muted small">The keys come from the container settings: <span class="mono">UNRAID_API_KEY</span> to show things and <span class="mono">UNRAID_ACTION_API_KEY</span> for changes.</p>' : `
+      <label class="field"><span>API key${id ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
+      <label class="field"><span>Key for changes, optional${s.hasActionKey ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="actionKey" type="password" placeholder="Empty: the key above does everything"></label>
+      ${s.hasActionKey ? '<label class="row" style="margin:0 0 12px"><input name="oneKey" type="checkbox" value="1"> <span>Remove the key for changes</span></label>' : ''}
+      <p class="muted small">With one key, give it read access plus update rights on Docker, VMs, Array and Notifications. With two, the first only needs the role <b>Viewer</b>, and the second those update rights. They are stored on the RaidPilot server and never sent to your browser.</p>`}
       <div id="sf-msg"></div>
       <div class="btns"><button type="button" class="btn grow" data-x="test">Test connection</button><button class="btn primary grow">Save</button></div>
       ${id ? '<div class="btns" style="margin-top:10px"><button type="button" class="btn grow" data-x="use">Use this server</button><button type="button" class="btn danger grow" data-x="del">Delete</button></div>' : ''}

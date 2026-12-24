@@ -158,6 +158,23 @@ A chat (**Assistant** in the menu) that answers questions about the server and d
 - Optional, later: for Home Assistant, set `HA_URL` (for example `http://192.168.1.20:8123`) and `HA_TOKEN` (in Home Assistant: your profile → Security → Long-lived access tokens).
 - Models are kept in `/config/ai-models` (`HUB_AI_MODELS`). They aren't in backups: download them again after a restore.
 
+## Unraid keys
+
+The hub and RaidPilot (Home) reach Unraid with an API key. One key in `UNRAID_API_KEY` can do everything, as before. Two are safer, because the one in use all day can then only look:
+
+| Setting | Used for | Rights to give it in Unraid |
+|---|---|---|
+| `UNRAID_API_KEY` | Showing things: Home, the public page, logs, load history | Role **Viewer** |
+| `UNRAID_ACTION_API_KEY` | Changes: start, stop, update, alerts, the array | No role. Docker: read, update, delete. VMs: read, update. Array: read, update. Notifications: read, create, update, delete. Me: read |
+
+1. In Unraid: *Settings → Management Access → API Keys → Create*, once for each key.
+2. Put them in the container settings and press **Apply**.
+3. Look at **Settings → Unraid keys** in the hub. It asks Unraid what each key may do, and says what's missing and what's more than the hub uses. Then delete the old key in Unraid.
+
+The key for changes needs three more rights only if you do these things from the hub: Vars read and update (SSH), Config read and update (plugins and UPS), API key read (the list of keys). A plugin runs as root, so a key that may install one is as strong as Admin.
+
+The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in RaidPilot's folder either, so it isn't in backups. With two keys set, they also replace the one RaidPilot saved for this server before. A key saved in RaidPilot is only ever sent to the address it was entered for.
+
 ## What's happening (Home)
 
 The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
