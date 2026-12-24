@@ -105,7 +105,7 @@ func newOffice(h *Hub) *Office {
 	return &Office{h: h, locks: map[string]map[string]*officeLock{}, api: "https://api.github.com", nowFunc: time.Now}
 }
 
-func (o *Office) Enabled() bool { return envBool("ENABLE_OFFICE", true) }
+func (o *Office) Enabled() bool { return o.h.serviceOn("office") }
 func (o *Office) dir() string   { return filepath.Join(o.h.cfg.ConfigDir, "office") }
 func (o *Office) repo() string {
 	return env("OFFICE_GITHUB_REPO", env("DOWNLOADS_GITHUB_OWNER", "elremeithi")+"/s71-hub")

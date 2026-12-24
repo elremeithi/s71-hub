@@ -31,7 +31,7 @@ func (h *Hub) shareRoutes(mux *http.ServeMux) {
 
 func (h *Hub) appOn(id string) bool {
 	p := h.apps.Get(id)
-	return p != nil && p.def.Enabled
+	return p != nil && p.def.On()
 }
 
 func shelfRoot() string { return env("SHELF_ROOT", "/data/shelf") }
@@ -186,7 +186,7 @@ func bytesText(n int64) string {
 // Flowchat sees it come from this device's own session, as if typed in its page.
 func (h *Hub) apiShareFlowchat(w http.ResponseWriter, r *http.Request, s *Session) {
 	p := h.apps.Get("flowchat")
-	if p == nil || !p.def.Enabled {
+	if p == nil || !p.def.On() {
 		jsonErr(w, 404, errors.New("Flowchat is turned off on this hub"))
 		return
 	}

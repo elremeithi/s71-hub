@@ -1,0 +1,132 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// Services can be switched off in the hub's settings while it runs, to save memory and CPU: an
+// app stops, a hub service stops answering and leaves the menu, and the assistant unloads its
+// model. Their data stays, and is still backed up. ENABLE_<ID>=false in the container settings
+// still switches one off for good: the hub can't turn that back on.
+
+// envOn says whether the container settings allow a service (ENABLE_<ID>, on by default).
+func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true) }
+
+// nativeServices are the services the hub runs itself, apart from the assistant.
+var nativeServices = []string{"dialdeck", "podcasts", "office"}
+
+// serviceOn says whether a service the hub runs itself is allowed and not switched off.
+func (h *Hub) serviceOn(id string) bool {
+	return envOn(id) && (h == nil || h.store == nil || !h.store.isOff(id))
+}
+
+func (st *Store) isOff(id string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return slices.Contains(st.s.Off, id)
+}
+
+// Service is one row of the Services settings.
+type Service struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	On     bool   `json:"on"`
+	Locked bool   `json:"locked"` // off in the container settings
+}
+
+func (h *Hub) services() []Service {
+	out := []Service{}
+	for _, d := range h.apps.Defs() {
+		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
+	}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office"}
+	for _, id := range nativeServices {
+		out = append(out, Service{ID: id, Name: names[id], On: h.serviceOn(id), Locked: !envOn(id)})
+	}
+	return append(out, Service{ID: "assistant", Name: "Assistant", On: h.store.Get().AI.On})
+}
+
+// setService switches a service on or off, at once and across restarts of the hub.
+func (h *Hub) setService(id string, on bool) error {
+	if id == "assistant" {
+		if err := h.store.Update(func(st *State) error { st.AI.On = on; return nil }); err != nil {
+			return err
+		}
+		go h.ai.eng.Apply()
+		return nil
+	}
+	p := h.apps.Get(id)
+	if p == nil && !slices.Contains(nativeServices, id) {
+		return errNoService
+	}
+	if on && !envOn(id) {
+		return fmt.Errorf("it's switched off in the container settings (ENABLE_%s=false): change that in Unraid, Docker tab, Edit", strings.ToUpper(id))
+	}
+	if err := h.store.Update(func(st *State) error {
+		st.Off = slices.DeleteFunc(st.Off, func(x string) bool { return x == id })
+		if !on {
+			st.Off = append(st.Off, id)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	switch {
+	case p != nil:
+		go h.apps.SetOn(id, on)
+	case id == "dialdeck" && on:
+		go h.dialdeck.StartWorker()
+	case id == "dialdeck":
+		go h.dialdeck.StopWorker()
+	}
+	return nil
+}
+
+var errNoService = errors.New("no such service")
+
+func (h *Hub) serviceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/services/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
+		id := r.PathValue("id")
+		if err := h.setService(id, in.On); err != nil {
+			code := 409
+			if errors.Is(err, errNoService) {
+				code = 404
+			}
+			jsonErr(w, code, err)
+			return
+		}
+		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
+		writeJSON(w, 200, map[string]any{"ok": true})
+	}))
+}
+
+// SetOn starts or stops an app that was switched on or off in the hub.
+func (s *Supervisor) SetOn(id string, on bool) {
+	p := s.procs[id]
+	if p == nil || (on && p.def.Locked) || p.def.On() == on {
+		return
+	}
+	p.def.on.Store(on)
+	if on {
+		p.mu.Lock()
+		p.state = "stopped"
+		p.mu.Unlock()
+		s.Start(id)
+		return
+	}
+	s.Stop(id)
+	p.mu.Lock()
+	p.state = "off"
+	p.mu.Unlock()
+}

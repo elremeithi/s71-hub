@@ -142,8 +142,8 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 		http.NotFound(w, r)
 		return
 	}
-	if !p.def.Enabled {
-		http.Error(w, p.def.Name+" is turned off in the container settings.", http.StatusServiceUnavailable)
+	if !p.def.On() {
+		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	s := h.auth.Session(r)
@@ -184,7 +184,7 @@ func (h *Hub) appPortServers() []*http.Server {
 	taken[portOf(h.cfg.Listen)] = "the hub"
 	var out []*http.Server
 	for _, d := range h.apps.Defs() {
-		if d.OwnPort == "" || !d.Enabled {
+		if d.OwnPort == "" || d.Locked { // also for apps switched off in the hub, which can be turned back on
 			continue
 		}
 		if err := ownPortErr(d.OwnPort, taken); err != nil {

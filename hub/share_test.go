@@ -22,7 +22,7 @@ func TestShareToShelfAndFlowchat(t *testing.T) {
 	h.cfg.Secret = "s3cret"
 	for _, id := range []string{"shelf", "flowchat"} {
 		if p := h.apps.Get(id); p != nil {
-			p.def.Enabled = true
+			p.def.on.Store(true)
 		}
 	}
 	sess := &Session{ID: "sess1", Device: "Pixel 8 (Shelf)", App: true}

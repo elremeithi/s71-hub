@@ -127,7 +127,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": version, "session": s.ID, "menu": h.menu(),
-			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.Enabled},
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "services": h.services(),
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
 	}))
@@ -253,6 +253,7 @@ func (h *Hub) routes() http.Handler {
 	h.downloads.routes(mux)
 	h.podcasts.routes(mux)
 	h.office.routes(mux)
+	h.serviceRoutes(mux)
 	h.backups.routes(mux)
 
 	h.firewallRoutes(mux)
@@ -341,7 +342,7 @@ func (h *Hub) menu() []MenuItem {
 			continue
 		}
 		p := h.apps.Get(id)
-		if p.def.Enabled {
+		if p.def.On() {
 			out = append(out, MenuItem{ID: id, Name: p.def.Name, Path: "/app/" + id + "/" + p.def.Entry})
 		}
 	}

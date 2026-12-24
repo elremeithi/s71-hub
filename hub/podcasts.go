@@ -96,7 +96,7 @@ type podFlow struct {
 	name        string
 }
 
-func (p *Podcasts) Enabled() bool { return envBool("ENABLE_PODCASTS", true) }
+func (p *Podcasts) Enabled() bool { return p.h.serviceOn("podcasts") }
 
 func newPodcasts(h *Hub) *Podcasts {
 	p := &Podcasts{h: h, path: filepath.Join(h.cfg.ConfigDir, "podcasts", "podcasts.json"),

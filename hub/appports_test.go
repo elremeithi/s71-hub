@@ -86,7 +86,7 @@ func TestOwnPortServesTheApp(t *testing.T) {
 	if w.Body.String() != "ok" {
 		t.Fatal("healthz")
 	}
-	h.apps.Get("shelf").def.Enabled = false
+	h.apps.Get("shelf").def.on.Store(false)
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != http.StatusServiceUnavailable {
@@ -110,7 +110,7 @@ func TestOwnPortHubLogin(t *testing.T) {
 	u, _ := url.Parse(app.URL)
 	port, _ := strconv.Atoi(u.Port())
 	h.apps.Get("raidpilot").def.Port = port
-	h.apps.Get("raidpilot").def.Enabled = true
+	h.apps.Get("raidpilot").def.on.Store(true)
 	srv := h.ownPortHandler("raidpilot")
 	do := func(method, path, cookie string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://server:8181"+path, strings.NewReader("{}"))

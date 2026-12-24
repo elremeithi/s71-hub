@@ -13,22 +13,26 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 // AppDef describes one app the hub runs.
 type AppDef struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Desc    string   `json:"desc"`
-	Enabled bool     `json:"enabled"`
-	Port    int      `json:"-"` // internal port on 127.0.0.1
-	Entry   string   `json:"entry"`
-	Allow   []string `json:"-"` // if set, only these path prefixes are proxied
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Desc string `json:"desc"`
+	// Locked: switched off in the container settings (ENABLE_<ID>=false); the hub can't turn it on.
+	Locked bool `json:"locked"`
+	on     atomic.Bool
+	Port   int      `json:"-"` // internal port on 127.0.0.1
+	Entry  string   `json:"entry"`
+	Allow  []string `json:"-"` // if set, only these path prefixes are proxied
 	// AppLogin is set for apps with their own phone app (Shelf). Requests without a hub sign-in
 	// go to the app without the hub's identity, and the app checks its own token; the hub answers
 	// the app's sign-in (AppLogin.Path) itself and hands the app its internal credentials.
@@ -148,7 +152,8 @@ func appDefs(cfg *Config) []*AppDef {
 		},
 	}
 	for _, d := range defs {
-		d.Enabled = envBool("ENABLE_"+strings.ToUpper(d.ID), true)
+		d.Locked = !envOn(d.ID)
+		d.on.Store(!d.Locked)
 		d.Env = append(append([]string{}, base...), d.Env...)
 		if d.OwnPort != "" {
 			d.External = append(d.External, "Own port "+d.OwnPort)
@@ -200,11 +205,18 @@ type Supervisor struct {
 	procs map[string]*Proc
 }
 
-func newSupervisor(cfg *Config) *Supervisor {
+// On says whether the app runs: allowed by the container settings and not switched off in the hub.
+func (d *AppDef) On() bool { return d.on.Load() }
+
+// newSupervisor sets up the apps; those listed in off were switched off in the hub's settings.
+func newSupervisor(cfg *Config, off ...string) *Supervisor {
 	s := &Supervisor{cfg: cfg, procs: map[string]*Proc{}}
 	for _, d := range appDefs(cfg) {
+		if slices.Contains(off, d.ID) {
+			d.on.Store(false)
+		}
 		st := "stopped"
-		if !d.Enabled {
+		if !d.On() {
 			st = "off"
 		}
 		s.procs[d.ID] = &Proc{def: d, state: st}
@@ -225,7 +237,7 @@ func (s *Supervisor) Defs() []*AppDef {
 
 func (s *Supervisor) StartAll() {
 	for _, id := range s.order {
-		if p := s.procs[id]; p.def.Enabled {
+		if p := s.procs[id]; p.def.On() {
 			s.Start(id)
 		}
 	}
@@ -261,7 +273,7 @@ func (s *Supervisor) prepareDir(dir string) {
 
 func (s *Supervisor) Start(id string) {
 	p := s.procs[id]
-	if p == nil || !p.def.Enabled {
+	if p == nil || !p.def.On() {
 		return
 	}
 	p.mu.Lock()
@@ -452,6 +464,7 @@ type AppStatus struct {
 	*AppDef
 	State    string    `json:"state"`
 	Since    time.Time `json:"since"`
+	Enabled  bool      `json:"enabled"`
 	Restarts int       `json:"restarts"`
 	Version  string    `json:"version,omitempty"`
 }
@@ -461,7 +474,7 @@ func (s *Supervisor) Status() []AppStatus {
 	for _, id := range s.order {
 		p := s.procs[id]
 		p.mu.Lock()
-		out = append(out, AppStatus{AppDef: p.def, State: p.state, Since: p.since, Restarts: p.restarts, Version: appVersion(id)})
+		out = append(out, AppStatus{AppDef: p.def, Enabled: p.def.On(), State: p.state, Since: p.since, Restarts: p.restarts, Version: appVersion(id)})
 		p.mu.Unlock()
 	}
 	return out

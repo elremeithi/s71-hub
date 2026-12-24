@@ -141,7 +141,7 @@ func (b *Backups) countSizes() {
 		out := map[string]int64{}
 		var shares int64
 		for _, p := range b.parts() {
-			if p.App != "" && !b.h.apps.Get(p.App).def.Enabled {
+			if p.App != "" && b.h.apps.Get(p.App).def.Locked {
 				continue
 			}
 			out[p.ID], _ = dirSize(p.Dir, p.Skip)
@@ -257,7 +257,7 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 	}
 	parts := []map[string]any{}
 	for _, p := range b.parts() {
-		if p.App != "" && !b.h.apps.Get(p.App).def.Enabled {
+		if p.App != "" && b.h.apps.Get(p.App).def.Locked {
 			continue
 		}
 		var last *time.Time
@@ -410,7 +410,7 @@ func (b *Backups) start(part string) (*Job, error) {
 	kind := "full"
 	if part == "" || part == "full" {
 		for _, p := range parts {
-			if p.App == "" || b.h.apps.Get(p.App).def.Enabled {
+			if p.App == "" || !b.h.apps.Get(p.App).def.Locked {
 				sel = append(sel, p)
 			}
 		}

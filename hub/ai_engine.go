@@ -105,7 +105,8 @@ type aiDownload struct {
 
 func newEngine(h *Hub) *Engine {
 	e := &Engine{h: h, dir: aiModelsDir(h.cfg), bin: env("HUB_LLAMA", "/opt/s71/llama/llama-server")}
-	def := &AppDef{ID: "assistant-engine", Name: "Assistant engine", Enabled: true, Port: aiPort, Config: e.dir, LogLine: llamaLogLine}
+	def := &AppDef{ID: "assistant-engine", Name: "Assistant engine", Port: aiPort, Config: e.dir, LogLine: llamaLogLine}
+	def.on.Store(true)
 	e.proc = &Proc{def: def, state: "stopped"}
 	e.sup = &Supervisor{cfg: h.cfg, order: []string{def.ID}, procs: map[string]*Proc{def.ID: e.proc}}
 	return e

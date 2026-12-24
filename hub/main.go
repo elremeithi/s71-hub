@@ -157,6 +157,7 @@ type State struct {
 	Panic      PanicState    `json:"panic"`
 	UnlockKeys []UnlockKey   `json:"unlockKeys,omitempty"`
 	Approvals  ApprovalState `json:"approvals"`
+	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 }
 
 type Store struct {
@@ -295,7 +296,7 @@ func main() {
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
 		log.Fatal(err)
 	}
-	h.apps = newSupervisor(cfg)
+	h.apps = newSupervisor(cfg, store.Get().Off...)
 	h.apps.Extra = h.importedEnv
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)

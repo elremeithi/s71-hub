@@ -34,8 +34,8 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Not signed in to S71 Hub"}`, http.StatusUnauthorized)
 		return
 	}
-	if !p.def.Enabled {
-		http.Error(w, p.def.Name+" is turned off in the container settings.", http.StatusServiceUnavailable)
+	if !p.def.On() {
+		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	prefix := "/app/" + id
@@ -70,8 +70,8 @@ func (h *Hub) appAtHost(w http.ResponseWriter, r *http.Request, id string) {
 		http.NotFound(w, r)
 		return
 	}
-	if !p.def.Enabled {
-		http.Error(w, p.def.Name+" is turned off in the container settings.", http.StatusServiceUnavailable)
+	if !p.def.On() {
+		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	if al := p.def.AppLogin; al != nil && r.Method == http.MethodPost && r.URL.Path == al.Path && !h.appLogin(w, r, al) {

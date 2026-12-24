@@ -52,7 +52,7 @@ func newDialDeck(h *Hub) *DialDeck {
 	return d
 }
 
-func (d *DialDeck) Enabled() bool { return envBool("ENABLE_DIALDECK", true) }
+func (d *DialDeck) Enabled() bool { return d.h.serviceOn("dialdeck") }
 
 func (d *DialDeck) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/dialdeck/dav/", d.dav)

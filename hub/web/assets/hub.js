@@ -843,13 +843,17 @@ async function pageSettings(el, pg) {
   const draw = async () => {
     const [me, ss] = await Promise.all([loadMe(), api('GET', '/api/sessions')]);
     el.innerHTML = `
-      <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords, ports and which apps run are set in the Unraid container settings (Docker tab → Edit).</p>
+      <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
+      <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
+      <div class="cards svc-grid">${(me.services || []).map((v) => `
+        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>
+          <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
         <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}${a.version ? ` <span class="dim small">${esc(a.version)}</span>` : ''}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
           ${a.id === 'shelf' ? getApp('shelf-android', 'Android app') : a.id === 'dialdeck' ? getApp('dialdeck-android', 'Android app') : ''}
-          <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">ENABLE_${a.id.toUpperCase()}=false</span>`}</div>`).join('')}
+          <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">${a.locked ? 'ENABLE_' + esc(a.id.toUpperCase()) + '=false' : 'Switched off above'}</span>`}</div>`).join('')}
         <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync and one-time codes from your phone, in a pop-up by the tray.</span></div>
           ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
         <div class="setting"><span style="color:var(--muted)">${icon('ai', 22)}</span><div class="txt"><b>Assistant</b><span>A chat that runs a small AI model on this server to check and manage the hub and Unraid. It shows in the menu while it's on.</span></div>
@@ -867,6 +871,16 @@ async function pageSettings(el, pg) {
       <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
+    $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {
+      const id = c.dataset.svc;
+      c.disabled = true;
+      try {
+        await api('PUT', '/api/services/' + id, { on: c.checked });
+        if (!c.checked && S.frames[id]) { S.frames[id].remove(); delete S.frames[id]; }
+        toast(c.checked ? 'Starting' : 'Switched off');
+        setTimeout(async () => { await draw(); renderNav(); }, 1200);
+      } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }
+    }; });
     $$('[data-revoke]', el).forEach((b) => { b.onclick = async () => { await api('DELETE', '/api/sessions/' + b.dataset.revoke); draw(); }; });
   };
   await draw();

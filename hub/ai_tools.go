@@ -106,7 +106,7 @@ func strP(desc string, enum ...string) map[string]any {
 func (h *Hub) aiTools() []*aiTool {
 	appIDs := []string{}
 	for _, d := range h.apps.Defs() {
-		if d.Enabled {
+		if d.On() {
 			appIDs = append(appIDs, d.ID)
 		}
 	}

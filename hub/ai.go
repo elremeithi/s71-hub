@@ -768,7 +768,7 @@ func (a *Assistant) redirect(ctx context.Context, tools []*aiTool, from *aiTool,
 	}
 	if act == "restart" && offered("restart_app") {
 		for _, d := range a.h.apps.Defs() {
-			if d.Enabled && (aiNamed(d.ID, said) || aiNamed(d.Name, said)) {
+			if d.On() && (aiNamed(d.ID, said) || aiNamed(d.Name, said)) {
 				cands = append(cands, cand{"restart_app", "app", d.ID, ""})
 			}
 		}

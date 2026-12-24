@@ -135,7 +135,7 @@ func panicEnv(t *testing.T) (*Hub, *panicServer, http.Handler) {
 	h := testHub(t)
 	h.dialdeck = nil
 	for _, d := range h.apps.Defs() {
-		d.Enabled = false
+		d.on.Store(false)
 	}
 	var err error
 	if h.auth, err = newAuth(h.cfg, filepath.Join(h.cfg.ConfigDir, "sessions.json")); err != nil {
