@@ -154,6 +154,7 @@ func appDefs(cfg *Config) []*AppDef {
 			OwnPort: ownPortSetting("arrdeck"), LogLine: arrDeckLogLine,
 		},
 		syncServerDef(ad),
+		calendarsDef(cd(calendarsApp)),
 	}
 	for _, d := range defs {
 		d.Locked = !envOn(d.ID)

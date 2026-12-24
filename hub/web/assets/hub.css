@@ -639,3 +639,11 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
   .pt-tweak details, .pt-tweak > .row, .pt-params { margin-left: 0; }
   .pt-app .btn { height: 32px; }
 }
+
+/* Calendars & contacts (calendars.js) */
+.cal-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; margin: 0 4px; }
+.cal-pick { width: 64px; height: 36px; padding: 2px; border: 1px solid var(--stroke2); border-radius: 4px; background: transparent; cursor: pointer; }
+.cal-share { display: flex; align-items: center; gap: 8px; margin: 8px 0; } .cal-share label { flex: 1; min-width: 0; overflow-wrap: anywhere; } .cal-share .inp { width: 170px; flex: none; }
+.cal-val { overflow-wrap: anywhere; user-select: all; }
+.cal-qr { width: 220px; max-width: 100%; background: #fff; border-radius: 8px; padding: 10px; } .cal-qr svg { display: block; width: 100%; height: auto; }
+.cal-bad { max-height: 260px; overflow: auto; padding-left: 20px; }

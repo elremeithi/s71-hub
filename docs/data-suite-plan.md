@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md). The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), and the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts). S71 Mail doesn't show them yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 

@@ -246,5 +246,6 @@ func testHub(t *testing.T) *Hub {
 	h.pctools = newPCTools(h)
 	h.phones = newPhones(h)
 	h.syncServer = newSyncServer(h)
+	h.calendars = newCalendars(h)
 	return h
 }

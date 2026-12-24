@@ -175,6 +175,7 @@ type State struct {
 	SyncServer SyncServerState `json:"syncServer"`
 	Browser    BrowserState    `json:"browser"`
 	Offsite    OffsiteState    `json:"offsite"`
+	Calendars  CalendarsState  `json:"calendars"`
 }
 
 type Store struct {
@@ -272,6 +273,7 @@ type Hub struct {
 	phones    *Phones
 
 	syncServer *SyncServer
+	calendars  *Calendars
 	smb        *SMBWatch
 	browser    *Browser
 	offsite    *Offsite
@@ -330,6 +332,7 @@ func main() {
 	h.apps = newSupervisor(cfg, store.Get().Off...)
 	h.apps.Extra = h.appEnv
 	h.syncServer = newSyncServer(h)
+	h.calendars = newCalendars(h)
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)

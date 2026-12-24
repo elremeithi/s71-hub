@@ -6,5 +6,6 @@
   "flowchat": "1.13.0",
   "dialdeck": "1.8.0",
   "arrdeck": "1.2.0",
+  "radicale": "3.9.4",
   "llama.cpp": "cbaade7"
 }

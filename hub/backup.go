@@ -63,6 +63,9 @@ func (b *Backups) parts() []Part {
 			continue
 		}
 		p := Part{ID: d.ID, Name: d.Name, Dir: d.Config, App: d.ID, Shares: d.Shares}
+		if d.ID == calendarsApp {
+			p.Skip = []string{"cache"}
+		}
 		ps = append(ps, p)
 	}
 	ps = append(ps, Part{ID: "dialdeck", Name: "DialDeck", Dir: cd("dialdeck"), Skip: []string{"worker-status.json"}})
@@ -1109,6 +1112,7 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 				return err
 			}
 			b.h.syncServer.Apply()
+			b.h.calendars.Apply()
 		}
 		if id == "podcasts" {
 			b.h.podcasts.reload()

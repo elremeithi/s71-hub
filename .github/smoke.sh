@@ -14,6 +14,8 @@ echo "healthz ok after ${i}s"
 
 curl -fs -c jar -H 'X-S71: 1' -H 'Content-Type: application/json' -d "{\"user\":\"admin\",\"password\":\"$PASS\"}" $B/api/login >/dev/null
 echo "sign-in ok"
+api() { curl -fs -b jar -H 'X-S71: 1' -H 'Content-Type: application/json' -X "$1" "$B$2" ${3:+-d "$3"}; }
+api PUT /api/services/calendars '{"on":true}' >/dev/null   # off until switched on
 sleep 20   # let every app start (and crash, if one would)
 curl -fs -b jar $B/api/me > me.json
 jq -r '"version " + .version' me.json
@@ -27,6 +29,11 @@ for path in $(jq -r '.apps[] | select(.enabled) | "/app/\(.id)/\(.entry)"' me.js
   echo "  $path -> $code"
   case $code in 2*|3*) ;; *) echo "::error::$path did not answer behind the hub ($code)"; exit 1;; esac
 done
+api POST /api/calendars/items '{"kind":"calendar","name":"Smoke"}' >/dev/null
+pw=$(api POST /api/calendars/devices '{"name":"phone"}' | jq -r .password)
+code=$(curl -s -o dav.xml -w '%{http_code}' -u "phone:$pw" -X PROPFIND -H 'Depth: 1' $B/cal/s71/)
+[ "$code" = 207 ] && grep -q Smoke dav.xml || { echo "::error::a device can't reach its calendars ($code)"; exit 1; }
+echo "Calendars ok"
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
 echo "Windows app download ok ($(stat -c %s win.exe) bytes)"

@@ -78,6 +78,9 @@ func (h *Hub) setService(id string, on bool) error {
 		go h.syncServer.Apply()
 		return nil
 	}
+	if id == calendarsApp {
+		return h.calendars.Switch(on)
+	}
 	if id == isolatedBrowser { // off until it's switched on
 		return h.store.Update(func(st *State) error { st.Browser.On = on; return nil })
 	}
@@ -120,6 +123,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		id := r.PathValue("id")
 		if id == syncServer && s.App { // it opens a port to the internet
 			jsonErr(w, 403, errAppSyncServer)
+			return
+		}
+		if id == calendarsApp && s.App {
+			jsonErr(w, 403, errAppCalendars)
 			return
 		}
 		if id == isolatedBrowser && s.App {
@@ -166,6 +173,9 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			if in.On && !h.store.Get().Offsite.ready() {
 				out["note"] = "Switched on. Now set it up: Backup & restore, Off-site copy."
 			}
+		}
+		if id == calendarsApp && in.On && len(h.store.Get().Calendars.Passwords) == 0 {
+			out["note"] = "Switched on. Now add your calendars and your phone: Set up, next to it."
 		}
 		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {
 			out["note"] = "Switched on. Now add the address your devices reach it at: Set up, next to it."

@@ -41,10 +41,18 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACK
  && mkdir /out && cp build/bin/llama-server /out/ && find build/bin -name '*.so*' -exec cp -P {} /out/ \; \
  && strip --strip-unneeded /out/llama-server /out/*.so* 2>/dev/null; ls -la /out
 
+# Radicale, the calendar and contacts server (hub/calendars.go), in a Python folder of its own. The
+# versions and checksums are in calendars/requirements.txt. Same base image as below, so Python matches.
+FROM node:22-alpine AS radicale
+RUN apk add --no-cache python3 py3-pip
+COPY calendars/requirements.txt /tmp/
+RUN python3 -m venv --without-pip /opt/s71/radicale \
+ && pip --python /opt/s71/radicale/bin/python3 install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
-# libgomp: the assistant engine's threads.
-RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp \
+# libgomp: the assistant engine's threads; python3: Radicale.
+RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp python3 \
  && mkdir -p /config /backups /data/shelf /data/sync /data/dav /opt/s71/apps
 COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
@@ -53,6 +61,8 @@ COPY --from=go /out/syncking /out/syncking-server /opt/s71/apps/syncking/
 # The S71 Hub app for Windows, offered for download on the Clipboard page.
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
+COPY --from=radicale /opt/s71/radicale /opt/s71/radicale
+RUN /opt/s71/radicale/bin/python3 -I -m radicale --version
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
