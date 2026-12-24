@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /gate .
 
 FROM debian:trixie-slim AS xpra
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl gcc libc6-dev pkgconf python3-dev python3-setuptools python3-cairo-dev python-gi-dev \
+      ca-certificates curl gcc g++ libc6-dev pkgconf python3-dev python3-setuptools python3-cairo-dev python-gi-dev \
       libgtk-3-dev libx11-dev libxcomposite-dev libxdamage-dev libxpresent-dev libxtst-dev libxkbfile-dev \
       libxres-dev libxrandr-dev libdrm-dev libyuv-dev libvpx-dev libx264-dev libopenh264-dev libdav1d-dev \
       libwebp-dev libturbojpeg0-dev liblz4-dev libbrotli-dev libzstd-dev libseccomp-dev libxxhash-dev \
