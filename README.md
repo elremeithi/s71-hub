@@ -467,7 +467,7 @@ A link opens one folder of Shelf's files to people without an account: to look, 
 1. **Check the port.** In Unraid, **Docker → S71-Hub → Edit**, there must be a **Drop port** (8186). Installed before Drop existed? Use **Add another Path, Port, Variable**, choose *Port*, and set **Container Port** to `8186` and **Host Port** to a free one.
 2. **Give it an address of its own**, such as `share.example.com`:
    - *Cloudflare Tunnel:* add a public hostname `share.example.com` with the service `http://192.168.1.10:8186`. Don't put Cloudflare Access in front of it, because guests have no account.
-   - *Reverse proxy (NPM, SWAG):* add a proxy host `share.example.com` to `http://192.168.1.10:8186`, with a certificate. Let it pass at least 8 MB in one request (`client_max_body_size 10m;` in nginx).
+   - *Reverse proxy (NPM, SWAG):* add a proxy host `share.example.com` to `http://192.168.1.10:8186`, with a certificate and **Force SSL**. RaidPilot's own **Nginx** page can do it too. NPM needs nothing else: *Block Common Exploits*, *HTTP/2* and *Cache Assets* may be on. Another proxy has to pass at least 8 MB in one request (`client_max_body_size 10m;` in nginx).
    - With either one, set `HUB_TRUST_PROXY=true` in the container settings. Otherwise the hub sees all guests at the proxy's address, and wrong passwords from one slow down the others.
 3. **Switch it on:** Settings → Services → **Drop**.
 4. **Enter the address:** **Drop** in the menu, **Set up**. Then press **Try it**: the page that opens should say *Open your link*. If it doesn't, the address doesn't reach the Drop port yet.

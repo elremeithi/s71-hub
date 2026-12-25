@@ -29,6 +29,10 @@ const (
 	thumbSize   = 512  // grid thumbnails
 	previewSize = 2560 // full-screen stand-in for formats browsers cannot show
 	maxPixels   = 150e6
+
+	// A picture with more pixels than this is made alone. Unpacked, a file of 1 MB can take more than
+	// 1 GB of memory, and guests of the hub's links can add files too.
+	plainPixels = 60_000_000
 )
 
 // handleThumb serves a cached JPEG rendition of an image or video frame.
@@ -86,13 +90,23 @@ func (s *server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// Wait for a worker slot, but give up if the client scrolled away.
-	select {
-	case s.sem <- struct{}{}:
-	case <-r.Context().Done():
+	in := func(slots chan struct{}, most int) (data []byte, err error, ok bool) {
+		select {
+		case slots <- struct{}{}:
+		case <-r.Context().Done():
+			return nil, nil, false
+		}
+		defer func() { <-slots }()
+		data, err = makeThumb(abs, kind, size, most)
+		return data, err, true
+	}
+	data, err, ok := in(s.sem, plainPixels)
+	if errors.Is(err, errHuge) {
+		data, err, ok = in(s.huge, 0)
+	}
+	if !ok {
 		return
 	}
-	data, err := makeThumb(abs, kind, size)
-	<-s.sem
 
 	os.MkdirAll(filepath.Dir(cp), 0o755)
 	if err != nil {
@@ -134,23 +148,27 @@ func writeThumb(w http.ResponseWriter, r *http.Request, rs io.ReadSeeker, mod ti
 	http.ServeContent(w, r, "", mod, rs)
 }
 
-func makeThumb(abs, kind string, size int) ([]byte, error) {
+// errHuge: the picture has more pixels than was asked for.
+var errHuge = errors.New("a huge picture")
+
+// makeThumb makes a small picture, of one with at most `most` pixels (0: of any).
+func makeThumb(abs, kind string, size, most int) ([]byte, error) {
 	if kind == "i" {
 		// Big JPEGs: ffmpeg can decode at a fraction of the resolution, which
 		// is several times faster than a full decode in Go.
-		if b, err := fastJPEGThumb(abs, size); err == nil {
-			return b, nil
+		if b, err := fastJPEGThumb(abs, size, most); err == nil || errors.Is(err, errHuge) {
+			return b, err
 		}
-		if b, err := nativeThumb(abs, size); err == nil {
-			return b, nil
+		if b, err := nativeThumb(abs, size, most); err == nil || errors.Is(err, errHuge) {
+			return b, err
 		}
-		return ffmpegThumb(abs, size, nil, "")
+		return ffmpegThumb(abs, size, most, nil, "")
 	}
 	// Skip a few seconds in to avoid black intro frames; short clips fall back to 0.
-	if b, err := ffmpegThumb(abs, size, []string{"-ss", "3"}, ""); err == nil {
-		return b, nil
+	if b, err := ffmpegThumb(abs, size, most, []string{"-ss", "3"}, ""); err == nil || errors.Is(err, errHuge) {
+		return b, err
 	}
-	return ffmpegThumb(abs, size, nil, "")
+	return ffmpegThumb(abs, size, most, nil, "")
 }
 
 var orientFilter = map[int]string{
@@ -158,7 +176,7 @@ var orientFilter = map[int]string{
 	5: "transpose=0,", 6: "transpose=1,", 7: "transpose=3,", 8: "transpose=2,",
 }
 
-func fastJPEGThumb(abs string, size int) ([]byte, error) {
+func fastJPEGThumb(abs string, size, most int) ([]byte, error) {
 	f, err := os.Open(abs)
 	if err != nil {
 		return nil, err
@@ -175,12 +193,12 @@ func fastJPEGThumb(abs string, size int) ([]byte, error) {
 		lowres++
 	}
 	// We rotate ourselves so the result is the same on every ffmpeg version.
-	return ffmpegThumb(abs, size, []string{"-noautorotate", "-lowres", fmt.Sprint(lowres)}, orientFilter[orient])
+	return ffmpegThumb(abs, size, most, []string{"-noautorotate", "-lowres", fmt.Sprint(lowres)}, orientFilter[orient])
 }
 
 // ---- pure Go path: JPEG, PNG, GIF, WebP, BMP ------------------------------
 
-func nativeThumb(abs string, size int) ([]byte, error) {
+func nativeThumb(abs string, size, most int) ([]byte, error) {
 	f, err := os.Open(abs)
 	if err != nil {
 		return nil, err
@@ -192,6 +210,9 @@ func nativeThumb(abs string, size int) ([]byte, error) {
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || float64(cfg.Width)*float64(cfg.Height) > maxPixels {
 		return nil, errors.New("image too large")
+	}
+	if most > 0 && cfg.Width*cfg.Height > most {
+		return nil, errHuge
 	}
 	orient := 1
 	if format == "jpeg" {
@@ -321,10 +342,16 @@ func applyOrientation(src *image.RGBA, o int) image.Image {
 
 // ---- ffmpeg path: video frames and every other image format ---------------
 
-func ffmpegThumb(abs string, size int, inOpts []string, preFilter string) ([]byte, error) {
+func ffmpegThumb(abs string, size, most int, inOpts []string, preFilter string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	args := append([]string{"-v", "error", "-nostdin"}, append(mediaOnly(), inOpts...)...)
+	if extOf(abs) == "svg" { // only where the name says so: drawing one is a whole program of its own
+		args = append(args, "-format_whitelist", "svg_pipe")
+	}
+	if most > 0 {
+		args = append(args, "-max_pixels", fmt.Sprint(most))
+	}
 	args = append(args,
 		"-i", "file:"+abs,
 		"-map", "0:v:0", "-an", "-sn", "-dn",
@@ -334,6 +361,9 @@ func ffmpegThumb(abs string, size int, inOpts []string, preFilter string) ([]byt
 		"-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
 	)
 	out, err := exec.CommandContext(ctx, "ffmpeg", args...).Output()
+	if x := (*exec.ExitError)(nil); errors.As(err, &x) && bytes.Contains(x.Stderr, []byte("exceeds specified max pixel count")) {
+		return nil, errHuge
+	}
 	if err != nil {
 		return nil, err
 	}

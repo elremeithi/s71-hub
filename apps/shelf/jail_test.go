@@ -29,7 +29,7 @@ func jailServer(t *testing.T) (s *server, mux *http.ServeMux, root, others strin
 		}
 	}
 	real, _ := filepath.EvalSymlinks(root)
-	s = &server{root: root, jail: real, cache: t.TempDir(), sem: make(chan struct{}, 2), flight: map[string]chan struct{}{}}
+	s = &server{root: root, jail: real, cache: t.TempDir(), sem: make(chan struct{}, 2), huge: make(chan struct{}, 1), flight: map[string]chan struct{}{}}
 	s.trash = newTrash(root, 30)
 	mux = http.NewServeMux()
 	mux.HandleFunc("GET /api/ls", s.auth(s.handleList))
@@ -173,7 +173,7 @@ func TestOnlyRealMedia(t *testing.T) {
 		if mi, err := tc.probe(p, mustStat(p)); err != nil || mi.Video == "" {
 			t.Errorf("%s isn't known any more: %v", name, err)
 		}
-		if b, err := makeThumb(p, "v", 100); err != nil || len(b) < 100 {
+		if b, err := makeThumb(p, "v", 100, plainPixels); err != nil || len(b) < 100 {
 			t.Errorf("%s has no thumbnail: %v", name, err)
 		}
 	}
@@ -191,7 +191,7 @@ func TestOnlyRealMedia(t *testing.T) {
 		if p == "" {
 			continue
 		}
-		if b, err := ffmpegThumb(p, 100, nil, ""); err != nil || len(b) < 100 {
+		if b, err := ffmpegThumb(p, 100, 0, nil, ""); err != nil || len(b) < 100 {
 			t.Errorf("%s has no thumbnail: %v", name, err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestOnlyRealMedia(t *testing.T) {
 				t.Logf("%s isn't something this ffmpeg opens: %v", kind, err)
 			}
 		}
-		if b, err := makeThumb(fake, "v", 100); err == nil {
+		if b, err := makeThumb(fake, "v", 100, plainPixels); err == nil {
 			t.Errorf("%s: a picture of another file (%d bytes)", kind, len(b))
 		}
 		if mi, err := tc.probe(fake, mustStat(fake)); err == nil {

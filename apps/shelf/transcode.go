@@ -84,7 +84,7 @@ type hlsJob struct {
 // could have it open any file on the server. Those are left out.
 const mediaFormats = "mov,matroska,avi,mpeg,mpegts,mpegvideo,h264,hevc,m4v,mjpeg,vc1,dv,asf,flv,live_flv,ogg,rm,mxf,nut," +
 	"mp3,aac,ac3,eac3,ac4,truehd,mlp,dts,dtshd,flac,wav,w64,aiff,caf,ape,wv,tta,tak,mpc,mpc8,amr,dsf,iff,xwma," +
-	"image2,gif,apng,ico,jpeg_pipe,jpegls_pipe,jpegxl_pipe,jpegxl_anim,j2k_pipe,png_pipe,gif_pipe,webp_pipe,bmp_pipe,tiff_pipe,svg_pipe,exr_pipe,qoi_pipe"
+	"image2,gif,apng,ico,jpeg_pipe,jpegls_pipe,jpegxl_pipe,jpegxl_anim,j2k_pipe,png_pipe,gif_pipe,webp_pipe,bmp_pipe,tiff_pipe,exr_pipe,qoi_pipe"
 
 // mediaOnly keeps ffmpeg and ffprobe to real media, on this server.
 func mediaOnly() []string {

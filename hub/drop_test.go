@@ -1060,6 +1060,9 @@ func TestDropNothingRuns(t *testing.T) {
 	if code, b := v.do("GET", "/file?p=a.mp4&view=1", nil, "Range", "bytes=1-4"); code != 206 || b != "html" {
 		t.Errorf("a range: %d %q", code, b)
 	}
+	if v.last.Header.Get("X-Accel-Buffering") != "no" {
+		t.Error("nginx may fetch the whole file ahead, and send it on after the link has ended")
+	}
 }
 
 // ---------- adding ----------
@@ -1451,6 +1454,17 @@ func TestDropSlots(t *testing.T) {
 		if _, ok := s.take(strconv.Itoa(i), strconv.Itoa(i)); ok != (i < 20) {
 			t.Fatalf("number %d: %v", i, ok)
 		}
+	}
+
+	// One link never gets everything: there is room for the guests of another.
+	l := newDropSlots(1, 4)
+	for i := range 5 {
+		if _, ok := l.takeFor("party", "p"+strconv.Itoa(i), strconv.Itoa(i)); ok != (i < 3) {
+			t.Errorf("guest %d of one link: %v", i, ok)
+		}
+	}
+	if _, ok := l.takeFor("other", "sam", "x"); !ok {
+		t.Error("a guest of another link was shut out")
 	}
 
 	// On the port: many downloads at once are turned away, not queued without end.

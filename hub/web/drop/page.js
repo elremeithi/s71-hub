@@ -294,13 +294,16 @@ addEventListener('beforeunload', ev => { if (busy()) ev.preventDefault(); });
 
 // ---------- looking ----------
 
-const fileURL = (p, view) => `${base}/file?p=${encodeURIComponent(p)}${view ? '&view=1' : ''}`;
-const thumbURL = (p, large) => `${base}/thumb?p=${encodeURIComponent(p)}${large ? '&l=1' : ''}`;
+// Nginx Proxy Manager's "Block common exploits" takes a file called "concat (2).jpg" for an attack,
+// unless the bracket is written as a number too.
+const enc = p => encodeURIComponent(p).replaceAll('(', '%28');
+const fileURL = (p, view) => `${base}/file?p=${enc(p)}${view ? '&view=1' : ''}`;
+const thumbURL = (p, large) => `${base}/thumb?p=${enc(p)}${large ? '&l=1' : ''}`;
 const join = (a, b) => a ? a + '/' + b : b;
 
 async function show(at, quiet) {
   if (!quiet) { ui.at = at; ui.look.replaceChildren(el('p', { className: 'quiet' }, 'Loading…')); }
-  const r = await ask('GET', '/list?p=' + encodeURIComponent(at));
+  const r = await ask('GET', '/list?p=' + enc(at));
   if (ui.at !== at) return; // another folder was opened meanwhile
   if (r.code !== 200) {
     if (quiet) return;
@@ -314,7 +317,7 @@ async function show(at, quiet) {
   const parts = at ? at.split('/') : [];
   ui.look.replaceChildren(
     el('div', { className: 'row apart' }, el('h2', {}, parts.length ? parts[parts.length - 1] : n === 1 ? 'One file' : `${n}${r.more ? '+' : ''} files`),
-      n + dirs.length > 0 && !r.more && el('a', { className: 'btn', id: 'zip', href: `${base}/zip?p=${encodeURIComponent(at)}`, download: '' }, 'Download all (zip)')),
+      n + dirs.length > 0 && !r.more && el('a', { className: 'btn', id: 'zip', href: `${base}/zip?p=${enc(at)}`, download: '' }, 'Download all (zip)')),
     parts.length ? el('nav', { className: 'row crumbs', 'aria-label': 'Folders' }, el('button', { onclick: () => show('') }, 'Start'),
       ...parts.slice(0, -1).map((x, i) => el('button', { onclick: () => show(parts.slice(0, i + 1).join('/')) }, x))) : '',
     dirs.length ? el('div', { className: 'folders' }, ...dirs.map(d => el('button', { onclick: () => show(join(at, d.n)) }, folderMark(), d.n))) : '',

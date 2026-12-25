@@ -345,7 +345,7 @@ func (g *dropGuest) in(slots *dropSlots, fn func(http.ResponseWriter, *http.Requ
 			dropGone(w)
 			return
 		}
-		release, ok := slots.take(l.ID+who.ID, dropAddr(r))
+		release, ok := slots.takeFor(l.ID, l.ID+who.ID, dropAddr(r))
 		if !ok {
 			dropBusy(w)
 			return
@@ -426,6 +426,8 @@ type dropBody struct {
 }
 
 func (g *dropGuest) body(w http.ResponseWriter, l *dropLink) *dropBody {
+	// nginx would fetch up to 1 GB ahead and keep it on its disk, and go on with that after the link ended
+	w.Header().Set("X-Accel-Buffering", "no")
 	return &dropBody{ResponseWriter: w, rc: http.NewResponseController(w), live: func() bool { return g.store.live(l, false) }, end: time.Now().Add(dropSendIn)}
 }
 
@@ -616,7 +618,8 @@ func (g *dropGuest) zipFile(zw *zip.Writer, l *dropLink, at []string, name strin
 	}
 	defer f.Close()
 	// photos and videos don't get smaller, so they go in as they are
-	to, err := zw.CreateHeader(&zip.FileHeader{Name: name, Modified: fi.ModTime(), Method: zip.Store})
+	// "\" is a letter on the server, but goes to another folder where Windows unpacks this
+	to, err := zw.CreateHeader(&zip.FileHeader{Name: strings.ReplaceAll(name, "\\", "_"), Modified: fi.ModTime(), Method: zip.Store})
 	if err == nil {
 		_, err = io.Copy(to, f)
 	}
@@ -1050,7 +1053,7 @@ func (g *dropGuest) tidy(strays bool) {
 // ---------- limits ----------
 
 // dropSlots limits how much goes on at once: for each guest, for one address (where many guests can
-// be, or one with many names) and for all of them.
+// be, or one with many names), for one link and for all of them.
 type dropSlots struct {
 	each, all int
 	mu        sync.Mutex
@@ -1065,19 +1068,27 @@ func newDropSlots(each, all int) *dropSlots {
 const dropPerAddr = 4 // times what one guest may
 
 func (s *dropSlots) take(guest, addr string) (release func(), ok bool) {
+	return s.takeFor("", guest, addr)
+}
+
+// takeFor is take for a guest of a link. One link never gets everything, so that its guests can't shut
+// out those of the others.
+func (s *dropSlots) takeFor(link, guest, addr string) (release func(), ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.n >= s.all || s.by["g"+guest] >= s.each || addr != "" && s.by["a"+addr] >= s.each*dropPerAddr {
+	if s.n >= s.all || s.by["g"+guest] >= s.each || addr != "" && s.by["a"+addr] >= s.each*dropPerAddr || link != "" && s.by["l"+link] >= s.all-max(1, s.all/4) {
 		return nil, false
 	}
+	keys := []string{"g" + guest, "a" + addr, "l" + link}
 	s.n++
-	s.by["g"+guest]++
-	s.by["a"+addr]++
+	for _, k := range keys {
+		s.by[k]++
+	}
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.n--
-		for _, k := range []string{"g" + guest, "a" + addr} {
+		for _, k := range keys {
 			if s.by[k]--; s.by[k] <= 0 {
 				delete(s.by, k)
 			}

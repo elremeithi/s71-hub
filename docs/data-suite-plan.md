@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), step 2, [calendars and contacts](../README.md#calendars-and-contacts), with a page of its own in the hub, step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). Drop hasn't been tried through Cloudflare or another proxy yet. The rest is a plan. "Today" comes from the code in this repository and Shelf on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), step 2, [calendars and contacts](../README.md#calendars-and-contacts), with a page of its own in the hub, step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). Drop has been tried behind a real Nginx Proxy Manager, not yet through Cloudflare. The rest is a plan. "Today" comes from the code in this repository and Shelf on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -107,7 +107,7 @@ Before step 5, check what else still signs in to Nextcloud. DialDeck may keep it
 | PdfCraft and the Office page weren't tried on a phone for this plan | Test before relying on it to sign on the phone |
 | Calendar apps can't use your two-step code | Device passwords limited to calendars, each one revocable |
 | The hub becomes the one thing everything depends on | Plain files, and Radicale can run on its own with the same folder |
-| Drop is new, public-facing code | A security review before it goes online |
+| Drop is new, public-facing code | Done on 25 December 2026, with a try behind a real Nginx Proxy Manager. Found and fixed: small files that unpack into huge pictures could fill the server's memory, one link's guests could hold all the places, and a download went on after its link had ended |
 
 ## Questions only you can answer
 

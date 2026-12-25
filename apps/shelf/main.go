@@ -47,6 +47,7 @@ type server struct {
 	trash      *trash
 
 	sem     chan struct{} // limits concurrent thumbnail jobs
+	huge    chan struct{} // and those of pictures that take much memory
 	tc      *transcoder
 	flightM sync.Mutex
 	flight  map[string]chan struct{}
@@ -80,6 +81,7 @@ func main() {
 		showHidden: envBool("SHELF_SHOW_HIDDEN"),
 		tag:        os.Getenv("SHELF_TOKEN_TAG"),
 		sem:        make(chan struct{}, max(2, runtime.NumCPU())),
+		huge:       make(chan struct{}, 1),
 		flight:     map[string]chan struct{}{},
 	}
 	addr := env("SHELF_ADDR", ":8080")
