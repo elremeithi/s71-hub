@@ -255,7 +255,7 @@ func TestHolidaysInCalendar(t *testing.T) {
 		t.Fatalf("%d %v", code, v)
 	}
 	k := hol.checked()
-	if k.Last.IsZero() || k.Error != "" || k.due(time.Now()) || !k.due(time.Now().Add(25*time.Hour)) || k.due(time.Now().Add(23*time.Hour)) {
+	if k.Last.IsZero() || k.Error != "" || k.due(time.Now(), false) || !k.due(time.Now().Add(25*time.Hour), false) || k.due(time.Now().Add(23*time.Hour), false) {
 		t.Fatalf("it looks once a day: %+v", k)
 	}
 	if n := k.Changes; len(n) != 4 || n[0].Name != "Eid al-Fitr" || n[0].From != "2027-03-09" || n[0].To != "2027-03-08" || n[0].Was != "expected" || n[0].How != "official" || n[3].Name != "National Day" || n[3].To != "" {
@@ -283,7 +283,7 @@ func TestHolidaysInCalendar(t *testing.T) {
 	if code, _ := api("POST", "/api/calendars/holidays-check", nil); code == 200 || etags() != kept {
 		t.Fatal("a page taken as a list")
 	}
-	if k := hol.checked(); k.Error == "" || len(k.Changes) != 4 || !k.due(time.Now().Add(61*time.Minute)) {
+	if k := hol.checked(); k.Error == "" || len(k.Changes) != 4 || !k.due(time.Now().Add(61*time.Minute), false) {
 		t.Fatalf("%+v", k)
 	}
 	// After a restart the newest list is there, and what was chosen.

@@ -654,6 +654,9 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .cv-body { flex: 1 0 auto; display: flex; flex-direction: column; }
 .cv-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
 .cv-title { flex: 1; margin: 0 6px !important; font-size: 18px !important; min-width: 150px; }
+.cv-title small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+.cv-hj { float: right; font-size: 12px; line-height: 24px; padding: 0 7px 0 0; color: var(--muted); max-width: calc(100% - 34px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cv-hj.first { color: var(--text); font-weight: 600; } .cv-hj.unsure { text-decoration: underline dashed; text-underline-offset: 3px; } .cv-cell.out .cv-hj { opacity: .6; }
+.cv-top .cv-hj { float: none; padding: 0; margin-left: 4px; font-weight: 400; } .cv-hj-on.on { background: var(--accent); color: var(--accent-ink); } .cv-hj-h { margin-top: 14px !important; } .cv-hj-p { margin: 0 0 8px; line-height: 1.5; } .hol-day.hj-now .hol-n { font-weight: 600; }
 .cv-views { display: flex; border: 1px solid var(--stroke2); border-radius: 5px; overflow: hidden; }
 .cv-views button { all: unset; cursor: pointer; padding: 0 12px; height: 30px; line-height: 30px; color: var(--muted); }
 .cv-views button:hover { background: #ffffff0f; } .cv-views button.on { background: #ffffff1f; color: var(--text); }
@@ -756,6 +759,7 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
   .cv-month.small .cv-cell { all: unset; cursor: pointer; height: 48px; display: flex; flex-direction: column; align-items: center; padding-top: 5px; box-sizing: border-box; border-top: 1px solid var(--stroke); }
   .cv-month.small .n { min-width: 26px; height: 26px; line-height: 26px; border-radius: 13px; text-align: center; } .cv-month.small .out .n { color: var(--dim); }
   .cv-month.small .today .n { color: var(--accent); font-weight: 700; } .cv-month.small .on .n { background: var(--accent); color: var(--accent-ink); }
+  .cv-month.small .cv-hj { float: none; padding: 0; max-width: none; font-size: 10px; line-height: 11px; } .cv-month.small:has(.cv-hj) .cv-cell { height: 58px; padding-top: 3px; }
   .cv-dots { display: flex; gap: 3px; margin-top: 3px; } .cv-dots i { width: 6px; height: 6px; border-radius: 50%; }
   .cv-month.small .cv-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .cv-top, .cv-scroll { grid-template-columns: 56px repeat(var(--n), minmax(0, 1fr)); }

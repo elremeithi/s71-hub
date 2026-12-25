@@ -3,3 +3,5 @@ package-lock.json
 second.json
 last.json.gz
 holidays.json.gz
+awqaf.json
+__pycache__/

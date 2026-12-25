@@ -48,6 +48,7 @@ type CalendarsState struct {
 	On           bool                   `json:"on,omitempty"`
 	Passwords    []CalPassword          `json:"passwords,omitempty"`
 	Holidays     map[string]HolidayPick `json:"holidays,omitempty"` // a place (AE, GB-SCT) -> how it's shown
+	Hijri        HijriPick              `json:"hijri,omitzero"`
 	HolidayCheck HolidayCheck           `json:"holidayCheck,omitzero"`
 }
 

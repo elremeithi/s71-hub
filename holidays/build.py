@@ -1,6 +1,6 @@
 """Makes holidays.json.gz, the list of public holidays the hub's calendar offers.
 
-    node second.js 2026 2028 > second.json && python -I build.py second.json holidays.json.gz [the last list]
+    node second.js 2026 2028 > second.json && python build.py second.json holidays.json.gz [the last list [awqaf.json]]
 
 When a government's site can't be read, its days are taken from the last list, for at most KEEP days;
 after that they are no longer called official.
@@ -12,10 +12,13 @@ Each day says how sure it is, and the hub shows that. In this order:
   agree     no list of the government's is read here; two collections made separately have it
   one       only one collection has it, or the second has no such place
 A government's list wins over everything: a day that isn't on it isn't in the result.
+
+The list also says when each Hijri month begins: hijri.py.
 """
 import csv, datetime as dt, gzip, io, json, os, re, subprocess, sys, warnings
 import unicodedata
 import holidays
+from hijri import eids, hijri
 
 warnings.simplefilter("ignore")
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -25,7 +28,7 @@ MOON = re.compile(r"\b(eid|mawlid|mawlood|ashura|arafa[ht]?|ramadan|isra|muharra
 
 
 def get(url):
-    p = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "-m", "40", "--retry", "2", "--max-filesize", "2000000", "-A", "holiday-list", url], capture_output=True, check=True)
+    p = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "-m", "40", "--retry", "2", "--max-filesize", "9000000", "-A", "holiday-list", url], capture_output=True, check=True)
     return p.stdout
 
 
@@ -165,15 +168,20 @@ def plain(place):
     return re.sub(r"[^A-Za-z0-9+-]+|(?<=...)-", "_", s)
 
 
-def main(second_file, out_file, last_file=""):
+def main(second_file, out_file, last_file="", seen_file=""):
     both = json.load(open(second_file))
     second, countries = both["days"], both["countries"]
     last = json.loads(gzip.decompress(open(last_file, "rb").read())) if last_file and os.path.exists(last_file) else {}
     lists, src, read, wrong = official(last)
-    told = {}
-    for a in json.load(open("announced.json")):
+    told, said = {}, json.load(open("announced.json"))
+    seen = json.load(open(seen_file)) if seen_file and os.path.exists(seen_file) and os.path.getsize(seen_file) else None
+    moon, more = hijri(YEARS, get, both["umalqura"], said, {**last.get("hijri", {}), "read": last.get("read", {})}, seen, NOW, read)
+    wrong += more
+    for p in ("AE", "AE+gov"):
+        told[p] = eids(moon)
+    for a in said:
         for p in a["places"]:
-            for d, name in a["days"].items():
+            for d, name in a.get("days", {}).items():
                 told.setdefault(p, {})[dt.date.fromisoformat(d)] = (name, a["source"], a["url"])
     names, index, places = [], {}, []
 
@@ -201,7 +209,11 @@ def main(second_file, out_file, last_file=""):
                     if d.year == y:
                         how = "expected" if guess else "law" if (d.month, d.day) in law.get("days", ()) else "agree" if b and d.isoformat() in b else "one"
                         days[d] = (name, how)
-            days.update({d: (v[0], "official") for d, v in said.items() if d.year in YEARS})
+            said = {d: v for d, v in said.items() if d.year in YEARS}
+            for d, v in said.items():  # what was only worked out for the same holiday gives way
+                stem = v[0].removesuffix(" Holiday")
+                days = {x: n for x, n in days.items() if not (n[1] == "expected" and n[0].removesuffix(" Holiday") == stem and abs((x - d).days) < 7)}
+            days.update({d: (v[0], "official") for d, v in said.items()})
             p = {"id": plain(place), "country": countries[code], "days": [[d.isoformat(), num(n), how] for d, (n, how) in sorted(days.items())]}
             if region:
                 p["region"] = labels.get(region, region)
@@ -215,7 +227,7 @@ def main(second_file, out_file, last_file=""):
             if b is None:
                 p["alone"] = True
             places.append(p)
-    out = {"made": NOW.isoformat(timespec="seconds"), "from": YEARS[0], "to": YEARS[-1], "names": names, "places": places, "read": read}
+    out = {"made": NOW.isoformat(timespec="seconds"), "from": YEARS[0], "to": YEARS[-1], "names": names, "places": places, "hijri": moon, "read": read}
     body = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode()
     open(out_file, "wb").write(gzip.compress(body, 9, mtime=0))
     count = {}
@@ -224,6 +236,8 @@ def main(second_file, out_file, last_file=""):
             count[d[2]] = count.get(d[2], 0) + 1
     print(len(places), "places,", count)
     print("official lists for", ", ".join(sorted(lists)))
+    for a in moon["by"]:
+        print("Hijri months,", a["id"], *(f"{k}={v[0]}/{v[1]}" for k, v in a["known"].items() if abs((dt.date.fromisoformat(v[0]) - NOW.date()).days) < 110))
     for w in wrong:
         print("::warning::couldn't read", w)
     old = {(p["id"], d[0], last["names"][d[1]], d[2]) for p in last.get("places", ()) for d in p["days"] if "-" not in p["id"]}
@@ -235,4 +249,4 @@ def main(second_file, out_file, last_file=""):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

@@ -18,6 +18,7 @@ const cvFromIso = (s) => { const n = Date.parse(s + 'T00:00:00Z') / CV_DAY; retu
 const cvClock = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const cvAt = (day, clock) => { const d = new Date(Cv.core.dayMs(day)), [h, m] = clock.split(':'); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), +h, +m).getTime(); };
 const cvNarrow = () => matchMedia('(max-width: 700px)').matches;
+const cvDay = (day, o) => cvDate(day, o) + (Hj.on ? ' · ' + hjText(day) : '');
 const cvWritable = (kind) => Cv.items.filter((x) => x.kind === kind && !x.readOnly);
 
 // The first day of the week: chosen on the page, else what's usual where the browser is.
@@ -112,6 +113,7 @@ const cvText = (s) => cvPlain(s).split(/(https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]
 
 async function pageCalendar(el, pg, tab) {
   Cv.core ??= await import($('link[rel="calendar-core"]').href);
+  if (!tab || !['tasks', 'contacts'].includes(tab)) await hjLoad().catch(() => {}); // without it, the calendar is as it was
   if (pg.dead) return;
   Cv.day ??= cvToday();
   tab = ['tasks', 'contacts'].includes(tab) ? tab : '';
@@ -160,9 +162,10 @@ function cvSide(kind, draw) {
     const list = Cv.items.filter((x) => x.kind === 'calendar' && !(kind === 'tasks' && x.readOnly));
     el.innerHTML = `<h2>Calendars</h2>${list.map((x) => `<label class="cv-cal" style="${cvPaint(x)}"><input type="checkbox" data-id="${esc(x.id)}" ${Cv.hidden.has(x.id) ? '' : 'checked'}><span dir="auto">${esc(x.name)}</span></label>`).join('') || '<p class="muted small">There\'s no calendar yet.</p>'}
       ${kind === 'tasks' ? '' : `<label class="f cv-ws"><span>Week starts on</span>${cvSelect('cvWeek', [['', 'Automatic'], ['6', 'Saturday'], ['0', 'Sunday'], ['1', 'Monday']], cvGet('week', ''))}</label>`}
-      ${kind === 'tasks' ? '' : '<button class="btn sm cv-hol" data-hol>Public holidays…</button>'}
+      ${kind === 'tasks' ? '' : '<button class="btn sm cv-hol" data-hol>Public holidays…</button>' + hjSide()}
       <a class="small" href="#/settings/calendars">Calendars and devices</a>`;
     if ($('[data-hol]', el)) $('[data-hol]', el).onclick = () => cvHolidays();
+    hjSideReady(el, draw);
     $$('[data-id]', el).forEach((c) => { c.onchange = () => { Cv.hidden[c.checked ? 'delete' : 'add'](c.dataset.id); cvSet('hidden', [...Cv.hidden]); draw(); }; });
     if ($('#cvWeek', el)) $('#cvWeek', el).onchange = (e) => { cvSet('week', e.target.value); draw(true); };
   };
@@ -191,6 +194,7 @@ function cvEvents(from, to) {
       for (const o of e.occ) { o.e = e; o.it = it; out.push(o); }
     }
   }
+  out.push(...hjDays(from, to, out));
   return out.sort((a, b) => a.day - b.day || b.allDay - a.allDay || a.start - b.start || b.lastDay - a.lastDay || a.title.localeCompare(b.title));
 }
 const cvWhen = (o) => {
@@ -202,7 +206,7 @@ const cvWhen = (o) => {
 };
 const cvName = (o) => o.title || '(No title)';
 const cvAria = (o) => esc(`${cvName(o)}, ${cvWhen(o)}, ${o.it.name}${o.off ? ', cancelled' : ''}`);
-const cvUnsure = (o) => o.it.holidays && /^X-S71-HOLIDAY:[^|]*\|(expected|one)\|/m.test(o.e.data); // a holiday that isn't certain is drawn with a broken edge
+const cvUnsure = (o) => (o.hijri ? o.hijri.how === 'expected' : o.it.holidays) && (o.hijri || /^X-S71-HOLIDAY:[^|]*\|(expected|one)\|/m.test(o.e.data)); // a holiday that isn't certain is drawn with a broken edge
 const cvLong = (o) => o.allDay || o.end - o.start >= CV_DAY; // shown along the top, not among the hours
 
 // cvLanes gives each event a line of its own where they share a day: [{ o, a, b, lane }], a and b in days from the first.
@@ -223,6 +227,7 @@ function cvCalendar(body, pg) {
   let shown = [], drawn = '', scrolled = false;
   body.innerHTML = `<div class="cv-bar"><button class="btn" data-go="0">Today</button><button class="btn icon" data-go="-1" aria-label="Earlier">‹</button><button class="btn icon" data-go="1" aria-label="Later">›</button>
       <h2 class="cv-title" aria-live="polite"></h2><div class="cv-views" role="group" aria-label="View">${[['month', 'Month'], ['week', 'Week'], ['day', 'Day'], ['list', 'List']].map(([k, n]) => `<button data-view="${k}">${n}</button>`).join('')}</div>
+      <button class="btn cv-hj-on" data-hijri aria-pressed="false">Hijri</button>
       <button class="btn primary" data-new>New event</button></div>
     <div class="cv-cols"><div class="cv-main"></div></div>`;
   const main = $('.cv-main', body), side = cvSide('events', (again) => (again ? go(0, true) : draw()));
@@ -231,6 +236,7 @@ function cvCalendar(body, pg) {
   const weekOf = (day) => day - ((new Date(day * CV_DAY).getUTCDay() - cvWeekStart() + 7) % 7);
   const range = () => {
     const v = view(), d = new Date(Cv.day * CV_DAY), y = d.getUTCFullYear(), m = d.getUTCMonth();
+    if (v === 'month' && hjByMonths()) { const h = hjOf(Cv.day); return [weekOf(h.start), weekOf(h.start + h.days - 1) + 6]; }
     if (v === 'month') { const a = weekOf(Date.UTC(y, m, 1) / CV_DAY); return [a, weekOf(Date.UTC(y, m + 1, 0) / CV_DAY) + 6]; }
     if (v === 'week') { const a = weekOf(Cv.day); return [a, a + 6]; }
     return v === 'day' ? [Cv.day, Cv.day] : [Cv.day, Cv.day + 29];
@@ -238,7 +244,7 @@ function cvCalendar(body, pg) {
   const go = (n, stay) => {
     const v = view(), d = new Date(Cv.day * CV_DAY);
     if (!n && !stay) Cv.day = cvToday();
-    else if (v === 'month' && n) { const y = d.getUTCFullYear(), m = d.getUTCMonth() + n; Cv.day = Math.min(Date.UTC(y, m, d.getUTCDate()), Date.UTC(y, m + 1, 0)) / CV_DAY; } else Cv.day += n * (v === 'week' ? 7 : v === 'day' ? 1 : 30);
+    else if (v === 'month' && n && hjByMonths()) { const h = hjOf(Cv.day), to = hjOf(n < 0 ? h.start - 1 : h.start + h.days); Cv.day = to.start + Math.min(h.d, to.days) - 1; } else if (v === 'month' && n) { const y = d.getUTCFullYear(), m = d.getUTCMonth() + n; Cv.day = Math.min(Date.UTC(y, m, d.getUTCDate()), Date.UTC(y, m + 1, 0)) / CV_DAY; } else Cv.day += n * (v === 'week' ? 7 : v === 'day' ? 1 : 30);
     draw(); Cv.refresh(); // what's there already at once, the rest when it has come
   };
   const show = (day, v) => { Cv.day = day; Cv.view = v; cvSet('view', v); scrolled = false; draw(); Cv.refresh(); };
@@ -254,19 +260,21 @@ function cvCalendar(body, pg) {
     return `<button class="cv-row ${o.off ? 'off' : ''}" style="${cvPaint(o.it)}" data-i="${i}" aria-label="${cvAria(o)}"><span class="tm">${tm}</span><span class="cv-stripe"></span><span class="tx"><b dir="auto">${esc(cvName(o))}</b>${o.place ? `<span class="dim small" dir="auto">${esc(o.place)}</span>` : ''}</span></button>`;
   }).join('') + more(list);
   const on = (list, day) => list.filter((o) => o.day <= day && o.lastDay >= day);
-  const dayBtn = (d, m) => { const x = new Date(d * CV_DAY); return `<button class="cv-dn ${d === cvToday() ? 'today' : ''} ${m !== undefined && x.getUTCMonth() !== m ? 'out' : ''}" data-day="${d}" aria-label="${esc(cvDate(d))}">${x.getUTCDate()}</button>`; };
+  // The month in the middle: a day is outside it by the calendar the months go by.
+  const outside = (d) => (hjByMonths() ? hjOf(d).id !== hjOf(Cv.day).id : new Date(d * CV_DAY).getUTCMonth() !== new Date(Cv.day * CV_DAY).getUTCMonth());
+  const dayBtn = (d, inMonth) => `<button class="cv-dn ${d === cvToday() ? 'today' : ''} ${inMonth && outside(d) ? 'out' : ''}" data-day="${d}" aria-label="${esc(cvDay(d))}">${hjNumber(d)}</button>${hjBeside(d)}`;
   const heads = (a, n = 7) => Array.from({ length: n }, (_, i) => `<div class="cv-wd">${esc(cvDate(a + i, { weekday: 'short' }))}</div>`).join('');
 
   function month(a, b, list) {
-    const m = new Date(Cv.day * CV_DAY).getUTCMonth(), weeks = (b - a + 1) / 7;
+    const weeks = (b - a + 1) / 7;
     if (cvNarrow()) {
       let h = `<div class="cv-month small">${heads(a)}`;
       for (let d = a; d <= b; d++) {
-        const l = on(list, d), out = new Date(d * CV_DAY).getUTCMonth() !== m;
-        h += `<button class="cv-cell ${d === Cv.day ? 'on' : ''} ${out ? 'out' : ''} ${d === cvToday() ? 'today' : ''}" data-pick="${d}" aria-pressed="${d === Cv.day}" aria-label="${esc(cvDate(d))}, ${l.length} ${l.length === 1 ? 'event' : 'events'}"><span class="n">${new Date(d * CV_DAY).getUTCDate()}</span><span class="cv-dots">${[...new Set(l.map((o) => cvColor(o.it)))].slice(0, 4).map((c) => `<i style="background:${c}"></i>`).join('')}</span></button>`;
+        const l = on(list, d), out = outside(d);
+        h += `<button class="cv-cell ${d === Cv.day ? 'on' : ''} ${out ? 'out' : ''} ${d === cvToday() ? 'today' : ''}" data-pick="${d}" aria-pressed="${d === Cv.day}" aria-label="${esc(cvDay(d))}, ${l.length} ${l.length === 1 ? 'event' : 'events'}"><span class="n">${hjNumber(d)}</span>${hjBeside(d, true)}<span class="cv-dots">${[...new Set(l.map((o) => cvColor(o.it)))].slice(0, 4).map((c) => `<i style="background:${c}"></i>`).join('')}</span></button>`;
       }
       const l = on(list, Cv.day);
-      return h + `</div><h3 class="cv-dayname">${esc(cvDate(Cv.day))}</h3><div class="cv-list">${rows(Cv.day, l) || '<p class="muted">Nothing on this day.</p>'}</div>`;
+      return h + `</div><h3 class="cv-dayname">${esc(cvDay(Cv.day))}</h3><div class="cv-list">${rows(Cv.day, l) || '<p class="muted">Nothing on this day.</p>'}</div>`;
     }
     const room = innerHeight - main.offsetTop - 60, high = Math.max(112, Math.floor(room / weeks)), most = Math.floor((high - 32) / 23);
     let h = `<div class="cv-month">${heads(a)}`;
@@ -282,7 +290,7 @@ function cvCalendar(body, pg) {
         if (!fits) { for (let i = x.a; i <= x.b; i++) hid[i]++; continue; }
         ev += chip(x.o, `left:calc(${x.a / 7 * 100}% + 3px);width:calc(${(x.b - x.a + 1) / 7 * 100}% - 7px);top:${30 + x.lane * 23}px`, (x.o.day < w ? 'from ' : '') + (x.o.lastDay > w + 6 ? 'on' : ''));
       }
-      h += `<div class="cv-week" style="height:${high}px">${Array.from({ length: 7 }, (_, i) => `<div class="cv-cell ${new Date((w + i) * CV_DAY).getUTCMonth() !== m ? 'out' : ''}" data-add="${w + i}">${dayBtn(w + i, m)}</div>`).join('')}${ev}${hid.map((n, i) => (n ? `<button class="cv-more" style="left:calc(${i / 7 * 100}% + 3px);width:calc(${100 / 7}% - 7px);top:${30 + (most - 1) * 23}px" data-day="${w + i}">${n} more</button>` : '')).join('')}</div>`;
+      h += `<div class="cv-week" style="height:${high}px">${Array.from({ length: 7 }, (_, i) => `<div class="cv-cell ${outside(w + i) ? 'out' : ''}" data-add="${w + i}">${dayBtn(w + i, true)}</div>`).join('')}${ev}${hid.map((n, i) => (n ? `<button class="cv-more" style="left:calc(${i / 7 * 100}% + 3px);width:calc(${100 / 7}% - 7px);top:${30 + (most - 1) * 23}px" data-day="${w + i}">${n} more</button>` : '')).join('')}</div>`;
     }
     return h + '</div>';
   }
@@ -315,7 +323,7 @@ function cvCalendar(body, pg) {
       const l = on(list, d);
       if (!l.length) continue;
       if ((n += Math.min(l.length, CV_FULL)) > 1500) { h += '<p class="muted">There\'s more than fits here. Pick a later day to see it.</p>'; break; }
-      h += `<h3 class="cv-dayname ${d === cvToday() ? 'today' : ''}">${esc(cvDate(d))}</h3><div class="cv-list">${rows(d, l)}</div>`;
+      h += `<h3 class="cv-dayname ${d === cvToday() ? 'today' : ''}">${esc(cvDay(d))}</h3><div class="cv-list">${rows(d, l)}</div>`;
     }
     return h || '<p class="empty">Nothing in these 30 days.</p>';
   }
@@ -329,7 +337,9 @@ function cvCalendar(body, pg) {
     if (pg.dead) return;
     const v = view(), [a, b] = range(), list = cvEvents(a, b);
     shown = [];
-    $('.cv-title', body).textContent = title(a, b);
+    const t = hjTitle(title(a, b), v, a, b);
+    $('.cv-title', body).innerHTML = esc(t[0]) + (t[1] ? `<small>${esc(t[1])}</small>` : '');
+    $('[data-hijri]', body).setAttribute('aria-pressed', Hj.on); $('[data-hijri]', body).classList.toggle('on', Hj.on);
     $$('[data-view]', body).forEach((x) => { const y = x.dataset.view === v; x.classList.toggle('on', y); x.setAttribute('aria-pressed', y); });
     side.paint();
     const h = v === 'month' ? month(a, b, list) : v === 'list' ? agenda(a, b, list) : hours(a, b, list);
@@ -355,6 +365,7 @@ function cvCalendar(body, pg) {
   };
   $$('[data-go]', body).forEach((b) => { b.onclick = () => go(+b.dataset.go); });
   $$('[data-view]', body).forEach((b) => { b.onclick = () => show(Cv.day, b.dataset.view); });
+  $('[data-hijri]', body).onclick = () => hjToggle(draw);
   $('[data-new]', body).onclick = () => cvEdit(null, { day: Cv.day });
   let timer;
   const size = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(draw, 120); });
@@ -374,13 +385,14 @@ function cvAlarm(min, allDay) {
 }
 
 function cvOpen(o) {
+  if (o.hijri) return hjOpen(o);
   const C = Cv.core, d = C.details(o.ev, o.cal, o), series = o.cal.main && C.details(o.cal.main, o.cal), rule = o.repeats && series ? series.rule : '';
   const line = (k, html) => (html ? `<div class="cv-line">${icon(k, 18)}<div>${html}</div></div>` : '');
   let there = '';
   if (d.zone) { try { const f = new Intl.DateTimeFormat(undefined, { timeZone: d.zone, timeStyle: 'short' }); if (f.format(d.start) !== new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(d.start)) there = `${f.format(d.start)} in ${d.zone.split('/').pop().replace(/_/g, ' ')}`; } catch { /* a zone only the file knows */ } }
   const x = dialog(`<div class="body cv-view"><h3 dir="auto"><span class="cal-dot" style="background:${cvColor(o.it)}"></span>${esc(cvName(o))}</h3>
       ${o.off ? '<p><span class="pill bad">Cancelled</span></p>' : ''}
-      ${line('clock', `${esc(cvWhen(o))}${there ? `<br><span class="dim small">${esc(there)}</span>` : ''}${rule ? `<br><span class="muted">${esc(C.ruleText(rule, series.day))}</span>` : o.repeats ? '<br><span class="muted">Repeats on chosen dates</span>' : ''}${o.e.often ? `<br><span class="muted">Only the first ${CV_OFTEN} of each day are shown.</span>` : ''}`)}
+      ${line('clock', `${esc(cvWhen(o))}${Hj.on ? `<br><span class="dim small">${esc(hjText(o.day) + (o.lastDay > o.day ? ' – ' + hjText(o.lastDay) : ''))}</span>` : ''}${there ? `<br><span class="dim small">${esc(there)}</span>` : ''}${rule ? `<br><span class="muted">${esc(C.ruleText(rule, series.day))}</span>` : o.repeats ? '<br><span class="muted">Repeats on chosen dates</span>' : ''}${o.e.often ? `<br><span class="muted">Only the first ${CV_OFTEN} of each day are shown.</span>` : ''}`)}
       ${line('timeline', d.place ? `<span dir="auto" class="cv-pre">${cvText(d.place)}</span>` : '')}
       ${line('bell', d.alarms.length ? esc(d.alarms.map((m) => cvAlarm(m, d.allDay)).join(', ')) : '')}
       ${line('link', d.url ? cvLink(d.url) : '')}

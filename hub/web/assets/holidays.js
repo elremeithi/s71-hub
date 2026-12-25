@@ -27,6 +27,31 @@ function holCountries(places) {
 }
 const holPlace = (p) => p.region || (p.id.endsWith('+gov') ? 'Government offices' : 'The whole country');
 
+// How often the hub looks for changes, and what the last look gave: for the holidays and for the
+// Hijri months. all is what the hub says about holidays; again brings in what a look changed.
+const HOL_EVERY = { 3: 'Every 3 hours', 6: 'Every 6 hours', 12: 'Twice a day', 24: 'Every day', 72: 'Every 3 days', 168: 'Once a week' };
+function holChecks(el, all, again) {
+  const k = all.check, q = (s) => $(s, el);
+  const when = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const short = (iso) => holDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }), how = (h) => `(${(HJ_PILL[h] || HOL_PILL[h] || ['', h])[1].toLowerCase()})`;
+  const what = (c) => (c.place.startsWith('hijri:') ? `Hijri dates of ${esc(hjCountry(c.place.slice(6)))}, <bdi>${esc(hjMonth(c.name))}</bdi>` : `${esc(all.places.find((p) => p.id === c.place)?.country || c.place)}, <bdi>${esc(c.name)}</bdi>`);
+  const one = (c) => `<li>${what(c)}: ${c.from ? `${esc(short(c.from))} ${esc(how(c.was))}` : 'new'} → ${c.to ? `${esc(short(c.to))} ${esc(how(c.how))}` : 'no longer in the list'} <span class="dim small">${esc(when(c.at))}</span></li>`;
+  el.innerHTML = `<div class="hol-set"><label class="hol-col">Look for changes ${cvSelect('holEvery', all.choices.map((n) => [n, HOL_EVERY[n] || n + ' hours']), k.every)}</label><button class="btn sm" data-look>Check now</button>
+      <span class="small muted" role="status">${k.last ? `Last checked ${esc(when(k.last))}${k.error ? '' : ', all up to date'}` : 'Not checked yet'}</span></div>
+    <p class="small muted">When an announcement is due within two days, it looks every hour.</p>
+    ${k.error ? `<div class="err">${esc(k.error)}. It's tried again within the hour.</div>` : ''}
+    ${k.changes?.length ? `<details><summary>What changed</summary><ul class="hol-news">${k.changes.map(one).join('')}</ul></details>` : ''}`;
+  q('#holEvery').onchange = async (e) => { try { await api('PUT', '/api/calendars/holidays-check', { every: +e.target.value }); k.every = +e.target.value; toast('Saved'); } catch (er) { toast(er.message, 'bad'); holChecks(el, all, again); } };
+  q('[data-look]').onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Checking…';
+    let bad = null;
+    try { await api('POST', '/api/calendars/holidays-check'); } catch (er) { bad = er; }
+    try { all.check = (await api('GET', '/api/calendars/holidays')).check; await again(); } catch (er) { bad = er; }
+    holChecks(el, all, again); Cv.refresh();
+    toast(bad ? 'The check failed' : 'Checked', bad ? 'bad' : '');
+  };
+}
+
 async function cvHolidays(first) {
   let all;
   try { all = await api('GET', '/api/calendars/holidays'); } catch (e) { toast(e.message, 'bad'); return; }
@@ -60,7 +85,9 @@ async function cvHolidays(first) {
     const out = [];
     if (d.official) out.push(`<b>Official list:</b> ${link(d.official)}, up to ${d.official.to}. Later years come from open collections until it has them.`);
     if (d.law) out.push(`<b>Fixed days by law:</b> ${link(d.law)}.`);
-    for (const a of (d.announced || []).filter((y) => y.day >= cvIso(cvToday()))) out.push(`<b>Announced, ${esc(holDate(a.day, { day: 'numeric', month: 'long', year: 'numeric' }))}:</b> ${link(a)}.`);
+    const told = new Map(); // one announcement can be about several days
+    for (const a of (d.announced || []).filter((y) => y.day >= cvIso(cvToday()))) told.set(a.url, [...(told.get(a.url) || []), a]);
+    for (const l of told.values()) { const f = (a) => holDate(a.day, { day: 'numeric', month: 'long', year: 'numeric' }); out.push(`<b>Announced, ${esc(f(l[0]))}${l.length > 1 ? ' – ' + esc(f(l[l.length - 1])) : ''}:</b> ${link(l[0])}.`); }
     if (d.law) out.push('<b>There is no official list with the dates of a whole year.</b> The other days come from open collections until they are announced.');
     else if (!d.official) out.push(d.alone ? '<b>No official list is read for this place yet,</b> and only one collection has it. Check a day with your government before you count on it.' : '<b>No official list is read for this place yet.</b> Days are compared between two open collections. Check a day with your government before you count on it.');
     if (d.note) out.push(esc(d.note));
@@ -84,26 +111,7 @@ async function cvHolidays(first) {
     add.onclick = async () => { if (await set()) toast('Added to your calendar'); };
     $$('[data-fix]', days).forEach((b) => { b.onclick = () => holFix(d.id, d.days.find((y) => y.key === b.dataset.fix), (n) => { paint(n); Cv.refresh(); }); });
   };
-  // How often the hub looks for changes, and what the last look gave.
-  const EVERY = { 3: 'Every 3 hours', 6: 'Every 6 hours', 12: 'Twice a day', 24: 'Every day', 72: 'Every 3 days', 168: 'Once a week' };
-  const checks = (k) => {
-    const when = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-    const short = (iso) => holDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }), how = (h) => `(${(HOL_PILL[h] || ['', h])[1].toLowerCase()})`;
-    const one = (c) => `<li>${esc(all.places.find((p) => p.id === c.place)?.country || c.place)}, <bdi>${esc(c.name)}</bdi>: ${c.from ? `${esc(short(c.from))} ${esc(how(c.was))}` : 'new'} → ${c.to ? `${esc(short(c.to))} ${esc(how(c.how))}` : 'no longer in the list'} <span class="dim small">${esc(when(c.at))}</span></li>`;
-    q('.hol-check').innerHTML = `<div class="hol-set"><label class="hol-col">Look for changes ${cvSelect('holEvery', all.choices.map((n) => [n, EVERY[n] || n + ' hours']), k.every)}</label><button class="btn sm" data-look>Check now</button>
-        <span class="small muted" role="status">${k.last ? `Last checked ${esc(when(k.last))}${k.error ? '' : ', all up to date'}` : 'Not checked yet'}</span></div>
-      ${k.error ? `<div class="err">${esc(k.error)}. It's tried again within the hour.</div>` : ''}
-      ${k.changes?.length ? `<details><summary>What changed</summary><ul class="hol-news">${k.changes.map(one).join('')}</ul></details>` : ''}`;
-    q('#holEvery').onchange = async (e) => { try { await api('PUT', '/api/calendars/holidays-check', { every: +e.target.value }); k.every = +e.target.value; toast('Saved'); } catch (er) { toast(er.message, 'bad'); checks(k); } };
-    q('[data-look]').onclick = async (e) => {
-      e.target.disabled = true; e.target.textContent = 'Checking…';
-      let bad = null;
-      try { await api('POST', '/api/calendars/holidays-check'); } catch (er) { bad = er; }
-      try { all = { ...all, ...await api('GET', '/api/calendars/holidays') }; } catch (er) { bad = er; }
-      checks(all.check); load(); Cv.refresh();
-      toast(bad ? 'The check failed' : 'Checked', bad ? 'bad' : '');
-    };
-  };
+  const checks = () => holChecks(q('.hol-check'), all, async () => { all = { ...all, ...await api('GET', '/api/calendars/holidays') }; load(); });
   async function save(fn) {
     add.disabled = true;
     try {
@@ -126,7 +134,7 @@ async function cvHolidays(first) {
     try { await api('DELETE', holPath(id)); at(id).on = false; chosen(); load(); toast('Removed'); Cv.refresh(); } catch (e) { toast(e.message, 'bad'); }
   };
   q('#holC').onchange = () => { place = q('#holC').value; regions(); load(); };
-  chosen(); regions(); load(); checks(all.check);
+  chosen(); regions(); load(); checks();
   q('#holC').focus();
 }
 

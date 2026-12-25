@@ -1,6 +1,9 @@
 {
   "name": "holiday-check",
   "private": true,
-  "description": "The second collection the holiday list is checked against (see build.py)",
-  "dependencies": { "date-holidays": "^3.40.1" }
+  "description": "Collections the holiday list is checked against (second.js), and a browser (awqaf.js)",
+  "dependencies": {
+    "date-holidays": "^3.40.1",
+    "playwright-core": "^1.56.0"
+  }
 }

@@ -97,6 +97,7 @@ type holidayList struct {
 	To     int            `json:"to"`
 	Names  []string       `json:"names"`
 	Places []holidayPlace `json:"places"`
+	Hijri  *hijriList     `json:"hijri"` // hijri.go
 	byID   map[string]*holidayPlace
 }
 
@@ -134,6 +135,11 @@ func readHolidays(b []byte) (*holidayList, error) {
 			}
 		}
 		l.byID[p.ID], slugs[holidaySlug(p.ID)] = p, true
+	}
+	if l.Hijri != nil {
+		if err := l.Hijri.check(); err != nil {
+			return nil, err
+		}
 	}
 	return l, nil
 }
@@ -308,6 +314,9 @@ func (o *Holidays) refresh(ctx context.Context) error {
 	if !l.Made.After(o.get().Made) {
 		return nil
 	}
+	if o.get().Hijri != nil && l.Hijri == nil {
+		return errors.New("the new list of holidays has no Hijri months, so the old one stays")
+	}
 	for id := range o.c.h.store.Get().Calendars.Holidays {
 		if p := l.byID[id]; p == nil || len(p.Days) == 0 {
 			return fmt.Errorf("the new list of holidays has nothing for %s, so the old one stays", id)
@@ -452,10 +461,11 @@ var holidayEvery = []int{3, 6, 12, 24, 72, 168} // the list itself is made every
 
 func (k HolidayCheck) every() time.Duration { return time.Duration(cmp.Or(k.Every, 24)) * time.Hour }
 
-// due says whether it's time to look. After a look that failed the next one comes within the hour.
-func (k HolidayCheck) due(now time.Time) bool {
+// due says whether it's time to look. After a look that failed the next one comes within the hour, and
+// also when something is about to be announced (near, in hijri.go).
+func (k HolidayCheck) due(now time.Time, near bool) bool {
 	wait := k.every()
-	if k.Error != "" {
+	if k.Error != "" || near {
 		wait = min(wait, time.Hour)
 	}
 	return now.Sub(k.Last) >= wait || k.Last.After(now)
@@ -506,7 +516,7 @@ func (o *Holidays) check(ctx context.Context) error {
 	err = errors.Join(err, o.syncAll(ctx))
 	news := []HolidayChange{}
 	if l := o.get(); l != was {
-		news = o.changes(was, l, at)
+		news = append(o.changes(was, l, at), o.hijriChanges(was, l, at)...)
 	}
 	for _, n := range news {
 		L.Infof(calendarsApp, "public holidays, %s: %s was %s %s, now %s %s", n.Place, n.Name, cmp.Or(n.From, "not there"), n.Was, cmp.Or(n.To, "not there"), n.How)
@@ -523,16 +533,18 @@ func (o *Holidays) check(ctx context.Context) error {
 	}))
 }
 
+func (o *Holidays) dueNow() bool { now := time.Now(); return o.checked().due(now, o.near(now)) }
+
 // run looks for changes as often as it's set to. After a start, the calendars are first made what the
 // list says: the hub itself may have come with a newer one.
 func (o *Holidays) run() {
 	for first := true; ; time.Sleep(5 * time.Minute) {
-		if len(o.picks()) == 0 || !o.c.running() || !first && !o.checked().due(time.Now()) {
+		if len(o.picks()) == 0 && !o.hijriPick().On || !o.c.running() || !first && !o.dueNow() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		var err error
-		if o.checked().due(time.Now()) {
+		if o.dueNow() {
 			err = o.check(ctx)
 		} else {
 			o.work.Lock()
@@ -609,6 +621,8 @@ func (o *Holidays) routes(mux *http.ServeMux) {
 		}
 		return o.checked(), nil
 	}))
+
+	o.hijriRoutes(mux)
 
 	// view is one place with all its days, whether it's in the calendar or not.
 	view := func(place string) (any, error) {
