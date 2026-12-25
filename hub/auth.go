@@ -468,6 +468,7 @@ var appCalls = func() *http.ServeMux {
 		"POST /api/timeline/points", "POST /api/timeline/suggestions",
 		"POST /api/timeline/near", "POST /api/timeline/answers", // public names near a point, and what you said
 		"POST /api/timeline/away", // vacation mode
+		"POST /api/phoneprivacy",  // the phone's privacy check
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

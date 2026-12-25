@@ -716,6 +716,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 		{2, "drop", "Drop", "drop", "/api/drop", func(h *Hub) bool { return h.drop.Enabled() }},
 		{2, "immich", "Immich", "immich", "/api/immich", svc(photosService)},
 		{2, "pctools", "PC tools", "pctools", "/api/pctools", svc("pctools")},
+		{2, phonePrivacy, "Phone privacy", phonePrivacy, "/api/phoneprivacy", svc(phonePrivacy)},
 		{2, "public", "Public status page", "public", "/api/public", nil},
 	}
 }

@@ -487,6 +487,30 @@ Under **Timeline → Settings → I'm on vacation**, or in the phone's app under
 
 What you answer on the page still goes before any name worked out by RaidPilot. Switching it on the phone needs app 2.4 or newer; older versions don't ask anything.
 
+## Phone privacy
+
+What Google can get from your Android phone, next to the same phone with Google's own Android and with GrapheneOS. The RaidPilot app (2.5 or newer) looks, and **Phone privacy** in the menu shows it:
+
+1. On the phone: menu → **Privacy check** → **Check this phone**. It needs [Shizuku](https://shizuku.rikka.app), because Android doesn't tell an app what other apps may do.
+2. The report opens here. Check again after a change, and it says what's different. The last 12 reports of each phone are kept.
+
+For 16 kinds of data (where you are, messages, contacts, microphone, the phone's own numbers, …) it says which of Google's apps may get them, when Android last saw them do so, and how to take it back. The levels:
+
+| | |
+| --- | --- |
+| **No switch for it** | A right that came with the phone, or one that Android doesn't let you take away |
+| **Allowed from the start** | You didn't choose it, and you can take it back |
+| **You allowed it** | Also "only this time" |
+| **Asked, not allowed** | An app would like to, and may not |
+| **Nobody** | No app of Google's has it or asks for it |
+
+Below that: what you can change now, who does the phone's jobs (keyboard, assistant, passwords, backup, clock, …), and how much Google's apps sent in 7 days, with how much of it while they weren't on the screen.
+
+- **What leaves the phone:** facts about Google's apps, and only to RaidPilot. Of your other apps only how many there are, how many get notifications through Google and how many may read the advertising ID. Names of accounts, Wi-Fi networks, profiles and other apps stay on the phone. The check only reads.
+- **What it can't see:** what Google does with a right, what's in your Google account, and what other apps pass on to Google. On GrapheneOS, files and contacts picked with Storage Scopes and Contact Scopes count as not allowed.
+- **Where the comparison comes from:** "Google's own Android" was measured on Google's developer image, before signing in. A Pixel has a few more of Google's apps. The GrapheneOS column comes from its [features](https://grapheneos.org/features), [usage guide](https://grapheneos.org/usage#sandboxed-google-play) and [FAQ](https://grapheneos.org/faq#default-connections), not from a phone.
+- Only the owner sees it. Switch it off under **Settings → Services** (`ENABLE_PHONEPRIVACY`).
+
 ## Immich: a photo folder that sorts itself
 
 **Immich** in the menu gives you one folder for photos and videos. What you put in is sorted by day and place, and the official [Immich](https://immich.app) shows it as an external library:
@@ -523,7 +547,7 @@ Photos/Immich backup/                             copies of Immich's database
 
 ## RaidPilot app for Android
 
-One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
+One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
 
 1. Install it from **Settings → Apps → Shelf → Android app**, or update Shelf the way you did before.
 2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.
