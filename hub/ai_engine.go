@@ -44,28 +44,33 @@ type AIState struct {
 	Picks    map[string]string `json:"picks,omitempty"` // what was last chosen on a card (aiOption), offered first next time
 }
 
-// aiModel is a model the setup page offers to download. The default is the smallest model that
-// still picks the right action reliably; it stays quick on an older 4-core CPU with DDR3.
+// aiModel is a model the setup page offers to download. The first is the recommended one: the
+// smallest that still picks the right action reliably, so it stays quick on an older 4-core CPU
+// with DDR3. They're compared with TestTryModel (ai_try_test.go).
 type aiModel struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	File  string `json:"file"`
 	URL   string `json:"-"`
 	Size  int64  `json:"size"` // about, bytes
-	RAM   int64  `json:"ram"`  // memory while loaded, about
+	RAM   int64  `json:"ram"`  // memory while loaded, about: measured, the file's own pages included
 	Speed string `json:"speed"`
 	Note  string `json:"note"`
 }
 
 var aiCatalog = []aiModel{
-	{ID: "qwen3-1.7b", Name: "Qwen3 1.7B (recommended)", File: "Qwen3-1.7B-Q4_K_M.gguf",
-		URL:  "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-		Size: 1_107_000_000, RAM: 1_600_000_000, Speed: "fast",
-		Note: "Small and quick, even on an older 4-core CPU. Handles questions and every action the assistant has."},
+	{ID: "lfm3-1.7b", Name: "LFM3 1.7B (recommended)", File: "LFM3-1.7B-QAD-Q4_0.gguf",
+		URL:  "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf",
+		Size: 1_049_615_680, RAM: 2_100_000_000, Speed: "fast",
+		Note: "Small and quick, even on an older 4-core CPU, and the one that most often did the right thing in our tests. Free for personal use (LFM Open License)."},
 	{ID: "qwen3-4b", Name: "Qwen3 4B Instruct", File: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
 		URL:  "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-		Size: 2_497_000_000, RAM: 3_300_000_000, Speed: "about half as fast",
+		Size: 2_497_000_000, RAM: 5_400_000_000, Speed: "about half as fast",
 		Note: "Better at long, multi-step requests and explaining logs, but writes about half as fast."},
+	{ID: "qwen3-1.7b", Name: "Qwen3 1.7B", File: "Qwen3-1.7B-Q4_K_M.gguf",
+		URL:  "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+		Size: 1_107_000_000, RAM: 2_400_000_000, Speed: "fast",
+		Note: "The recommended model until December 2026. As quick as LFM3, but it more often picks the wrong action."},
 }
 
 func aiModelsDir(cfg *Config) string {
@@ -149,6 +154,15 @@ func (e *Engine) Apply() {
 	e.mu.Unlock()
 }
 
+// aiEngineArgs is how the engine is started, for people and for trying models (ai_try_test.go).
+func aiEngineArgs(model, port string, idleSec int) []string {
+	return []string{"-m", model, "--host", "127.0.0.1", "--port", port,
+		"-c", "8192", "-np", "1", // one conversation at a time keeps memory low and the prompt cache warm
+		"-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on", // a smaller memory cache for the conversation
+		"--jinja", "--reasoning-format", "deepseek", "--no-ui",
+		"--cache-ram", "256", "--sleep-idle-seconds", strconv.Itoa(idleSec), "-to", "600"}
+}
+
 func (e *Engine) command(st AIState, model string) []string {
 	idle := st.IdleMin
 	if idle == 0 {
@@ -156,11 +170,7 @@ func (e *Engine) command(st AIState, model string) []string {
 	} else {
 		idle *= 60
 	}
-	args := []string{e.bin, "-m", model, "--host", "127.0.0.1", "--port", strconv.Itoa(aiPort),
-		"-c", "8192", "-np", "1", // one conversation at a time keeps memory low and the prompt cache warm
-		"-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on", // a smaller memory cache for the conversation
-		"--jinja", "--reasoning-format", "deepseek", "--no-ui",
-		"--cache-ram", "256", "--sleep-idle-seconds", strconv.Itoa(idle), "-to", "600"}
+	args := append([]string{e.bin}, aiEngineArgs(model, strconv.Itoa(aiPort), idle)...)
 	if st.Threads > 0 {
 		args = append(args, "-t", strconv.Itoa(st.Threads))
 	}

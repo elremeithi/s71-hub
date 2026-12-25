@@ -248,6 +248,29 @@ func TestArrReadsLists(t *testing.T) {
 }
 
 // Plain requests start at once, without the model. Anything less than certain is left to it.
+func TestAssistantQuickSay(t *testing.T) {
+	e, _ := newArrEnv(t)
+	e.h.ai.modelOnly = false
+	for msg, want := range map[string]string{
+		"reboot the server":                 "I can't restart the server",
+		"Can you shut down my NAS please?":  "I can't shut down the server",
+		"restart unraid":                    "I can't restart the server",
+		"start the server":                  "",
+		"stop the server from overheating":  "",
+		"restart plex":                      "",
+		"why did the server restart?":       "",
+		"restart the server container":      "",
+		"stop the media server":             "",
+		"how do I shut down the server?":    "",
+		"restart the minecraft server":      "",
+		"turn off the server room's lights": "",
+	} {
+		if got := e.h.ai.quickSay(msg); (want == "") != (got == "") || !strings.HasPrefix(got, want) {
+			t.Errorf("%q: %q, want %q", msg, got, want)
+		}
+	}
+}
+
 func TestAssistantQuick(t *testing.T) {
 	e, _ := newArrEnv(t)
 	e.h.ai.modelOnly = false

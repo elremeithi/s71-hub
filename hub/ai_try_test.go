@@ -32,8 +32,7 @@ func TestTryModel(t *testing.T) {
 	addr := ln.Addr().String()
 	ln.Close()
 	_, port, _ := net.SplitHostPort(addr)
-	cmd := exec.Command(bin, "-m", model, "--host", "127.0.0.1", "--port", port, "-c", "8192", "-np", "1", "-t", env("AI_THREADS", "4"),
-		"--jinja", "--reasoning-format", "deepseek", "--no-ui")
+	cmd := exec.Command(bin, append(aiEngineArgs(model, port, -1), "-t", env("AI_THREADS", "4"))...)
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(bin))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

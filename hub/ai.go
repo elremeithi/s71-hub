@@ -389,6 +389,20 @@ func (a *Assistant) quickAction(ctx context.Context, tools []*aiTool, text strin
 	return found[0]
 }
 
+// quickSay answers what the assistant can't do and is often asked. Small models go looking for a
+// tool for it instead, and find none.
+func (a *Assistant) quickSay(text string) string {
+	m := reAiVerb.FindStringSubmatch(aiPlain(text))
+	if a.modelOnly || m == nil || m[3] != "" {
+		return ""
+	}
+	verb := map[string]string{"restart": "restart", "stop": "shut down"}[aiVerb(m[1])]
+	if verb == "" || !slices.Contains([]string{"server", "unraid", "unraidserver", "wholeserver", "nas", "machine", "computer"}, aiSquash(m[2])) {
+		return ""
+	}
+	return "I can't " + verb + " the server from here. Open **Server** in the menu: it has buttons to reboot it or shut it down cleanly."
+}
+
 func aiSquash(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -854,7 +868,17 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			a.mu.Unlock()
 			emit(map[string]any{"t": "user", "sent": in.Sent, "got": got})
 			tools, _ := a.offered()
-			if call, final := a.quick(ctx, c, tools, text); call != nil && !a.step(ctx, c, tools, *call, final, emit) {
+			if call, final := a.quick(ctx, c, tools, text); call != nil {
+				if !a.step(ctx, c, tools, *call, final, emit) {
+					return
+				}
+			} else if say := a.quickSay(text); say != "" {
+				m := chatMsg{Role: "assistant", Content: say, At: time.Now().UnixMilli()}
+				a.mu.Lock()
+				c.Msgs = append(c.Msgs, m)
+				a.mu.Unlock()
+				emit(map[string]any{"t": "text", "v": say})
+				emit(map[string]any{"t": "at", "v": m.At})
 				return
 			}
 			a.run(ctx, c, emit)
