@@ -29,7 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install --only-binary :all: -r placenames/requirements.txt
+      - run: |
+          pip install --only-binary :all: -r placenames/requirements.txt
       - name: Make the files
         run: |
           set -o pipefail
@@ -40,7 +41,10 @@ jobs:
           go-version-file: hub/go.mod
           cache-dependency-path: hub/go.sum
       - name: Read them the way the hub does
-        run: go test -count=1 -v -run TestPlaceNamesMade . | tee read.txt && grep -q '^--- PASS: TestPlaceNamesMade' read.txt
+        run: |
+          go test -count=1 -v -run TestPlaceNamesMade . > read.txt || bad=1
+          while read -r l; do echo "::notice title=Reading them::$l"; done < read.txt
+          [ -z "$bad" ] && grep -q '^--- PASS: TestPlaceNamesMade' read.txt
         working-directory: hub
         env:
           PLACE_NAMES: ${{ github.workspace }}/out

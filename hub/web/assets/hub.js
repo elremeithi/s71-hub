@@ -1745,7 +1745,7 @@ async function pageTimeline(el, pg, sub) {
       <h2>Use them in map apps</h2>
       <div class="card"><p style="margin-top:0">Vela Maps, Organic Maps, OsmAnd and other map apps open <b>geo:</b> links ("Open in map app" on a phone) and import <b>GPX</b> or <b>KML</b> bookmark files: download one here, then open it on the phone, or share it to the app.</p>
         <div class="row"><a class="btn" href="/api/timeline/places.gpx" download>Places as GPX</a><a class="btn" href="/api/timeline/places.kml" download>Places as KML</a><a class="btn" href="/api/timeline/places.geojson" download>Places as GeoJSON</a></div>
-        <p><b>Vela Maps</b> also takes a list with your visits in each place's note: download it on the phone, then in Vela open Lists → Import. Each download is a new list there, so delete the old one.</p>
+        <p><b>Vela Maps</b> also takes a list with your visits in each place's note: download it on the phone, then in Vela open Settings, look under saved places and lists, and import it there. Each download is a new list there, so delete the old one.</p>
         <div class="row"><a class="btn" href="/api/timeline/places.vela.json?tz=${encodeURIComponent(tz)}" download>List for Vela Maps</a></div>
         <p class="small muted" style="margin-bottom:0">Organic Maps links open in the app if it's installed, otherwise on its web page. GeoJSON is for GIS tools such as QGIS or uMap.</p></div>`;
     wireTabs();
