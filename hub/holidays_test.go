@@ -251,11 +251,20 @@ func TestHolidaysInCalendar(t *testing.T) {
 	next = holidayTestList(t, "2027-03-08T00:00:00Z", func(m map[string]any) {
 		m["places"].([]any)[0].(map[string]any)["days"] = []any{[]any{"2027-01-01", 0, "official"}, []any{"2027-03-08", 1, "official"}}
 	})
-	if err := hol.refresh(ctx); err != nil {
-		t.Fatal(err)
+	if code, v := api("POST", "/api/calendars/holidays-check", nil); code != 200 {
+		t.Fatalf("%d %v", code, v)
 	}
-	if err := hol.syncAll(ctx); err != nil {
-		t.Fatal(err)
+	k := hol.checked()
+	if k.Last.IsZero() || k.Error != "" || k.due(time.Now()) || !k.due(time.Now().Add(25*time.Hour)) || k.due(time.Now().Add(23*time.Hour)) {
+		t.Fatalf("it looks once a day: %+v", k)
+	}
+	if n := k.Changes; len(n) != 4 || n[0].Name != "Eid al-Fitr" || n[0].From != "2027-03-09" || n[0].To != "2027-03-08" || n[0].Was != "expected" || n[0].How != "official" || n[3].Name != "National Day" || n[3].To != "" {
+		t.Fatalf("%+v", n)
+	}
+	for every, want := range map[int]int{3: 200, 168: 200, 0: 400, 1: 400, -24: 400} {
+		if code, v := api("PUT", "/api/calendars/holidays-check", map[string]int{"every": every}); code != want {
+			t.Errorf("every %d: %d %v", every, code, v)
+		}
 	}
 	if s := etags(); strings.Count(s, "\n") != 2 || !strings.Contains(s, "holiday-ae-2027-03-08-") {
 		t.Fatal(s)
@@ -267,6 +276,15 @@ func TestHolidaysInCalendar(t *testing.T) {
 		if err := hol.refresh(ctx); (err == nil) != (what == "older") || !hol.get().Made.Equal(good) {
 			t.Errorf("%s: %v", what, err)
 		}
+	}
+	// A look that fails says so, keeps the calendar, and is tried again within the hour.
+	next = []byte("<html>")
+	kept := etags()
+	if code, _ := api("POST", "/api/calendars/holidays-check", nil); code == 200 || etags() != kept {
+		t.Fatal("a page taken as a list")
+	}
+	if k := hol.checked(); k.Error == "" || len(k.Changes) != 4 || !k.due(time.Now().Add(61*time.Minute)) {
+		t.Fatalf("%+v", k)
 	}
 	// After a restart the newest list is there, and what was chosen.
 	again := newHolidays(h.calendars)

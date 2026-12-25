@@ -285,7 +285,9 @@ The hub can keep your calendars, tasks and contacts, on a page of its own and fo
   - **2 collections agree**, or **Not certain** when only one has it: no official list is read for that country yet.
   - **Expected**: follows the moon and isn't announced yet, so it can move by a day or two.
 
-  Days that aren't certain have a broken edge, and "(expected)" or "(not certain)" in their name on your phone. Once a day is announced, open it and pick **Change the day**; when the list has it as official, that counts again. The hub looks for a new list twice a day on GitHub, where `holidays/build.py` makes it. It doesn't tell GitHub which countries you picked.
+  Days that aren't certain have a broken edge, and "(expected)" or "(not certain)" in their name on your phone. Once a day is announced, open it and pick **Change the day**; when the list has it as official, that counts again. 
+
+  **Look for changes** sets how often the hub checks: every day, or from every 3 hours to once a week. **Check now** does it at once, and **What changed** lists days that moved or were announced. The list is made every 3 hours on GitHub from the governments' sites (`holidays/build.py`). The hub doesn't tell GitHub which countries you picked.
 - **Deleted ones.** A calendar or address book deleted here or on a device is kept for 30 days under **Deleted**. Single events and contacts aren't.
 - **Where they are.** Plain `.ics` and `.vcf` files under `/config/calendars/data`, in the hub's backups.
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
@@ -410,7 +412,7 @@ hub/            Go: sign-in, app supervisor, proxy, DialDeck, ArrDeck, backups, 
 apps/raidpilot  Node      apps/flowchat  Node      apps/dialdeck  Node (screenshot worker)
 apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
-holidays        makes the list of public holidays (Python), published twice a day
+holidays        makes the list of public holidays (Python), published every 3 hours
 ```
 
 Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The hub signs requests with a secret it makes at every boot, so the apps trust the hub's sign-in and skip their own login screens.

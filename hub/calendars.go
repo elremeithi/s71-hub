@@ -45,9 +45,10 @@ const (
 )
 
 type CalendarsState struct {
-	On        bool                   `json:"on,omitempty"`
-	Passwords []CalPassword          `json:"passwords,omitempty"`
-	Holidays  map[string]HolidayPick `json:"holidays,omitempty"` // a place (AE, GB-SCT) -> how it's shown
+	On           bool                   `json:"on,omitempty"`
+	Passwords    []CalPassword          `json:"passwords,omitempty"`
+	Holidays     map[string]HolidayPick `json:"holidays,omitempty"` // a place (AE, GB-SCT) -> how it's shown
+	HolidayCheck HolidayCheck           `json:"holidayCheck,omitzero"`
 }
 
 // CalPassword lets in one device. Guest is set when it's someone else's: their name in Radicale.

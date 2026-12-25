@@ -1,8 +1,8 @@
 # The list of public holidays
 
 `build.py` makes `holidays.json.gz`, which the hub's calendar offers. `.github/workflows/holidays.yml`
-runs it twice a day and publishes the result under the release `holidays`; every hub looks there twice
-a day. `hub/holidays.json.gz` is the copy that comes with the hub, for when GitHub can't be reached.
+runs it every 3 hours and publishes the result under the release `holidays`; every hub looks there once
+a day, or as often as its owner set. `hub/holidays.json.gz` is the copy that comes with the hub, for when GitHub can't be reached.
 
 **Where the days come from**
 

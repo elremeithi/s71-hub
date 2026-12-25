@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -289,7 +290,8 @@ func (o *Holidays) refresh(ctx context.Context) error {
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		L.Warnf(calendarsApp, "public holidays: %v", err)
+		return errors.New("GitHub, where the list of holidays is, can't be reached")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -418,8 +420,6 @@ func (o *Holidays) remove(ctx context.Context, place string) error {
 
 // syncAll goes through every place. One that fails doesn't stop the others.
 func (o *Holidays) syncAll(ctx context.Context) error {
-	o.work.Lock()
-	defer o.work.Unlock()
 	var all []error
 	for place := range o.picks() {
 		if err := o.sync(ctx, place, false); err != nil {
@@ -429,22 +429,120 @@ func (o *Holidays) syncAll(ctx context.Context) error {
 	return errors.Join(all...)
 }
 
-// run looks for a new list twice a day and keeps the calendars as the list says.
-func (o *Holidays) run() {
-	var asked time.Time
-	for ; ; time.Sleep(10 * time.Minute) {
-		if len(o.picks()) == 0 || !o.c.running() || time.Since(asked) < 12*time.Hour {
+// HolidayCheck is how often the hub looks for changes, and what the last look gave.
+type HolidayCheck struct {
+	Every   int             `json:"every,omitempty"` // hours; 0 is once a day
+	Last    time.Time       `json:"last,omitzero"`
+	Error   string          `json:"error,omitempty"`
+	Changes []HolidayChange `json:"changes,omitempty"` // the newest first
+}
+
+// HolidayChange is a day that a new list has otherwise. No From: it's new. No To: it's gone.
+type HolidayChange struct {
+	At    time.Time `json:"at"`
+	Place string    `json:"place"`
+	Name  string    `json:"name"`
+	From  string    `json:"from,omitempty"`
+	Was   string    `json:"was,omitempty"`
+	To    string    `json:"to,omitempty"`
+	How   string    `json:"how,omitempty"`
+}
+
+var holidayEvery = []int{3, 6, 12, 24, 72, 168} // the list itself is made every 3 hours
+
+func (k HolidayCheck) every() time.Duration { return time.Duration(cmp.Or(k.Every, 24)) * time.Hour }
+
+// due says whether it's time to look. After a look that failed the next one comes within the hour.
+func (k HolidayCheck) due(now time.Time) bool {
+	wait := k.every()
+	if k.Error != "" {
+		wait = min(wait, time.Hour)
+	}
+	return now.Sub(k.Last) >= wait || k.Last.After(now)
+}
+
+func (o *Holidays) checked() HolidayCheck { return o.c.h.store.Get().Calendars.HolidayCheck }
+
+// changes compares two lists for the places in use, for the days still to come that both cover.
+func (o *Holidays) changes(was, now *holidayList, at time.Time) []HolidayChange {
+	out, today := []HolidayChange{}, at.Format(time.DateOnly)
+	for place := range o.picks() {
+		a, b := was.byID[place], now.byID[place]
+		if a == nil || b == nil {
 			continue
 		}
-		asked = time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		if err := o.refresh(ctx); err != nil {
-			L.Warnf(calendarsApp, "public holidays: %v", err)
+		old := map[string]HolidayView{}
+		for _, v := range was.days(a, HolidayPick{}) {
+			old[v.Key] = v
 		}
-		if err := o.syncAll(ctx); err != nil {
-			L.Warnf(calendarsApp, "public holidays: %v", err)
+		for _, v := range now.days(b, HolidayPick{}) {
+			w, ok := old[v.Key]
+			delete(old, v.Key)
+			if y, _ := strconv.Atoi(v.Date[:4]); y <= was.To && max(v.Date, w.Date) >= today && (!ok || w.Date != v.Date || w.How != v.How) {
+				out = append(out, HolidayChange{at, place, v.Name, w.Date, w.How, v.Date, v.How})
+			}
+		}
+		for _, w := range old {
+			if w.Date >= today {
+				out = append(out, HolidayChange{At: at, Place: place, Name: w.Name, From: w.Date, Was: w.How})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b HolidayChange) int {
+		return cmp.Or(cmp.Compare(a.Place, b.Place), cmp.Compare(cmp.Or(a.To, a.From), cmp.Or(b.To, b.From)), cmp.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
+// check looks for a new list, brings the calendars up to date, and keeps what came of it.
+func (o *Holidays) check(ctx context.Context) error {
+	o.work.Lock()
+	defer o.work.Unlock()
+	was, at := o.get(), time.Now()
+	err := o.refresh(ctx)
+	if err != nil {
+		err = fmt.Errorf("The last check failed: %w", err) // shown as a sentence
+	}
+	err = errors.Join(err, o.syncAll(ctx))
+	news := []HolidayChange{}
+	if l := o.get(); l != was {
+		news = o.changes(was, l, at)
+	}
+	for _, n := range news {
+		L.Infof(calendarsApp, "public holidays, %s: %s was %s %s, now %s %s", n.Place, n.Name, cmp.Or(n.From, "not there"), n.Was, cmp.Or(n.To, "not there"), n.How)
+	}
+	return errors.Join(err, o.c.h.store.Update(func(s *State) error {
+		k := &s.Calendars.HolidayCheck
+		k.Last, k.Error = at, ""
+		if err != nil {
+			k.Error = trimTo(err.Error(), 300)
+		}
+		all := slices.Concat(news, k.Changes)
+		k.Changes = all[:min(len(all), 40)]
+		return nil
+	}))
+}
+
+// run looks for changes as often as it's set to. After a start, the calendars are first made what the
+// list says: the hub itself may have come with a newer one.
+func (o *Holidays) run() {
+	for first := true; ; time.Sleep(5 * time.Minute) {
+		if len(o.picks()) == 0 || !o.c.running() || !first && !o.checked().due(time.Now()) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		var err error
+		if o.checked().due(time.Now()) {
+			err = o.check(ctx)
+		} else {
+			o.work.Lock()
+			err = o.syncAll(ctx)
+			o.work.Unlock()
 		}
 		cancel()
+		if first = false; err != nil {
+			L.Warnf(calendarsApp, "public holidays: %v", err)
+		}
 	}
 }
 
@@ -491,7 +589,25 @@ func (o *Holidays) routes(mux *http.ServeMux) {
 				out = append(out, row{p.ID, p.Country, p.Region, p.Official != nil, on})
 			}
 		}
-		return map[string]any{"made": l.Made, "from": l.From, "to": l.To, "places": out}, nil
+		k := o.checked()
+		k.Every = int(k.every() / time.Hour)
+		return map[string]any{"made": l.Made, "from": l.From, "to": l.To, "places": out, "check": k, "choices": holidayEvery}, nil
+	}))
+	mux.HandleFunc("PUT /api/calendars/holidays-check", o.c.browser(quick, func(ctx context.Context, r *http.Request, s *Session) (any, error) {
+		var in struct{ Every int }
+		if err := readJSON(r, &in); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(holidayEvery, in.Every) {
+			return nil, errors.New("choose how often to look")
+		}
+		return map[string]bool{"ok": true}, o.c.h.store.Update(func(s *State) error { s.Calendars.HolidayCheck.Every = in.Every; return nil })
+	}))
+	mux.HandleFunc("POST /api/calendars/holidays-check", o.c.browser(3*time.Minute, func(ctx context.Context, r *http.Request, s *Session) (any, error) {
+		if err := o.check(ctx); err != nil {
+			return nil, err
+		}
+		return o.checked(), nil
 	}))
 
 	// view is one place with all its days, whether it's in the calendar or not.

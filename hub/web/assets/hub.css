@@ -685,6 +685,7 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .cv-ev.full.unsure { background: color-mix(in srgb, var(--c) 28%, var(--card)); color: var(--text); border: 1px dashed var(--c); line-height: 19px; }
 .cv-hol { display: block; margin: 4px 0 12px; } .hol ~ .foot { position: sticky; bottom: 0; } .hol-have { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .hol-src p { margin: 0 0 6px; } .hol-src p:last-child { margin: 0; }
 .hol-set { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 14px 0; } .hol-col { display: flex; gap: 8px; align-items: center; } .hol-col input { width: 38px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+.hol-check { border-top: 1px solid var(--stroke2); margin-top: 14px; } .hol-check select.inp { width: auto; } .hol-check .err { overflow-wrap: anywhere; } .hol-news { margin: 6px 0; padding-left: 20px; line-height: 1.6; }
 .hol details { margin: 0 0 10px; } .hol summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .hol-day { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 0; border-top: 1px solid #ffffff12; } .hol-d { width: 104px; flex: none; color: var(--muted); font-size: 13px; } .hol-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hol-day.off .hol-n, .hol-day.off .hol-d { text-decoration: line-through; opacity: .7; } .hol-day.out { opacity: .45; } .hol-when { display: inline-block; width: 170px; margin-left: 8px; }

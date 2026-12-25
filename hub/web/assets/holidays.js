@@ -38,7 +38,8 @@ async function cvHolidays(first) {
       <p class="muted">A calendar you can only look at, here and on your phone. Each day says how sure it is.</p>
       <div class="hol-on"></div>
       <div class="cv-two"><label class="f"><span>Country</span>${cvSelect('holC', [['', 'Choose a country'], ...list.map((c) => [c.id, c.name])], place.slice(0, 2))}</label><div id="holR"></div></div>
-      <div class="hol-days" aria-live="polite"></div></div>
+      <div class="hol-days" aria-live="polite"></div>
+      <div class="hol-check"></div></div>
     <div class="foot"><button class="btn danger hidden" data-off>Remove</button><span class="cv-gap"></span><button class="btn primary" data-on disabled>Add</button><button class="btn" data-close>Close</button></div>`, { wide: true });
   const q = (s) => $(s, x.el), days = q('.hol-days'), add = q('[data-on]'), off = q('[data-off]');
 
@@ -74,7 +75,7 @@ async function cvHolidays(first) {
       <div class="hol-set"><label class="hol-col">Colour <input type="color" id="holColor" value="${esc(d.color)}"></label>
       <label class="radio"><input type="checkbox" id="holSure" ${d.sure ? 'checked' : ''}> Leave out days that aren't certain</label></div>
       ${[...years].map(([y, l], i) => `<details ${i < 2 ? 'open' : ''}><summary>${y}</summary>${l.map(row).join('')}</details>`).join('')}
-      <p class="small dim">List made on ${esc(cvDate(Math.floor(Date.parse(d.made) / CV_DAY)))}. ${Date.now() - Date.parse(d.made) > 30 * CV_DAY ? '<b>That\'s old: the hub couldn\'t get a newer one, so newly announced days may be missing.</b>' : 'The hub looks for a new one twice a day.'}</p>`;
+      <p class="small dim">List made on ${esc(cvDate(Math.floor(Date.parse(d.made) / CV_DAY)))}.${Date.now() - Date.parse(d.made) > 30 * CV_DAY ? ' <b>That\'s old, so newly announced days may be missing.</b>' : ''}</p>`;
     add.disabled = d.on; add.textContent = d.on ? 'Added' : 'Add';
     off.classList.toggle('hidden', !d.on);
     const set = () => save(() => api('PUT', holPath(d.id), { color: q('#holColor').value, sure: q('#holSure').checked }));
@@ -82,6 +83,26 @@ async function cvHolidays(first) {
     q('#holSure').onchange = () => { if (now.on) set(); else { now.sure = q('#holSure').checked; const c = q('#holColor').value; paint({ ...now, color: c }); } };
     add.onclick = async () => { if (await set()) toast('Added to your calendar'); };
     $$('[data-fix]', days).forEach((b) => { b.onclick = () => holFix(d.id, d.days.find((y) => y.key === b.dataset.fix), (n) => { paint(n); Cv.refresh(); }); });
+  };
+  // How often the hub looks for changes, and what the last look gave.
+  const EVERY = { 3: 'Every 3 hours', 6: 'Every 6 hours', 12: 'Twice a day', 24: 'Every day', 72: 'Every 3 days', 168: 'Once a week' };
+  const checks = (k) => {
+    const when = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const short = (iso) => holDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }), how = (h) => `(${(HOL_PILL[h] || ['', h])[1].toLowerCase()})`;
+    const one = (c) => `<li>${esc(all.places.find((p) => p.id === c.place)?.country || c.place)}, <bdi>${esc(c.name)}</bdi>: ${c.from ? `${esc(short(c.from))} ${esc(how(c.was))}` : 'new'} → ${c.to ? `${esc(short(c.to))} ${esc(how(c.how))}` : 'no longer in the list'} <span class="dim small">${esc(when(c.at))}</span></li>`;
+    q('.hol-check').innerHTML = `<div class="hol-set"><label class="hol-col">Look for changes ${cvSelect('holEvery', all.choices.map((n) => [n, EVERY[n] || n + ' hours']), k.every)}</label><button class="btn sm" data-look>Check now</button>
+        <span class="small muted" role="status">${k.last ? `Last checked ${esc(when(k.last))}${k.error ? '' : ', all up to date'}` : 'Not checked yet'}</span></div>
+      ${k.error ? `<div class="err">${esc(k.error)}. It's tried again within the hour.</div>` : ''}
+      ${k.changes?.length ? `<details><summary>What changed</summary><ul class="hol-news">${k.changes.map(one).join('')}</ul></details>` : ''}`;
+    q('#holEvery').onchange = async (e) => { try { await api('PUT', '/api/calendars/holidays-check', { every: +e.target.value }); k.every = +e.target.value; toast('Saved'); } catch (er) { toast(er.message, 'bad'); checks(k); } };
+    q('[data-look]').onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Checking…';
+      let bad = null;
+      try { await api('POST', '/api/calendars/holidays-check'); } catch (er) { bad = er; }
+      try { all = { ...all, ...await api('GET', '/api/calendars/holidays') }; } catch (er) { bad = er; }
+      checks(all.check); load(); Cv.refresh();
+      toast(bad ? 'The check failed' : 'Checked', bad ? 'bad' : '');
+    };
   };
   async function save(fn) {
     add.disabled = true;
@@ -105,7 +126,7 @@ async function cvHolidays(first) {
     try { await api('DELETE', holPath(id)); at(id).on = false; chosen(); load(); toast('Removed'); Cv.refresh(); } catch (e) { toast(e.message, 'bad'); }
   };
   q('#holC').onchange = () => { place = q('#holC').value; regions(); load(); };
-  chosen(); regions(); load();
+  chosen(); regions(); load(); checks(all.check);
   q('#holC').focus();
 }
 
