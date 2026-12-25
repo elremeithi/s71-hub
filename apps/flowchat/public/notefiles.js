@@ -217,7 +217,7 @@ const fileNotes = (() => {
         if (c !== cur) return;
         const box = el('p');
         mdInline(box, `![${name.replace(/([\\[\]])/g, '\\$1')}](${src})`);
-        insertAtCaret(box.firstChild, range);
+        insertAtCaret(box.querySelector('.md-atom'), range);
         range = null;
         changed();
       } catch (e) { if (c === cur) noteState(`Not added: ${e.message}`, true); }
@@ -294,6 +294,7 @@ const fileNotes = (() => {
     drawn = null; blocks = []; lead = tail = '';
     noteBody.value = '';
     noteTitle.value = c.title ?? c.t;
+    $('noteWarn').hidden = true;
     where(c);
     list();
     if (!c.loading) { fill(c, c.text); noteState('Not saved yet…', true); save(c, true); return; }
@@ -352,7 +353,7 @@ const fileNotes = (() => {
   }
   function where(c) {
     const f = c.p.includes('/') ? c.p.slice(0, c.p.lastIndexOf('/')) : '';
-    $('noteFolder').textContent = f || 'No folder';
+    $('noteFolder').replaceChildren(...(f ? ['In: ', el('bdi', null, f)] : ['No folder'])); // bdi: an Arabic name doesn't turn the line around
   }
   // A line above the note with something to know, and buttons: [['Label', () => {}], ...]
   function bar(text, buttons = []) {
@@ -747,15 +748,15 @@ const fileNotes = (() => {
       if (!list.length) { noteState('Only pictures can be added to a note', true); return; }
       addPictures(list, document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null);
     });
-    let where = null; // the caret, which the file picker takes away
-    $('notePicture').addEventListener('pointerdown', () => { const s = getSelection(); where = s.rangeCount && noteView.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null; });
+    let where = -1; // the caret, which the file picker takes away
+    $('notePicture').addEventListener('pointerdown', () => { where = caretOffset(); });
     $('notePicture').addEventListener('click', () => $('pictureFile').click());
-    $('pictureFile').addEventListener('change', (e) => { const list = [...e.target.files]; e.target.value = ''; addPictures(list, where && where.startContainer.isConnected ? where : null); where = null; });
+    $('pictureFile').addEventListener('change', (e) => { const list = [...e.target.files]; e.target.value = ''; if (where >= 0) placeCaret(where); where = -1; addPictures(list); });
 
     $('notesFolder').addEventListener('change', (e) => {
       const v = e.target.value;
       if (v === 'store') { flush(); leave(); store = true; dress(); if (location.hash !== '#notes') location.hash = '#notes'; renderNoteList(); return; }
-      if (store) { closeEncrypted(); store = false; dress(); if (location.hash !== '#notes') location.hash = '#notes'; }
+      if (store) { closeEncrypted(); dress(); if (location.hash !== '#notes') location.hash = '#notes'; load().catch(() => {}); }
       folder = v === 'all' ? null : v === 'none' ? '' : v.slice(2);
       shown = PAGE;
       list();

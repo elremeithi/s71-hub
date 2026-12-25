@@ -150,9 +150,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .note-item strong[dir], .note-item .snip[dir] { text-align: start; }
 .note-more { text-align: center; padding: 6px 0; }
 .note-folder { align-self: flex-start; max-width: calc(100% - 32px); margin: 0 12px; padding: 3px 8px; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note-folder::before { content: 'In: '; }
 .note-folder:hover { background: var(--surface-2); color: var(--ink); }
-.note-warn { margin: 0 20px 4px; }
+.note-warn.small { margin: 0 20px 4px; }
+.note-preview[contenteditable="false"]:empty::before { content: ''; }
 .md .md-pic { display: inline-block; max-width: 100%; }
 .md .md-pic img { display: block; max-height: 70vh; }
 .md .md-raw { white-space: pre-wrap; border: 1px dashed var(--line); font: 14px/1.5 var(--mono); }
@@ -165,6 +165,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .files-failed { margin: 0 0 8px; padding-inline-start: 18px; color: var(--danger); font-size: 13px; }
 .files-failed:empty { display: none; }
 dialog .folder-form { display: block; margin-top: 0; }
+.folder-form .dlg-row { display: flex; justify-content: flex-end; }
 .note-placeholder { flex: 1; display: grid; place-items: center; color: var(--muted); padding: 24px; text-align: center; }
 @media (max-width: 720px) {
   .notes-list-pane { width: 100%; border-right: 0; }
