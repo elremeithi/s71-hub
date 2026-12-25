@@ -106,7 +106,9 @@ if [ "$(stat -c %u:%g $CONFIG)" != "$PUID:$PGID" ]; then
   chown -R "$PUID:$PGID" $CONFIG
 fi
 chmod 711 $CONFIG
-chown "$PUID:$GATE_USER" $SCREEN && chmod 2750 $SCREEN # the gate's group, also for Xpra's socket in it
+# The gate's group, also for Xpra's socket in it. Set as a member of that group: without the right
+# "FSETID", which the template doesn't give, root's own chmod would leave that bit out without a word.
+chown "$PUID:$GATE_USER" $SCREEN && setpriv --regid $GATE_USER --clear-groups chmod 2750 $SCREEN
 chown $GATE_USER $RUN/net
 # The key that signs the page's cookie, where the browser can't read it.
 [ -L $CONFIG/.s71 ] && rm $CONFIG/.s71

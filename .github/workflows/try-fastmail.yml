@@ -25,14 +25,6 @@ jobs:
       - run: .github/smoke-fastmail.sh s71-fastmail:try
       - if: success() || failure()
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROME=$(command -v google-chrome) fastmail/test/run.sh s71-fastmail:try
-      # One look at Fastmail's public sign-in page, without signing in.
-      - if: success() || failure()
-        run: |
-          docker run -d --name look --shm-size=256m -p 8193:8193 -e FM_PASSWORD=look-password-1 s71-fastmail:try
-          sleep 40
-          NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROME=$(command -v google-chrome) node .github/look.js || true
-          docker stats --no-stream look
-          docker logs look 2>&1 | tail -40
   others:
     strategy:
       fail-fast: false
