@@ -82,6 +82,7 @@ func (n *NightCheck) checks() []nightTest {
 		nightTest{1, "mail", "Mail", "mail/settings", n.mail},
 		nightTest{1, "assistant", "Assistant", "settings/assistant", n.assistant},
 		nightTest{1, "drop", "Drop", "drop", n.drop},
+		nightTest{1, "immich", "Photo folder", "immich", n.photos},
 	)
 	for _, p := range n.pageCalls() {
 		list = append(list, nightTest{p.part, "page-" + p.id, "Page: " + p.name, p.page, func(ctx context.Context, s *checkSheet) { n.page(ctx, s, p) }})
@@ -709,6 +710,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 		{2, "clipboard", "Clipboard", "clipboard", "/api/clip", nil},
 		{2, "syncserver", "Syncking server", "settings/syncserver", "/api/syncserver", app(syncServer)},
 		{2, "drop", "Drop", "drop", "/api/drop", func(h *Hub) bool { return h.drop.Enabled() }},
+		{2, "immich", "Immich", "immich", "/api/immich", svc(photosService)},
 		{2, "pctools", "PC tools", "pctools", "/api/pctools", svc("pctools")},
 		{2, "public", "Public status page", "public", "/api/public", nil},
 	}
@@ -782,6 +784,49 @@ func (n *NightCheck) pihole(ctx context.Context, s *checkSheet) {
 		s.of("messages", "Pi-hole's own warnings").put("warn", fmt.Sprintf("Pi-hole itself has %d warnings: %s", len(msgs.Messages), clipLine(cmp.Or(msgs.Messages[0].Plain, msgs.Messages[0].Type), 160)), strings.Join(l, "\n"))
 	}
 	s.fine("Pi-hole answers, blocks and looks names up.")
+}
+
+func (n *NightCheck) photos(ctx context.Context, s *checkSheet) {
+	p := n.h.photos
+	if !p.Enabled() || p.state().Folder == "" {
+		s.skip("Not set up.")
+		return
+	}
+	if _, err := os.Stat(p.base()); err != nil {
+		s.bad("The photo folder isn't there any more.", "Look on the Immich page, or whether the disk is there.")
+		return
+	}
+	p.mu.Lock()
+	wrong, scan, dump, pending := p.err, p.mem.ScanErr, p.mem.DumpErr, p.mem.LastAdd.After(p.mem.Scanned) && time.Since(p.mem.LastAdd) > time.Hour
+	p.mu.Unlock()
+	if wrong != "" {
+		s.bad("Photos couldn't be sorted.", wrong)
+	}
+	st := p.state()
+	if st.URL == "" {
+		s.ok("The folder is there. Immich isn't connected.")
+		return
+	}
+	p.forget()
+	im := p.immich(ctx)
+	switch {
+	case im.Err != "":
+		s.bad("Immich doesn't answer RaidPilot.", im.Err)
+		return
+	case st.Library != "" && p.library(im) == nil:
+		s.bad("Immich doesn't have the photo folder any more.", "Add it again on the Immich page.")
+	case st.Library != "" && im.Mount == nil && im.Unraid:
+		s.warn("Immich's container doesn't have the folder.", "Its settings on Unraid need the path that the Immich page shows.")
+	case im.Mount != nil && im.Mount.Writable && !st.Deletes:
+		s.warn("Immich may delete photos in the folder, though you chose that it may not.", "Its container has the folder as Read/Write. Read Only is under Access Mode.")
+	}
+	if scan != "" && pending {
+		s.warn("Immich wasn't told about new photos.", scan)
+	}
+	if dump != "" && !st.NoDump {
+		s.warn("There's no fresh copy of Immich's database.", dump)
+	}
+	s.ok("Immich " + im.Version + " answers.")
 }
 
 func (n *NightCheck) nginx(ctx context.Context, s *checkSheet) {

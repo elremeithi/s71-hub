@@ -164,6 +164,7 @@ type State struct {
 	Login      LoginState    `json:"login"`
 	Pihole     PiholeState   `json:"pihole"`
 	Nginx      NginxState    `json:"nginx,omitzero"`
+	Photos     PhotosState   `json:"photos,omitzero"`
 	Mail       MailState     `json:"mail"`
 	Torrents   TorrentsState `json:"torrents"`
 	WG         WGState       `json:"wireguard"`
@@ -272,6 +273,7 @@ type Hub struct {
 	ai        *Assistant
 	pihole    *Pihole
 	nginx     *Nginx
+	photos    *Photos
 	mail      *Mail
 	torrents  *Torrents
 	links     *Links
@@ -357,6 +359,7 @@ func main() {
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.nginx = newNginx(h)
+	h.photos = newPhotos(h)
 	h.mail = newMail(h)
 	h.browser = newBrowser(h)
 	h.offsite = newOffsite(h)
@@ -405,6 +408,7 @@ func main() {
 	go h.calendars.hol.run(context.Background())
 	go h.timeline.Run(context.Background())
 	go h.nginx.Run(context.Background())
+	go h.photos.Run(context.Background())
 	go h.pctools.Run(context.Background())
 	go h.smb.Run(context.Background())
 	go h.browser.Run()
