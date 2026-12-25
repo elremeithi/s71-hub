@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), and the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts). S71 Mail doesn't show them yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), and the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts). S71 Mail doesn't show them yet. The kit and guide for step 5 are ready too: [Leaving Nextcloud](../nextcloud/README.md). The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -27,7 +27,7 @@ Sizes: **S** is a change to one app, **M** a new hub page or service like Reader
 | Trash | None: Shelf and FastDAV delete for good | All of it | A hidden trash folder per share, emptied after 30 days, for both | S |
 | Search | File names in Shelf, text in Flowchat notes | Text inside documents | Leave it for now | – |
 | Backups | The hub zips its settings and app data on a schedule, with encryption if you set a password | Shared folders are left out by default, and the zips stay on this server | Backrest, sending an encrypted copy elsewhere | S |
-| Leaving Nextcloud | The hub imports old S71 containers only | No Nextcloud import | The checklist below | – |
+| Leaving Nextcloud | The [moving kit](../nextcloud/README.md): copies, lists links, compares | – | None needed | – |
 
 ## Alternatives considered
 
@@ -59,7 +59,7 @@ Each step is useful even if you stop there.
 | **2. Calendars and contacts** | DAVx5 syncs with the hub | Radicale (M), then the S71 Mail setting (M) | Calendar, Contacts and Tasks apps | Point DAVx5 at the old account |
 | **3. Drop** | Guests see or add trip photos from a link | Drop (M) | Make no new public links there | Old links work until step 5 |
 | **4. Notes** | Notes as files you own, in the editor you know | Flowchat change (M) | Notes app | Copy the folder back |
-| **5. Move and stop** | Nextcloud's memory and upkeep are gone | An evening of yours, no code | The whole container, kept for 60 days | Start it again |
+| **5. Move and stop** | Nextcloud's memory and upkeep are gone | An evening of yours, with the [moving kit](../nextcloud/README.md) | The whole container, kept for 60 days | Start it again |
 | **6. Only if needed** | A second office editor | Collabora (M) | – | Switch it off |
 
 **Step 2.** The hub starts Radicale like its other apps (this adds Python to the hub's image), and only the hub can reach it. DAVx5 signs in with a device password that opens calendars and contacts only, as DialDeck's does for its data. The hub also answers the standard discovery address, so DAVx5 needs just the hub's address. Radicale's "only what changed" sync worked in the test here; DAVx5 itself was not tried.
@@ -68,19 +68,26 @@ Each step is useful even if you stop there.
 
 **Step 4.** On the phone, use the hub's page. For offline notes, sync the folder with Shelf and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Shelf's sync never passes on a deletion, so notes need that added as an option.
 
+**Step 5.** A script for Unraid's terminal and a [guide](../nextcloud/README.md). It copies and never changes anything in Nextcloud. Do it after step 3 if people still use your links, because they stop working with Nextcloud. Notes don't have to wait for step 4: they are copied as plain files, and Flowchat can be pointed at that folder later.
+
 **Switches.** Radicale, Drop and Notes each get a row under Settings → Services and an `ENABLE_…` setting. Off means stopped, data kept. Backrest and Collabora are containers the hub can start and stop, as it does for Mail; Backrest must be on for its schedule to run. Drop and Notes live inside programs you already run, so they add little.
 
 ## Moving the data
 
-First [back up Nextcloud](https://github.com/nextcloud/documentation/blob/master/admin_manual/maintenance/backup.rst): files, settings and database. Then copy, never move. The commands are from [Nextcloud 35's manual](https://github.com/nextcloud/documentation/tree/master/admin_manual). If yours is older and lacks `calendar:export`, use the Calendar page's export.
+First [back up Nextcloud](https://github.com/nextcloud/documentation/blob/master/admin_manual/maintenance/backup.rst): files, settings and database. Then copy, never move. The [moving kit](../nextcloud/README.md) does the "How" column for Nextcloud 28 to 35, and its guide has the order. This was found out while building it:
+
+- **`calendar:export` exists from Nextcloud 32.** For older ones the kit reads the calendars through their `?export` address, which the Calendar page uses too. There is no command for contacts in any version.
+- **That command loses text when it prints:** words like `<info>` vanish from events. The kit has it write to `php://stdout`, which doesn't.
+- **Switching encryption off doesn't decrypt anything.** The kit looks at the files themselves, and stops if some are still encrypted.
+- **In maintenance mode only Nextcloud's core commands work.** So calendars, contacts and links come first, and files after Nextcloud is closed.
 
 | What | How | Check | Way back | Not carried over |
 |---|---|---|---|---|
-| Calendars and tasks | `occ calendar:export` for each, then import into Radicale | Number of events, and a few repeating ones | `occ calendar:import` | Sharing, subscriptions (add them again), birthdays, trash |
-| Contacts | Export `.vcf` from Contacts, then import | Number of contacts, photos, groups | Import the `.vcf` | Sharing |
+| Calendars and tasks | `occ calendar:export` or the `?export` address for each, then **Bring in a file** in the hub | Number of events, and a few repeating ones | The Calendar page's import, or `occ calendar:import` from 32 | Sharing, subscriptions (add them again), birthdays, trash |
+| Contacts | The `?export` address of each address book, then **Bring in a file** | Number of contacts, photos, groups | Import the `.vcf` | Sharing |
 | Phone | Add the hub as a second DAVx5 account. Once the counts match, turn off sync on the old one | New event appears both ways | Turn the old account on again | – |
 | Notes | Copy the `Notes` folder. Categories are folders; pictures are in `.attachments.…` | Number of files | Copy back, then `occ files:scan` | Favourites |
-| Files | Run `occ encryption:status` first; if it's on, decrypt. Then copy `data/<user>/files` with dates to a normal share | Compare both sides by checksum | Copy changed files back, then `occ files:scan` | Old versions, trash, comments, tags |
+| Files | If encryption is or was on, decrypt first. Then copy `data/<user>/files` with dates to a normal share | Compare both sides by checksum | Copy changed files back, then `occ files:scan` | Old versions, trash, comments, tags |
 | Shares | List your links, make new ones in Drop for those still used, and send them | Open each while signed out | Old links work while Nextcloud runs | The old addresses |
 
 Before step 5, check what else still signs in to Nextcloud. DialDeck may keep its sync data there; if so, switch it to the hub first. Then stop the container and keep its data and database for 60 days. If you return, changes made since must be copied back by hand.

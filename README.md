@@ -254,6 +254,10 @@ Deleting in Shelf (the page or the phone app) or through FastDAV moves the file 
 - **Not in the trash:** files replaced by a newer copy, files deleted over SMB or by Syncking (which has its own archive), and files deleted on the server itself. A whole share can't go to the trash: delete what is inside it, or delete the share on Unraid's **Shares** page.
 - **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final.
 
+## Leaving Nextcloud
+
+A kit for the server copies your calendars, contacts, notes and files out of Nextcloud, lists your public links, and compares both sides. It only copies: Nextcloud stays as it is, so you can go back. Follow the [guide](nextcloud/README.md); it fits in one evening.
+
 ## Calendars and contacts
 
 The hub can keep your calendars, tasks and contacts, for your phone, Thunderbird and any other app that speaks CalDAV and CardDAV. It runs [Radicale](https://github.com/Kozea/Radicale) for this. It's off until you switch it on.

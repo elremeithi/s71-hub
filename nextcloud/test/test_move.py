@@ -304,6 +304,17 @@ class OnlyReads(Base):
             self.assertNotIn(word, text)
 
 
+class Guide(unittest.TestCase):
+    def test_fits_the_kit(self):
+        guide, kit = (read(p).decode() for p in (os.path.join(os.path.dirname(KIT), "README.md"), KIT))
+        self.assertIn("\n## If encryption is on\n", guide)  # the kit sends you there
+        for step, more in re.findall(r"bash move\.sh ?([a-z]*)([^`\n]*)", guide):
+            self.assertRegex(kit, r"\n  %s  +[A-Z]" % step if step else "--help")
+            for o in re.findall(r"--[a-z-]+", more):
+                self.assertIn(o, kit)
+        self.assertIn("only the %d in" % len(ALLOWED), guide)
+
+
 class Finding(Base):
     def test_check(self):
         self.scene.update(apps=["calendar", "contacts", "notes", "deck", "spreed", "files_external", "groupfolders"], noise="PHP Warning:  Module \"x\" is already loaded in Unknown on line 0\n")
@@ -454,6 +465,10 @@ class Calendars(Base):
         self.assertIn("Tasks: Nextcloud couldn't export it: This event is broken", out)
         self.assertIn("2 calendars couldn't be saved", out)
         self.assertEqual(sorted(os.listdir(self.to + "/calendars/alice")), sorted(["Awkward uri.ics", "Personal.ics", "followed calendars.txt", "عمل.ics"]))
+
+    def test_encrypted_files_do_not_matter_here(self):
+        self.scene["encryption"] = True
+        self.assertIn("Saved: 5 calendars", self.run_kit("calendars", "--user", "alice", says="yes\n"))
 
     def test_needs_nextcloud_running(self):
         self.scene["status"] = {"maintenance": True}
