@@ -8,6 +8,7 @@
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/hub.css">
+<link rel="calendar-core" href="/assets/cal-core.js"><!-- brought in by calendar.js when that page opens; here so its address changes with every version -->
 <!-- Inside the RaidPilot app, which has the menu and the top bar itself (.in-app in hub.css). It only changes the look. -->
 <script>if (/ S71HubApp\//.test(navigator.userAgent)) document.documentElement.classList.add('in-app');</script>
 </head>
@@ -22,6 +23,8 @@
 <script src="/assets/gateway.js"></script>
 <script src="/assets/syncserver.js"></script>
 <script src="/assets/calendars.js"></script>
+<script src="/assets/calendar.js"></script>
+<script src="/assets/contacts.js"></script>
 <script src="/assets/browser.js"></script>
 <script src="/assets/offsite.js"></script>
 <script src="/assets/smbwatch.js"></script>

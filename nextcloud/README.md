@@ -94,7 +94,7 @@ Use an address that goes straight to Nextcloud, such as `https://192.168.1.10:44
 
 ### 3. Bring them into the hub
 
-1. Open the hub: **Calendars & contacts → Bring in a file**. Do this once for each `.ics` and `.vcf` file in `from-nextcloud/calendars` and `from-nextcloud/contacts`. Each file makes a new calendar or address book, so don't bring one in twice.
+1. In the hub, open **Settings**, then **Set up** next to **Calendars & contacts**, and pick **Bring in a file**. Do this once for each `.ics` and `.vcf` file in `from-nextcloud/calendars` and `from-nextcloud/contacts`. Each file makes a new calendar or address book, so don't bring one in twice.
 2. **Check:** the hub says how many it brought in. Compare with the numbers the kit showed; they're in `from-nextcloud/log.txt` too. A repeating event counts once.
 3. Pick **Add a device** and add the hub to your phone, next to the Nextcloud account. [More about this](../README.md#calendars-and-contacts).
 4. **Check on the phone:** a few repeating events, a contact with a photo, and a new event that shows up in the hub.

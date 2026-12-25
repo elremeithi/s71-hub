@@ -45,6 +45,8 @@ jobs:
           node-version: "22"
       - run: cd apps/raidpilot && npm run check && npm test
       - run: node --test apps/flowchat/test/*.test.js
+      # the calendar page's times depend on where the browser is
+      - run: for z in Asia/Dubai Europe/London America/New_York Africa/Casablanca UTC; do TZ=$z node --test hub/webtest/*.test.mjs || exit 1; done
 
   relay:
     needs: test

@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts), step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). S71 Mail doesn't show calendars yet, and Drop hasn't been tried through Cloudflare or another proxy yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), step 2, [calendars and contacts](../README.md#calendars-and-contacts), with a page of its own in the hub, step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). S71 Mail doesn't show the hub's calendars, and no longer needs to. Drop hasn't been tried through Cloudflare or another proxy yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -20,7 +20,7 @@ Sizes: **S** is a change to one app, **M** a new hub page or service like Reader
 | Sharing without an account | Only 24-hour, one-file links for TVs | All of it | The same Drop page | – |
 | Notes | Flowchat → Notes: a rich editor that reads and writes Nextcloud's Markdown, live on all devices | Was one encrypted file, without folders, pictures or import | Built: the same editor, with one `.md` file per note in a Shelf folder if you choose it | M |
 | Calendars, contacts | S71 Mail has the pages, but it is not a server. Its sync code connects only to Nextcloud, and that part is off | A server for DAVx5 | Radicale, run by the hub | M |
-| …in the browser | Thunderbird, in its container | S71 Mail can't show them | "Calendar server" setting in S71 Mail, reusing its sync code | M |
+| …in the browser | Thunderbird, in its container | S71 Mail can't show them | A page in the hub itself, so it doesn't depend on a mail app | M |
 | Documents, sheets, slides | Office page: WordCraft, GridCraft, DeckCraft on Shelf's files. Warns if a file is open elsewhere | WordCraft and GridCraft call themselves alpha, DeckCraft early; no live co-editing | Test with your own files first | – |
 | PDF | PdfCraft: read, comment, fill, sign, split, combine, reorder | Also alpha; weak at changing existing text | None needed | – |
 | Versions | Office keeps 10. Shelf's phone sync keeps replaced files. Syncking has an archive | FastDAV overwrites | Leave it; backups cover it | – |
@@ -56,13 +56,13 @@ Each step is useful even if you stop there.
 | Step | You get | Work | Then switch off in Nextcloud | Way back |
 |---|---|---|---|---|
 | **1. Safe drive** | Phone photos go to Shelf, deleted files can come back, and a second copy exists off the server | Trash (S), Backrest (S) | Auto-upload in its phone app | Turn auto-upload on again |
-| **2. Calendars and contacts** | DAVx5 syncs with the hub | Radicale (M), then the S71 Mail setting (M) | Calendar, Contacts and Tasks apps | Point DAVx5 at the old account |
+| **2. Calendars and contacts** | DAVx5 syncs with the hub | Radicale (M), then a page in the hub (M) | Calendar, Contacts and Tasks apps | Point DAVx5 at the old account |
 | **3. Drop** | Guests see or add trip photos from a link | Drop (M) | Make no new public links there | Old links work until step 5 |
 | **4. Notes** | Notes as files you own, in the editor you know | Flowchat change (M) | Notes app | Copy the folder back |
 | **5. Move and stop** | Nextcloud's memory and upkeep are gone | An evening of yours, with the [moving kit](../nextcloud/README.md) | The whole container, kept for 60 days | Start it again |
 | **6. Only if needed** | A second office editor | Collabora (M) | – | Switch it off |
 
-**Step 2.** The hub starts Radicale like its other apps (this adds Python to the hub's image), and only the hub can reach it. DAVx5 signs in with a device password that opens calendars and contacts only, as DialDeck's does for its data. The hub also answers the standard discovery address, so DAVx5 needs just the hub's address. Radicale's "only what changed" sync worked in the test here; DAVx5 itself was not tried.
+**Step 2.** The hub starts Radicale like its other apps (this adds Python to the hub's image), and only the hub can reach it. DAVx5 signs in with a device password that opens calendars and contacts only, as DialDeck's does for its data. The hub also answers the standard discovery address, so DAVx5 needs just the hub's address. Radicale's "only what changed" sync worked in the test here; DAVx5 itself was not tried. In the browser, the hub's **Calendar & contacts** page reads and changes the same files. It was going to be a setting in S71 Mail; a page in the hub works whichever mail app is on, or none. The page expands repeating events itself: ical.js, the usual library for that, never comes back from some rules (`FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30`), so one broken event could freeze the page.
 
 **Step 3 (built).** A link opens one Shelf folder, to look, to add, or both. It has an end date (30 days unless changed, a year at most), an optional password and size limits. Guests give a name, can't delete or replace anything, and need no app. Uploads go in 8 MB pieces, as Shelf's do now, because [Cloudflare's free plan refuses requests over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413), and go on after a break. Links live on an address of their own, which leads to port 8186, where nothing else of the hub answers. [The README](../README.md#drop-links-for-guests) has the steps. Three things were decided while building it:
 
