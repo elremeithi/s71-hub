@@ -34,6 +34,7 @@ type box struct {
 	running bool
 	auto    bool
 	open    []string
+	mobile  []bool // of the open ones
 	page    string // what it answers as the way in
 	log     []string
 }
@@ -81,22 +82,27 @@ func (b *box) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET":
 		list := []map[string]any{}
 		for i, u := range b.open {
-			list = append(list, map[string]any{"id": fmt.Sprint("s", i), "site": u})
+			list = append(list, map[string]any{"id": fmt.Sprint("s", i), "site": u, "mobile": b.mobile[i]})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": list, "max": 2, "idle": 30})
 	case r.Method == "DELETE":
 		b.log = append(b.log, "close "+r.URL.Path)
-		b.open = nil
+		b.open, b.mobile = nil, nil
 		io.WriteString(w, `{"ok":true}`)
 	case len(b.open) == 2 && r.URL.Path == "/api/sessions":
 		w.WriteHeader(http.StatusConflict)
 		io.WriteString(w, `{"error":"no more isolated browsers fit: close one first","full":true}`)
 	default:
-		var in struct{ URL string }
+		var in struct {
+			URL    string
+			Mobile bool
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if r.URL.Path == "/api/sessions" {
-			b.open = append(b.open, in.URL)
-			b.log = append(b.log, "open "+in.URL)
+			b.open, b.mobile = append(b.open, in.URL), append(b.mobile, in.Mobile)
+			b.log = append(b.log, "open "+in.URL+map[bool]string{true: "(phone)"}[in.Mobile])
+		} else {
+			b.log = append(b.log, "back to "+r.URL.Path)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": "s0", "page": b.page})
 	}
@@ -148,7 +154,7 @@ func inMenu(h *Hub) bool {
 func TestBrowserIsOffByDefault(t *testing.T) {
 	h, b, do := browserEnv(t)
 	_ = h.store.Update(func(st *State) error { st.Browser = BrowserState{}; return nil })
-	for _, c := range [][2]string{{"GET", "/api/browser"}, {"POST", "/api/browser/open"}, {"PUT", "/api/browser/settings"}, {"DELETE", "/api/browser/sessions/s0"}} {
+	for _, c := range [][2]string{{"GET", "/api/browser"}, {"POST", "/api/browser/open"}, {"POST", "/api/browser/show"}, {"PUT", "/api/browser/settings"}, {"DELETE", "/api/browser/sessions/s0"}} {
 		if code, _ := do(c[0], c[1], `{}`); code != 404 {
 			t.Errorf("%v: %d while off", c, code)
 		}
@@ -224,6 +230,35 @@ func TestBrowserStartsAndStops(t *testing.T) {
 	}
 }
 
+// The menu goes back to the browser that's open, or starts a clean one: of the kind that fits the screen.
+func TestBrowserShow(t *testing.T) {
+	h, b, do := browserEnv(t)
+	want := "https://browse.example.com" + b.page
+	for i, c := range [][2]string{
+		{"false", "start, open "}, // nothing open, and the container stopped
+		{"false", "back to /api/sessions/s0/enter"},
+		{"true", "open (phone)"},
+		{"true", "back to /api/sessions/s1/enter"},
+		{"false", "back to /api/sessions/s0/enter"},
+	} {
+		code, m := do("POST", "/api/browser/show", `{"mobile":`+c[0]+`}`)
+		if s := b.took(); code != 200 || m["open"] != want || s != c[1] {
+			t.Errorf("%d: %d %v %q", i, code, m, s)
+		}
+	}
+	// No more fit, and none is of this kind: the last one rather than none.
+	b.mu.Lock()
+	b.mobile = []bool{false, false}
+	b.mu.Unlock()
+	if code, m := do("POST", "/api/browser/show", `{"mobile":true}`); code != 200 || m["open"] != want || b.took() != "back to /api/sessions/s1/enter" {
+		t.Error(code, m)
+	}
+	_ = h.store.Update(func(st *State) error { st.Browser.Key = ""; return nil })
+	if code, m := do("POST", "/api/browser/show", `{}`); code != 409 || m["setup"] != true || b.took() != "" {
+		t.Error(code, m)
+	}
+}
+
 func TestBrowserSecurity(t *testing.T) {
 	h, b, do := browserEnv(t)
 	b.running = true
@@ -235,7 +270,7 @@ func TestBrowserSecurity(t *testing.T) {
 	// What it answers doesn't decide where the person's browser goes.
 	for _, page := range []string{"//example.org/", ".example.org/", "@example.org/", "javascript:alert(1)", "/enter?t=x&next=//example.org", "/s/x/", ""} {
 		b.mu.Lock()
-		b.page, b.open = page, nil
+		b.page, b.open, b.mobile = page, nil, nil
 		b.mu.Unlock()
 		if code, m := do("POST", "/api/browser/open", `{"url":"https://example.com"}`); code == 200 {
 			t.Errorf("sent to %v", m["open"])
@@ -250,7 +285,7 @@ func TestBrowserSecurity(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.auth.NewSession(rec, httptest.NewRequest("POST", "/api/login", nil))
 	tok, _ := h.auth.NewAppSession(httptest.NewRequest("POST", "/", nil), "PC", "windows")
-	for _, c := range [][2]string{{"POST", "/api/browser/open"}, {"PUT", "/api/browser/settings"}, {"DELETE", "/api/browser/sessions/s0"}, {"POST", "/api/browser/sessions/s0/enter"}, {"GET", "/api/browser"}, {"PUT", "/api/services/browser"}} {
+	for _, c := range [][2]string{{"POST", "/api/browser/open"}, {"POST", "/api/browser/show"}, {"PUT", "/api/browser/settings"}, {"DELETE", "/api/browser/sessions/s0"}, {"POST", "/api/browser/sessions/s0/enter"}, {"GET", "/api/browser"}, {"PUT", "/api/services/browser"}} {
 		for who, head := range map[string][]string{"nobody": {"X-S71", "1"}, "another site": {"Cookie", rec.Header().Get("Set-Cookie")}, "an app": {"Authorization", "Bearer " + tok, "X-S71", "1"}} {
 			if who == "another site" && c[0] == "GET" {
 				continue // it can't read the answer

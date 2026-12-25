@@ -5,6 +5,7 @@
 const $ = (s) => document.querySelector(s);
 const el = (tag, text, more = {}) => Object.assign(document.createElement(tag), { textContent: text, ...more });
 const body = $('#body');
+const onPhone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; // as in browser.js
 const err = (msg) => $('#err').replaceChildren(...(msg ? [el('div', msg, { className: 'err' })] : []));
 const ask = (method, path, data) => fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, credentials: 'same-origin', body: data && JSON.stringify(data) })
   .then(async (r) => ({ r, j: await r.json().catch(() => ({})) }));
@@ -46,16 +47,16 @@ function show() {
     if (!e.isTrusted) return;
     err(''); go.disabled = no.disabled = true; go.textContent = 'Starting…';
     try {
-      const { r, j } = await ask('POST', '/api/browser/open', { url: u.href });
+      const { r, j } = await ask('POST', '/api/browser/open', { url: u.href, mobile: onPhone });
       if (r.status === 401) return signIn();
       if (r.ok) {
-        if (j.as === 'full') { location.replace(j.open); return; }
+        if (j.as === 'full' && !/ S71HubApp\//.test(navigator.userAgent)) { location.replace(j.open); return; }
         sessionStorage.setItem('s71.browser.open', j.open);
-        location.replace('/#/browser/here');
+        location.replace('/#/browser');
         return;
       }
       err(j.error || 'That didn\'t work');
-      if (j.full) $('#err').append(el('a', 'See which are open', { href: '/#/browser' }));
+      if (j.full) $('#err').append(el('a', 'See which are open', { href: '/#/browser/settings' }));
     } catch (x) { err(x.message); }
     go.textContent = 'Open it isolated'; go.disabled = no.disabled = false;
   };

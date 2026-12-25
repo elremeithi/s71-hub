@@ -35,7 +35,7 @@ async function draw() {
 $('#go').onsubmit = async (e) => {
   e.preventDefault();
   say('');
-  try { location.href = (await post('POST', '/api/sessions', { url: $('#url').value })).page; } catch (err) { say(err.message); draw().catch(() => {}); }
+  try { location.href = (await post('POST', '/api/sessions', { url: $('#url').value, mobile: matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600 })).page; } catch (err) { say(err.message); draw().catch(() => {}); }
 };
 draw().catch((e) => say(e.message));
 setInterval(() => { if (!document.hidden) draw().catch(() => {}); }, 15000);

@@ -52,7 +52,7 @@ func newWorld(t *testing.T) *world {
 			}
 			n++
 			a.ID = strings.Repeat(strconv.Itoa(n), 24)
-			w.all = append(w.all, session{ID: a.ID, Slot: n, Ready: true, Created: w.now})
+			w.all = append(w.all, session{ID: a.ID, Slot: n, Ready: true, Mobile: q.Mobile, Created: w.now})
 		case "close":
 			w.log = append(w.log, "close "+q.ID)
 			for i, s := range w.all {
@@ -196,6 +196,17 @@ func TestOtherSitesCantDriveIt(t *testing.T) {
 	}
 	if s := w.took(); s != "" {
 		t.Error("did", s)
+	}
+}
+
+func TestPhoneSession(t *testing.T) {
+	w := newWorld(t)
+	w.open("https://example.com/")
+	_, m := w.do("POST", "/api/sessions", `{"url":"","mobile":true}`, "Authorization", "Bearer "+testPass)
+	for id, want := range map[string]bool{strings.Repeat("1", 24): false, m["id"].(string): true} {
+		if _, s := w.do("GET", "/api/sessions/"+id, "", "Authorization", "Bearer "+testPass); s["mobile"] != want {
+			t.Error(id, s)
+		}
 	}
 }
 

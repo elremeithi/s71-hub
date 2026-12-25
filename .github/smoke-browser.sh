@@ -107,6 +107,9 @@ stat -c '%n %a %u %s' "$W/downloads/report.pdf.exe" || fail "the download didn't
 [ "$(stat -c %a:%u "$W/downloads/report.pdf.exe")" = "664:$(id -u)" ] || fail "the download has the wrong rights"
 api -X DELETE $B/api/sessions/$ID >/dev/null
 
+# ---- on a phone: mobile pages, touch, the keyboard. It needs Node, and Playwright with a Chrome (CHROME)
+if [ -n "${CHROME:-}" ]; then node "$T/phone.js" $B $PASS "$W/world/log" || fail "it doesn't work as a phone's browser"; else echo "not tried as a phone: CHROME isn't set"; fi
+
 # ---- the limit, the health check and the stop
 begin ""; begin ""
 c=$(curl -s -o "$W/full" -w '%{http_code}' -H "Authorization: Bearer $PASS" -d '{"url":""}' $B/api/sessions); [ "$c" = 409 ] || fail "a third session answered $c"

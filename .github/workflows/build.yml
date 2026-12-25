@@ -168,7 +168,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=browser
           build-args: WEEK=${{ steps.week.outputs.week }}
       - name: Try the image before publishing it
-        run: .github/smoke-browser.sh s71-browser:try
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.63.0
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROME=$(command -v google-chrome) .github/smoke-browser.sh s71-browser:try
       - name: Publish it
         run: |
           for t in latest "sha-${GITHUB_SHA::7}"; do

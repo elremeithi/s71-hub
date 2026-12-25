@@ -56,7 +56,8 @@ type session struct {
 	Slot      int       `json:"slot"`
 	Created   time.Time `json:"created"`
 	Ready     bool      `json:"ready"`
-	Downloads []string  `json:"downloads"` // names in the downloads folder
+	Mobile    bool      `json:"mobile,omitempty"` // it shows pages as a phone does
+	Downloads []string  `json:"downloads"`        // names in the downloads folder
 	Problem   string    `json:"problem,omitempty"`
 
 	done   chan struct{} // closed when it's gone
@@ -70,6 +71,7 @@ type supervisor struct {
 	mu       sync.Mutex
 	sessions map[int]*session
 	max      int
+	version  string // Firefox's
 	keep     *keeper
 	fatal    func(error) // when a session can't be wiped
 }
@@ -78,6 +80,8 @@ type request struct {
 	Op  string `json:"op"` // open, close or list
 	URL string `json:"url,omitempty"`
 	ID  string `json:"id,omitempty"`
+
+	Mobile bool `json:"mobile,omitempty"`
 }
 
 type answer struct {
@@ -133,7 +137,7 @@ func (s *supervisor) do(q request) (a answer) {
 		if err != nil {
 			return answer{Error: err.Error()}
 		}
-		ses, err := s.open(link)
+		ses, err := s.open(link, q.Mobile)
 		if err != nil {
 			return answer{Error: err.Error(), Full: errors.Is(err, errFull), Sessions: s.list()}
 		}
@@ -164,7 +168,7 @@ func (s *supervisor) list() []session {
 	defer s.mu.Unlock()
 	out := []session{}
 	for _, x := range s.sessions {
-		out = append(out, session{ID: x.ID, Slot: x.Slot, Created: x.Created, Ready: x.Ready, Problem: x.Problem, Downloads: append([]string{}, x.Downloads...)})
+		out = append(out, session{ID: x.ID, Slot: x.Slot, Created: x.Created, Ready: x.Ready, Mobile: x.Mobile, Problem: x.Problem, Downloads: append([]string{}, x.Downloads...)})
 	}
 	slices.SortFunc(out, func(a, b session) int { return a.Created.Compare(b.Created) })
 	return out
@@ -172,7 +176,7 @@ func (s *supervisor) list() []session {
 
 var errFull = errors.New("no more isolated browsers fit: close one first")
 
-func (s *supervisor) open(link string) (*session, error) {
+func (s *supervisor) open(link string, mobile bool) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	slot := 1
@@ -182,7 +186,7 @@ func (s *supervisor) open(link string) (*session, error) {
 	if slot > s.max {
 		return nil, errFull
 	}
-	ses := &session{ID: random(12), Slot: slot, Created: time.Now(), done: make(chan struct{}), stop: make(chan struct{})}
+	ses := &session{ID: random(12), Slot: slot, Mobile: mobile, Created: time.Now(), done: make(chan struct{}), stop: make(chan struct{})}
 	s.sessions[slot] = ses
 	go s.run(ses, link)
 	return ses, nil
@@ -244,6 +248,13 @@ func (s *supervisor) play(ses *session, link string) error {
 	// The link goes in a file only this session can read. On the command line, other sessions
 	// could see it.
 	prefs := fmt.Sprintf("user_pref(\"browser.startup.homepage\", %s);\nuser_pref(\"browser.download.dir\", %q);\n", jsString(cmp.Or(link, "about:blank")), loads)
+	if ses.Mobile {
+		prefs += mobilePrefs(s.version)
+		look := filepath.Join(profile, "chrome")
+		if err := errors.Join(os.Mkdir(look, 0o700), os.Chown(look, uidB, uidEgress), writeFor(filepath.Join(look, "userChrome.css"), mobileLook, uidB, uidEgress)); err != nil {
+			return err
+		}
+	}
 	if err := writeFor(filepath.Join(profile, "user.js"), []byte(prefs), uidB, uidEgress); err != nil {
 		return err
 	}
@@ -350,10 +361,23 @@ func (q quiet) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// screenSize is the X screen's, which can't grow later. Clicks beyond it land on its edge, so it's as
+// high as it's wide: a phone held upright is higher than most computers' screens.
+func screenSize(set string) string {
+	w, h, _ := strings.Cut(set, "x")
+	a, _ := strconv.Atoi(w)
+	b, _ := strconv.Atoi(h)
+	side := max(a, b)
+	if a < 640 || b < 480 || side > 8192 {
+		side = 2560
+	}
+	return fmt.Sprintf("%dx%d", side, side)
+}
+
 func xpraArgs(slot int) []string {
 	return []string{"start", displayNumber(slot), "--daemon=no", "--bind=" + screenSocket(slot), "--socket-dirs=" + filepath.Dir(screenSocket(slot)),
 		"--socket-permissions=660", "--html=off", "--http-scripts=no", "--mdns=no", "--ssh=no", "--ssl=no",
-		"--xvfb=Xvfb -screen 0 " + cmp.Or(os.Getenv("IB_MAX_SCREEN"), "2560x1600") + "x24 -dpi 96 +extension GLX +extension RANDR +extension RENDER +extension Composite -extension DOUBLE-BUFFER -nolisten tcp -noreset -auth $XAUTHORITY",
+		"--xvfb=Xvfb -screen 0 " + screenSize(os.Getenv("IB_MAX_SCREEN")) + "x24 -dpi 96 +extension GLX +extension RANDR +extension RENDER +extension Composite -extension DOUBLE-BUFFER -nolisten tcp -noreset -auth $XAUTHORITY",
 		"--resize-display=yes", "--xsettings=yes", "--session-name=Browser",
 		"--clipboard=yes", "--clipboard-direction=both", // the page decides what leaves, see browser/web/app.js
 		"--notifications=no", "--open-url=no", "--file-transfer=no", "--open-files=no", "--start-new-commands=no", "--dbus=no", "--dbus-launch=",

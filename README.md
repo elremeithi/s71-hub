@@ -126,11 +126,13 @@ Opens links you don't trust in a browser that runs on the server, not on your PC
 
 1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside the hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
 2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
-3. Paste a link and press **Open isolated**.
+3. From now on **Isolated browser** in the menu opens the browser itself, beside the menu: the one that's still open, or a clean one. The button with three lines, at the right of its bar, leads to a box for a link, the open browsers and the settings.
+
+**On a phone**, also in the RaidPilot app, it shows mobile pages, as wide as the phone, with a small bar. Tablets and computers get the full browser.
 
 **From other apps:** put `https://<your hub>/open#` in front of a link. The hub shows the link and asks before it opens it, so another site can't open anything by itself. Only http and https links work.
 
-With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container with the first link and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
+With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container when you open the browser and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
 
 ## Nginx
 

@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>A shop</title>
+<style>body{font:16px system-ui;margin:16px}input,textarea{font:inherit;padding:10px;width:100%;box-sizing:border-box}#w{background:#eee;padding:8px;font-size:13px}.i{padding:14px;border-bottom:1px solid #ccc}@media(min-width:700px){#m::after{content:" wide page"}}@media(max-width:699px){#m::after{content:" phone page"}}</style>
+<h1 id=m>Shop</h1><pre id=w style="white-space:pre-wrap"></pre>
+<p><input id=i placeholder="E-mail address"></p>
+<p><a href="/next" target=_blank>In a new tab</a> · <a href="/file">Download</a> · <button id=b>Button</button></p>
+<div id=l></div><p><textarea id=t placeholder="At the end"></textarea></p>
+<script>
+const say=(s)=>fetch('/log?'+encodeURIComponent(s));
+const facts=()=>[navigator.userAgent,navigator.platform,innerWidth+'x'+innerHeight+' dpr '+devicePixelRatio,'coarse '+matchMedia('(pointer:coarse)').matches+' hover '+matchMedia('(hover:hover)').matches,'touch '+('ontouchstart' in window)].join('\n');
+w.textContent=facts();say('facts '+facts().replaceAll('\n',' | '));
+addEventListener('resize',()=>{w.textContent=facts();say('size '+innerWidth+'x'+innerHeight+' dpr '+devicePixelRatio)});
+setInterval(()=>{const r=t.getBoundingClientRect(),v=document.activeElement===t&&r.top>=0&&r.bottom<=innerHeight+1;if(v+' '+innerHeight!==was)say('see t '+v+' '+Math.round(r.top)+'-'+Math.round(r.bottom)+' of '+innerHeight);was=v+' '+innerHeight},250);let was=null;
+l.innerHTML=Array.from({length:60},(_,i)=>`<div class=i>Item ${i+1}</div>`).join('');
+let t0;addEventListener('scroll',()=>{clearTimeout(t0);t0=setTimeout(()=>say('scroll '+Math.round(scrollY)),200)});
+addEventListener('click',(e)=>say('click '+(e.target.id||e.target.textContent.slice(0,20))));
+for(const x of [i,t])x.addEventListener('input',()=>say('text '+x.id+' '+x.value));
+addEventListener('contextmenu',(e)=>say('menu '+e.target.textContent.slice(0,20)));
+</script>

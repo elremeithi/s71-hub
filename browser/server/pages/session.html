@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Isolated browser</title>
 <link rel="stylesheet" href="/pages/browser.css">
 <script src="/pages/session.js" defer></script>
@@ -16,6 +16,7 @@
 <button id="paste" hidden>Paste<span class="long"> text</span></button>
 <button id="loads" hidden></button>
 <button id="close">Close<span class="long"> and wipe</span></button>
+<button id="hub" hidden title="Open a link, open browsers and settings" aria-label="Open a link, open browsers and settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
 </header>
 <div class="stage" id="stage">
 <div class="cover" id="cover"><div><h1 id="what">Starting a clean browser</h1><p id="why">This takes a few seconds.</p><button class="main" id="again" hidden></button></div></div>

@@ -133,8 +133,9 @@ func supervise() error {
 		}
 	}
 
+	version := browserVersion()
 	ended := make(chan error, 8)
-	s := &supervisor{sessions: map[int]*session{}, max: max, keep: &keeper{dir: downloadDir, uid: puid, gid: pgid, max: int64(size) << 20},
+	s := &supervisor{sessions: map[int]*session{}, max: max, version: version, keep: &keeper{dir: downloadDir, uid: puid, gid: pgid, max: int64(size) << 20},
 		fatal: func(err error) { ended <- err }}
 	l, err := net.Listen("unix", superSocket)
 	if err != nil {
@@ -162,7 +163,7 @@ func supervise() error {
 	}
 	out := part(uidEgress, "egress", keepEnv("IB_BLOCK", "TZ")...)
 	web := part(uidWeb, "web", append(keepEnv("IB_PASSWORD", "IB_FRAME_ANCESTORS", "IB_LISTEN", "IB_IDLE", "IB_SESSIONS", "TZ"),
-		"IB_SECRET_FILE="+runDir+"/web/signin.key", "IB_VERSION="+browserVersion())...)
+		"IB_SECRET_FILE="+runDir+"/web/signin.key", "IB_VERSION="+version)...)
 	for slot := 1; slot <= max; slot++ {
 		web.SysProcAttr.Credential.Groups = append(web.SysProcAttr.Credential.Groups, uint32(uidScreen+slot))
 	}

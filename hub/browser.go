@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -148,7 +149,8 @@ type BrowserSession struct {
 	Site      string    `json:"site"`
 	Created   time.Time `json:"created"`
 	Watched   bool      `json:"watched"`
-	Left      int       `json:"left"` // seconds until it closes by itself
+	Mobile    bool      `json:"mobile"` // it shows pages as a phone does
+	Left      int       `json:"left"`   // seconds until it closes by itself
 	Downloads []string  `json:"downloads"`
 }
 
@@ -197,15 +199,56 @@ func (b *Browser) awake(ctx context.Context) error {
 // gets into the address the person's browser goes to.
 var browserTicket = regexp.MustCompile(`^/enter\?t=[0-9a-f]{32,128}$`)
 
-// open passes a link on and says where the person's browser finds it.
-func (b *Browser) open(ctx context.Context, link string) (string, error) {
+// opening is what the container opens a session with.
+type opening struct {
+	URL    string `json:"url"`
+	Mobile bool   `json:"mobile,omitempty"` // for a phone's screen: mobile pages and a small bar
+}
+
+// show is the way back into the browser that's open, or into a clean one: what the menu does.
+func (b *Browser) show(ctx context.Context, mobile bool) (string, error) {
 	b.work.Lock()
 	defer b.work.Unlock()
 	if err := b.awake(ctx); err != nil {
 		return "", err
 	}
 	b.touch()
-	return b.enter(ctx, "/api/sessions", map[string]string{"url": link})
+	l, err := b.list(ctx)
+	if err != nil {
+		return "", err
+	}
+	back := func(either bool) string {
+		for _, s := range slices.Backward(l.Sessions) { // the last one first
+			if s.Mobile != mobile && !either {
+				continue
+			}
+			if at, err := b.enter(ctx, "/api/sessions/"+url.PathEscape(s.ID)+"/enter", nil); err == nil {
+				return at
+			}
+		}
+		return ""
+	}
+	if at := back(false); at != "" {
+		return at, nil
+	}
+	at, err := b.enter(ctx, "/api/sessions", opening{Mobile: mobile})
+	if e := (*browserError)(nil); errors.As(err, &e) && e.full {
+		if at := back(true); at != "" { // the other kind, rather than none
+			return at, nil
+		}
+	}
+	return at, err
+}
+
+// open passes a link on and says where the person's browser finds it.
+func (b *Browser) open(ctx context.Context, link string, mobile bool) (string, error) {
+	b.work.Lock()
+	defer b.work.Unlock()
+	if err := b.awake(ctx); err != nil {
+		return "", err
+	}
+	b.touch()
+	return b.enter(ctx, "/api/sessions", opening{link, mobile})
 }
 
 func (b *Browser) enter(ctx context.Context, path string, in any) (string, error) {
@@ -355,7 +398,7 @@ func (b *Browser) routes(mux *http.ServeMux) {
 		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("POST /api/browser/open", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var in struct{ URL string }
+		var in opening
 		if err := readJSON(r, &in); err != nil {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
@@ -365,13 +408,31 @@ func (b *Browser) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, err)
 			return
 		}
-		at, err := b.open(r.Context(), link)
+		at, err := b.open(r.Context(), link, in.Mobile)
 		if err != nil {
 			fail(w, err)
 			return
 		}
 		L.Infof(isolatedBrowser, "%s opened a session", who(s)) // not which site
 		writeJSON(w, 200, map[string]any{"open": at, "as": h.store.Get().Browser.OpenAs})
+	}))
+	mux.HandleFunc("POST /api/browser/show", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct{ Mobile bool }
+		if err := readJSON(r, &in); err != nil {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		st := h.store.Get().Browser
+		if st.URL == "" || st.Key == "" {
+			writeJSON(w, 409, map[string]any{"error": "set the isolated browser up first", "setup": true})
+			return
+		}
+		at, err := b.show(r.Context(), in.Mobile)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"open": at, "as": st.OpenAs})
 	}))
 	id := func(r *http.Request) string { return url.PathEscape(r.PathValue("id")) }
 	mux.HandleFunc("POST /api/browser/sessions/{id}/enter", on(func(w http.ResponseWriter, r *http.Request, s *Session) {

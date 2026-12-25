@@ -5,15 +5,25 @@
 const $ = (s) => document.querySelector(s);
 const id = location.pathname.split('/')[2];
 if (location.search) history.replaceState(null, '', location.pathname);
-let frame = null, gone = false, copied = '', shown = '', warned = false, problem = '', met = false;
+// A phone's screen gets a browser that shows pages as a phone does (the hub decides the same way).
+const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+let frame = null, gone = false, inHub = false, copied = '', shown = '', warned = false, problem = '', met = false;
 
 const api = async (method, path = '') => {
   const r = await fetch('/api/sessions/' + id + path, { method, headers: { 'X-S71': '1' } });
-  if (r.status === 401) { over('Sign in again', 'This browser is no longer signed in here.', 'Sign in', () => { location.href = '/'; }); throw new Error('signed out'); }
+  if (r.status === 401) {
+    if (inHub) over('Not signed in any more', 'The browser\'s container was started again, or its password changed.', 'Open it again', () => hub('again'));
+    else over('Sign in again', 'This browser is no longer signed in here.', 'Sign in', () => { location.href = '/'; });
+    throw new Error('signed out');
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'That didn\'t work.'), { code: r.status });
   return j;
 };
+
+// The page around this one, when it's RaidPilot. Only pages named in IB_FRAME_ANCESTORS can be.
+const hub = (what) => { if (parent !== window) parent.postMessage({ s71: what }, '*'); }; // says nothing worth hiding
+$('#hub').onclick = () => hub('settings');
 
 // over covers the browser with a message and a button.
 function over(what, why, button, go) {
@@ -26,25 +36,27 @@ function over(what, why, button, go) {
 }
 function ended() {
   gone = true;
+  hub('over');
   frame?.remove();
   frame = null;
   drop('');
   for (const b of ['#copied', '#paste', '#close']) $(b).hidden = true;
   $('#note').textContent = '';
   over('Closed and wiped', 'Nothing of that session is left on the server, except finished downloads.', 'Open a clean browser', async () => {
+    if (inHub) { hub('again'); return; } // which may have to start the container first
     try {
-      const r = await fetch('/api/sessions', { method: 'POST', headers: { 'X-S71': '1' }, body: '{}' }), j = await r.json();
+      const r = await fetch('/api/sessions', { method: 'POST', headers: { 'X-S71': '1' }, body: JSON.stringify({ mobile: phone }) }), j = await r.json();
       if (!r.ok) throw new Error(j.error);
       location.href = j.page;
     } catch (e) { over('That didn\'t work', e.message, 'Try again', () => { location.href = '/'; }); }
   });
 }
-function start(screen) {
+function start({ screen, mobile }) {
   frame?.remove();
   frame = document.createElement('iframe');
   frame.title = 'The isolated browser';
   frame.setAttribute('sandbox', 'allow-scripts');
-  frame.src = screen;
+  frame.src = screen + (mobile ? '?mobile' : '');
   $('#stage').append(frame);
 }
 
@@ -97,6 +109,7 @@ $('#close').onclick = async () => {
 
 // ---------- what the frame says
 addEventListener('message', (e) => {
+  if (e.source === parent && parent !== window && e.data?.s71 === 'hub') { inHub = true; $('#hub').hidden = false; }
   if (!frame || e.source !== frame.contentWindow || !e.data) return;
   switch (e.data.s71) {
     case 'connected':
@@ -123,7 +136,7 @@ addEventListener('message', (e) => {
       // It ended, or it was opened on another device: look which.
       setTimeout(async () => {
         try {
-          const s = await api('GET'), again = () => { over('Connecting', ''); start(s.screen); };
+          const s = await api('GET'), again = () => { over('Connecting', ''); start(s); };
           if (gone) return;
           if (met) over('Shown somewhere else', 'This browser was opened on another device or in another tab.', 'Show it here', again);
           else over('No connection to its screen', 'If this page comes through a reverse proxy, turn on WebSockets there.', 'Try again', again);
@@ -139,7 +152,7 @@ async function look() {
   try {
     const s = await api('GET');
     if (gone) return;
-    if (s.ready && !frame && !$('#cover').hidden && $('#again').hidden) start(s.screen);
+    if (s.ready && !frame && !$('#cover').hidden && $('#again').hidden) start(s);
     loads = s.downloads; problem = s.problem || '';
     $('#loads').hidden = !loads.length && !problem;
     $('#loads').textContent = problem ? 'Download problem' : loads.length === 1 ? '1 download' : loads.length + ' downloads';
@@ -148,4 +161,5 @@ async function look() {
     warned = s.warn;
   } catch (e) { if (e.code === 404) ended(); }
 }
+hub('hello');
 (async () => { while (!gone) { await look(); await new Promise((r) => setTimeout(r, frame ? (warned ? 5000 : 10000) : 700)); } })();

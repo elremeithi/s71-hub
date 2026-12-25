@@ -1,7 +1,6 @@
-// What xpra/web/s71.js shows, how a link from the mail opens in this browser, and how a tablet's
-// touch screen works.
+// What xpra/web/s71.js shows, and how a link from the mail opens in this browser.
 const S71_APP = {
-  title: 'Fastmail', main: 'Navigator',
+  title: 'Fastmail', main: 'Navigator', touch: true,
   // Fastmail's desktop layout has room for folders, list and message side by side from 992 points.
   // On a narrower touch screen (a tablet held upright) everything is drawn smaller, so it still has.
   // A little more than that, as Firefox rounds its scale.
@@ -12,25 +11,18 @@ document.title = S71_APP.title;
 (() => {
   'use strict';
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'app.css' }));
-  const C = XpraClient.prototype;
+  const C = XpraClient.prototype, W = XpraWindow.prototype;
 
-  const W = XpraWindow.prototype;
-  for (const [o, f] of [[W, 'update_metadata'], [W, 'register_canvas_pointer_events'], [C, '_process_open_url'], [Utilities, 'normalizeWheel']]) {
+  for (const [o, f] of [[W, 'update_metadata'], [C, '_process_open_url']]) {
     if (typeof o[f] !== 'function') throw new Error(`Xpra's client has no ${f} any more: look at fastmail/web/app.js`);
   }
 
-  // The windows are Firefox's: leave its name out of their titles. The extension starts a title with
-  // TYPING while the cursor is in a text field of that window (extension/typing.js).
-  const TYPING = '\u2063';
-  const plain = (win, m) => {
-    if (!m || !('title' in m)) return;
-    const t = Utilities.s(m.title);
-    win.s71typing = t.startsWith(TYPING);
-    m.title = t.replaceAll(TYPING, '').replace(/(^| [—–-] )Mozilla Firefox.*$/, '') || S71_APP.title;
-    keyboard();
-  };
+  // The windows are Firefox's: leave its name out of their titles.
   const meta = W.update_metadata;
-  W.update_metadata = function (m, ...a) { plain(this, m); return meta.call(this, m, ...a); };
+  W.update_metadata = function (m, ...a) {
+    if (m && 'title' in m) m.title = Utilities.s(m.title).replace(/(^| [—–-] )Mozilla Firefox.*$/, '') || S71_APP.title;
+    return meta.call(this, m, ...a);
+  };
 
   // A link to another site, clicked in the mail. It never loaded on the server. Here it opens like
   // any link: in a new tab, without a way back to this page. If the browser holds that back, this
@@ -44,97 +36,6 @@ document.title = S71_APP.title;
     tab.opener = null; // before anything of the other site runs
   };
 
-  // ---- wheel and touch. Firefox scrolls 18 of the screen's pixels for each step of a wheel here
-  // (s71.cfg), and Xpra sends a step for each 120 it's told of. So the page moves as far as this
-  // browser would move one: exactly with a finger, and finely with a touchpad.
-  const wheel = Utilities.normalizeWheel;
-  Utilities.normalizeWheel = (e) => {
-    const n = wheel(e), k = client.scale * 120 / 18;
-    n.pixelX *= k; n.pixelY *= k;
-    return n;
-  };
-
-  // On a touch screen the program sees a mouse: a tap is a click, a long press a right click, and a
-  // finger that moves scrolls what is under it, with some glide after a flick.
-  const pointer = W.register_canvas_pointer_events;
-  W.register_canvas_pointer_events = function (canvas) {
-    pointer.call(this, canvas);
-    canvas.style.touchAction = 'none';
-    let f = null, gliding = 0;
-    const fire = (type, button = 0) => canvas.dispatchEvent(new MouseEvent(type, {
-      clientX: f.x, clientY: f.y, button, buttons: type === 'mousedown' ? (button ? 2 : 1) : 0, bubbles: true, cancelable: true, view: window }));
-    const scroll = (at, dx, dy) => canvas.dispatchEvent(new WheelEvent('wheel', { clientX: at.sx, clientY: at.sy, deltaX: -dx, deltaY: -dy, bubbles: true, cancelable: true }));
-    const stop = () => { cancelAnimationFrame(gliding); gliding = 0; };
-    const point = (e) => [...e.changedTouches].find((t) => t.identifier === f?.id);
-    const on = (type, fn) => canvas.addEventListener(type, (e) => { e.preventDefault(); fn(e); }, { passive: false });
-
-    on('touchstart', (e) => {
-      const glided = gliding;
-      stop();
-      clearTimeout(f?.hold);
-      if (e.touches.length > 1) { f = null; return; } // two fingers do nothing
-      const t = e.changedTouches[0];
-      f = { id: t.identifier, x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, way: '', vx: 0, vy: 0, at: e.timeStamp, caught: !!glided, held: false };
-      f.hold = setTimeout(() => { // a long press
-        if (f.caught || f.way) return;
-        f.held = true;
-        for (const type of ['mousemove', 'mousedown', 'mouseup']) fire(type, 2);
-      }, 500);
-    });
-    on('touchmove', (e) => {
-      const t = point(e);
-      if (!t) return;
-      let dx = t.clientX - f.x, dy = t.clientY - f.y;
-      if (!f.way) {
-        if (Math.hypot(dx, dy) < (f.held ? 24 : 8)) return;
-        clearTimeout(f.hold);
-        f.way = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x'; // straight up and down, or sideways
-      }
-      const dt = Math.max(1, e.timeStamp - f.at);
-      if (f.way === 'y') dx = 0; else dy = 0;
-      f.vx = 0.6 * f.vx + 0.4 * dx / dt; f.vy = 0.6 * f.vy + 0.4 * dy / dt;
-      f.x = t.clientX; f.y = t.clientY; f.at = e.timeStamp;
-      scroll(f, dx, dy);
-    });
-    on('touchend', (e) => {
-      if (!point(e)) return;
-      clearTimeout(f.hold);
-      if (!f.way) {
-        if (!f.held && !f.caught) { // one that only stopped the glide isn't a tap
-          for (const type of ['mousemove', 'mousedown', 'mouseup']) fire(type);
-          tapped();
-        }
-      } else if (e.timeStamp - f.at < 100 && Math.hypot(f.vx, f.vy) > 0.3) {
-        let { vx, vy } = f, last = performance.now();
-        const at = f;
-        const move = (now) => {
-          const dt = Math.min(50, now - last);
-          last = now;
-          scroll(at, vx * dt, vy * dt);
-          const slower = 0.95 ** (dt / 16);
-          vx *= slower; vy *= slower;
-          gliding = Math.hypot(vx, vy) > 0.05 ? requestAnimationFrame(move) : 0;
-        };
-        gliding = requestAnimationFrame(move);
-      }
-      f = null;
-    });
-    on('touchcancel', () => { clearTimeout(f?.hold); f = null; });
-  };
-
-  // The device's own keyboard (the button is s71.js's) opens when a tap lands in a text field, and
-  // closes when one leaves it. Not without a tap: the mail may put its cursor in a field by itself.
-  let tap = 0;
-  function tapped() {
-    tap = Date.now();
-    setTimeout(keyboard, 600);
-  }
-  function keyboard() {
-    const button = document.getElementById('s71-keyboard'), keys = document.getElementById('s71-keys');
-    if (!button || Date.now() - tap > 2000) return;
-    const want = !!client.id_to_window[client.focused_wid]?.s71typing;
-    if (want !== (document.activeElement === keys)) button.click();
-  }
   // With the keyboard open the page gets smaller, so that what is being written stays in view.
   document.querySelector('meta[name=viewport]').content += ', viewport-fit=cover, interactive-widget=resizes-content';
 

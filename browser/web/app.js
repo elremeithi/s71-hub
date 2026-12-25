@@ -3,7 +3,9 @@
 // notifications, and the clipboard, which only moves when the person says so. This page itself
 // runs in a frame with an origin of its own (see clientPolicy in browser/server/web.go) and talks
 // to the page around it only with messages.
-const S71_APP = { title: 'Isolated browser', main: 'Navigator' };
+const S71_APP = { title: 'Isolated browser', main: 'Navigator', touch: true };
+// A session for a phone (server/mobile.go) is as wide as the phone, like a browser on it.
+if (new URLSearchParams(location.search).has('mobile')) S71_APP.fit = () => 1;
 document.title = S71_APP.title;
 
 (() => {

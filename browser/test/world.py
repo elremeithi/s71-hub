@@ -29,6 +29,7 @@ def dns():
         n = len(ips) if qt == 1 else 0
         s.sendto(q[:2] + (b"\x81\x80" if name in NAMES or name.startswith("rebind") else b"\x81\x83") + b"\x00\x01" + struct.pack("!H", n) + b"\0\0\0\0" + q[12:i+5] + ans, who)
 PAGE = open(sys.argv[2], "rb").read()
+PHONE = open(sys.argv[2].replace("page.html", "phone.html"), "rb").read()  # says what happens on it at /log?…
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         log.write(f"HTTP {self.connection.getsockname()[0]}:{self.connection.getsockname()[1]} {self.headers.get('Host')} {self.path} cookie={self.headers.get('Cookie')}\n")
@@ -38,7 +39,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"MZ" + b"x" * 300000); return
         if self.path.startswith("/redirect"):
             self.send_response(302); self.send_header("Location", "http://192.168.50.1/secret"); self.end_headers(); return
-        b = PAGE if self.path == "/" else b"<title>Other page</title><h1>" + self.path.encode() + b"</h1>"
+        b = PAGE if self.path == "/" else PHONE if self.path == "/phone" else b"<title>Other page</title><h1>" + self.path.encode() + b"</h1>"
         self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Set-Cookie", "marker=S71MARKERCOOKIE; Max-Age=99999")
         self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def log_message(self, *a): pass

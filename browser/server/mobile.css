@@ -1,0 +1,15 @@
+/* Firefox's bar on a phone's screen: back, the address, reload and the menu. The tabs show when
+   there is more than one. */
+
+:root { --window-min-width: 0px !important; --urlbar-container-min-width: 0px !important; min-width: 0 !important; min-height: 0 !important; }
+
+#TabsToolbar:not(:has(.tabbrowser-tab ~ .tabbrowser-tab)) { visibility: collapse !important; }
+#TabsToolbar .titlebar-buttonbox-container, #TabsToolbar .titlebar-spacer, #alltabs-button { display: none !important; }
+
+#nav-bar { padding-inline: 2px !important; }
+#nav-bar toolbarspring, #forward-button[disabled], #home-button, #downloads-button, #unified-extensions-button, #fxa-toolbar-menu-button,
+#sidebar-button, #library-button, #save-to-pocket-button, #star-button-box, #reader-mode-button, #translations-button, #picture-in-picture-button { display: none !important; }
+#urlbar-container { min-width: 0 !important; margin-inline: 2px !important; }
+#urlbar, #urlbar-input { min-width: 0 !important; }
+
+#sidebar-box, #sidebar-splitter, #sidebar-main, #sidebar-container, #sidebar-launcher-splitter { display: none !important; }

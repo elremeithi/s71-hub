@@ -30,7 +30,7 @@
   <Config Name="Sessions at a time" Target="IB_SESSIONS" Default="2" Description="1 to 4. Together they can use up to 4 GB of memory." Type="Variable" Display="advanced" Required="false" Mask="false">2</Config>
   <Config Name="Close when unused (minutes)" Target="IB_IDLE" Default="30" Description="A session nobody uses is closed and wiped after this. One nobody has open closes after 5 minutes." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
   <Config Name="Largest download (MB)" Target="IB_MAX_DOWNLOAD" Default="500" Description="Downloads are held in memory until they are finished." Type="Variable" Display="advanced" Required="false" Mask="false">500</Config>
-  <Config Name="Largest window" Target="IB_MAX_SCREEN" Default="2560x1600" Description="Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">2560x1600</Config>
+  <Config Name="Largest window" Target="IB_MAX_SCREEN" Default="2560x2560" Description="In dots. The longer side counts for both, so that a phone or tablet held upright fits. Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">2560x2560</Config>
   <Config Name="PUID" Target="PUID" Default="99" Description="The user that owns the downloads (99 = nobody). Not root." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Description="The group that owns the downloads (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
 </Container>

@@ -248,6 +248,7 @@ type sessionInfo struct {
 	Site      string    `json:"site"`
 	Created   time.Time `json:"created"`
 	Ready     bool      `json:"ready"`
+	Mobile    bool      `json:"mobile"`
 	Watched   bool      `json:"watched"`
 	Left      int       `json:"left"` // seconds until it ends if nothing happens
 	Warn      bool      `json:"warn"`
@@ -291,7 +292,10 @@ func (v *web) api(w http.ResponseWriter, r *http.Request, hub bool) {
 			}
 			reply(w, 200, map[string]any{"sessions": list, "max": v.max, "idle": int(v.idle / time.Minute)})
 		case http.MethodPost:
-			var in struct{ URL string }
+			var in struct {
+				URL    string
+				Mobile bool // it will be looked at on a phone
+			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&in); err != nil {
 				problem(w, 400, "bad request")
 				return
@@ -301,7 +305,7 @@ func (v *web) api(w http.ResponseWriter, r *http.Request, hub bool) {
 				problem(w, 400, err.Error())
 				return
 			}
-			a, err := v.start(link)
+			a, err := v.start(link, in.Mobile)
 			if err != nil {
 				problem(w, 502, err.Error())
 				return
@@ -390,10 +394,10 @@ func (v *web) know(list []session, id, site string) {
 	}
 }
 
-func (v *web) start(link string) (answer, error) {
+func (v *web) start(link string, mobile bool) (answer, error) {
 	v.order.Lock()
 	defer v.order.Unlock()
-	a, err := v.ask(request{Op: "open", URL: link})
+	a, err := v.ask(request{Op: "open", URL: link, Mobile: mobile})
 	if err != nil || a.Error != "" {
 		return a, err
 	}
@@ -432,7 +436,7 @@ func (v *web) list() ([]sessionInfo, error) {
 	for _, s := range a.Sessions {
 		x := v.views[s.ID]
 		left := v.left(x)
-		out = append(out, sessionInfo{ID: s.ID, Site: x.site, Created: s.Created, Ready: s.Ready, Watched: x.viewers > 0,
+		out = append(out, sessionInfo{ID: s.ID, Site: x.site, Created: s.Created, Ready: s.Ready, Mobile: s.Mobile, Watched: x.viewers > 0,
 			Left: int(left / time.Second), Warn: left < warnFor && x.viewers > 0, Downloads: s.Downloads, Problem: s.Problem})
 	}
 	return out, nil

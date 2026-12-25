@@ -142,7 +142,7 @@ function route() {
     return showPage('mail', pageMail);
   }
   if (kind === 'calendars' && S.me.calendars?.enabled) return showPage('calendars', (el, pg) => pageCalendar(el, pg, id)); // calendar.js
-  if (kind === 'browser' && S.me.browser?.enabled) return id === 'here' ? showBrowser() : showPage('browser', pageBrowser); // browser.js
+  if (kind === 'browser' && S.me.browser?.enabled) return id === 'settings' ? showPage('browser', pageBrowser) : showBrowser(); // browser.js
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'immich' && S.me.immich?.enabled) return showPage('immich', pagePhotos); // photos.js
@@ -173,8 +173,8 @@ function route() {
 }
 const currentKey = () => { const h = location.hash.replace(/^#\/?/, '') || 'home'; return h.startsWith('app/') ? h.slice(4) : h.split('/')[0]; };
 
-// A tablet's on-screen keyboard covers the page. Fastmail in its frame gets smaller instead, so that
-// what is being written stays in view.
+// An on-screen keyboard covers the page. Fastmail and the isolated browser get smaller in their frame
+// instead, so that what is being written stays in view.
 function roomForKeys(on) {
   const m = $('meta[name=viewport]'), add = ', interactive-widget=resizes-content', now = m.content.replace(add, '') + (on ? add : '');
   if (m.content !== now) m.content = now;
@@ -195,7 +195,7 @@ function showFrame(id, src) {
     S.frames[id] = f;
   }
   for (const [k, f] of Object.entries(S.frames)) f.classList.toggle('hidden', k !== id);
-  roomForKeys(id === 'mail' && S.me.mail?.app === 'fastmail');
+  roomForKeys(id === 'browser' || (id === 'mail' && S.me.mail?.app === 'fastmail'));
   setTitle(id === 'raidpilot' ? 'Dashboard' : S.me.menu.find((m) => m.id === id)?.name);
   renderNav();
 }
