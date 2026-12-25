@@ -110,7 +110,7 @@ document.title = S71_APP.title;
           for (const type of ['mousemove', 'mousedown', 'mouseup']) fire(type);
           tapped();
         }
-      } else if (e.timeStamp - f.at < 60 && Math.hypot(f.vx, f.vy) > 0.3) {
+      } else if (e.timeStamp - f.at < 100 && Math.hypot(f.vx, f.vy) > 0.3) {
         let { vx, vy } = f, last = performance.now();
         const at = f;
         const move = (now) => {

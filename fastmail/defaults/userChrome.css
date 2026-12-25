@@ -1,3 +1,4 @@
-/* The page is the app: no tabs, address bar or menus around it. s71.cfg switches this file on. */
+/* The page is the app: no tabs, address bar, menus or side bars around it. s71.cfg switches this file on. */
 @namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
 #navigator-toolbox { visibility: collapse !important; }
+#sidebar-box, #sidebar-splitter, #sidebar-main, #sidebar-container, #sidebar-launcher-splitter { display: none !important; }

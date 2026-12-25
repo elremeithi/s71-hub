@@ -12,3 +12,6 @@ function look() {
 for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => setTimeout(look), true);
 for (const type of ['focus', 'blur']) window.addEventListener(type, () => setTimeout(look));
 look();
+
+// F6 would take the keyboard to the address bar, which isn't shown.
+window.addEventListener('keydown', (e) => { if (e.key === 'F6') e.preventDefault(); }, true);

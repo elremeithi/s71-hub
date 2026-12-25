@@ -18,6 +18,7 @@ yes() { case ${1,,} in 1 | yes | true | on) return 0 ;; esac; return 1; }
 
 case ${1:-} in
 app)
+  cd $FILES 2>/dev/null || cd / # where a print saved as a PDF goes unless another folder is picked
   while [ ! -e $SCREEN/stopping ]; do
     began=$SECONDS
     rm -f $CONFIG/profile/lock $CONFIG/profile/.parentlock # left by one that was killed; nothing else uses this profile
