@@ -1,0 +1,51 @@
+# The photo folder with a real Immich, as its makers publish it (immich/test/real.py): sorting, days and
+# places in Immich, the copies of its database, and moving to another PC with them. Publishes nothing.
+# Immich changes often, so it also runs once a month.
+name: immich
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["hub/photos*.go", "hub/timeline_google.go", "hub/timeline_where.go", "immich/**", ".github/workflows/immich.yml"]
+  schedule:
+    - cron: "23 6 12 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: immich-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  photos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUB_PASSWORD: photo-test-password
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26", cache-dependency-path: hub/go.sum }
+      - name: Start the hub, and get Immich
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libimage-exiftool-perl python3-pil >/dev/null
+          t="$RUNNER_TEMP"; mkdir -p "$t/cfg" "$t/bk" "$t/shelf" "$t/immich"
+          cd "$t/immich"
+          curl -fsSL --retry 5 -O https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml
+          curl -fsSL --retry 5 -o .env https://github.com/immich-app/immich/releases/latest/download/example.env
+          cat .env
+          printf 'services:\n  immich-server:\n    volumes:\n      - %s/shelf/Photos/Library:/mnt/photos:ro\n' "$t" > docker-compose.override.yml
+          docker compose pull -q immich-server redis database &
+          cd "$GITHUB_WORKSPACE/hub" && go build -o "$t/s71hub" .
+          for a in raidpilot syncking fastdav flowchat arrdeck dialdeck podcasts office pihole mail torrents links pctools browser drop; do export "ENABLE_${a^^}=false"; done
+          HUB_CONFIG_DIR="$t/cfg" HUB_BACKUP_DIR="$t/bk" SHELF_ROOT="$t/shelf" PUID=$(id -u) PGID=$(id -g) TZ=Asia/Dubai nohup "$t/s71hub" > "$t/hub.log" 2>&1 &
+          curl -fs --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null http://127.0.0.1:8080/healthz
+          wait %1
+      - name: Use them
+        run: python3 -I immich/test/real.py "$RUNNER_TEMP/immich" "$RUNNER_TEMP/shelf" http://127.0.0.1:8080
+      - name: What the folder looks like
+        if: always()
+        run: cd "$RUNNER_TEMP/shelf" && find . -type f | sort
+      - name: Logs
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/hub.log"; cd "$RUNNER_TEMP/immich" && docker compose logs --tail 120 immich-server
