@@ -145,11 +145,26 @@ def uae_headline(title, said):
     return {"ramadan": (9, day), "eid al fitr": (10, day), "eid al adha": (12, day - 9 * DAY)}[what]
 
 
+def uae_index(get, y, m):
+    items = re.findall(r"(?s)<url>.*?</url>", get(f"https://www.wam.ae/sitemap/news/en/{y}/{m}/english.xml").decode())
+    if items and "<news:title>" not in items[0]:
+        raise ValueError("the news agency's index has no headlines any more")
+    return items
+
+
+def uae_reach(get, today):
+    """Once a day, so that a news agency that can't be read any more shows long before Ramadan."""
+    day = today - 2 * DAY
+    if len(uae_index(get, day.year, day.month)) < 5:
+        raise ValueError("the news agency's index is nearly empty")
+    return {}
+
+
 def uae_news(get, wanted, today):
     """Ramadan and the Eids from the news agency's index of its articles, for the months wanted: {key: its expected start}."""
     out = {}
     for y, m in sorted({(d.year, d.month) for s in wanted.values() for d in (s - 2 * DAY, s + DAY) if d <= today + DAY}):
-        for item in re.findall(r"(?s)<url>.*?</url>", get(f"https://www.wam.ae/sitemap/news/en/{y}/{m}/english.xml").decode()):
+        for item in uae_index(get, y, m):
             title, said, link = re.search(r"(?s)<news:title>(.*?)</news:title>", item), re.search(r"publication_date>(\d{4}-\d\d-\d\d)", item), re.search(r"<loc>(https://www\.wam\.ae/en/article/[^<\s]+)</loc>", item)
             got = title and said and uae_headline(html.unescape(title[1]), dt.date.fromisoformat(said[1]))
             for k, s in wanted.items():
@@ -197,7 +212,7 @@ def hijri(years, get, other, told, last, seen, now, read):
         old, known = before.get(id, {}), {}
         near = {k: s for k, s in b.items() if int(k[5:]) in SIGHTED and s - 2 * DAY <= today <= s + 20 * DAY and old.get(k, (0, ""))[1] != "announced"}
         ways = {
-            "AE": [lambda: uae_page(seen, now)] * bool(seen) + [lambda: uae_news(get, near, today)] * bool(near),
+            "AE": [lambda: uae_page(seen, now)] * bool(seen) + [lambda: uae_news(get, near, today)] * bool(near) + [lambda: uae_reach(get, today)] * (bool(seen) and not near),
             "SA": [lambda: saudi(get, b, old, today)],
             "MA": [lambda: morocco(get, today)],
             "MY": [lambda: malaysia(get, today)],
