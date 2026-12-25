@@ -1,0 +1,32 @@
+[
+  {
+    "places": ["AE", "AE+gov"],
+    "days": {"2027-01-01": "New Year's Day"},
+    "source": "Federal Authority for Government Human Resources, 13 December 2026",
+    "url": "https://www.wam.ae/en/article/c3qc3zq-friday-january-2027-announced-public-holiday-for"
+  },
+  {
+    "places": ["AE"],
+    "months": {"1447-09": "2026-02-18"},
+    "source": "Emirates News Agency, 17 February 2026",
+    "url": "https://www.wam.ae/en/article/bysbidd-breaking-wednesday-first-day-ramadan-uae"
+  },
+  {
+    "places": ["AE"],
+    "months": {"1447-10": "2026-03-20"},
+    "source": "Presidential Court, 18 March 2026",
+    "url": "https://www.wam.ae/en/article/bz9l2ze-breaking-thursday-completes-ramadan-friday-marks"
+  },
+  {
+    "places": ["AE"],
+    "months": {"1447-12": "2026-05-18"},
+    "source": "UAE Council for Fatwa, 17 May 2026",
+    "url": "https://www.wam.ae/en/article/c09b3a1-uae-council-for-fatwa-confirms-sighting-dhul"
+  },
+  {
+    "places": ["AE"],
+    "months": {"1448-04": "2026-09-13"},
+    "source": "UAE Council for Fatwa, 11 September 2026, as Emarat Al Youm has it",
+    "url": "https://www.emaratalyoum.com/local-section/other/2026-09-11-1.2081916"
+  }
+]

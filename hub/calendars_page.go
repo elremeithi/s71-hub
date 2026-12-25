@@ -48,6 +48,7 @@ type calPageItem struct {
 	Count    int    `json:"count"`
 	Tag      string `json:"tag"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
+	Holidays string `json:"holidays,omitempty"` // the place whose public holidays it has
 }
 
 func (i calPageItem) path() string { return "/" + calOwner + "/" + i.ID + "/" }
@@ -74,9 +75,9 @@ type calBook struct {
 
 // tag is a fingerprint of a calendar's files. Each change makes a new file, so names, times and
 // file numbers are enough, and nothing has to be read.
-func (c *Calendars) tag(id string) string {
+func (c *Calendars) tag(owner, id string) string {
 	h := sha256.New()
-	dir := filepath.Join(c.dir, "data", "collection-root", calOwner, id)
+	dir := filepath.Join(c.dir, "data", "collection-root", owner, id)
 	list, _ := os.ReadDir(dir)
 	for _, f := range list {
 		i, err := f.Info()
@@ -99,13 +100,13 @@ func (c *Calendars) pageItems(ctx context.Context) ([]calPageItem, error) {
 	}
 	out, days := []calPageItem{}, []calPageItem{}
 	for _, it := range list {
-		p := calPageItem{ID: it.ID, Kind: it.Kind, Name: it.Name, Color: it.Color, Count: it.Count, Tag: c.tag(it.ID)}
+		p := calPageItem{ID: it.ID, Kind: it.Kind, Name: it.Name, Color: it.Color, Count: it.Count, Tag: c.tag(calOwner, it.ID)}
 		out = append(out, p)
 		if it.Birthdays {
 			days = append(days, calPageItem{ID: calBdays + it.ID, Kind: "calendar", Name: "Birthdays: " + it.Name, Color: it.Color, Tag: p.Tag, ReadOnly: true})
 		}
 	}
-	return append(out, days...), nil
+	return slices.Concat(out, days, c.hol.pageItems()), nil
 }
 
 func (c *Calendars) pageItem(ctx context.Context, id string) (calPageItem, error) {
@@ -152,6 +153,21 @@ func (c *Calendars) report(ctx context.Context, it calPageItem, method, question
 	if err != nil {
 		return nil, err
 	}
+	return calEntries(b, method == "PROPFIND")
+}
+
+// calNames gives only the names out of such an answer.
+func calNames(b []byte) ([]string, error) {
+	list, err := calEntries(b, true)
+	names := make([]string, len(list))
+	for i, e := range list {
+		names[i] = e.Name
+	}
+	return names, err
+}
+
+// calEntries reads the calendar server's answer. bare: names and etags alone will do.
+func calEntries(b []byte, bare bool) ([]calPageEntry, error) {
 	var ms calReport
 	if err := xml.Unmarshal(b, &ms); err != nil {
 		return nil, fmt.Errorf("the calendar server's answer can't be read: %w", err)
@@ -163,7 +179,7 @@ func (c *Calendars) report(ctx context.Context, it calPageItem, method, question
 			continue
 		}
 		for _, st := range r.Stats {
-			if data := st.Prop.Cal + st.Prop.Card; strings.Contains(st.Status, " 200") && (data != "" || method == "PROPFIND") {
+			if data := st.Prop.Cal + st.Prop.Card; strings.Contains(st.Status, " 200") && (data != "" || bare) {
 				out = append(out, calPageEntry{Name: path.Base(href), Etag: st.Prop.Etag, Data: data})
 			}
 		}
@@ -355,7 +371,7 @@ func calOne(it calPageItem, data string) error {
 // save stores one entry. Without an etag it's a new one, and never replaces another.
 func (c *Calendars) save(ctx context.Context, it calPageItem, name, data, etag string) (calPageEntry, error) {
 	if it.ReadOnly {
-		return calPageEntry{}, errors.New("birthdays are changed in the contact")
+		return calPageEntry{}, errors.New("this calendar can only be looked at")
 	}
 	if err := calOne(it, data); err != nil {
 		return calPageEntry{}, err

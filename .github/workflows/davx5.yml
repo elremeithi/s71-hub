@@ -1,0 +1,75 @@
+# The hub's calendars and contacts with the real DAVx5 app: calendars/test/davx5.py uses it in an
+# Android emulator against this checkout's hub. Publishes nothing. DAVx5 and jtx Board (tasks) are
+# their makers' own releases; the checksums make sure of it.
+name: davx5
+on:
+  push:
+    branches: [main, claude/davx5-test]
+    paths: ["hub/calendars*.go", "calendars/**", ".github/workflows/davx5.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: davx5-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  phone:
+    strategy:
+      fail-fast: false
+      matrix: { part: [sync, many] }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      HUB_PASSWORD: phone-test-password
+      API: "35"
+      DAVX5: https://github.com/bitfireAT/davx5-ose/releases/download/v4.5.24.1-ose/davx5-405240100-4.5.24.1-ose-release.apk
+      DAVX5_SHA256: cb19c237f3bd1b4e7bec7dfe594cc8faa90158883dc8a1119be57d036d2ffd4f
+      JTX: https://github.com/TechbeeAT/jtxBoard/releases/download/v2.17.04/jtxBoard-v2.17.04.apk
+      JTX_SHA256: 778eff10b62a9161d0188df13c702c94e42ca11af9b00eb3371f82e1a4558b02
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26", cache-dependency-path: hub/go.sum }
+      - name: Start the hub and the emulator, and get the apps
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends imagemagick >/dev/null
+          mkdir -p "$RUNNER_TEMP/shots" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/cfg" "$RUNNER_TEMP/bk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sm="$ANDROID_HOME/cmdline-tools/latest/bin"
+          img="system-images;android-$API;google_apis;x86_64"
+          yes | "$sm/sdkmanager" --licenses >/dev/null || true
+          "$sm/sdkmanager" emulator platform-tools "$img" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sm/avdmanager" create avd -n phone -k "$img" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/apk/davx5.apk" "$DAVX5" && echo "$DAVX5_SHA256  $RUNNER_TEMP/apk/davx5.apk" | sha256sum -c
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/apk/jtx.apk" "$JTX" && echo "$JTX_SHA256  $RUNNER_TEMP/apk/jtx.apk" | sha256sum -c
+          python3 -m venv "$RUNNER_TEMP/radicale"
+          "$RUNNER_TEMP/radicale/bin/pip" install -q --require-hashes --only-binary :all: -r calendars/requirements.txt
+          (cd hub && go build -o "$RUNNER_TEMP/s71hub" .)
+          for a in raidpilot shelf syncking fastdav flowchat arrdeck dialdeck podcasts office pihole mail torrents links timeline pctools browser drop; do export "ENABLE_${a^^}=false"; done
+          HUB_CONFIG_DIR="$RUNNER_TEMP/cfg" HUB_BACKUP_DIR="$RUNNER_TEMP/bk" RADICALE_PYTHON="$RUNNER_TEMP/radicale/bin/python3" PUID=$(id -u) PGID=$(id -g) TZ=UTC \
+            nohup "$RUNNER_TEMP/s71hub" > "$RUNNER_TEMP/hub.log" 2>&1 &
+          curl -fs --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null http://127.0.0.1:8080/healthz
+      - name: Use DAVx5
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          sleep 10
+          adb install -g "$RUNNER_TEMP/apk/jtx.apk" && adb install -g "$RUNNER_TEMP/apk/davx5.apk" # DAVx5 asks for jtx's permissions, so that one first
+          PHOTO="$(convert -size 640x640 gradient:orange-navy jpeg:- | base64 -w0)" python3 calendars/test/davx5.py ${{ matrix.part }} "$RUNNER_TEMP/shots"
+      - name: Pictures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" && montage *.png -resize 300x -tile 8x -geometry +8+8 -background '#444' -quality 60 all.jpg && rm -f *.png && ls -l
+          echo "PICTURES"; base64 -w 4000 all.jpg; echo "END OF PICTURES"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "davx5-${{ matrix.part }}", path: "${{ runner.temp }}/shots", retention-days: 14 }
+      - name: The hub's log
+        if: failure()
+        run: tail -120 "$RUNNER_TEMP/hub.log"

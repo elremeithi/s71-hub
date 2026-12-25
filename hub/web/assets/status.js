@@ -64,7 +64,7 @@
       line += d;
       area += `${d} L${r[r.length - 1][0]} 44 L${r[0][0]} 44Z`;
     }
-    return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none"><path d="${area}" fill="#60cdff22"/><path d="${line}" fill="none" stroke="#60cdff" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+    return `<svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none"><path d="${area}" fill="#ff8c2f22"/><path d="${line}" fill="none" stroke="#ff8c2f" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
   const W = {

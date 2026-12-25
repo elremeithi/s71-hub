@@ -381,6 +381,7 @@ func main() {
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
+	go h.calendars.hol.run()
 	go h.timeline.Run(context.Background())
 	go h.pctools.Run(context.Background())
 	go h.smb.Run(context.Background())

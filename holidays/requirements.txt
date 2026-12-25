@@ -1,0 +1,3 @@
+# the newest, on purpose: announced dates come with new versions
+holidays>=0.111,<1
+hijridate>=2.6,<3

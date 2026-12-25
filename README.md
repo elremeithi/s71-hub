@@ -277,9 +277,28 @@ The hub can keep your calendars, tasks and contacts, on a page of its own and fo
 
 - **The page.** Month, week, day and list views, events that repeat (change or delete one, this and later ones, or all), reminders, tasks with dates, and contacts with pictures and groups. Deleting has an **Undo** for a few seconds. If an entry was changed on another device while you had it open, the page says so and saves nothing.
 - **Invitations** are shown with who comes, but the page can't answer them, and changes you make there aren't sent to the others.
+- **On Android.** Tested with DAVx⁵ 4.5.24 on Android 15: calendars, birthdays, shared calendars, contacts with photos, and tasks in [jtx Board](https://jtx.techbee.at/).
+  - What you change on the phone reaches the hub by itself, usually within two minutes. What changes on the hub reaches the phone at the next sync: every 4 hours, or when you press **Synchronize now**. DAVx⁵'s account settings have the interval.
+  - If the same event changes in both places before a sync, the hub's version stays and DAVx⁵ drops the phone's without telling you.
+  - Events from more than 90 days ago stay on the hub only, unless you change that in DAVx⁵'s account settings.
+- **On iPhone.** Nothing to install, but calendars and contacts are two separate accounts. In Settings → Apps, open **Calendar → Calendar Accounts** and add a CalDAV account, then **Contacts → Contacts Accounts** and add a CardDAV account. Use the hub's HTTPS address. Not tested on an iPhone yet.
 - **Passwords.** Each device gets its own, shown once. It opens your calendars and contacts and nothing else of the hub, so it needs no two-step code. If you lose a device, remove its password on the same page.
 - **Sharing.** **Share with someone** makes a password for another person. They see only the calendars you pick, and can change only those you allow.
 - **Birthdays.** Switch on **Birthdays calendar** next to an address book, and your devices and the page get a calendar of the birthdays in it.
+- **Public holidays.** On the calendar page, **Public holidays…** adds a country's, or a region's, as a calendar you can only look at, also on your phone. Every day says how sure it is:
+  - **Official**: on the government's own list, or in its announcement. Lists are read for the UK, France, Japan, Hong Kong, Singapore and the US (federal holidays).
+  - **By law**: a fixed day the government names, such as the UAE's National Day. It can still be moved.
+  - **2 collections agree**, or **Not certain** when only one has it: no official list is read for that country yet.
+  - **Expected**: follows the moon and isn't announced yet, so it can move by a day or two.
+
+  Days that aren't certain have a broken edge, and "(expected)" or "(not certain)" in their name on your phone. Once a day is announced, open it and pick **Change the day**; when the list has it as official, that counts again. 
+
+  **Look for changes** sets how often the hub checks: every day, or from every 3 hours to once a week. **Check now** does it at once, and **What changed** lists days that moved or were announced. The list is made every 3 hours on GitHub from the governments' sites (`holidays/build.py`). The hub doesn't tell GitHub which countries you picked. When an announcement is due within two days, the hub looks every hour.
+- **Hijri dates.** The **Hijri** button on the calendar page switches them on and off. Each day then shows both dates, and the Islamic days are in the calendar: Islamic New Year, Ashura, the Prophet's birthday, Isra and Mi'raj, the first day of Ramadan, both Eids and the Day of Arafah. A day that's already there as a public holiday isn't shown twice. **Show Hijri months** lays the month out from the 1st to the 29th or 30th of the Hijri month.
+  - **Dates as in** picks the country, as the same month can begin on different days. The UAE's come from the Awqaf authority's own page and the state news agency, Morocco's from its Ministry of Habous, Malaysia's from JAKIM and Türkiye's from Diyanet. Saudi Arabia's is the Umm al-Qura calendar.
+  - **Hijri months…** lists when each month begins and how sure that is: **Announced**, **In the calendar** (published beforehand), **Expected** or **Not confirmed** (worked out, no announcement read). Expected ones can move by a day or two. If you hear an announcement before the hub does, set the day with **Change**.
+  - A Hijri day begins at sunset the evening before. The dates shown are for the daytime.
+  - Hijri dates and the Islamic days are only on the page. Your phone's calendar app has its own Hijri setting.
 - **Deleted ones.** A calendar or address book deleted here or on a device is kept for 30 days under **Deleted**. Single events and contacts aren't.
 - **Where they are.** Plain `.ics` and `.vcf` files under `/config/calendars/data`, in the hub's backups.
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
@@ -404,6 +423,7 @@ hub/            Go: sign-in, app supervisor, proxy, DialDeck, ArrDeck, backups, 
 apps/raidpilot  Node      apps/flowchat  Node      apps/dialdeck  Node (screenshot worker)
 apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
+holidays        makes the list of public holidays (Python), published every 3 hours
 ```
 
 Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The hub signs requests with a secret it makes at every boot, so the apps trust the hub's sign-in and skip their own login screens.
