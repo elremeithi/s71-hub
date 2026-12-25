@@ -2330,7 +2330,7 @@ async function pageAssistant(el, pg, tab) {
     const groups = [...new Set(v.d.tools.map((t) => t.group))];
     const needs = (g) => (v.d.links.find((l) => l.name === g && !l.on) || {}).needs;
     const st = v.d.status, slow = st.gen && st.gen < 8 && s.model !== v.d.catalog[0].file;
-    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub and Unraid${v.on.arr ? ', movies and shows' : ''}${v.on.ha ? ', and Home Assistant' : ''}. The model runs on this server: no online AI is used, and nothing you ask leaves your network${v.on.arr ? ', except titles that Radarr and Sonarr look up' : ''}.</span></div>
+    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages ${new Intl.ListFormat('en').format(['the hub', 'Unraid', ...(v.on.arr ? ['your movies and shows'] : []), ...(v.on.ha ? ['Home Assistant'] : [])])}. The model runs on this server: no online AI is used, and nothing you ask leaves your network${v.on.arr ? ', except titles that Radarr and Sonarr look up' : ''}.</span></div>
         <label class="switch"><input type="checkbox" id="aiOn" ${s.on ? 'checked' : ''} aria-label="Assistant on"></label></div>
       <h2>Engine</h2>
       <div class="seg" role="radiogroup"><label><input type="radio" name="aiEng" value="builtin" ${ext ? '' : 'checked'}> Built into the hub</label><label><input type="radio" name="aiEng" value="external" ${ext ? 'checked' : ''}> An engine on my network (Ollama, llama.cpp, LocalAI)</label></div>
