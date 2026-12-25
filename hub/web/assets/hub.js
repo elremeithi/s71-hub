@@ -2340,10 +2340,14 @@ async function pageAssistant(el, pg, tab) {
         <div class="muted small">${esc(m.note)}</div><div class="dim small">${bytes(m.size)} download · about ${bytes(m.ram)} of memory while loaded${tooBig ? ' · <span class="bad">more than is free now</span>' : ''}</div>
         ${going ? `<div class="bar"><i style="width:${dl.total ? (dl.got / dl.total * 100).toFixed(1) : 0}%"></i></div><div class="dim small">${bytes(dl.got)} of ${bytes(dl.total)}${dl.rate ? ' · ' + bytes(dl.rate) + '/s' : ''}</div>` : ''}
         ${dl && dl.id === m.id && dl.error ? `<div class="bad small">${esc(dl.error)}</div>` : ''}</div>
-        <div class="row">${going ? '<button class="btn" id="aiCancel">Cancel</button>' : have ? `${using ? '' : `<button class="btn primary" data-use="${esc(m.file)}">Use</button>`}<button class="btn" data-rm="${esc(m.file)}">Delete</button>` : `<button class="btn ${m.id === v.d.catalog[0].id ? 'primary' : ''}" data-dl="${esc(m.id)}">Download</button>`}</div></div>`;
+        <div class="row">${going ? '<button class="btn" id="aiCancel">Cancel</button>' : have ? `${using ? '' : `<button class="btn primary" data-use="${esc(m.file)}">Use</button>`}<button class="btn" data-rm="${esc(m.file)}">Delete</button>` : `<button class="btn ${m.id === v.d.catalog[0].id && !(fileOf(s.model) || {}).former ? 'primary' : ''}" data-dl="${esc(m.id)}">Download</button>`}</div></div>`;
     }).join('');
-    const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · a model file in your models folder</div></div>
+    const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · ${f.former ? 'recommended until December 2026, no longer offered' : 'a model file in your models folder'}</div></div>
       <div class="row">${s.model === f.file ? '' : `<button class="btn" data-use="${esc(f.file)}">Use</button>`}<button class="btn" data-rm="${esc(f.file)}">Delete</button></div></div>`).join('');
+    // still on the model that was recommended before: one press fetches the new one and uses it
+    const best = v.d.catalog[0], bestName = best.name.replace(' (recommended)', '');
+    const former = (fileOf(s.model) || {}).former ? `<div class="ai-model"><div class="grow"><b>${esc(bestName)} is better than the model you use now</b><div class="muted small">${dl && dl.id === best.id && !dl.done ? 'It\'s downloading. The assistant works as usual meanwhile.' : `It's as quick, and it did the right thing more often in our tests. ${fileOf(best.file) ? '' : `It's a ${bytes(best.size)} download, and the assistant works as usual meanwhile. `}Your conversations and settings stay, and you can delete the old model afterwards.`}</div></div>
+      ${dl && dl.id === best.id && !dl.done ? '' : `<button class="btn primary" ${fileOf(best.file) ? `data-use="${esc(best.file)}"` : `data-dl="${esc(best.id)}" data-then="use"`}>Switch to it</button>`}</div>` : '';
     const groups = [...new Set(v.d.tools.map((t) => t.group))];
     const needs = (g) => (v.d.links.find((l) => l.name === g && !l.on) || {}).needs;
     const st = v.d.status, slow = st.gen && st.gen < 8 && (fileOf(s.model) || {}).size > 1.5 * v.d.catalog[0].size;
@@ -2354,7 +2358,7 @@ async function pageAssistant(el, pg, tab) {
       <div id="aiBuiltin" class="${ext ? 'hidden' : ''}">
         <p class="muted small">${esc(hw.cpu || 'CPU')} · ${hw.cores} threads · ${hw.ramFree ? bytes(hw.ramFree) + ' of ' + bytes(hw.ram) + ' memory free' : ''}${v.d.builtin ? '' : ' · <span class="bad">this image has no built-in engine</span>'}</p>
         ${st.gen ? `<p class="small">Measured speed: <b>${Math.round(st.gen)} tokens a second</b> writing${st.pp ? `, ${Math.round(st.pp)} reading` : ''}. ${st.gen >= 12 ? 'Quick.' : st.gen >= 8 ? 'Fine.' : 'Slow' + (slow ? ': the recommended model is about twice as fast.' : ': close other heavy work, or use an engine on a computer with a graphics card.')}</p>` : ''}
-        <div class="ai-models">${models}${own}</div>
+        <div class="ai-models">${former}${models}${own}</div>
         <p class="dim small">Download is the only time the hub goes online for the assistant: the file comes from Hugging Face and is checked against its published checksum. You can also put any <code>.gguf</code> model file in the models folder (<code>${esc(v.d.modelsDir || '/config/ai-models')}</code>).</p>
         <div class="row" style="margin-top:10px"><label class="small muted">CPU threads <select class="inp" id="aiThreads" style="width:auto"><option value="0">All cores (recommended)</option>${Array.from({ length: hw.cores }, (_, i) => i + 1).map((n) => `<option value="${n}" ${s.threads === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="small muted">Free the memory after <select class="inp" id="aiIdle" style="width:auto">${[[0, 'Never (always instant)'], [15, '15 minutes idle'], [30, '30 minutes idle'], [60, '1 hour idle'], [240, '4 hours idle']].map(([n, t]) => `<option value="${n}" ${(s.idleMin ?? 0) === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -2419,7 +2423,7 @@ async function pageAssistant(el, pg, tab) {
       });
     } else {
       $$('input[name=aiEng]', el).forEach((r) => { r.onchange = () => { const x = $('input[name=aiEng]:checked', el).value === 'external'; $('#aiBuiltin', el).classList.toggle('hidden', x); $('#aiExternal', el).classList.toggle('hidden', !x); }; });
-      $$('[data-dl]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', '/api/ai/models/' + b.dataset.dl + '/download'); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); } }; });
+      $$('[data-dl]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', '/api/ai/models/' + b.dataset.dl + '/download' + (b.dataset.then ? '?use=1' : '')); await load(); draw(); poll(); } catch (e) { toast(e.message, 'bad'); } }; });
       $('#aiCancel', el) && ($('#aiCancel', el).onclick = async () => { await api('POST', '/api/ai/models/cancel'); setTimeout(async () => { await load(); draw(); }, 400); });
       $$('[data-use]', el).forEach((b) => { b.onclick = () => save({ model: b.dataset.use, on: true }); });
       $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Delete this model file?', esc(b.dataset.rm) + ' is removed from the server. You can download it again later.', 'Delete', true))) return; await api('DELETE', '/api/ai/models/' + encodeURIComponent(b.dataset.rm)).catch((e) => toast(e.message, 'bad')); await load(); draw(); }; });

@@ -776,7 +776,7 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("POST /api/ai/models/{id}/download", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		if err := a.eng.Download(r.PathValue("id")); err != nil {
+		if err := a.eng.Download(r.PathValue("id"), r.URL.Query().Get("use") == "1"); err != nil {
 			jsonErr(w, 400, err)
 			return
 		}

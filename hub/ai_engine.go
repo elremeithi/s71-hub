@@ -69,6 +69,10 @@ var aiCatalog = []aiModel{
 		Note: "Better at long, multi-step requests and explaining logs, but writes about half as fast."},
 }
 
+// aiFormer are the models that were recommended before. Someone who still uses one is offered the
+// new one on the setup page.
+var aiFormer = []string{"Qwen3-1.7B-Q4_K_M.gguf"}
+
 func aiModelsDir(cfg *Config) string {
 	return env("HUB_AI_MODELS", filepath.Join(cfg.ConfigDir, "ai-models"))
 }
@@ -582,6 +586,7 @@ type aiModelFile struct {
 	File    string `json:"file"`
 	Size    int64  `json:"size"`
 	Catalog string `json:"catalog,omitempty"`
+	Former  bool   `json:"former,omitempty"` // recommended before (aiFormer)
 }
 
 func (e *Engine) Files() []aiModelFile {
@@ -595,7 +600,7 @@ func (e *Engine) Files() []aiModelFile {
 		if err != nil {
 			continue
 		}
-		f := aiModelFile{File: d.Name(), Size: fi.Size()}
+		f := aiModelFile{File: d.Name(), Size: fi.Size(), Former: slices.Contains(aiFormer, d.Name())}
 		for _, m := range aiCatalog {
 			if m.File == d.Name() {
 				f.Catalog = m.ID
@@ -606,12 +611,15 @@ func (e *Engine) Files() []aiModelFile {
 	return out
 }
 
-func (e *Engine) Download(id string) error {
+// Download fetches a model in the background. With use, the assistant switches to it once it's
+// there and checked, unless another model was picked meanwhile.
+func (e *Engine) Download(id string, use bool) error {
 	i := slices.IndexFunc(aiCatalog, func(m aiModel) bool { return m.ID == id })
 	if i < 0 {
 		return errors.New("no such model")
 	}
 	m := aiCatalog[i]
+	was := e.h.store.Get().AI.Model
 	e.mu.Lock()
 	if e.dl != nil && !e.dl.Done {
 		e.mu.Unlock()
@@ -623,6 +631,14 @@ func (e *Engine) Download(id string) error {
 	e.mu.Unlock()
 	go func() {
 		err := e.fetch(ctx, m, d)
+		if err == nil { // before it counts as done, so the page never shows the old model as the one in use
+			_ = e.h.store.Update(func(s *State) error {
+				if fi, err := os.Stat(filepath.Join(e.dir, s.AI.Model)); s.AI.Model == "" || err != nil || !fi.Mode().IsRegular() || use && s.AI.Model == was {
+					s.AI.Model = m.File
+				}
+				return nil
+			})
+		}
 		e.mu.Lock()
 		d.Done = true
 		if err != nil {
@@ -634,12 +650,6 @@ func (e *Engine) Download(id string) error {
 			return
 		}
 		L.Infof("assistant", "downloaded %s (%s)", m.File, sizeText(d.Got))
-		_ = e.h.store.Update(func(s *State) error {
-			if fi, err := os.Stat(filepath.Join(e.dir, s.AI.Model)); s.AI.Model == "" || err != nil || !fi.Mode().IsRegular() {
-				s.AI.Model = m.File
-			}
-			return nil
-		})
 		e.Apply()
 	}()
 	return nil
