@@ -44,7 +44,7 @@ func testGate(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	behind(g, sock)
+	g.ShowXpra(sock)
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	return srv

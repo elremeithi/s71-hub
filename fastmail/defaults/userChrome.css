@@ -1,0 +1,3 @@
+/* The page is the app: no tabs, address bar or menus around it. s71.cfg switches this file on. */
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+#navigator-toolbox { visibility: collapse !important; }

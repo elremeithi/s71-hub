@@ -1,0 +1,3 @@
+#!/bin/sh
+# Firefox starts this for the extension, see gate/link.go.
+exec /opt/s71/gate link

@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>S71-Fastmail</Name>
+  <Repository>ghcr.io/elremeithi/s71-fastmail:latest</Repository>
+  <Registry>https://github.com/elremeithi/s71-hub/pkgs/container/s71-fastmail</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/s71-hub/issues</Support>
+  <Project>https://github.com/elremeithi/s71-hub/tree/main/fastmail</Project>
+  <Overview>Fastmail's own web app, kept open and signed in on your server and shown in a browser page. In RaidPilot it can be the Mail app (Mail, Settings, Mail app). Links in your mail open in your own browser, not on the server. It isn't made by Fastmail, and you need an account there.[br][br]The page shows all your mail. Keep it on your home network, or put it behind HTTPS and a sign-in.</Overview>
+  <Category>Productivity: Network:Web</Category>
+  <WebUI>http://[IP]:[PORT:8193]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/fastmail/s71-fastmail.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
+  <ExtraParams>--stop-timeout=30 --shm-size=256m --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --security-opt=no-new-privileges</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Set a password before the first start: without one the container stops right away.</Requires>
+
+  <Config Name="Web page port" Target="8193" Default="8193" Mode="tcp" Description="Where you open it. Don't forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">8193</Config>
+  <Config Name="Password" Target="FM_PASSWORD" Default="" Description="For this page, at least 8 characters. Not your Fastmail password: pick another one." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Shown inside the hub" Target="FM_FRAME_ANCESTORS" Default="" Description="The hub's address as you open it, e.g. http://192.168.1.10:8080. Needed for Open here in the hub. For more than one, put a space between them. Empty: no other page may show it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Settings and sign-in" Target="/config" Default="/mnt/user/appdata/s71-fastmail" Mode="rw" Description="The browser's profile with your Fastmail sign-in. Anyone who has this folder can read your mail: keep it private." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-fastmail</Config>
+  <Config Name="Files" Target="/files" Default="/mnt/user/appdata/s71-fastmail-files" Mode="rw" Description="Where attachments are saved and picked from. Use a folder on a share to reach it from your PC." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-fastmail-files</Config>
+  <Config Name="Drop files on the page" Target="FM_FILE_TRANSFER" Default="no|yes" Description="yes: a file dropped on the page is saved in Files, ready to attach." Type="Variable" Display="always" Required="false" Mask="false">no</Config>
+  <Config Name="Largest window" Target="FM_MAX_SCREEN" Default="3840x2160" Description="Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">3840x2160</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="The user that owns the files (99 = nobody). Not root." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="The group that owns the files (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

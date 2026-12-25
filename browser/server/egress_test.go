@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"s71gate/socks"
 )
 
 // testEgress answers names from a list, and writes down where it would have connected to.
@@ -23,7 +25,7 @@ func testEgress(t *testing.T, block string, names map[string][]string) (*egress,
 	}
 	var mu sync.Mutex
 	var dialled []string
-	e.own = func() []netip.Prefix { return prefixes("8.8.4.0/24") } // a bridge with public addresses
+	e.own = func() []netip.Prefix { return socks.Prefixes("8.8.4.0/24") } // a bridge with public addresses
 	e.lookup = func(_ context.Context, n string) (out []netip.Addr, err error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -65,7 +67,7 @@ func TestOnlyTheInternet(t *testing.T) {
 		"lan.example.com", "mapped.example.com", "v6.example.com", "alias.example.com", "bridge.example.com", "home.example.com",
 		"localhost", "LOCALHOST.", "tower", "tower.local", "Tower.Local.", "nas.lan", "x.home.arpa", "metadata.google.internal", "x.localhost", "",
 	} {
-		if c, err := e.connect(context.Background(), host, 80); !errors.Is(err, errRefused) {
+		if c, err := e.connect(context.Background(), host, 80); !errors.Is(err, socks.ErrRefused) {
 			t.Errorf("%q: %v %v", host, c, err)
 		}
 	}

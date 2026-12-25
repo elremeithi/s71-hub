@@ -1,0 +1,35 @@
+{
+  "policies": {
+    "BlockAboutConfig": true,
+    "BlockAboutProfiles": true,
+    "DisableAppUpdate": true,
+    "DisableDeveloperTools": true,
+    "DisableFirefoxAccounts": true,
+    "DisableFirefoxStudies": true,
+    "DisablePrivateBrowsing": true,
+    "DisableProfileImport": true,
+    "DisableProfileRefresh": true,
+    "DisableSetDesktopBackground": true,
+    "DisableTelemetry": true,
+    "DontCheckDefaultBrowser": true,
+    "ExtensionSettings": {
+      "*": { "installation_mode": "blocked", "blocked_install_message": "Add-ons can't be installed here." },
+      "links@s71-fastmail": { "installation_mode": "force_installed", "install_url": "file:///opt/s71/links.xpi", "updates_disabled": true }
+    },
+    "Handlers": {
+      "schemes": {
+        "mailto": { "action": "useHelperApp", "ask": false, "handlers": [{ "name": "Fastmail", "uriTemplate": "https://app.fastmail.com/action/compose/?mailto=%s" }] }
+      }
+    },
+    "HttpsOnlyMode": "force_enabled",
+    "NoDefaultBookmarks": true,
+    "OfferToSaveLogins": false,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "PasswordManagerEnabled": false,
+    "Permissions": { "Notifications": { "Allow": ["https://app.fastmail.com"], "BlockNewRequests": true } },
+    "PopupBlocking": { "Allow": ["https://app.fastmail.com"], "Default": true },
+    "SkipTermsOfUse": true,
+    "UserMessaging": { "ExtensionRecommendations": false, "FeatureRecommendations": false, "MoreFromMozilla": false, "SkipOnboarding": true, "UrlbarInterventions": false }
+  }
+}

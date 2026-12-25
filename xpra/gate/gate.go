@@ -1,7 +1,7 @@
 // Package gate is the only thing that listens on the network in the containers that show a program
-// in a browser page through Xpra (S71-Thunderbird, S71-Browser). It asks for the password,
-// remembers the sign-in with a cookie, and decides which pages may show it in a frame. What a
-// signed-in browser gets is up to each container.
+// in a browser page through Xpra (S71-Thunderbird, S71-Fastmail, S71-Browser). It asks for the
+// password, remembers the sign-in with a cookie, and decides which pages may show it in a frame.
+// What a signed-in browser gets is up to each container.
 //
 // Xpra has a password of its own, but on a plain http:// home address its page refuses to take
 // one, it asks again on every load, and it doesn't limit guesses.
@@ -141,6 +141,31 @@ func XpraAnswers(socket string) error {
 		return errors.New("Xpra isn't answering")
 	}
 	return res.Body.Close()
+}
+
+// ShowXpra makes the page behind the gate all Xpra's, with its server on a private socket.
+func (g *Gate) ShowXpra(socket string) {
+	g.Healthy = func() error { return XpraAnswers(socket) }
+	g.Signed = xpraPage{Xpra(g.Name, socket)}
+}
+
+type xpraPage struct{ xpra *httputil.ReverseProxy }
+
+func (p xpraPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Not allowed.", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Upgrade") != "" && !SameOrigin(r) {
+		http.Error(w, "Wrong origin.", http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == "/" && r.URL.RawQuery != "" {
+		// Xpra's page takes settings from the address (other servers, a password): none here.
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	p.xpra.ServeHTTP(w, r)
 }
 
 func (g *Gate) sign(exp int64) string {

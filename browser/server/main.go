@@ -7,7 +7,7 @@
 //
 //	web      the page and its sign-in, the only part that listens on the network (web.go)
 //	egress   the browser's only way to the internet (egress.go)
-//	jail     takes the network away from a program and then becomes it (jail.go)
+//	jail     takes the network away from a program and then becomes it (xpra/gate/jail)
 package main
 
 import (
@@ -27,6 +27,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"s71gate/jail"
 )
 
 func random(n int) string {
@@ -49,9 +51,9 @@ func main() {
 	case "egress":
 		err = runEgress()
 	case "jail":
-		err = jail(os.Args[2:])
+		err = jail.Run(os.Args[2:])
 	case "jail-test":
-		err = jailTest()
+		err = jail.Test()
 	case "forget":
 		err = forget()
 	default: // web, and the gate's own check and validate

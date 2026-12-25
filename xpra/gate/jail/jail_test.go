@@ -1,4 +1,4 @@
-package main
+package jail
 
 import (
 	"os"
@@ -13,7 +13,7 @@ import (
 func TestMain(m *testing.M) {
 	switch os.Getenv("JAIL_TEST") {
 	case "open": // the same questions without the jail
-		if err := jailTest(); err != nil {
+		if err := Test(); err != nil {
 			println(err.Error())
 			os.Exit(3)
 		}
@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 			args = append([]string{"-screen"}, args...)
 		}
 		os.Setenv("JAIL_TEST", "open")
-		println(jail(args).Error()) // it only comes back when it failed
+		println(Run(args).Error()) // it only comes back when it failed
 		os.Exit(4)
 	}
 	os.Exit(m.Run())

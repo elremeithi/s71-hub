@@ -1,4 +1,4 @@
-package main
+package jail
 
 // Not in the syscall package.
 const (

@@ -1,0 +1,7 @@
+{
+  "name": "s71.links",
+  "description": "Opens links in the browser that shows Fastmail",
+  "path": "/opt/s71/link",
+  "type": "stdio",
+  "allowed_extensions": ["links@s71-fastmail"]
+}

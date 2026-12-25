@@ -1,4 +1,14 @@
-package main
+// Package jail takes the network away from a program and everything it starts, for the browsers
+// that run in a container (S71-Browser, S71-Fastmail).
+//
+// Before such a browser starts, the kernel is told (with a seccomp filter) that this process, and
+// everything it ever starts, can't make a network socket: only sockets of the kind that are files
+// in this container. One of those is the way out that the container gives it (package socks).
+//
+// The filter can't be taken off again, not by the browser and not by someone who has taken it
+// over, and needs no extra rights for the container. A proxy setting alone would be a request; a
+// firewall in the container would need NET_ADMIN.
+package jail
 
 import (
 	"errors"
@@ -11,14 +21,6 @@ import (
 	"syscall"
 	"unsafe"
 )
-
-// The browser has no network of its own. Before it starts, the kernel is told (with a seccomp
-// filter) that this process, and everything it ever starts, can't make a network socket: only
-// sockets of the kind that are files in this container. One of those is the way out, egress.go.
-//
-// The filter can't be taken off again, not by the browser and not by someone who has taken it
-// over, and needs no extra rights for the container. A proxy setting alone would be a request; a
-// firewall in the container would need NET_ADMIN.
 
 const (
 	seccompSetModeFilter = 1
@@ -111,8 +113,8 @@ func noNetwork(refuse []uint32) error {
 	return nil
 }
 
-// jail runs a program without a network: jail [-screen] program arguments…
-func jail(args []string) error {
+// Run becomes a program without a network: [-screen] program arguments…
+func Run(args []string) error {
 	refuse := slices.Concat(refusedCalls, ipcCalls)
 	if len(args) > 0 && args[0] == "-screen" {
 		refuse, args = refusedCalls, args[1:]
@@ -130,8 +132,8 @@ func jail(args []string) error {
 	return syscall.Exec(path, args, os.Environ())
 }
 
-// jailTest, run inside the jail, says what still gets out. Nothing should.
-func jailTest() error {
+// Test, run inside the jail, says what still gets out. Nothing should.
+func Test() error {
 	for _, c := range []struct {
 		name               string
 		family, kind, prot int

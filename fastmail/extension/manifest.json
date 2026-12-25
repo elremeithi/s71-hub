@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "RaidPilot: links",
+  "description": "Keeps this browser on Fastmail. Every other link opens in the browser that shows it.",
+  "version": "0",
+  "browser_specific_settings": { "gecko": { "id": "links@s71-fastmail" } },
+  "permissions": ["<all_urls>", "webRequest", "webRequestBlocking", "webNavigation", "tabs", "nativeMessaging", "notifications", "downloads"],
+  "background": { "scripts": ["background.js"] }
+}

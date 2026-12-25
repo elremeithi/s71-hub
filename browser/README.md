@@ -57,5 +57,5 @@ Keep the page on your home network or your VPN. From outside, put it behind HTTP
 
 - Firefox is Debian's package, the extended support release. Each image build picks up its latest security fixes, so update the container now and then. Firefox and not Chromium because Firefox's own sandbox keeps working in a container without extra rights (Chromium's has to be switched off there), and because it can use a proxy on a socket file, so it needs no network at all.
 - Xpra and its web client are built from fixed versions with checksums (`xpra/build-xpra.sh`, shared with [S71 Thunderbird](../thunderbird/README.md)).
-- `server/` is one Go program with four parts, each its own user: the supervisor that starts and wipes sessions, the page (`web.go`), the way out (`egress.go`) and the jail (`jail.go`).
+- `server/` is one Go program with four parts, each its own user: the supervisor that starts and wipes sessions, the page (`web.go`), the way out (`egress.go`) and the jail (`xpra/gate/jail`, shared with [S71 Fastmail](../fastmail/README.md)).
 - `.github/smoke-browser.sh` tries every image before it's published: it acts as a browser that has been taken over, against a made-up internet and home network, and looks for anything left after a session.

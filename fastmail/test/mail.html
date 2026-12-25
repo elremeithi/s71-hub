@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inbox – Stand-in mail</title>
+<!-- A stand-in for a mail app, for the tests. It isn't Fastmail and holds no real mail. -->
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #222; display: grid; grid-template-columns: 200px 1fr; min-height: 100vh; }
+nav { background: #eef1f6; padding: 20px; } nav b { display: block; margin-bottom: 12px; }
+main { padding: 20px 28px; } #links a, #links button { display: inline-block; margin: 0 18px 12px 0; }
+textarea, input[type=text] { width: 420px; font: inherit; padding: 6px; }
+</style></head><body>
+<nav><b>Stand-in mail</b>Inbox<br>Drafts<br>Sent<p><a id="login" href="/login">Log in</a></p></nav>
+<main>
+<h2 id="subject">An offer from the shop</h2>
+<p id="who"></p>
+<div id="links">
+<a id="ext" href="https://shop.example.com/offer?id=1&amp;b=%20c" target="_blank" rel="noreferrer noopener">Link to a shop</a>
+<a id="plain" href="https://public.example.org/plain">Link without a new tab</a>
+<a id="old" href="http://public.example.org/old" target="_blank">Old http link</a>
+<a id="redir" href="/redirect" target="_blank">Link through our own address</a>
+<button id="script">Opened by a script</button>
+<button id="late">Blank first, then the link</button>
+<a id="js" href="javascript:document.title='ran';void 0" target="_blank">javascript:</a>
+<a id="data" href="data:text/html,hello" target="_blank">data:</a>
+<a id="file" href="file:///etc/passwd" target="_blank">file:</a>
+<a id="tel" href="tel:+1555" >tel:</a>
+<a id="mailto" href="mailto:friend@example.com?subject=Hi" target="_blank">mailto:</a>
+<a id="ownwin" href="/mail/message?u=2" target="_blank">Message in a new window</a>
+<button id="compose">Write in a new window</button>
+<button id="print">Print</button>
+<a id="save" href="https://attach.fastmailusercontent.com/report.pdf">Save report.pdf</a>
+<a id="pdf" href="https://attach.fastmailusercontent.com/shown.pdf" target="_blank">Show a PDF</a>
+<button id="notify">New mail in 1 second</button>
+</div>
+<p><input type="file" id="up"> <span id="upped"></span></p>
+<p><textarea id="text" rows="4" placeholder="Write here"></textarea></p>
+<p id="state">…</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), tell = (what) => fetch('/note', { method: 'POST', body: what });
+$('script').onclick = () => window.open('https://shop.example.com/script');
+$('late').onclick = () => { const w = window.open('about:blank'); setTimeout(() => { w.location = 'https://shop.example.com/late'; }, 200); };
+$('compose').onclick = () => window.open('/mail/compose?u=1', 'compose', 'width=700,height=560');
+$('print').onclick = () => { const w = window.open(''); w.document.write('<title>Print view</title><h1>Print view</h1>'); w.document.close(); if (location.search.includes('really')) w.print(); };
+$('notify').onclick = () => setTimeout(() => { const n = new Notification('Sam Example', { body: 'Lunch tomorrow?' }); n.onshow = () => tell('notification shown'); n.onerror = () => tell('notification failed'); }, 1000);
+$('up').onchange = async () => { const f = $('up').files[0], d = new FormData(); d.append('f', f); await fetch('/upload', { method: 'POST', body: d }); $('upped').textContent = 'Attached ' + f.name; };
+let last = '';
+setInterval(() => { if ($('text').value !== last) tell('text: ' + (last = $('text').value)); }, 500);
+document.title = { '/mail/compose': 'New message', '/mail/message': 'A message' }[location.pathname] || document.title;
+new EventSource('/events').onmessage = () => { $('state').textContent = 'Connected'; };
+if (location.pathname === '/login') {
+  document.querySelector('main').innerHTML = '<h2>Log in (stand-in)</h2><form method="post" action="/login"><input type="text" name="user" placeholder="Name"> <button id="go">Log in</button></form>';
+  document.querySelector('[name=user]').focus();
+}
+if (location.pathname === '/') location.replace('/mail/Inbox');
+tell('open ' + location.pathname + location.search + ' opener=' + !!window.opener + ' push=' + ('PushManager' in window) + ' notify=' + Notification.permission);
+addEventListener('beforeunload', () => {});
+</script></body></html>
