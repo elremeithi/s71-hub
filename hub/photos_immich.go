@@ -339,27 +339,21 @@ func (p *Photos) addLibrary(ctx context.Context, at string) error {
 	}
 	defer p.forget()
 	if !slices.Contains(lib.Paths, at) {
-		var ok struct {
-			ImportPaths []struct {
-				IsValid bool
-				Message string
-			}
-		}
-		if err := p.ask(ctx, "POST", "/libraries/"+url.PathEscape(lib.ID)+"/validate", map[string]any{"importPaths": []string{at}}, &ok); err != nil {
-			return err
-		}
-		if len(ok.ImportPaths) != 1 || !ok.ImportPaths[0].IsValid {
-			why := ""
-			if len(ok.ImportPaths) == 1 && !strings.Contains(ok.ImportPaths[0].Message, "ENOENT") {
-				why = " (" + ok.ImportPaths[0].Message + ")"
-			}
-			return fmt.Errorf("Immich doesn't see a folder at %s%s. Add it to Immich's container first, as shown here, and try again", at, why)
-		}
+		// Immich looks whether the folder is there before it takes it. Asking for that alone
+		// (…/validate) takes a key that may do everything.
 		change := map[string]any{"importPaths": append(slices.Clone(lib.Paths), at)}
 		err := p.ask(ctx, "PATCH", "/libraries/"+url.PathEscape(lib.ID), change, nil)
 		var e *immichErr
 		if errors.As(err, &e) && (e.code == 404 || e.code == 405) { // before version 4
 			err = p.ask(ctx, "PUT", "/libraries/"+url.PathEscape(lib.ID), change, nil)
+		}
+		if errors.As(err, &e) && e.code == 400 {
+			if _, why, ok := strings.Cut(e.msg, "Invalid import path: "); ok {
+				if why = " (" + why + ")"; strings.Contains(why, "ENOENT") {
+					why = ""
+				}
+				return fmt.Errorf("Immich doesn't see a folder at %s%s. Add it to Immich's container first, as shown here, and try again", at, why)
+			}
 		}
 		if err != nil {
 			return err

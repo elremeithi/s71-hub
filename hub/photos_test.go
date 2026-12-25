@@ -693,14 +693,7 @@ func newFakeImmich(t *testing.T) *fakeImmich {
 		say(w, 201, l)
 	})
 	on("POST /api/libraries/{id}/validate", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ ImportPaths []string }
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		out := []map[string]any{}
-		for _, p := range in.ImportPaths {
-			ok := slices.Contains(f.seen, p)
-			out = append(out, map[string]any{"importPath": p, "isValid": ok, "message": map[bool]string{false: "Path does not exist (ENOENT)"}[ok]})
-		}
-		say(w, 200, map[string]any{"importPaths": out})
+		say(w, 403, map[string]any{"message": "Missing required permission: all"}) // as the real one does
 	})
 	on("PATCH /api/libraries/{id}", func(w http.ResponseWriter, r *http.Request) {
 		l := lib(r)
@@ -710,6 +703,12 @@ func newFakeImmich(t *testing.T) *fakeImmich {
 		}
 		var in struct{ ImportPaths []string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
+		for _, p := range in.ImportPaths {
+			if !slices.Contains(f.seen, p) {
+				say(w, 400, map[string]any{"message": "Invalid import path: Path does not exist (ENOENT)"})
+				return
+			}
+		}
 		l.Paths = in.ImportPaths
 		say(w, 200, l)
 	})
