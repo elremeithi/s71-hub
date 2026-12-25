@@ -161,6 +161,7 @@ type Timeline struct {
 	names  *placeNames
 
 	answers []tlAnswer // by time (timeline_ask.go)
+	away    []tlAway   // by time (timeline_away.go)
 
 	stays    map[string]*tlFileStays // by UTC date, for the visits (timeline_visits.go)
 	staysFor [2]float64              // the size and length of a stay they were found with
@@ -208,9 +209,9 @@ func (t *Timeline) reload() {
 	if b, err := os.ReadFile(t.hintsFile()); err == nil {
 		_ = json.Unmarshal(b, &sg)
 	}
-	answers := t.loadAnswers()
+	answers, away := t.loadAnswers(), t.loadAway()
 	t.mu.Lock()
-	t.places, t.status, t.hints, t.answers, t.cache, t.stays = pl.Places, st, sg.Places, answers, map[string]*tlDay{}, nil
+	t.places, t.status, t.hints, t.answers, t.away, t.cache, t.stays = pl.Places, st, sg.Places, answers, away, map[string]*tlDay{}, nil
 	t.mu.Unlock()
 }
 
@@ -299,6 +300,8 @@ type tlResult struct {
 	Accepted   int `json:"accepted"`
 	Duplicates int `json:"duplicates"`
 	Rejected   int `json:"rejected"`
+	// Away: vacation mode is on, so the phone asks about no place.
+	Away bool `json:"away"`
 }
 
 var tlEarliest = time.Date(2005, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
@@ -506,6 +509,9 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 	res := map[string]any{"date": date, "tz": loc.String(), "start": from.UnixMilli(), "end": to.UnixMilli(),
 		"path": path, "stays": stays, "trips": trips,
 		"distance": dist, "recorded": len(all), "skipped": len(all) - len(pts)}
+	if a := t.awayAtLocked(from.UnixMilli(), to.UnixMilli()); a != nil {
+		res["away"] = map[string]any{"country": a.Country, "place": a.Place}
+	}
 	t.cache[key] = &tlDay{dates: dates, result: res}
 	if len(t.cache) > 200 {
 		for k := range t.cache {
@@ -569,7 +575,7 @@ func (t *Timeline) deleteAll() error {
 	t.status = tlStatus{}
 	_ = os.Remove(filepath.Join(t.dir, "status.json"))
 	_ = os.Remove(t.hintsFile())
-	return errors.Join(t.saveAnswersLocked(), t.savePlacesLocked())
+	return errors.Join(t.saveAnswersLocked(), t.setAwayLocked(nil), t.savePlacesLocked())
 }
 
 // prune drops days older than the time set to keep them; days are kept forever unless set.
@@ -590,6 +596,11 @@ func (t *Timeline) prune(now time.Time) int {
 	if day, err := time.Parse(time.DateOnly, cut); err == nil {
 		if err := t.dropAnswersLocked(0, day.UnixMilli()); err != nil {
 			L.Warnf("timeline", "couldn't drop old answers: %v", err)
+		}
+		if old := func(a tlAway) bool { return a.To != 0 && a.To < day.UnixMilli() }; slices.ContainsFunc(t.away, old) {
+			if err := t.setAwayLocked(slices.DeleteFunc(slices.Clone(t.away), old)); err != nil {
+				L.Warnf("timeline", "couldn't drop old vacations: %v", err)
+			}
 		}
 	}
 	return n
@@ -861,7 +872,7 @@ func (t *Timeline) settingsView() map[string]any {
 	dates := t.dates()
 	out := map[string]any{"tileUrl": cmp.Or(st.TileURL, tlDefaultTiles), "attribution": cmp.Or(st.Attribution, tlDefaultAttr),
 		"customTiles": st.TileURL != "", "keepDays": st.KeepDays, "keepChoices": tlKeepChoices,
-		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates), "suggestions": hints, "names": len(st.Names), "noAuto": st.NoAuto}
+		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates), "suggestions": hints, "names": len(st.Names), "noAuto": st.NoAuto, "away": t.awayView()}
 	if len(dates) > 0 {
 		out["first"], out["last"] = dates[0], dates[len(dates)-1]
 	}
@@ -877,10 +888,10 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 				jsonErr(w, 404, errors.New("Timeline is switched off"))
 				return
 			}
-			// Apps (the phone, the browser extension) only send points, names of places and what you
-			// said about a stay, and get public names near a point: where you've been is shown and
+			// Apps (the phone, the browser extension) only send points, names of places, what you said
+			// about a stay and vacation mode, and get public names near a point: where you've been is shown and
 			// deleted on the web page alone, so a lost app token doesn't give it away.
-			if s.App && !(r.Method == http.MethodPost && slices.Contains([]string{"/api/timeline/points", "/api/timeline/suggestions", "/api/timeline/near", "/api/timeline/answers"}, r.URL.Path)) {
+			if s.App && !(r.Method == http.MethodPost && slices.Contains([]string{"/api/timeline/points", "/api/timeline/suggestions", "/api/timeline/near", "/api/timeline/answers", "/api/timeline/away"}, r.URL.Path)) {
 				jsonErr(w, 403, errors.New("apps can only send points and names of places to the timeline"))
 				return
 			}
@@ -922,6 +933,7 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			jsonErr(w, 500, errors.New("the hub couldn't save the points"))
 			return
 		}
+		res.Away = t.awayOn()
 		writeJSON(w, 200, res)
 	}))
 	// Waze's own data: with ?check=1 it only says what's in the file.

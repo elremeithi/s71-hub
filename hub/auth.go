@@ -467,6 +467,7 @@ var appCalls = func() *http.ServeMux {
 		"GET /api/login/requests", "POST /api/login/requests/{id}", // to decline only
 		"POST /api/timeline/points", "POST /api/timeline/suggestions",
 		"POST /api/timeline/near", "POST /api/timeline/answers", // public names near a point, and what you said
+		"POST /api/timeline/away", // vacation mode
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

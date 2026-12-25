@@ -374,7 +374,10 @@ type tlHint struct {
 	At   int64   `json:"at,omitempty"`   // when it was sent, ms
 }
 
-const tlMaxHints = 5000
+const (
+	tlMaxHints     = 5000
+	tlMaxCountries = 40
+)
 
 func placeText(s string, most int) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -511,12 +514,14 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 		if from > 0 && to > from {
 			spot.from, spot.to = inZone(from, loc), inZone(to, loc)
 			spot.sleepsAt(t.staysAroundLocked(spot.from, spot.to, tlNightsBack), t.settings().radius(), loc)
+			spot.away = t.awayAtLocked(from+(to-from)/2, from+(to-from)/2+1) != nil
 		}
 		names, _ := t.namesLocked(spot, 15)
 		t.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"names": names, "countries": len(t.settings().Names)})
 	}))
 	t.askRoutes(mux, api)
+	t.awayRoutes(mux, api)
 	mux.HandleFunc("GET /api/timeline/names/countries", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		writeJSON(w, 200, t.names.view(r.Context()))
 	}))
@@ -534,7 +539,7 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 		}
 		slices.Sort(in.Countries)
 		in.Countries = slices.Compact(in.Countries)
-		if len(in.Countries) > 40 || slices.ContainsFunc(in.Countries, func(c string) bool { return !reCountry.MatchString(c) }) {
+		if len(in.Countries) > tlMaxCountries || slices.ContainsFunc(in.Countries, func(c string) bool { return !reCountry.MatchString(c) }) {
 			jsonErr(w, 400, errors.New("pick up to 40 countries from the list"))
 			return
 		}

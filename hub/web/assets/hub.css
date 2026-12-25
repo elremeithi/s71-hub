@@ -576,6 +576,13 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-said { color: #6ccb5f; }
 .tl-ask { flex: none; display: flex; gap: 6px; }
 .tl-place .lk-acts { width: 100%; justify-content: flex-start; }
+.tl-away { margin-bottom: 12px; border-left: 3px solid var(--accent); }
+.tl-away > svg { color: var(--accent); flex: none; }
+.tl-away-day { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+.tl-away-day svg { width: 16px; height: 16px; color: var(--accent); }
+.tl-away-past { margin-top: 4px; padding: 14px 18px; }
+.tl-away-past summary { cursor: pointer; }
+.tl-away-past .row { margin-top: 10px; align-items: center; }
 .leaflet-container { font: inherit; font-size: 12px; }
 .leaflet-container a { color: #0078a8; }
 @media (max-width: 900px) {

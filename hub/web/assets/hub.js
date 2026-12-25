@@ -93,6 +93,7 @@ const IC = {
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
   links: '<path d="M5 4a15 15 0 0 1 15 15M5 10a9 9 0 0 1 9 9"/><circle cx="6" cy="18" r="1.6"/>',
+  away: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
   offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
@@ -1588,7 +1589,7 @@ function loadLeaflet() {
   return leafletLoad;
 }
 const TL_OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-const TL_NIGHT = "you're often here at night"; // tlNightKind in timeline_ask.go
+const TL_SLEPT = ["you're often here at night", 'you slept here']; // tlNightKind in timeline_ask.go, tlStayedKind in timeline_away.go
 const tlTimes = (n) => n + (n === 1 ? ' visit' : ' visits');
 const tlDate = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const tlCountry = (id) => { try { return new Intl.DisplayNames([navigator.language, 'en'], { type: 'region' }).of(id); } catch { return id; } };
@@ -1685,7 +1686,7 @@ async function pageTimeline(el, pg, sub) {
     try { await api('POST', '/api/timeline/answers', { from: s.start, to: s.end, lat: s.lat, lon: s.lon, ...a }); } catch (e) { toast(e.message, 'bad'); return; }
     day = null; await loadCfg(); await refresh();
   };
-  const picked = (n) => ({ name: n.name, kind: n.kind === TL_NIGHT ? '' : n.kind, ...(n.m > 0 && !n.from ? { plat: n.lat, plon: n.lon } : {}) });
+  const picked = (n) => ({ name: n.name, kind: TL_SLEPT.includes(n.kind) ? '' : n.kind, ...(n.m > 0 && !n.from ? { plat: n.lat, plon: n.lon } : {}) });
   const whichPlace = (s) => {
     const mine = s.named && !s.named.auto;
     const d = dialog(`<div class="body"><h3>Where were you?</h3>
@@ -1741,6 +1742,7 @@ async function pageTimeline(el, pg, sub) {
       ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${esc(stayName(x.s))}</b>
           <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}${stayMark(x.s)}</span></span>
           ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : x.s.named && !x.s.named.auto ? `<span class="btn sm" data-ask="${x.i}" role="button">Change</span>` : !x.s.guess?.length ? `<span class="btn sm" data-ask="${x.i}" role="button">Name it</span>`
+            : day.away ? `<span class="btn sm" data-ask="${x.i}" role="button">Change</span>`
             : `<span class="tl-ask"><span class="btn sm primary" data-yes="${x.i}" role="button" title="Yes, I was there">Yes</span><span class="btn sm" data-ask="${x.i}" role="button" title="Somewhere else, or not a place">No…</span></span>`}</button>`
       : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}${x.t.via ? ` · with ${esc(x.t.via)}` : ''}</span>
           <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}</span></span></button>`).join('');
@@ -1753,6 +1755,7 @@ async function pageTimeline(el, pg, sub) {
         <button class="btn" id="tlToday" ${date === today ? 'disabled' : ''}>Today</button>
         <span class="muted small tl-sum">${day.path.length ? `${day.stays.length} stay${day.stays.length === 1 ? '' : 's'} · ${tlKm(day.distance)} moved · ${day.recorded} points` : ''}</span></div>
       <div class="tl-week">${[-6, -5, -4, -3, -2, -1, 0].map((k) => { const iso = tlShift(date, k); return iso > today ? '' : `<button class="chip${iso === date ? ' on' : ''}${has(iso)}" data-day="${iso}">${new Date(iso + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}</button>`; }).join('')}</div>
+      ${awayStrip(cfg.away, day, date === today)}
       <div class="tl-grid">
         <div class="card tl-mapbox"><div id="tlMap" class="tl-map"></div>${day.path.length ? '' : `<div class="tl-mapnote">${esc(empty)}</div>`}</div>
         <div class="card tl-list">${rows || `<div class="empty">${esc(empty)}</div>`}</div>
@@ -1761,6 +1764,7 @@ async function pageTimeline(el, pg, sub) {
       <div class="row"><a class="btn" href="/api/timeline/day.gpx?date=${date}&tz=${encodeURIComponent(tz)}" ${day.path.length ? '' : 'aria-disabled="true"'}>Download this day (GPX)</a>
         <button class="btn danger" id="tlDel" ${day.recorded ? '' : 'disabled'}>Delete this day</button></div>`;
     wireTabs();
+    awayWire(el, cfg.away, (a) => { cfg.away = a; refresh(); });
     $('.tl-week', el).scrollLeft = 1e5; // the chosen day is the last chip
     const go = (iso) => { if (!iso || iso > today) return; date = iso; pick = -1; history.replaceState(null, '', '#/timeline/' + (iso === today ? '' : iso)); refresh(); };
     $('#tlPrev').onclick = () => go(tlShift(date, -1));
@@ -1924,6 +1928,7 @@ async function pageTimeline(el, pg, sub) {
       <h2>Your phone</h2>
       <div class="card"><p style="margin:0">In the RaidPilot app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can. While a map app leads the way (Waze, Ungoogled Maps, Vela Maps and others), app 2.3 and newer records the drive closely, for no extra battery, and with Shizuku each trip says which app it was.</p>
         <p class="small muted" style="margin-bottom:0">${cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice)}.` : 'Nothing sent yet.'} ${cfg.days} day${cfg.days === 1 ? '' : 's'} recorded${cfg.first ? `, from ${esc(cfg.first)}` : ''}.</p></div>
+      ${awayRows(cfg.away)}
       <h2>Stays</h2>
       <div class="setting"><div class="txt"><b>A stay is</b><span>Staying within this distance of one spot for at least this long.</span></div>
         <input class="inp" type="number" id="tsR" min="30" max="500" value="${cfg.stayRadius}" style="width:90px" aria-label="Metres"> <span class="muted">metres for</span>
@@ -1950,6 +1955,7 @@ async function pageTimeline(el, pg, sub) {
         <input class="inp" id="tsA" value="${esc(cfg.customTiles ? cfg.attribution : '')}" placeholder="${esc(cfg.attribution)}" style="flex:1 1 320px;min-width:0"></div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="tsSave">Save</button></div>`;
     wireTabs();
+    awayWire(el, cfg.away, (a) => { cfg.away = a; day = null; drawSettings(); });
     $('#tsSave').onclick = async () => {
       try {
         const r = await api('PUT', '/api/timeline/settings', { tileUrl: $('#tsT').value.trim(), attribution: $('#tsA').value.trim(), keepDays: +$('#tsK').value, stayRadius: +$('#tsR').value, stayMinutes: +$('#tsM').value, noAuto: !$('#tsAuto').checked });

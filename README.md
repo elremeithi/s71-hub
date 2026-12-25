@@ -429,6 +429,17 @@ A location history of your own, instead of Google's. The phone app records where
 - **Past drives from Waze.** Waze shows no other app where you've driven. Where privacy law makes it (the EU, the US and Brazil, says [its help page](https://support.google.com/waze/answer/9002354)), it gives you your data as a ZIP with the drives of about the last 3 months: unpack it, then bring the `account_activity` files in under **Settings** on the Timeline page. It shows them on a map first. Times the Timeline already knows are left out. New drives need none of this, as the phone app records them itself.
 - **What a lost phone gives away.** The app's sign-in can add points, names and your answers but never read them. To ask you about a place, the phone gets public names near a point it sends, the same for everybody, and nothing about what you've saved or said.
 
+### Vacation mode
+
+Under **Timeline → Settings → I'm on vacation**, or in the phone's app under Timeline. It asks one thing, "Where are you?": a country, and a town if you like. After that:
+
+- the phone doesn't ask "Are you at…?" any more, and every stay gets the likeliest name by itself, also if **Name stays by itself** is off;
+- the country's place names are fetched, if they aren't here yet;
+- each day shows where you were, and the place you sleep at without a name there is called "Where you stayed";
+- in another country the days change to it by themselves, once the phone has been on a mobile network there for half an hour. Back in your own country, the app switches vacation mode off and says so, with a button to keep it on. On a vacation at home, switch it off yourself.
+
+What you answer on the page still goes before any name worked out by RaidPilot. Switching it on the phone needs app 2.4 or newer; older versions don't ask anything.
+
 ## RaidPilot app for Android
 
 One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.

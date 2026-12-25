@@ -9,6 +9,7 @@ package main
 //   - Your phone asks "Are you at …?" (POST near, then POST answers). It gets public names around the
 //     point it sends, and nothing of yours: not your places, answers or days.
 //   - The page asks the same for every stay, with your own answers taken into account.
+//   - In vacation mode nobody is asked, and stays are named by themselves (timeline_away.go).
 //   - Without an answer a stay gets the likeliest name by itself, and the page says that it's a guess.
 //     Those names are worked out each time and never kept, so they follow your later answers, and a
 //     guess never makes the next one more certain.
@@ -195,6 +196,7 @@ type tlSpot struct {
 	from, to time.Time // in the time zone of the place; zero: not known
 	nights   int       // spent at this spot
 	settled  bool      // over more than two weeks: not a holiday
+	away     bool      // on vacation (timeline_away.go)
 }
 
 func (s tlSpot) timed() bool { return !s.from.IsZero() && s.to.After(s.from) }
@@ -382,8 +384,12 @@ func (t *Timeline) namesLocked(s tlSpot, most int) ([]tlName, bool) {
 		home = home || strings.EqualFold(p.Name, tlHomeName)
 	}
 	list, ok := s.rank(names, said, most)
+	if s.away && s.nights >= 1 && (len(list) == 0 || !ok) { // a rented flat, a friend's house
+		list = append([]tlName{{Name: tlStayedName, Kind: tlStayedKind, Lat: s.lat, Lon: s.lon, Sure: 60}}, list...)
+		return list[:min(len(list), most)], none == 0
+	}
 	// A spot where you sleep again and again, with no better name.
-	if s.nights >= 3 && !home && (len(list) == 0 || !ok || s.settled && said[strings.ToLower(list[0].Name)] == 0) {
+	if s.nights >= 3 && !home && !s.away && (len(list) == 0 || !ok || s.settled && said[strings.ToLower(list[0].Name)] == 0) {
 		list = append([]tlName{{Name: tlHomeName, Kind: tlNightKind, Lat: s.lat, Lon: s.lon, Sure: map[bool]int{true: 80, false: 50}[s.settled]}}, list...)
 		return list[:min(len(list), most)], none == 0
 	}
@@ -420,9 +426,11 @@ func (t *Timeline) nameStayLocked(s *tlStay, whole []tlStay, loc *time.Location)
 	}
 	spot := tlSpot{lat: s.Lat, lon: s.Lon, acc: s.Acc, from: inZone(from, loc), to: inZone(to, loc)}
 	spot.sleepsAt(whole, radius, loc)
+	mid := from + (to-from)/2
+	spot.away = t.awayAtLocked(mid, mid+1) != nil
 	list, ok := t.namesLocked(spot, 3)
 	s.Guess = list
-	if ok && !t.settings().NoAuto {
+	if ok && (spot.away || !t.settings().NoAuto) {
 		s.Named = &tlNamed{Name: list[0].Name, Kind: list[0].Kind, Auto: true, Sure: list[0].Sure}
 	}
 }
@@ -554,12 +562,16 @@ func (t *Timeline) askRoutes(mux *http.ServeMux, api func(func(http.ResponseWrit
 			jsonErr(w, http.StatusTooManyRequests, errors.New("too many questions: wait a few minutes"))
 			return
 		}
+		if t.awayOn() { // nobody is asked on vacation
+			writeJSON(w, 200, map[string]any{"names": []tlName{}, "likely": false, "away": true})
+			return
+		}
 		spot := tlSpot{lat: in.Lat, lon: in.Lon, acc: in.Acc}
 		if in.From > 0 && in.To > in.From && in.To-in.From < (30*24*time.Hour).Milliseconds() {
 			spot.from, spot.to = inZone(in.From, tlZone(in.TZ)), inZone(in.To, tlZone(in.TZ))
 		}
 		names, ok := spot.rank(t.names.around(in.Lat, in.Lon), nil, 6)
-		writeJSON(w, 200, map[string]any{"names": names, "likely": ok})
+		writeJSON(w, 200, map[string]any{"names": names, "likely": ok, "away": false})
 	}))
 	// What you said about a stay. From the phone it only fills in: the page's answers go before it.
 	mux.HandleFunc("POST /api/timeline/answers", api(func(w http.ResponseWriter, r *http.Request, s *Session) {
