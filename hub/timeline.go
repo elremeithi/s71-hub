@@ -166,13 +166,23 @@ func newTimeline(h *Hub) *Timeline {
 	t := &Timeline{h: h, dir: filepath.Join(h.cfg.ConfigDir, "timeline"), cache: map[string]*tlDay{}}
 	_ = os.MkdirAll(filepath.Join(t.dir, "days"), 0o700) // so backups find the folder
 	t.reload()
+	if h.main != nil { // the names of places are one collection for everybody
+		t.names = h.main.timeline.names
+		return t
+	}
 	t.names = newPlaceNames(t)
 	return t
 }
 
 func (t *Timeline) Enabled() bool { return t.h.serviceOn("timeline") }
 
-func (t *Timeline) settings() TimelineState { return t.h.store.Get().Timeline }
+func (t *Timeline) settings() TimelineState {
+	st := t.h.store.Get().Timeline
+	if t.h.main != nil {
+		st.Names = t.h.main.store.Get().Timeline.Names
+	}
+	return st
+}
 
 // reload reads places and status again (after a restore).
 func (t *Timeline) reload() {
@@ -579,7 +589,7 @@ func (t *Timeline) Run(ctx context.Context) {
 		if n := t.prune(time.Now()); n > 0 {
 			L.Infof("timeline", "dropped %d old days", n)
 		}
-		if t.Enabled() {
+		if t.Enabled() && t.h.main == nil {
 			t.names.update(ctx)
 		}
 		select {

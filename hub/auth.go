@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -55,16 +57,75 @@ type Session struct {
 	// Gates are the other sites this browser is let in to (gateway.go). They live in the session,
 	// so whatever ends it (sign-out, removing the device, the panic button) ends them too.
 	Gates []GateSignIn `json:"gates,omitempty"`
+	// Person is whose sign-in it is: empty for the owner, else a person's id (people.go).
+	Person string `json:"person,omitempty"`
+
+	user string // that person's name, for the logs
 }
 
+// Auth is the sign-ins of one person: the owner, or someone in people.go. It never sees anyone
+// else's, so what asks the owner's Auth for a session gets none for another person's cookie or
+// token: everything in the hub is closed to them unless people.go opens it.
 type Auth struct {
-	cfg      *Config
+	cfg     *Config
+	totpKey []byte // the owner's
+	person  string // "" for the owner
+	acct    func() (Person, bool)
+	*signIns
+}
+
+// signIns is what they all share: the sessions, and the count of failures of each address.
+type signIns struct {
 	path     string
 	mu       sync.Mutex
 	sessions map[string]*Session // key: sha256(token)
-	totpKey  []byte
 	fails    map[string]*failCount
 	dirty    bool
+
+	codes bool        // the owner has an authenticator app: every refusal names the code then, whoever it's for
+	cover atomic.Bool // there are more people: a check takes as long for a name nobody has
+}
+
+// forPerson is the same sign-ins as one person sees them. acct gives what is known of them now.
+func (a *Auth) forPerson(id string, cfg *Config, acct func() (Person, bool)) *Auth {
+	return &Auth{cfg: cfg, person: id, acct: acct, signIns: a.signIns}
+}
+
+// secondStep is the key of the authenticator app, or nil when there's none.
+func (a *Auth) secondStep() []byte {
+	if a.acct == nil {
+		return a.totpKey
+	}
+	p, _ := a.acct()
+	k, _ := totpSecret(p.TOTP)
+	return k
+}
+
+// passOK checks this person's password.
+func (a *Auth) passOK(pass string) bool {
+	if pass == "" {
+		return false
+	}
+	if a.acct == nil {
+		if a.cover.Load() {
+			checkPassword("", pass)
+		}
+		return subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+	}
+	p, ok := a.acct()
+	return checkPassword(p.Pass, pass) && ok
+}
+
+// totpSecret reads an authenticator app's secret; empty gives nil.
+func totpSecret(s string) ([]byte, error) {
+	if s == "" {
+		return nil, nil
+	}
+	k, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strings.NewReplacer(" ", "", "-", "", "=", "").Replace(s)))
+	if err != nil || len(k) < 10 {
+		return nil, errors.New("not a valid base32 secret (at least 16 characters)")
+	}
+	return k, nil
 }
 
 type failCount struct {
@@ -73,14 +134,12 @@ type failCount struct {
 }
 
 func newAuth(cfg *Config, path string) (*Auth, error) {
-	a := &Auth{cfg: cfg, path: path, sessions: map[string]*Session{}, fails: map[string]*failCount{}}
-	if cfg.TOTPSecret != "" {
-		k, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(strings.NewReplacer(" ", "", "-", "", "=", "").Replace(cfg.TOTPSecret)))
-		if err != nil || len(k) < 10 {
-			return nil, errors.New("HUB_TOTP_SECRET is not a valid base32 secret (at least 16 characters)")
-		}
-		a.totpKey = k
+	a := &Auth{cfg: cfg, signIns: &signIns{path: path, sessions: map[string]*Session{}, fails: map[string]*failCount{}}}
+	k, err := totpSecret(cfg.TOTPSecret)
+	if err != nil {
+		return nil, fmt.Errorf("HUB_TOTP_SECRET is %w", err)
 	}
+	a.totpKey, a.codes = k, k != nil
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &a.sessions)
 	}
@@ -88,7 +147,7 @@ func newAuth(cfg *Config, path string) (*Auth, error) {
 	return a, nil
 }
 
-func (a *Auth) saver() {
+func (a *signIns) saver() {
 	for range time.Tick(5 * time.Second) {
 		a.mu.Lock()
 		if !a.dirty {
@@ -136,9 +195,14 @@ func isHTTPS(r *http.Request) bool {
 
 // totpOK checks a 6-digit RFC 6238 code, allowing one step of clock drift.
 func (a *Auth) totpOK(code string) bool {
-	if a.totpKey == nil {
+	key := a.secondStep()
+	if key == nil {
 		return true
 	}
+	return totpMatches(key, code)
+}
+
+func totpMatches(key []byte, code string) bool {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 {
 		return false
@@ -147,7 +211,7 @@ func (a *Auth) totpOK(code string) bool {
 	for d := int64(-1); d <= 1; d++ {
 		var msg [8]byte
 		binary.BigEndian.PutUint64(msg[:], uint64(step+d))
-		m := hmac.New(sha1.New, a.totpKey)
+		m := hmac.New(sha1.New, key)
 		m.Write(msg[:])
 		h := m.Sum(nil)
 		o := h[len(h)-1] & 0x0f
@@ -165,9 +229,28 @@ func (a *Auth) totpOK(code string) bool {
 func (a *Auth) CheckCredentials(r *http.Request, user, pass, code string) error {
 	return a.throttled(r, func() bool {
 		userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
-		passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+		passOK := a.passOK(pass)
 		return userOK && passOK && a.totpOK(code)
 	})
+}
+
+var errNeedCode = errors.New("Enter the code from your authenticator app")
+
+// checkLogin is CheckCredentials for a page or app that can ask for the code after the password.
+// It says so only when the password is right, except for the owner, whose page always asks.
+func (a *Auth) checkLogin(r *http.Request, user, pass, code string) (needCode bool, err error) {
+	if a.acct == nil || a.secondStep() == nil || strings.TrimSpace(code) != "" {
+		return false, a.CheckCredentials(r, user, pass, code)
+	}
+	ip := clientIP(r)
+	if err := a.locked(ip); err != nil {
+		return false, err
+	}
+	if strings.EqualFold(user, a.cfg.User) && a.passOK(pass) {
+		a.failed(ip) // until the code is right too, so that one password known doesn't help to try others
+		return true, errNeedCode
+	}
+	return false, a.refuse(ip)
 }
 
 // CheckAppPassword verifies a sign-in from a phone app that cannot ask for an authenticator code:
@@ -177,7 +260,7 @@ func (a *Auth) CheckAppPassword(r *http.Request, user, pass, appPass string) err
 	err := a.throttled(r, func() bool {
 		userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
 		appOK := appPass != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(appPass)) == 1
-		hubOK := a.totpKey == nil && subtle.ConstantTimeCompare([]byte(pass), []byte(a.cfg.Password)) == 1
+		hubOK := a.secondStep() == nil && a.passOK(pass)
 		return userOK && (appOK || hubOK)
 	})
 	if err != nil && !strings.HasPrefix(err.Error(), "too many") {
@@ -205,21 +288,32 @@ func (a *Auth) CheckLogin(r *http.Request, user, pass, wantUser, wantPass string
 // throttled runs ok, counting failures per client address and locking out repeat offenders.
 func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 	ip := clientIP(r)
-	a.mu.Lock()
-	f := a.fails[ip]
-	if f != nil && time.Now().Before(f.until) {
-		wait := time.Until(f.until).Round(time.Second)
-		a.mu.Unlock()
-		return errors.New("too many attempts, try again in " + wait.String())
+	if err := a.locked(ip); err != nil {
+		return err
 	}
+	if !ok() {
+		return a.refuse(ip)
+	}
+	a.mu.Lock()
+	delete(a.fails, ip)
 	a.mu.Unlock()
-	if ok() {
-		a.mu.Lock()
-		delete(a.fails, ip)
-		a.mu.Unlock()
-		return nil
-	}
+	return nil
+}
+
+// locked says how long an address has to wait, if it does.
+func (a *signIns) locked(ip string) error {
 	a.mu.Lock()
+	defer a.mu.Unlock()
+	if f := a.fails[ip]; f != nil && time.Now().Before(f.until) {
+		return errors.New("too many attempts, try again in " + time.Until(f.until).Round(time.Second).String())
+	}
+	return nil
+}
+
+func (a *signIns) failed(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f := a.fails[ip]
 	if f == nil {
 		f = &failCount{}
 		a.fails[ip] = f
@@ -229,10 +323,13 @@ func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 		d := 30 * time.Second << min(f.n-5, 7)
 		f.until = time.Now().Add(min(d, time.Hour))
 	}
-	a.mu.Unlock()
+}
+
+func (a *signIns) refuse(ip string) error {
+	a.failed(ip)
 	L.Warnf("auth", "failed sign-in from %s", ip)
 	time.Sleep(400 * time.Millisecond)
-	if a.totpKey != nil {
+	if a.codes {
 		return errors.New("wrong username, password or code")
 	}
 	return errors.New("wrong username or password")
@@ -287,13 +384,15 @@ const (
 func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string, by proof) string {
 	tok := randHex(32)
 	now := time.Now()
-	s := &Session{ID: randHex(6), Created: now}
+	s := &Session{ID: randHex(6), Created: now, Person: a.person}
 	a.mu.Lock()
 	if c, err := r.Cookie(cookieName); err == nil {
 		k := hashToken(c.Value)
 		if old := a.sessions[k]; old != nil && !old.App && now.Sub(old.Seen) <= old.ttl() {
 			delete(a.sessions, k)
-			s = old
+			if old.Person == a.person { // someone else's ends here, with all it was let in to
+				s = old
+			}
 		}
 	}
 	id := s.ID
@@ -323,7 +422,7 @@ func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Ses
 	if device == "" {
 		device = "App"
 	}
-	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password"}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password", Person: a.person}
 	a.mu.Lock()
 	a.sessions[hashToken(tok)] = s
 	a.dirty = true
@@ -367,13 +466,37 @@ func (a *Auth) Session(r *http.Request) *Session { return a.session(r, true) }
 // screen: it doesn't count as use, so it keeps no sign-in alive that nobody uses any more.
 func (a *Auth) Quiet(r *http.Request) *Session { return a.session(r, false) }
 
-func (a *Auth) session(r *http.Request, use bool) *Session {
-	tok, app := "", false
+// sessionToken is the token a request came with, and whether it's an app's.
+func sessionToken(r *http.Request) (tok string, app bool) {
 	if c, err := r.Cookie(cookieName); err == nil {
-		tok = c.Value
-	} else if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(r.URL.Path, "/api/") {
-		tok, app = strings.TrimSpace(b), true
+		return c.Value, false
 	}
+	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(r.URL.Path, "/api/") {
+		return strings.TrimSpace(b), true
+	}
+	return "", false
+}
+
+// whose says whose sign-in a request came with: a person's id. Nothing for the owner's, for none
+// and for one that ran out.
+func (a *signIns) whose(r *http.Request) string {
+	tok, app := sessionToken(r)
+	if len(tok) != 64 {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s := a.sessions[hashToken(tok)]; s != nil && s.App == app && time.Since(s.Seen) <= s.ttl() {
+		return s.Person
+	}
+	return ""
+}
+
+func (a *Auth) session(r *http.Request, use bool) *Session {
+	if s := lentSession(r, a); s != nil {
+		return s
+	}
+	tok, app := sessionToken(r)
 	if len(tok) != 64 || app && !appMay(r) {
 		return nil
 	}
@@ -381,7 +504,7 @@ func (a *Auth) session(r *http.Request, use bool) *Session {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.sessions[k]
-	if s == nil || s.App != app {
+	if s == nil || s.App != app || s.Person != a.person {
 		return nil
 	}
 	if time.Since(s.Seen) > s.ttl() {
@@ -398,6 +521,9 @@ func (a *Auth) session(r *http.Request, use bool) *Session {
 	}
 	cp := *s
 	cp.Gates = nil
+	if a.acct != nil {
+		cp.user = a.cfg.User
+	}
 	return &cp
 }
 
@@ -416,6 +542,9 @@ func (a *Auth) List() []Session {
 	defer a.mu.Unlock()
 	out := make([]Session, 0, len(a.sessions))
 	for _, s := range a.sessions {
+		if s.Person != a.person {
+			continue
+		}
 		cp := *s
 		cp.Gates = nil
 		out = append(out, cp)
@@ -430,7 +559,7 @@ func (a *Auth) Count() int {
 	defer a.mu.Unlock()
 	n := 0
 	for _, s := range a.sessions {
-		if !s.App && time.Since(s.Seen) <= s.ttl() {
+		if s.Person == a.person && !s.App && time.Since(s.Seen) <= s.ttl() {
 			n++
 		}
 	}
@@ -441,13 +570,41 @@ func (a *Auth) Revoke(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, s := range a.sessions {
-		if s.ID == id {
+		if s.ID == id && s.Person == a.person {
 			delete(a.sessions, k)
 			a.dirty = true
 			return true
 		}
 	}
 	return false
+}
+
+// endAll signs out every device whose person passes, and returns their sessions.
+func (a *signIns) endAll(which func(person string) bool) []Session {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []Session
+	for k, s := range a.sessions {
+		if which(s.Person) {
+			delete(a.sessions, k)
+			a.dirty = true
+			out = append(out, *s)
+		}
+	}
+	return out
+}
+
+// browsers is how many browsers are signed in, whoever's they are.
+func (a *signIns) browsers() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for _, s := range a.sessions {
+		if !s.App && time.Since(s.Seen) <= s.ttl() {
+			n++
+		}
+	}
+	return n
 }
 
 func appKind(k string) string {

@@ -212,6 +212,9 @@ func (a *Approvals) Away(now time.Time) (bool, string) {
 // SignIn is asked after the password and code were right, before the session is made. held is
 // set when the sign-in must wait for the phone; ask when a prompt should follow it.
 func (a *Approvals) SignIn(r *http.Request, device string, app bool) (held *Approval, ask, away bool) {
+	if a == nil { // a person's: the phone's prompts are the owner's
+		return nil, false, false
+	}
 	st := a.settings()
 	if st.SignIns == "off" || a.phones() == 0 {
 		return nil, false, false

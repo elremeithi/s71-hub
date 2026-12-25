@@ -56,9 +56,11 @@ type CalendarsState struct {
 type CalPassword struct {
 	DeviceToken
 	Guest string `json:"guest,omitempty"`
+
+	owner string // whose device it is, when it isn't the hub's owner's (people.go)
 }
 
-func (p CalPassword) user() string { return cmp.Or(p.Guest, calOwner) }
+func (p CalPassword) user() string { return cmp.Or(p.Guest, p.owner, calOwner) }
 
 func calendarsDef(dir string) *AppDef {
 	args := []string{env("RADICALE_PYTHON", "/opt/s71/radicale/bin/python3"), "-I", "-m", "radicale", "--config", ""}
@@ -116,6 +118,7 @@ func calLogLine(s string) (string, string) {
 
 type Calendars struct {
 	h     *Hub
+	owner string // in Radicale: calOwner, or a person's (people.go)
 	base  string // Radicale's address
 	dir   string
 	http  *http.Client
@@ -127,13 +130,16 @@ type Calendars struct {
 }
 
 func newCalendars(h *Hub) *Calendars {
-	c := &Calendars{h: h, base: "http://127.0.0.1:" + strconv.Itoa(calPort)}
+	c := &Calendars{h: h, owner: calOwner, base: "http://127.0.0.1:" + strconv.Itoa(calPort)}
+	if h.main != nil {
+		c.owner = "u-" + h.person
+	}
 	c.hol = newHolidays(c)
 	tr := &http.Transport{MaxConnsPerHost: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 5 * time.Second}
 	c.http = &http.Client{Transport: tr}
-	if p := h.apps.Get(calendarsApp); p != nil {
+	if p := c.app(); p != nil {
 		c.dir = p.def.Config
-		if h.store.Get().Calendars.On && !p.def.Locked {
+		if h.main == nil && h.store.Get().Calendars.On && !p.def.Locked {
 			p.def.on.Store(true)
 			p.state = "stopped"
 		}
@@ -167,9 +173,12 @@ func newCalendars(h *Hub) *Calendars {
 	return c
 }
 
+// app is the calendar server, which is one for everybody.
+func (c *Calendars) app() *Proc { return cmp.Or(c.h.main, c.h).apps.Get(calendarsApp) }
+
 func (c *Calendars) Enabled() bool {
-	p := c.h.apps.Get(calendarsApp)
-	return p != nil && p.def.On()
+	p := c.app()
+	return p != nil && p.def.On() && (c.h.main == nil || c.h.may(calendarsApp))
 }
 
 // Switch turns it on or off. The files stay.
@@ -237,6 +246,7 @@ func (c *Calendars) device(r *http.Request) (CalPassword, bool) {
 					return nil
 				})
 			}
+			p.owner = c.owner
 			return p, true
 		}
 	}
@@ -365,13 +375,15 @@ type CalItem struct {
 	Count     int               `json:"count"`
 	Shares    map[string]string `json:"shares"`    // someone else's password -> r or rw
 	Birthdays bool              `json:"birthdays"` // contacts: shown as a calendar too
+
+	owner string // whose it is, in Radicale
 }
 
 func (i CalItem) ext() string {
 	return map[string]string{"calendar": ".ics", "contacts": ".vcf"}[i.Kind]
 }
 func (i CalItem) path() string {
-	return "/" + calOwner + "/" + i.ID + "/"
+	return "/" + i.owner + "/" + i.ID + "/"
 }
 
 type calMultistatus struct {
@@ -398,7 +410,7 @@ type calShare struct {
 }
 
 func (c *Calendars) shares(ctx context.Context) ([]calShare, error) {
-	b, err := c.must(ctx, calOwner, "POST", "/.sharing/v1/map/list", "application/json", []byte("{}"))
+	b, err := c.must(ctx, c.owner, "POST", "/.sharing/v1/map/list", "application/json", []byte("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +425,7 @@ var reColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}`)
 
 // items lists the owner's calendars and address books.
 func (c *Calendars) items(ctx context.Context) ([]CalItem, error) {
-	b, err := c.must(ctx, calOwner, "PROPFIND", "/"+calOwner+"/", "application/xml", []byte(`<propfind xmlns="DAV:" xmlns:I="http://apple.com/ns/ical/" xmlns:B="http://inf-it.com/ns/ab/"><prop><resourcetype/><displayname/><I:calendar-color/><B:addressbook-color/></prop></propfind>`))
+	b, err := c.must(ctx, c.owner, "PROPFIND", "/"+c.owner+"/", "application/xml", []byte(`<propfind xmlns="DAV:" xmlns:I="http://apple.com/ns/ical/" xmlns:B="http://inf-it.com/ns/ab/"><prop><resourcetype/><displayname/><I:calendar-color/><B:addressbook-color/></prop></propfind>`))
 	if err != nil {
 		return nil, err
 	}
@@ -434,11 +446,11 @@ func (c *Calendars) items(ctx context.Context) ([]CalItem, error) {
 	out := []CalItem{}
 	for _, r := range ms.Responses {
 		href, _ := url.PathUnescape(r.Href)
-		id := strings.Trim(strings.TrimPrefix(href, "/"+calOwner+"/"), "/")
-		if id == "" || strings.Contains(id, "/") || strings.HasPrefix(id, calHolidays) || slices.ContainsFunc(shares, func(s calShare) bool { return s.PathOrToken == "/"+calOwner+"/"+id+"/" }) {
+		id := strings.Trim(strings.TrimPrefix(href, "/"+c.owner+"/"), "/")
+		if id == "" || strings.Contains(id, "/") || strings.HasPrefix(id, calHolidays) || slices.ContainsFunc(shares, func(s calShare) bool { return s.PathOrToken == "/"+c.owner+"/"+id+"/" }) {
 			continue // the list itself, holidays, or birthdays, which belong to their address book
 		}
-		it := CalItem{ID: id, Shares: map[string]string{}}
+		it := CalItem{ID: id, Shares: map[string]string{}, owner: c.owner}
 		for _, st := range r.Stats {
 			if !strings.Contains(st.Status, " 200") {
 				continue
@@ -454,7 +466,7 @@ func (c *Calendars) items(ctx context.Context) ([]CalItem, error) {
 		if it.Kind == "" {
 			continue
 		}
-		if it.Name == calOwner+"/"+id { // what Radicale calls one without a name
+		if it.Name == c.owner+"/"+id { // what Radicale calls one without a name
 			it.Name = map[string]string{"calendar": "Calendar", "contacts": "Contacts"}[it.Kind]
 		}
 		for _, s := range shares {
@@ -479,7 +491,7 @@ func (c *Calendars) items(ctx context.Context) ([]CalItem, error) {
 // count is the number of events, tasks or contacts. Each is a file.
 func (c *Calendars) count(id string) int {
 	n := 0
-	list, _ := os.ReadDir(filepath.Join(c.dir, "data", "collection-root", calOwner, id))
+	list, _ := os.ReadDir(filepath.Join(c.dir, "data", "collection-root", c.owner, id))
 	for _, f := range list {
 		if !strings.HasPrefix(f.Name(), ".") {
 			n++
@@ -522,17 +534,17 @@ func calName(s string) (string, error) {
 }
 
 func (c *Calendars) create(ctx context.Context, kind, name, color string) (CalItem, error) {
-	it := CalItem{ID: randHex(8), Kind: kind, Name: name, Color: reColor.FindString(color)}
+	it := CalItem{ID: randHex(8), Kind: kind, Name: name, Color: reColor.FindString(color), owner: c.owner}
 	typ := map[string]string{"calendar": `<calendar xmlns="urn:ietf:params:xml:ns:caldav"/>`, "contacts": `<addressbook xmlns="urn:ietf:params:xml:ns:carddav"/>`}[kind]
 	if typ == "" {
 		return it, errors.New("choose a calendar or an address book")
 	}
-	_, err := c.must(ctx, calOwner, "MKCOL", it.path(), "application/xml", []byte(`<mkcol xmlns="DAV:"><set><prop><resourcetype><collection/>`+typ+`</resourcetype>`+calProps(kind, name, color)+`</prop></set></mkcol>`))
+	_, err := c.must(ctx, c.owner, "MKCOL", it.path(), "application/xml", []byte(`<mkcol xmlns="DAV:"><set><prop><resourcetype><collection/>`+typ+`</resourcetype>`+calProps(kind, name, color)+`</prop></set></mkcol>`))
 	return it, err
 }
 
 func (c *Calendars) rename(ctx context.Context, it CalItem, name, color string) error {
-	_, err := c.must(ctx, calOwner, "PROPPATCH", it.path(), "application/xml", []byte(`<propertyupdate xmlns="DAV:"><set><prop>`+calProps(it.Kind, name, color)+`</prop></set></propertyupdate>`))
+	_, err := c.must(ctx, c.owner, "PROPPATCH", it.path(), "application/xml", []byte(`<propertyupdate xmlns="DAV:"><set><prop>`+calProps(it.Kind, name, color)+`</prop></set></propertyupdate>`))
 	return err
 }
 
@@ -544,7 +556,7 @@ func (c *Calendars) remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	b, err := c.must(ctx, calOwner, "GET", it.path(), "", nil)
+	b, err := c.must(ctx, c.owner, "GET", it.path(), "", nil)
 	if err != nil {
 		return err
 	}
@@ -564,7 +576,7 @@ func (c *Calendars) remove(ctx context.Context, id string) error {
 			}
 		}
 	}
-	_, err = c.must(ctx, calOwner, "DELETE", it.path(), "", nil)
+	_, err = c.must(ctx, c.owner, "DELETE", it.path(), "", nil)
 	return err
 }
 
@@ -572,7 +584,7 @@ func (c *Calendars) remove(ctx context.Context, id string) error {
 
 func (c *Calendars) unshare(ctx context.Context, s calShare) error {
 	b, _ := json.Marshal(map[string]any{"PathOrToken": s.PathOrToken})
-	_, err := c.must(ctx, calOwner, "POST", "/.sharing/v1/map/delete", "application/json", b)
+	_, err := c.must(ctx, c.owner, "POST", "/.sharing/v1/map/delete", "application/json", b)
 	return err
 }
 
@@ -583,7 +595,7 @@ func (c *Calendars) share(ctx context.Context, it CalItem, user, path, rights, c
 		in["Conversion"], in["Properties"] = conversion, map[string]string{"D:displayname": name}
 	}
 	b, _ := json.Marshal(in)
-	if _, err := c.must(ctx, calOwner, "POST", "/.sharing/v1/map/create", "application/json", b); err != nil {
+	if _, err := c.must(ctx, c.owner, "POST", "/.sharing/v1/map/create", "application/json", b); err != nil {
 		return err
 	}
 	// the one it's for has to say yes too
@@ -641,11 +653,11 @@ func (c *Calendars) setBirthdays(ctx context.Context, id string, on bool) error 
 	if it.Kind != "contacts" {
 		return errors.New("only contacts have birthdays")
 	}
-	path := "/" + calOwner + "/birthdays-" + it.ID + "/"
+	path := "/" + c.owner + "/birthdays-" + it.ID + "/"
 	if !on {
 		return c.unshare(ctx, calShare{PathOrToken: path})
 	}
-	return c.share(ctx, it, calOwner, path, "r", "bday", "Birthdays: "+it.Name)
+	return c.share(ctx, it, c.owner, path, "r", "bday", "Birthdays: "+it.Name)
 }
 
 // ---------- deleted ones ----------
@@ -657,7 +669,12 @@ type calDeleted struct {
 	At   time.Time `json:"at"`
 }
 
-func (c *Calendars) keptDir() string { return filepath.Join(c.dir, "deleted") }
+func (c *Calendars) keptDir() string {
+	if c.h.main != nil {
+		return filepath.Join(c.dir, "people", c.owner, "deleted")
+	}
+	return filepath.Join(c.dir, "deleted")
+}
 
 var reNotInFile = regexp.MustCompile(`[/\\:*?"<>|\x00-\x1f]+`)
 
@@ -697,7 +714,7 @@ func (c *Calendars) kept() []calDeleted {
 func (c *Calendars) view(r *http.Request) map[string]any {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	p := c.h.apps.Get(calendarsApp)
+	p := c.app()
 	p.mu.Lock()
 	state := p.state
 	p.mu.Unlock()
@@ -749,7 +766,7 @@ func (c *Calendars) browser(limit time.Duration, fn func(ctx context.Context, r 
 			jsonErr(w, http.StatusForbidden, errAppCalendars)
 			return
 		}
-		if p := c.h.apps.Get(calendarsApp); p == nil || !p.def.On() {
+		if !c.Enabled() {
 			jsonErr(w, http.StatusConflict, errors.New("calendars and contacts are off: switch them on first"))
 			return
 		}
@@ -849,7 +866,7 @@ func (c *Calendars) routes(mux *http.ServeMux) {
 		it, err := c.item(r.Context(), r.PathValue("id"))
 		var b []byte
 		if err == nil {
-			b, err = c.must(r.Context(), calOwner, "GET", it.path(), "", nil)
+			b, err = c.must(r.Context(), c.owner, "GET", it.path(), "", nil)
 		}
 		if err != nil {
 			jsonErr(w, http.StatusBadGateway, err)

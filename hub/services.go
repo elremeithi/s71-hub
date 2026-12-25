@@ -37,6 +37,9 @@ func mailService(id string) (app string, ok bool) {
 
 // serviceOn says whether a service the hub runs itself is allowed and not switched off.
 func (h *Hub) serviceOn(id string) bool {
+	if h != nil && h.main != nil {
+		return h.main.serviceOn(id) && h.may(id)
+	}
 	return envOn(id) && (h == nil || h.store == nil || !h.store.isOff(id))
 }
 

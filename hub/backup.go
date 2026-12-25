@@ -60,6 +60,7 @@ type Part struct {
 func (b *Backups) parts() []Part {
 	cd := func(p string) string { return filepath.Join(b.h.cfg.ConfigDir, p) }
 	ps := []Part{{ID: "hub", Name: "Hub", Dir: cd("hub"), Skip: []string{"sessions.json", "clip-images"}}}
+	ps = append(ps, Part{ID: peoplePart, Name: "People (what everyone else keeps here)", Dir: cd("people"), Skip: []string{"clip-images", "feeds", "worker-status.json"}})
 	for _, d := range b.h.apps.Defs() {
 		if d.Config == "" { // the Syncking server: its settings are in the hub's
 			continue
@@ -1118,6 +1119,10 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		if id == "dialdeck" {
 			b.h.dialdeck.StopWorker()
 		}
+		if id == peoplePart {
+			b.h.people.Close()
+			defer b.h.people.Apply() // also when the restore fails
+		}
 		if id == dropApp {
 			b.h.drop.pause()
 			defer b.h.drop.reload() // also when the restore fails
@@ -1141,6 +1146,10 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 			b.h.syncServer.Apply()
 			b.h.calendars.Apply()
 			b.h.drop.Apply()
+			b.h.people.Apply()
+		}
+		if id == peoplePart {
+			b.h.people.Apply()
 		}
 		if id == "podcasts" {
 			b.h.podcasts.reload()

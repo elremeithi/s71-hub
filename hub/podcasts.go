@@ -83,13 +83,20 @@ type Podcasts struct {
 	d    podData
 	path string
 
-	flows    map[string]*podFlow // Nextcloud login flows, by poll token
-	sessions map[string]string   // gpodder.net session cookie -> device id
+	flows    *podFlows         // one list for everybody: the app that asks isn't signed in
+	sessions map[string]string // gpodder.net session cookie -> device id
 	feeds    *feedCache
+}
+
+// podFlows are the Nextcloud sign-ins going on, by poll token.
+type podFlows struct {
+	mu sync.Mutex
+	m  map[string]*podFlow
 }
 
 type podFlow struct {
 	poll, login string
+	user        string // who allowed it
 	created     time.Time
 	device      string // filled when allowed
 	password    string
@@ -100,10 +107,14 @@ func (p *Podcasts) Enabled() bool { return p.h.serviceOn("podcasts") }
 
 func newPodcasts(h *Hub) *Podcasts {
 	p := &Podcasts{h: h, path: filepath.Join(h.cfg.ConfigDir, "podcasts", "podcasts.json"),
-		flows: map[string]*podFlow{}, sessions: map[string]string{}}
+		flows: &podFlows{m: map[string]*podFlow{}}, sessions: map[string]string{}}
+	if h.main != nil {
+		p.flows = h.main.podcasts.flows
+	}
 	p.reload()
 	_ = os.MkdirAll(filepath.Dir(p.path), 0o700) // so backups find the folder
 	p.feeds = newFeedCache(filepath.Join(h.cfg.ConfigDir, "podcasts", "feeds"))
+	p.feeds.web = h.web(30 * time.Second)
 	return p
 }
 
@@ -307,6 +318,14 @@ func (p *Podcasts) deleteDevice(id string) bool {
 		}
 	}
 	return false
+}
+
+// hasSession says whether an app's gpodder.net cookie is one of this person's.
+func (p *Podcasts) hasSession(cookie string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.sessions[cookie]
+	return ok
 }
 
 // auth: Basic with the hub username and a podcast password, or a gpodder.net session cookie.
@@ -581,19 +600,19 @@ func (p *Podcasts) ncLoginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := &podFlow{poll: randHex(32), login: randHex(16), created: time.Now(), name: deviceName(r)}
-	p.mu.Lock()
-	for k, x := range p.flows {
+	p.flows.mu.Lock()
+	for k, x := range p.flows.m {
 		if time.Since(x.created) > 20*time.Minute {
-			delete(p.flows, k)
+			delete(p.flows.m, k)
 		}
 	}
-	if len(p.flows) > 50 {
-		p.mu.Unlock()
+	if len(p.flows.m) > 50 {
+		p.flows.mu.Unlock()
 		podJSON(w, 429, map[string]string{"error": "too many sign-ins waiting"})
 		return
 	}
-	p.flows[f.poll] = f
-	p.mu.Unlock()
+	p.flows.m[f.poll] = f
+	p.flows.mu.Unlock()
 	o := p.h.dialdeck.origin(r)
 	podJSON(w, 200, map[string]any{"poll": map[string]string{"token": f.poll, "endpoint": o + "/index.php/login/v2/poll"}, "login": o + "/podcasts/connect?f=" + f.login})
 }
@@ -601,37 +620,38 @@ func (p *Podcasts) ncLoginStart(w http.ResponseWriter, r *http.Request) {
 func (p *Podcasts) ncLoginPoll(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	tok := r.PostFormValue("token")
-	p.mu.Lock()
-	f := p.flows[tok]
+	p.flows.mu.Lock()
+	f := p.flows.m[tok]
 	if f != nil && time.Since(f.created) > 20*time.Minute {
-		delete(p.flows, tok)
+		delete(p.flows.m, tok)
 		f = nil
 	}
 	if f == nil || f.password == "" {
-		p.mu.Unlock()
+		p.flows.mu.Unlock()
 		podJSON(w, 404, map[string]any{})
 		return
 	}
-	delete(p.flows, tok)
-	pw := f.password
-	p.mu.Unlock()
-	podJSON(w, 200, map[string]string{"server": p.h.dialdeck.origin(r), "loginName": p.h.cfg.User, "appPassword": pw})
+	delete(p.flows.m, tok)
+	pw, user := f.password, f.user
+	p.flows.mu.Unlock()
+	podJSON(w, 200, map[string]string{"server": p.h.dialdeck.origin(r), "loginName": user, "appPassword": pw})
 }
 
 // allowFlow: you allowed the app in the browser, signed in to the hub.
 func (p *Podcasts) allowFlow(login string) (string, error) {
-	p.mu.Lock()
+	p.flows.mu.Lock()
 	var f *podFlow
-	for _, x := range p.flows {
+	for _, x := range p.flows.m {
 		if subtle.ConstantTimeCompare([]byte(x.login), []byte(login)) == 1 && time.Since(x.created) < 20*time.Minute {
 			f = x
 		}
 	}
-	p.mu.Unlock()
+	done := f != nil && f.password != ""
+	p.flows.mu.Unlock()
 	if f == nil {
 		return "", errors.New("this sign-in has expired: start it again in the app")
 	}
-	if f.password != "" {
+	if done {
 		return f.name, nil
 	}
 	name := "AntennaPod"
@@ -642,9 +662,9 @@ func (p *Podcasts) allowFlow(login string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p.mu.Lock()
-	f.password = tok
-	p.mu.Unlock()
+	p.flows.mu.Lock()
+	f.password, f.user = tok, p.h.cfg.User
+	p.flows.mu.Unlock()
 	L.Infof("podcasts", "podcast app allowed: %s", name)
 	return name, nil
 }

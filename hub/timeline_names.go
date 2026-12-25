@@ -532,6 +532,10 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 		writeJSON(w, 200, t.names.view(r.Context()))
 	}))
 	mux.HandleFunc("PUT /api/timeline/names/countries", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
+		if t.h.main != nil {
+			jsonErr(w, 403, errOwnerSets)
+			return
+		}
 		var in struct {
 			Countries []string `json:"countries"`
 		}

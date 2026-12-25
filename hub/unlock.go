@@ -169,12 +169,12 @@ func (p *Panic) unlockWith(r *http.Request, keyID, nonce, sig, code string, rest
 			why = "the phone's signature doesn't match"
 			return false
 		}
-		if h.auth.totpKey != nil {
+		if h.auth.secondStep() != nil {
 			why = "wrong code"
 			return strings.TrimSpace(code) != "" && h.auth.totpOK(code)
 		}
 		why = "wrong password"
-		return code != "" && code == h.cfg.Password
+		return h.auth.passOK(code)
 	})
 	if err != nil {
 		if !strings.HasPrefix(err.Error(), "too many") {

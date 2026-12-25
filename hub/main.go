@@ -177,6 +177,7 @@ type State struct {
 	Offsite    OffsiteState    `json:"offsite"`
 	Drop       DropState       `json:"drop"`
 	Calendars  CalendarsState  `json:"calendars"`
+	People     []Person        `json:"people,omitempty"` // everyone but the owner (people.go)
 }
 
 type Store struct {
@@ -275,10 +276,18 @@ type Hub struct {
 
 	syncServer *SyncServer
 	calendars  *Calendars
+	people     *People
 	smb        *SMBWatch
 	browser    *Browser
 	offsite    *Offsite
 	drop       *Drop
+
+	// Another person's own small hub (people.go) has these: the owner's hub, their id, and what the
+	// owner opened to them.
+	main   *Hub
+	person string
+	may    func(service string) bool
+	life   context.Context // ends when they're removed
 }
 
 func main() {
@@ -363,6 +372,7 @@ func main() {
 	h.gateway = newGateway(h)
 	h.relay = newRelayClient(h)
 	h.guard.onAlert = h.approvals.Alert
+	h.people = newPeople(h)
 	h.smb = newSMBWatch(h, filepath.Join(hubDir, "smb-devices.json"))
 
 	if h.panic.Locked() {
@@ -373,6 +383,8 @@ func main() {
 		go h.phones.Apply()
 		go h.ai.eng.Apply()
 	}
+	h.people.Apply()
+	go h.people.Run(context.Background())
 	go h.backups.scheduler()
 	go h.guard.Run(context.Background())
 	go h.relay.Run(context.Background())
@@ -381,7 +393,7 @@ func main() {
 	go h.firewall.Run(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
-	go h.calendars.hol.run()
+	go h.calendars.hol.run(context.Background())
 	go h.timeline.Run(context.Background())
 	go h.pctools.Run(context.Background())
 	go h.smb.Run(context.Background())
@@ -408,6 +420,7 @@ func main() {
 	L.Infof("hub", "stopping (signal received)")
 	h.dialdeck.StopWorker()
 	h.phones.Stop()
+	h.people.Close()
 	h.apps.StopAll()
 	h.ai.eng.Stop()
 	h.drop.Stop()

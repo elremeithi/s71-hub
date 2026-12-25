@@ -272,10 +272,8 @@ func orText(a, b string) string {
 	return b
 }
 
-var readerClient = &http.Client{Timeout: 20 * time.Second}
-
 // fetchReaderFeed asks for a feed, saying what it already has; nil, nil: not changed.
-func fetchReaderFeed(ctx context.Context, u, etag, lastMod string) (*parsedFeed, string, string, error) {
+func fetchReaderFeed(ctx context.Context, web *http.Client, u, etag, lastMod string) (*parsedFeed, string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, "", "", err
@@ -288,7 +286,7 @@ func fetchReaderFeed(ctx context.Context, u, etag, lastMod string) (*parsedFeed,
 	if lastMod != "" {
 		req.Header.Set("If-Modified-Since", lastMod)
 	}
-	resp, err := readerClient.Do(req)
+	resp, err := web.Do(req)
 	if err != nil {
 		return nil, "", "", errors.New("can't reach the feed")
 	}
@@ -378,7 +376,7 @@ func (l *Links) refresh(ctx context.Context, u string) error {
 	}
 	etag, lm := f.ETag, f.LastMod
 	l.mu.Unlock()
-	pf, etag, lm, err := fetchReaderFeed(ctx, u, etag, lm)
+	pf, etag, lm, err := fetchReaderFeed(ctx, l.web, u, etag, lm)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if f = l.feed(u); f == nil {
@@ -449,7 +447,7 @@ func (l *Links) subscribe(ctx context.Context, raw string, fetch bool) (*rssFeed
 	var pf *parsedFeed
 	var etag, lm string
 	if fetch {
-		if pf, etag, lm, err = fetchReaderFeed(ctx, u, "", ""); err != nil {
+		if pf, etag, lm, err = fetchReaderFeed(ctx, l.web, u, "", ""); err != nil {
 			return nil, err
 		}
 	}

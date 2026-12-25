@@ -98,6 +98,10 @@ func (h *Hub) pagePortHandler(page string) http.Handler {
 			hub.ServeHTTP(w, r)
 			return
 		}
+		if h.auth.whose(r) != "" { // somebody else's RaidPilot, which doesn't have the page
+			hub.ServeHTTP(w, r)
+			return
+		}
 		if h.auth.Session(r) == nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
@@ -127,6 +131,10 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 				http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 				return
 			}
+			if h.auth.whose(r) != "" {
+				notOwners(w, "This app")
+				return
+			}
 			h.ownPortLogin(w)
 		case r.Method == http.MethodGet && rest == "login/approve":
 			h.ownPortPage(w, "approve.html")
@@ -152,6 +160,10 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	s := h.auth.Session(r)
+	if s == nil && h.auth.whose(r) != "" {
+		notOwners(w, p.def.Name)
+		return
+	}
 	if s == nil || s.App {
 		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
 			http.Redirect(w, r, hubLoginPrefix+"/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)

@@ -57,6 +57,10 @@ func (d *DialDeck) backupRoutes(mux *http.ServeMux) {
 // deviceOK: a DialDeck device's own sign-in (not the screenshot worker's).
 func (d *DialDeck) deviceOK(w http.ResponseWriter, r *http.Request) bool {
 	if who, ok := d.davAuth(r); ok && who != "worker" && d.Enabled() {
+		if d.h.main != nil { // the old backups on the server are the owner's
+			jsonErr(w, http.StatusForbidden, errOwnerOnly)
+			return false
+		}
 		return true
 	}
 	writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Sign in to the hub in DialDeck's Sync settings first"})

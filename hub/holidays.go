@@ -258,19 +258,30 @@ func calFold(s string) string {
 
 // Holidays keeps the list and the calendars made from it.
 type Holidays struct {
-	c    *Calendars
-	url  string
-	mu   sync.Mutex // the list
-	list *holidayList
-	work sync.Mutex // one change of the calendars at a time
+	c     *Calendars
+	owner string    // in Radicale: holidayOwner, or for a person (people.go) one of their own
+	from  *Holidays // a person's: whose list it is, which is one for everybody
+	url   string
+	mu    sync.Mutex // the list
+	list  *holidayList
+	work  sync.Mutex // one change of the calendars at a time
 }
 
-func newHolidays(c *Calendars) *Holidays { return &Holidays{c: c, url: holidayListURL} }
+func newHolidays(c *Calendars) *Holidays {
+	o := &Holidays{c: c, owner: holidayOwner, url: holidayListURL}
+	if m := c.h.main; m != nil {
+		o.owner, o.from = holidayOwner+"-"+c.h.person, m.calendars.hol
+	}
+	return o
+}
 
 func (o *Holidays) file() string { return filepath.Join(o.c.dir, "holidays.json.gz") }
 
 // get gives the newest list there is: what came with the hub, or what was brought in since.
 func (o *Holidays) get() *holidayList {
+	if o.from != nil {
+		return o.from.get()
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.list == nil {
@@ -348,21 +359,21 @@ func (o *Holidays) sync(ctx context.Context, place string, props bool) error {
 		return errNoHolidays
 	}
 	c, slug := o.c, holidaySlug(place)
-	dir := "/" + holidayOwner + "/" + slug + "/"
+	dir := "/" + o.owner + "/" + slug + "/"
 	look := calProps("calendar", "Public holidays: "+p.name(), cmp.Or(pick.Color, "#d13438"))
-	code, b, err := c.do(ctx, holidayOwner, "PROPFIND", dir, "application/xml", []byte(calAskEtags))
+	code, b, err := c.do(ctx, o.owner, "PROPFIND", dir, "application/xml", []byte(calAskEtags))
 	switch {
 	case err != nil:
 		return err
 	case code == http.StatusNotFound:
 		b = nil
-		if _, err := c.must(ctx, holidayOwner, "MKCOL", dir, "application/xml", []byte(`<mkcol xmlns="DAV:"><set><prop><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype>`+look+`</prop></set></mkcol>`)); err != nil {
+		if _, err := c.must(ctx, o.owner, "MKCOL", dir, "application/xml", []byte(`<mkcol xmlns="DAV:"><set><prop><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype>`+look+`</prop></set></mkcol>`)); err != nil {
 			return err
 		}
 	case code >= 300:
 		return fmt.Errorf("the calendar server refused it (%d)", code)
 	case props:
-		if _, err := c.must(ctx, holidayOwner, "PROPPATCH", dir, "application/xml", []byte(`<propertyupdate xmlns="DAV:"><set><prop>`+look+`</prop></set></propertyupdate>`)); err != nil {
+		if _, err := c.must(ctx, o.owner, "PROPPATCH", dir, "application/xml", []byte(`<propertyupdate xmlns="DAV:"><set><prop>`+look+`</prop></set></propertyupdate>`)); err != nil {
 			return err
 		}
 	}
@@ -375,13 +386,13 @@ func (o *Holidays) sync(ctx context.Context, place string, props bool) error {
 		for _, name := range have {
 			if _, ok := want[name]; ok {
 				delete(want, name)
-			} else if _, err := c.must(ctx, holidayOwner, "DELETE", dir+name, "", nil); err != nil {
+			} else if _, err := c.must(ctx, o.owner, "DELETE", dir+name, "", nil); err != nil {
 				return err
 			}
 		}
 	}
 	for name, data := range want {
-		if _, err := c.must(ctx, holidayOwner, "PUT", dir+name, "text/calendar; charset=utf-8", []byte(data), "If-None-Match", "*"); err != nil {
+		if _, err := c.must(ctx, o.owner, "PUT", dir+name, "text/calendar; charset=utf-8", []byte(data), "If-None-Match", "*"); err != nil {
 			return err
 		}
 	}
@@ -390,7 +401,7 @@ func (o *Holidays) sync(ctx context.Context, place string, props bool) error {
 
 // show shares the calendar with the owner, to look at only.
 func (o *Holidays) show(ctx context.Context, slug, dir string) error {
-	c, seen := o.c, "/"+calOwner+"/"+calHolidays+slug+"/"
+	c, seen := o.c, "/"+o.c.owner+"/"+calHolidays+slug+"/"
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	have, err := c.shares(ctx)
@@ -400,12 +411,12 @@ func (o *Holidays) show(ctx context.Context, slug, dir string) error {
 	if slices.ContainsFunc(have, func(s calShare) bool { return s.PathOrToken == seen }) {
 		return nil
 	}
-	b, _ := json.Marshal(map[string]any{"PathOrToken": seen, "PathMapped": dir, "User": calOwner, "Permissions": "r", "Enabled": true, "Hidden": false})
-	if _, err := c.must(ctx, holidayOwner, "POST", "/.sharing/v1/map/create", "application/json", b); err != nil {
+	b, _ := json.Marshal(map[string]any{"PathOrToken": seen, "PathMapped": dir, "User": o.c.owner, "Permissions": "r", "Enabled": true, "Hidden": false})
+	if _, err := c.must(ctx, o.owner, "POST", "/.sharing/v1/map/create", "application/json", b); err != nil {
 		return err
 	}
 	b, _ = json.Marshal(map[string]any{"PathOrToken": seen, "Enabled": true, "Hidden": false})
-	_, err = c.must(ctx, calOwner, "POST", "/.sharing/v1/map/update", "application/json", b)
+	_, err = c.must(ctx, o.c.owner, "POST", "/.sharing/v1/map/update", "application/json", b)
 	return err
 }
 
@@ -414,13 +425,13 @@ func (o *Holidays) remove(ctx context.Context, place string) error {
 	c, slug := o.c, holidaySlug(place)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	b, _ := json.Marshal(map[string]any{"PathOrToken": "/" + calOwner + "/" + calHolidays + slug + "/"})
-	if code, _, err := c.do(ctx, holidayOwner, "POST", "/.sharing/v1/map/delete", "application/json", b); err != nil {
+	b, _ := json.Marshal(map[string]any{"PathOrToken": "/" + o.c.owner + "/" + calHolidays + slug + "/"})
+	if code, _, err := c.do(ctx, o.owner, "POST", "/.sharing/v1/map/delete", "application/json", b); err != nil {
 		return err
 	} else if code >= 300 && code != http.StatusNotFound {
 		return fmt.Errorf("the calendar server refused it (%d)", code)
 	}
-	code, _, err := c.do(ctx, holidayOwner, "DELETE", "/"+holidayOwner+"/"+slug+"/", "", nil)
+	code, _, err := c.do(ctx, o.owner, "DELETE", "/"+o.owner+"/"+slug+"/", "", nil)
 	if err == nil && code >= 300 && code != http.StatusNotFound {
 		err = fmt.Errorf("the calendar server refused it (%d)", code)
 	}
@@ -471,7 +482,12 @@ func (k HolidayCheck) due(now time.Time, near bool) bool {
 	return now.Sub(k.Last) >= wait || k.Last.After(now)
 }
 
-func (o *Holidays) checked() HolidayCheck { return o.c.h.store.Get().Calendars.HolidayCheck }
+func (o *Holidays) checked() HolidayCheck {
+	if o.from != nil {
+		return o.from.checked()
+	}
+	return o.c.h.store.Get().Calendars.HolidayCheck
+}
 
 // changes compares two lists for the places in use, for the days still to come that both cover.
 func (o *Holidays) changes(was, now *holidayList, at time.Time) []HolidayChange {
@@ -506,6 +522,11 @@ func (o *Holidays) changes(was, now *holidayList, at time.Time) []HolidayChange 
 
 // check looks for a new list, brings the calendars up to date, and keeps what came of it.
 func (o *Holidays) check(ctx context.Context) error {
+	if o.from != nil {
+		o.work.Lock()
+		defer o.work.Unlock()
+		return o.syncAll(ctx)
+	}
 	o.work.Lock()
 	defer o.work.Unlock()
 	was, at := o.get(), time.Now()
@@ -537,7 +558,11 @@ func (o *Holidays) dueNow() bool { now := time.Now(); return o.checked().due(now
 
 // run looks for changes as often as it's set to. After a start, the calendars are first made what the
 // list says: the hub itself may have come with a newer one.
-func (o *Holidays) run() {
+func (o *Holidays) run(ctx context.Context) {
+	if o.from != nil {
+		o.follow(ctx)
+		return
+	}
 	for first := true; ; time.Sleep(5 * time.Minute) {
 		if len(o.picks()) == 0 && !o.hijriPick().On || !o.c.running() || !first && !o.dueNow() {
 			continue
@@ -558,8 +583,30 @@ func (o *Holidays) run() {
 	}
 }
 
+// follow keeps a person's holidays as the list says, whenever the hub has a new one.
+func (o *Holidays) follow(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	var last *holidayList
+	for {
+		if l := o.get(); l != last && len(o.picks()) > 0 && o.c.running() {
+			c, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			if err := o.check(c); err != nil {
+				L.Warnf(calendarsApp, "public holidays: %v", err)
+			}
+			cancel()
+			last = l
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 func (c *Calendars) running() bool {
-	p := c.h.apps.Get(calendarsApp)
+	p := c.app()
 	if p == nil || !c.Enabled() {
 		return false
 	}
@@ -574,7 +621,7 @@ func (o *Holidays) pageItems() []calPageItem {
 	for place, pick := range o.picks() {
 		if p := l.byID[place]; p != nil {
 			slug := holidaySlug(place)
-			out = append(out, calPageItem{ID: calHolidays + slug, Kind: "calendar", Name: "Public holidays: " + p.name(), Color: cmp.Or(pick.Color, "#d13438"), Tag: o.c.tag(holidayOwner, slug), ReadOnly: true, Holidays: place})
+			out = append(out, calPageItem{ID: calHolidays + slug, Kind: "calendar", Name: "Public holidays: " + p.name(), Color: cmp.Or(pick.Color, "#d13438"), Tag: o.c.tag(o.owner, slug), ReadOnly: true, Holidays: place, owner: o.c.owner})
 		}
 	}
 	slices.SortFunc(out, func(a, b calPageItem) int { return cmp.Compare(a.Name, b.Name) })
@@ -609,6 +656,9 @@ func (o *Holidays) routes(mux *http.ServeMux) {
 		var in struct{ Every int }
 		if err := readJSON(r, &in); err != nil {
 			return nil, err
+		}
+		if o.from != nil {
+			return nil, errOwnerSets
 		}
 		if !slices.Contains(holidayEvery, in.Every) {
 			return nil, errors.New("choose how often to look")

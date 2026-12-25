@@ -144,10 +144,14 @@ func (h *Hub) logRoutes(mux *http.ServeMux) {
 }
 
 func who(s *Session) string {
-	if s.App {
-		return s.Device
+	by := ""
+	if s.user != "" {
+		by = s.user + " on "
 	}
-	return "the web page (" + s.IP + ")"
+	if s.App {
+		return by + s.Device
+	}
+	return by + "the web page (" + s.IP + ")"
 }
 
 // writeBundle zips everything needed to troubleshoot: the hub's log files, each app's recent

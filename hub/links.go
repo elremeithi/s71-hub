@@ -66,10 +66,11 @@ type Links struct {
 	mu   sync.Mutex
 	d    linksData
 	save *time.Timer // a click is saved a few seconds later, with any others
+	web  *http.Client
 }
 
 func newLinks(h *Hub) *Links {
-	l := &Links{h: h, path: filepath.Join(h.cfg.ConfigDir, "links", "links.json")}
+	l := &Links{h: h, path: filepath.Join(h.cfg.ConfigDir, "links", "links.json"), web: h.web(20 * time.Second)}
 	l.reload()
 	_ = os.MkdirAll(filepath.Dir(l.path), 0o700) // so backups find the folder
 	return l
@@ -118,7 +119,39 @@ func (l *Links) saveSoon() {
 	})
 }
 
-func (l *Links) settings() LinksState { return l.h.store.Get().Links }
+func (l *Links) settings() LinksState {
+	st := l.h.store.Get().Links
+	if l.h.main != nil { // the address is one for everybody
+		st.Host = l.h.main.store.Get().Links.Host
+	}
+	return st
+}
+
+// everyones are the links of all people, the owner's first: they share one address, so a name is
+// one person's only.
+func (l *Links) everyones() []*Links {
+	m := cmp.Or(l.h.main, l.h)
+	out := []*Links{m.links}
+	for _, x := range m.people.all() {
+		out = append(out, x.links)
+	}
+	return out
+}
+
+// holder is whose link or saved QR code it is, or the owner's when there's none.
+func (l *Links) holder(has func(*Links) bool) *Links {
+	for _, x := range l.everyones() {
+		x.mu.Lock()
+		ok := has(x)
+		x.mu.Unlock()
+		if ok {
+			return x
+		}
+	}
+	return l
+}
+
+var slugs sync.Mutex // one new link at a time, so that two people can't take the same name
 
 // ---------- names ----------
 
@@ -190,25 +223,38 @@ func (l *Links) add(target, slug, title string, code int) (*shortLink, error) {
 	if code != 301 {
 		code = 302
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.d.Links) >= 10000 {
-		return nil, errors.New("you have 10,000 short links: delete some first")
+	slugs.Lock()
+	defer slugs.Unlock()
+	taken := func(slug string) bool {
+		for _, x := range l.everyones() {
+			x.mu.Lock()
+			had := x.find(slug) != nil
+			x.mu.Unlock()
+			if had {
+				return true
+			}
+		}
+		return false
 	}
 	if strings.TrimSpace(slug) != "" {
 		if slug, err = checkSlug(slug); err != nil {
 			return nil, err
 		}
-		if l.find(slug) != nil {
+		if taken(slug) {
 			return nil, errors.New("there is already a short link named " + slug)
 		}
 	} else {
 		for i := 0; ; i++ {
 			slug = randomSlug(6 + i/20) // 7 characters if 6 keep clashing
-			if _, err := checkSlug(slug); err == nil && l.find(slug) == nil {
+			if _, err := checkSlug(slug); err == nil && !taken(slug) {
 				break
 			}
 		}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.d.Links) >= 10000 {
+		return nil, errors.New("you have 10,000 short links: delete some first")
 	}
 	x := &shortLink{Slug: slug, Target: t, Title: cutText(title, 200), Code: code, Created: time.Now()}
 	l.d.Links = append(l.d.Links, x)
@@ -268,6 +314,8 @@ func (l *Links) Wrap(next http.Handler) http.Handler {
 // open sends the visitor on to where the link goes.
 func (l *Links) open(w http.ResponseWriter, r *http.Request, slug string) {
 	pubHeaders(w)
+	slug = strings.ToLower(slug)
+	l = l.holder(func(x *Links) bool { return x.find(slug) != nil })
 	if !l.Enabled() {
 		linkPage(w, http.StatusNotFound, "Not found", "There is no short link here.")
 		return
@@ -276,7 +324,6 @@ func (l *Links) open(w http.ResponseWriter, r *http.Request, slug string) {
 		linkPage(w, http.StatusForbidden, "Private link", "This short link is only for its owner.")
 		return
 	}
-	slug = strings.ToLower(slug)
 	l.mu.Lock()
 	x := l.find(slug)
 	if x == nil || x.Off {
@@ -320,10 +367,6 @@ func linkPage(w http.ResponseWriter, code int, title, msg string) {
 // serveQR: qr/<link>.svg|png, or qr/t/<id>.svg|png for a saved QR code.
 func (l *Links) serveQR(w http.ResponseWriter, r *http.Request, file string) {
 	pubHeaders(w)
-	if !l.Enabled() || !l.public(r) {
-		http.NotFound(w, r)
-		return
-	}
 	saved := strings.HasPrefix(file, "t/")
 	file = strings.TrimPrefix(file, "t/")
 	name, ext, ok := strings.Cut(file, ".")
@@ -332,6 +375,16 @@ func (l *Links) serveQR(w http.ResponseWriter, r *http.Request, file string) {
 		return
 	}
 	name = strings.ToLower(name)
+	l = l.holder(func(x *Links) bool {
+		if saved {
+			return slices.ContainsFunc(x.d.QRs, func(q *savedQR) bool { return q.ID == name })
+		}
+		return x.find(name) != nil
+	})
+	if !l.Enabled() || !l.public(r) {
+		http.NotFound(w, r)
+		return
+	}
 	var text string
 	l.mu.Lock()
 	if saved {
@@ -425,7 +478,7 @@ func (l *Links) routes(mux *http.ServeMux) {
 		l.mu.Unlock()
 		slices.Reverse(links)
 		slices.Reverse(qrs)
-		writeJSON(w, 200, map[string]any{"host": st.Host, "public": !st.NoPublic, "base": l.base(r), "qrBase": l.qrBase(r), "links": links, "qrs": qrs})
+		writeJSON(w, 200, map[string]any{"host": st.Host, "public": !st.NoPublic, "hostFixed": l.h.main != nil, "base": l.base(r), "qrBase": l.qrBase(r), "links": links, "qrs": qrs})
 	}))
 	mux.HandleFunc("PUT /api/links/settings", api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
@@ -435,6 +488,9 @@ func (l *Links) routes(mux *http.ServeMux) {
 		if err := readJSON(r, &in); err != nil {
 			jsonErr(w, 400, err)
 			return
+		}
+		if l.h.main != nil {
+			in.Host = "" // the owner sets the address
 		}
 		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(in.Host), "."))
 		host = strings.TrimPrefix(strings.TrimPrefix(host, "https://"), "http://")

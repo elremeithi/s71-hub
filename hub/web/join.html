@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1c1c">
+<meta name="robots" content="noindex">
+<title>Welcome · RaidPilot</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/hub.css">
+</head>
+<body>
+<div class="login">
+  <div class="lbox">
+    <div class="brand"><span class="logo"><img src="/assets/icon.svg" width="28" height="28" alt=""></span><div><b style="font-size:18px">RaidPilot</b><div class="muted small" id="sub">One moment…</div></div></div>
+    <form id="f" class="hidden" autocomplete="on">
+      <p class="muted" id="hello"></p>
+      <label class="f"><span>Your username</span><input class="inp" name="user" id="user" autocomplete="username" readonly></label>
+      <label class="f"><span id="minText">Password</span><input class="inp" id="p1" type="password" autocomplete="new-password" required></label>
+      <label class="f"><span>The same password again</span><input class="inp" id="p2" type="password" autocomplete="new-password" required></label>
+      <button class="btn primary wide" style="margin-top:6px">Save and sign in</button>
+      <p class="dim small" id="here"></p>
+    </form>
+    <div id="err"></div>
+  </div>
+</div>
+<script src="/assets/join.js"></script>
+</body>
+</html>

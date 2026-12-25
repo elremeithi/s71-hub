@@ -591,7 +591,7 @@ func aiMissing(t *aiTool, args aiArgs) string {
 }
 
 func (a *Assistant) codeKind() string {
-	if a.h.auth.totpKey != nil {
+	if a.h.auth.secondStep() != nil {
 		return "totp"
 	}
 	return "password"
@@ -916,10 +916,10 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		}
 		if in.OK && p.Level == "code" {
 			err := h.auth.throttled(r, func() bool {
-				if h.auth.totpKey != nil {
+				if h.auth.secondStep() != nil {
 					return strings.TrimSpace(in.Code) != "" && h.auth.totpOK(in.Code)
 				}
-				return in.Code != "" && in.Code == h.cfg.Password
+				return h.auth.passOK(in.Code)
 			})
 			if err != nil {
 				if !strings.HasPrefix(err.Error(), "too many") {

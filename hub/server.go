@@ -110,13 +110,13 @@ func (h *Hub) hostDirOnServer() string {
 // when two-step sign-in is off. Throttled like the sign-in.
 func (h *Hub) checkCode(r *http.Request, code string) error {
 	err := h.auth.throttled(r, func() bool {
-		if h.auth.totpKey != nil {
+		if h.auth.secondStep() != nil {
 			return strings.TrimSpace(code) != "" && h.auth.totpOK(code)
 		}
-		return code != "" && code == h.cfg.Password
+		return h.auth.passOK(code)
 	})
 	if err != nil && !strings.HasPrefix(err.Error(), "too many") {
-		if h.auth.totpKey != nil {
+		if h.auth.secondStep() != nil {
 			return errors.New("wrong code")
 		}
 		return errors.New("wrong password")
@@ -126,7 +126,7 @@ func (h *Hub) checkCode(r *http.Request, code string) error {
 
 // codeKind says what checkCode asks for: "totp" or "password".
 func (h *Hub) codeKind() string {
-	if h.auth.totpKey != nil {
+	if h.auth.secondStep() != nil {
 		return "totp"
 	}
 	return "password"

@@ -335,13 +335,8 @@ func (p *Panic) runLock(st *PanicState) {
 	defer cancel()
 
 	// 1. the hub itself
-	n := 0
-	for _, s := range h.auth.List() {
-		if h.auth.Revoke(s.ID) {
-			n++
-		}
-	}
-	time.Sleep(300 * time.Millisecond) // the answer to the button gets out first
+	n := len(h.auth.endAll(func(string) bool { return true })) // everybody's, not only the owner's
+	time.Sleep(300 * time.Millisecond)                         // the answer to the button gets out first
 	cut := p.cutConnections()
 	if h.dialdeck != nil {
 		h.dialdeck.StopWorker()
@@ -944,7 +939,7 @@ func (p *Panic) view(home bool) map[string]any {
 	}
 	out["by"], out["steps"], out["summary"], out["report"] = st.By, st.Steps, st.Summary, st.Report
 	out["running"], out["vms"], out["ended"], out["endedHow"] = running, vms, st.Ended, st.EndedHow
-	out["totp"] = p.h.auth.totpKey != nil
+	out["totp"] = p.h.auth.secondStep() != nil
 	return out
 }
 

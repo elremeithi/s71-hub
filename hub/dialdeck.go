@@ -106,6 +106,12 @@ func (d *DialDeck) connect(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, errors.New("bad request"))
 		return
 	}
+	if x := d.h.at(in.User); x != d.h {
+		if d = x.dialdeck; !d.Enabled() {
+			jsonErr(w, 403, errors.New("DialDeck isn't open to you: ask the owner of this RaidPilot"))
+			return
+		}
+	}
 	if err := d.h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
 		jsonErr(w, 401, err)
 		return
@@ -162,7 +168,14 @@ func (d *DialDeck) davAuth(r *http.Request) (string, bool) {
 }
 
 func (d *DialDeck) flushLastUsed() {
-	for range time.Tick(time.Minute) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-d.h.done():
+			return
+		case <-t.C:
+		}
 		d.mu.Lock()
 		lu := d.lastUsed
 		d.lastUsed = map[string]time.Time{}
@@ -426,7 +439,7 @@ func (d *DialDeck) apiGet(w http.ResponseWriter, r *http.Request, _ *Session) {
 	running := d.worker != nil
 	d.mu.Unlock()
 	writeJSON(w, 200, map[string]any{
-		"enabled": d.Enabled(), "storage": st.Storage, "davUrl": st.DavURL, "davUser": st.DavUser, "davPassSet": st.DavPass != "",
+		"enabled": d.Enabled(), "person": d.h.main != nil, "storage": st.Storage, "davUrl": st.DavURL, "davUser": st.DavUser, "davPassSet": st.DavPass != "",
 		"folder": st.Folder, "hubDavUrl": d.origin(r) + davPrefix, "user": d.h.cfg.User,
 		"passphraseSet": st.Passphrase != "", "shotsMode": st.ShotsMode, "shotsUrl": st.ShotsURL, "shotsTokenSet": st.ShotsToken != "",
 		"devices": devs, "stats": d.stats("DialDeck"), "worker": map[string]any{"running": running, "status": ws, "log": append([]string{}, tail(d.logs.all(), 12)...)},
@@ -441,6 +454,10 @@ func tail(s []string, n int) []string {
 }
 
 func (d *DialDeck) apiPut(w http.ResponseWriter, r *http.Request, _ *Session) {
+	if d.h.main != nil { // other storage and pictures of pages reach into the home network
+		jsonErr(w, 403, errOwnerSets)
+		return
+	}
 	var in struct {
 		Storage, DavURL, DavUser, Folder, ShotsMode, ShotsURL string
 		DavPass, Passphrase, ShotsToken                       *string
@@ -594,7 +611,7 @@ func (d *DialDeck) creds() *syscall.SysProcAttr {
 
 func (d *DialDeck) StartWorker() {
 	st := d.h.store.Get().DialDeck
-	if !d.Enabled() || st.ShotsMode == "" || st.ShotsMode == "off" {
+	if d.h.main != nil || !d.Enabled() || st.ShotsMode == "" || st.ShotsMode == "off" {
 		return
 	}
 	davURL, user, pass := "http://127.0.0.1"+listenPort(d.h.cfg.Listen)+davPrefix, d.h.cfg.User, d.wToken

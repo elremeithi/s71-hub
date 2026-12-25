@@ -160,7 +160,7 @@ func (p *PanicPlugin) call(ctx context.Context, what string, body any) (st plugi
 // secret in the hub's template on the flash drive, and checks a phone's code the way the hub does.
 func (p *PanicPlugin) proof() string {
 	kind, secret := "password", p.h.cfg.Password
-	if p.h.auth.totpKey != nil {
+	if p.h.auth.secondStep() != nil {
 		kind, secret = "totp", p.h.cfg.TOTPSecret
 	}
 	m := hmac.New(sha256.New, []byte(p.text))

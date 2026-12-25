@@ -184,7 +184,13 @@ func (c *Clipboard) loadImages(dir string) error {
 
 var clipIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-func (c *Clipboard) rules() ClipState { return normalizeClip(c.h.store.Get().Clip) }
+func (c *Clipboard) rules() ClipState {
+	st := normalizeClip(c.h.store.Get().Clip)
+	if c.h.main != nil && !c.h.may(clipApp) {
+		st.Off = true
+	}
+	return st
+}
 
 // ---------- one-time codes ----------
 
@@ -529,6 +535,16 @@ func (c *Clipboard) Kick(sessionID string) {
 	}
 	c.mu.Unlock()
 	c.broadcast(clipEvent{"devices", c.Devices()}, "")
+}
+
+// kickAll ends every live connection.
+func (c *Clipboard) kickAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for cl := range c.clients {
+		delete(c.clients, cl)
+		close(cl.kick)
+	}
 }
 
 type clipDevice struct {

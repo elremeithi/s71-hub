@@ -145,7 +145,7 @@ func TestPodcastsNextcloudAndGpodder(t *testing.T) {
 	defer srv2.Close()
 	_, pw2, _ := h2.podcasts.newDevice("old", "nextcloud")
 	for _, kind := range []string{"nextcloud", "gpodder"} {
-		subs, acts, err := importPodcasts(kind, srv.URL, "admin", gpw)
+		subs, acts, err := importPodcasts(http.DefaultClient, kind, srv.URL, "admin", gpw)
 		if err != nil || len(subs) != 1 || len(acts) != 1 {
 			t.Fatalf("%s import: %v %v %v", kind, subs, acts, err)
 		}
@@ -153,7 +153,7 @@ func TestPodcastsNextcloudAndGpodder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := importPodcasts("nextcloud", srv.URL, "admin", "wrong"); err == nil || !strings.Contains(err.Error(), "refused") {
+	if _, _, err := importPodcasts(http.DefaultClient, "nextcloud", srv.URL, "admin", "wrong"); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("wrong password: %v", err)
 	}
 	_ = pw2

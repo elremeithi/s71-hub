@@ -70,7 +70,7 @@ func securityHeaders(next http.Handler) http.Handler {
 
 func (h *Hub) routes() http.Handler {
 	mux := http.NewServeMux()
-	h.mux = mux
+	h.mux = h.people.Wrap(mux) // each person gets their own hub
 	static, _ := fs.Sub(webFS, "web")
 	files := http.FileServerFS(static)
 
@@ -102,14 +102,12 @@ func (h *Hub) routes() http.Handler {
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		f := h.gateway.loginFor(r.URL.Query().Get("gate"))
-		writeJSON(w, 200, map[string]any{"totp": h.auth.totpKey != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person, "strong": f.Strong, "site": f.Site})
+		writeJSON(w, 200, map[string]any{"totp": h.auth.secondStep() != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person, "strong": f.Strong, "site": f.Site,
+			"people": f.Site == "" && len(h.people.all()) > 0}) // then the page asks who you are
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)
-	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		h.auth.EndSession(w, r)
-		L.Infof("auth", "signed out: %s", who(s))
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	}))
+	h.sessionRoutes(mux)
+	h.menuRoute(mux)
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),
@@ -118,25 +116,6 @@ func (h *Hub) routes() http.Handler {
 			"calendars":       map[string]any{"enabled": h.calendars.Enabled()},
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
 		})
-	}))
-	mux.HandleFunc("PUT /api/menu", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var in struct{ Order []string }
-		if readJSON(r, &in) != nil {
-			jsonErr(w, 400, errors.New("bad request"))
-			return
-		}
-		valid := h.allMenuIDs()
-		var order []string
-		for _, id := range in.Order {
-			if slices.Contains(valid, id) && !slices.Contains(order, id) {
-				order = append(order, id)
-			}
-		}
-		if err := h.store.Update(func(st *State) error { st.MenuOrder = order; return nil }); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, map[string]any{"menu": h.menu()})
 	}))
 	mux.HandleFunc("GET /api/apps/{id}/logs", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		if r.PathValue("id") == "dialdeck" {
@@ -187,9 +166,15 @@ func (h *Hub) routes() http.Handler {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
 		}
-		if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
-			if h.auth.totpKey != nil && strings.TrimSpace(in.Code) == "" && !strings.HasPrefix(err.Error(), "too many") {
-				writeJSON(w, 401, map[string]any{"error": "Enter the code from your authenticator app", "needCode": true})
+		x := h.at(in.User)
+		if needCode, err := x.auth.checkLogin(r, in.User, in.Password, in.Code); err != nil {
+			// The code is asked for whoever it is when the owner has one, so nothing here says which names there are.
+			if needCode || h.auth.secondStep() != nil && strings.TrimSpace(in.Code) == "" && !strings.HasPrefix(err.Error(), "too many") {
+				msg := errNeedCode.Error()
+				if !needCode && len(h.people.all()) > 0 {
+					msg = "Wrong username or password, or the code from your authenticator app is missing"
+				}
+				writeJSON(w, 401, map[string]any{"error": msg, "needCode": true})
 				return
 			}
 			jsonErr(w, 401, err)
@@ -199,36 +184,20 @@ func (h *Hub) routes() http.Handler {
 		if dev == "" {
 			dev = "App"
 		}
-		held, ask, away := h.approvals.SignIn(r, dev, true)
+		held, ask, away := x.approvals.SignIn(r, dev, true)
 		if held != nil {
 			L.Warnf("auth", "app sign-in held for approval on the phone: %s from %s", dev, clientIP(r))
 			jsonErr(w, 403, errors.New("this sign-in waits for your approval on your phone: approve it, then sign in again"))
 			return
 		}
-		tok, s := h.auth.NewAppSession(r, in.Device, in.Kind)
+		tok, s := x.auth.NewAppSession(r, in.Device, in.Kind)
 		if ask {
-			h.approvals.Signed(s.ID, s.Device, s.IP, away)
+			x.approvals.Signed(s.ID, s.Device, s.IP, away)
 		}
-		h.record(SignInRecord{Method: "app", OK: true, Device: s.Device, IP: s.IP, Where: h.where(r)})
-		L.Infof("auth", "app signed in: %s (%s) from %s", s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
-		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": h.cfg.User, "version": version})
+		x.record(SignInRecord{Method: "app", OK: true, Device: s.Device, IP: s.IP, Where: h.where(r)})
+		L.Infof("auth", "app signed in: %s%s (%s) from %s", x.by(), s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
+		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": x.cfg.User, "version": version})
 	})
-	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		h.auth.Revoke(s.ID)
-		h.clip.Kick(s.ID)
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	}))
-	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		list := h.auth.List()
-		slices.SortFunc(list, func(a, b Session) int { return b.Seen.Compare(a.Seen) })
-		writeJSON(w, 200, map[string]any{"sessions": list, "current": s.ID})
-	}))
-	mux.HandleFunc("DELETE /api/sessions/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		ok := h.auth.Revoke(r.PathValue("id"))
-		h.clip.Kick(r.PathValue("id"))
-		L.Infof("auth", "a signed-in device was signed out by %s (session %s)", who(s), shortID(r.PathValue("id")))
-		writeJSON(w, 200, map[string]bool{"ok": ok})
-	}))
 
 	h.logRoutes(mux)
 	h.ai.routes(mux)
@@ -240,6 +209,7 @@ func (h *Hub) routes() http.Handler {
 	h.unlockKeyRoutes(mux)
 	h.approvalRoutes(mux)
 	h.loginRoutes(mux)
+	h.peopleRoutes(mux)
 	h.gateway.routes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
@@ -268,7 +238,55 @@ func (h *Hub) routes() http.Handler {
 	h.statusRoutes(mux, func(w http.ResponseWriter) { serveFile(w, static, "status.html") })
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)
-	return h.links.Wrap(h.appHosts(securityHeaders(mux)))
+	return h.links.Wrap(h.appHosts(securityHeaders(h.mux)))
+}
+
+// sessionRoutes are signing out, and the devices signed in: the owner's, or a person's (people.go).
+func (h *Hub) sessionRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.auth.EndSession(w, r)
+		L.Infof("auth", "signed out: %s", who(s))
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.auth.Revoke(s.ID)
+		h.clip.Kick(s.ID)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/sessions", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		list := h.auth.List()
+		slices.SortFunc(list, func(a, b Session) int { return b.Seen.Compare(a.Seen) })
+		writeJSON(w, 200, map[string]any{"sessions": list, "current": s.ID})
+	}))
+	mux.HandleFunc("DELETE /api/sessions/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		ok := h.auth.Revoke(r.PathValue("id"))
+		h.clip.Kick(r.PathValue("id"))
+		L.Infof("auth", "a signed-in device was signed out by %s (session %s)", who(s), shortID(r.PathValue("id")))
+		writeJSON(w, 200, map[string]bool{"ok": ok})
+	}))
+}
+
+// menuRoute keeps the order of the menu.
+func (h *Hub) menuRoute(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/menu", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct{ Order []string }
+		if readJSON(r, &in) != nil {
+			jsonErr(w, 400, errors.New("bad request"))
+			return
+		}
+		valid := h.allMenuIDs()
+		var order []string
+		for _, id := range in.Order {
+			if slices.Contains(valid, id) && !slices.Contains(order, id) {
+				order = append(order, id)
+			}
+		}
+		if err := h.store.Update(func(st *State) error { st.MenuOrder = order; return nil }); err != nil {
+			jsonErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"menu": h.menu()})
+	}))
 }
 
 func serveFile(w http.ResponseWriter, fsys fs.FS, name string) {
@@ -299,6 +317,9 @@ func safeNext(n string) string {
 }
 
 func (h *Hub) allMenuIDs() []string {
+	if h.main != nil {
+		return personMenuIDs()
+	}
 	// Dashboard is the home page, so it has no menu entry of its own.
 	ids := []string{}
 	for _, d := range h.apps.Defs() {
@@ -317,7 +338,7 @@ type MenuItem struct {
 	Path string `json:"path"`
 }
 
-func (h *Hub) menu() []MenuItem {
+func (h *Hub) menuOrder() []string {
 	all := h.allMenuIDs()
 	order := h.store.Get().MenuOrder
 	if len(order) == 0 {
@@ -331,8 +352,15 @@ func (h *Hub) menu() []MenuItem {
 			ids = append(ids, id)
 		}
 	}
+	return ids
+}
+
+func (h *Hub) menu() []MenuItem {
+	if h.main != nil {
+		return h.personMenu()
+	}
 	out := []MenuItem{}
-	for _, id := range ids {
+	for _, id := range h.menuOrder() {
 		if id == "dialdeck" {
 			if h.dialdeck.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "DialDeck"})
@@ -420,23 +448,28 @@ func (h *Hub) loginPassword(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, errors.New("bad request"))
 		return
 	}
-	if err := h.auth.CheckCredentials(r, in.User, in.Password, in.Code); err != nil {
-		h.record(SignInRecord{Method: "password", Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: err.Error()})
+	x := h.at(in.User) // whose name it is: nobody's is checked as the owner's, and refused
+	if needCode, err := x.auth.checkLogin(r, in.User, in.Password, in.Code); err != nil {
+		if needCode {
+			writeJSON(w, 401, map[string]any{"error": err.Error(), "needCode": true})
+			return
+		}
+		x.record(SignInRecord{Method: "password", Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: err.Error()})
 		jsonErr(w, 401, err)
 		return
 	}
-	held, ask, away := h.approvals.SignIn(r, deviceName(r), false)
+	held, ask, away := x.approvals.SignIn(r, deviceName(r), false)
 	if held != nil {
 		L.Warnf("auth", "sign-in held for approval on the phone: %s from %s", deviceName(r), clientIP(r))
 		writeJSON(w, 403, map[string]any{"error": "This sign-in waits for your approval on your phone.", "approval": held.ID, "ticket": held.ticket, "expires": held.Expires})
 		return
 	}
-	id := h.auth.NewSession(w, r)
-	h.approvals.MarkActive(time.Now())
+	id := x.auth.NewSession(w, r)
+	x.approvals.MarkActive(time.Now())
 	if ask {
-		h.approvals.Signed(id, deviceName(r), clientIP(r), away)
+		x.approvals.Signed(id, deviceName(r), clientIP(r), away)
 	}
-	L.Infof("auth", "signed in on the web page: %s from %s", deviceName(r), clientIP(r))
-	h.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r)})
+	L.Infof("auth", "signed in on the web page: %s%s from %s", x.by(), deviceName(r), clientIP(r))
+	x.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r)})
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

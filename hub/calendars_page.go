@@ -49,9 +49,11 @@ type calPageItem struct {
 	Tag      string `json:"tag"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
 	Holidays string `json:"holidays,omitempty"` // the place whose public holidays it has
+
+	owner string
 }
 
-func (i calPageItem) path() string { return "/" + calOwner + "/" + i.ID + "/" }
+func (i calPageItem) path() string { return "/" + i.owner + "/" + i.ID + "/" }
 func (i calPageItem) ext() string  { return CalItem{Kind: i.Kind}.ext() }
 
 // calPageEntry is one event, task or contact: a file. In a list of contacts, pictures are left out.
@@ -100,10 +102,10 @@ func (c *Calendars) pageItems(ctx context.Context) ([]calPageItem, error) {
 	}
 	out, days := []calPageItem{}, []calPageItem{}
 	for _, it := range list {
-		p := calPageItem{ID: it.ID, Kind: it.Kind, Name: it.Name, Color: it.Color, Count: it.Count, Tag: c.tag(calOwner, it.ID)}
+		p := calPageItem{ID: it.ID, Kind: it.Kind, Name: it.Name, Color: it.Color, Count: it.Count, Tag: c.tag(c.owner, it.ID), owner: c.owner}
 		out = append(out, p)
 		if it.Birthdays {
-			days = append(days, calPageItem{ID: calBdays + it.ID, Kind: "calendar", Name: "Birthdays: " + it.Name, Color: it.Color, Tag: p.Tag, ReadOnly: true})
+			days = append(days, calPageItem{ID: calBdays + it.ID, Kind: "calendar", Name: "Birthdays: " + it.Name, Color: it.Color, Tag: p.Tag, ReadOnly: true, owner: c.owner})
 		}
 	}
 	return slices.Concat(out, days, c.hol.pageItems()), nil
@@ -149,7 +151,7 @@ const calAskEtags = `<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D
 // report asks for a calendar's entries: with REPORT for the entries themselves, with PROPFIND for
 // their names and etags only.
 func (c *Calendars) report(ctx context.Context, it calPageItem, method, question string) ([]calPageEntry, error) {
-	b, err := c.must(ctx, calOwner, method, it.path(), "application/xml", []byte(question), "Depth", "1")
+	b, err := c.must(ctx, c.owner, method, it.path(), "application/xml", []byte(question), "Depth", "1")
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +386,7 @@ func (c *Calendars) save(ctx context.Context, it calPageItem, name, data, etag s
 	if etag == "" {
 		head = []string{"If-None-Match", "*"}
 	}
-	code, b, err := c.do(ctx, calOwner, "PUT", it.path()+name, typ, []byte(data), head...)
+	code, b, err := c.do(ctx, c.owner, "PUT", it.path()+name, typ, []byte(data), head...)
 	switch {
 	case err != nil:
 		return calPageEntry{}, err
@@ -413,7 +415,7 @@ func (c *Calendars) moveEntry(ctx context.Context, from, to calPageItem, name, e
 		return calPageEntry{}, errCalChanged
 	}
 	for _, n := range []string{name, randHex(16) + to.ext()} { // the name may be taken there
-		code, b, err := c.do(ctx, calOwner, "MOVE", from.path()+name, "", nil, "Destination", c.base+(&url.URL{Path: to.path() + n}).EscapedPath(), "Overwrite", "F")
+		code, b, err := c.do(ctx, c.owner, "MOVE", from.path()+name, "", nil, "Destination", c.base+(&url.URL{Path: to.path() + n}).EscapedPath(), "Overwrite", "F")
 		switch {
 		case err != nil:
 			return calPageEntry{}, err
@@ -458,7 +460,7 @@ func (c *Calendars) pageRoutes(mux *http.ServeMux) {
 			return
 		}
 		out := map[string]any{"on": c.Enabled(), "items": []calPageItem{}}
-		if p := c.h.apps.Get(calendarsApp); p != nil && c.Enabled() {
+		if p := c.app(); p != nil && c.Enabled() {
 			p.mu.Lock()
 			out["state"] = p.state
 			p.mu.Unlock()
@@ -545,7 +547,7 @@ func (c *Calendars) pageRoutes(mux *http.ServeMux) {
 		if it.ReadOnly || etag == "" {
 			return nil, errors.New("this can't be deleted here")
 		}
-		code, _, err := c.do(ctx, calOwner, "DELETE", it.path()+name, "", nil, "If-Match", etag)
+		code, _, err := c.do(ctx, c.owner, "DELETE", it.path()+name, "", nil, "If-Match", etag)
 		switch {
 		case err != nil:
 			return nil, err
@@ -579,7 +581,7 @@ func (c *Calendars) pageRoutes(mux *http.ServeMux) {
 		var b []byte
 		var typ string
 		if name, id := r.PathValue("name"), r.PathValue("id"); c.Enabled() && calEntryName(name) && calEntryName(id) {
-			if code, data, err := c.do(ctx, calOwner, "GET", "/"+calOwner+"/"+id+"/"+name, "", nil); err == nil && code == http.StatusOK {
+			if code, data, err := c.do(ctx, c.owner, "GET", "/"+c.owner+"/"+id+"/"+name, "", nil); err == nil && code == http.StatusOK {
 				b, typ = calPicture(string(data))
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,36 +128,39 @@ func (l *Logins) take(id string, reg bool) *ceremony {
 	return c
 }
 
-// passkeyLogin checks a passkey's answer and returns the passkey's id.
-func (h *Hub) passkeyLogin(r *http.Request, c *ceremony, cred []byte) (string, error) {
+// passkeyLogin checks a passkey's answer and returns whose it is, and the passkey's id.
+func (h *Hub) passkeyLogin(r *http.Request, c *ceremony, cred []byte) (*Hub, string, error) {
 	wa, rp, origin, err := h.webauthnFor(r)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if rp != c.rpID || origin != c.origin {
-		return "", errors.New("the address changed during sign-in")
+		return nil, "", errors.New("the address changed during sign-in")
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(cred)
 	if err != nil {
-		return "", errors.New("the passkey's answer couldn't be read")
+		return nil, "", errors.New("the passkey's answer couldn't be read")
 	}
-	user := h.passkeyUser(rp)
+	var whose *Hub
 	var found *webauthn.Credential
 	got, err := wa.ValidateDiscoverableLogin(func(rawID, handle []byte) (webauthn.User, error) {
-		if len(user.id) == 0 || !bytes.Equal(handle, user.id) {
-			return nil, errors.New("not a passkey for this hub")
+		for _, x := range h.logins.everyone() {
+			if user := x.passkeyUser(rp); len(user.id) > 0 && bytes.Equal(handle, user.id) {
+				whose = x
+				return user, nil
+			}
 		}
-		return user, nil
+		return nil, errors.New("not a passkey for this hub")
 	}, c.data, parsed)
 	if err != nil {
-		return "", errors.New("that passkey isn't one of this hub's, or it didn't verify")
+		return nil, "", errors.New("that passkey isn't one of this hub's, or it didn't verify")
 	}
 	found = got
 	if found.Authenticator.CloneWarning {
-		return "", errors.New("that passkey's counter went backwards, so it may be a copy: it was refused")
+		return nil, "", errors.New("that passkey's counter went backwards, so it may be a copy: it was refused")
 	}
 	id := ""
-	_ = h.store.Update(func(s *State) error {
+	_ = whose.store.Update(func(s *State) error {
 		for i := range s.Login.Passkeys {
 			p := &s.Login.Passkeys[i]
 			if p.RPID == rp && bytes.Equal(p.Cred.ID, found.ID) {
@@ -169,9 +173,9 @@ func (h *Hub) passkeyLogin(r *http.Request, c *ceremony, cred []byte) (string, e
 		return nil
 	})
 	if id == "" {
-		return "", errors.New("that passkey was removed")
+		return nil, "", errors.New("that passkey was removed")
 	}
-	return id, nil
+	return whose, id, nil
 }
 
 func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
@@ -181,7 +185,7 @@ func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
 		}
-		if !l.ways().Passkey || len(h.store.Get().Login.Passkeys) == 0 {
+		if !l.ways().Passkey || !slices.ContainsFunc(l.everyone(), func(x *Hub) bool { return len(x.store.Get().Login.Passkeys) > 0 }) {
 			jsonErr(w, 409, errors.New("signing in with a passkey isn't available"))
 			return
 		}
@@ -218,8 +222,9 @@ func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
 		}
 		var why error
 		var keyID string
+		var x *Hub
 		err := h.auth.throttled(r, func() bool {
-			keyID, why = h.passkeyLogin(r, c, in.Credential)
+			x, keyID, why = h.passkeyLogin(r, c, in.Credential)
 			return why == nil
 		})
 		if err != nil {
@@ -233,25 +238,25 @@ func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
 			return
 		}
 		name := ""
-		for _, p := range h.store.Get().Login.Passkeys {
+		for _, p := range x.store.Get().Login.Passkeys {
 			if p.ID == keyID {
 				name = p.Name
 			}
 		}
 		// a passkey is strong, but away hours still hold it for the phone, as a password would be
-		held, ask, away := h.approvals.SignIn(r, deviceName(r), false)
+		held, ask, away := x.approvals.SignIn(r, deviceName(r), false)
 		if held != nil {
 			L.Warnf("auth", "passkey sign-in held for approval on the phone: %s from %s", deviceName(r), clientIP(r))
 			writeJSON(w, 403, map[string]any{"error": "This sign-in waits for your approval on your phone.", "approval": held.ID, "ticket": held.ticket, "expires": held.Expires})
 			return
 		}
-		id := h.auth.NewSessionVia(w, r, "passkey")
-		h.approvals.MarkActive(time.Now())
+		id := x.auth.NewSessionVia(w, r, "passkey")
+		x.approvals.MarkActive(time.Now())
 		if ask {
-			h.approvals.Signed(id, deviceName(r), clientIP(r), away)
+			x.approvals.Signed(id, deviceName(r), clientIP(r), away)
 		}
-		L.Infof("auth", "signed in on the web page with the passkey %q: %s from %s", name, deviceName(r), clientIP(r))
-		h.record(SignInRecord{Method: "passkey", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "passkey " + name})
+		L.Infof("auth", "signed in on the web page with the passkey %q: %s%s from %s", name, x.by(), deviceName(r), clientIP(r))
+		x.record(SignInRecord{Method: "passkey", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "passkey " + name})
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 

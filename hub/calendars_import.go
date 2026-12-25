@@ -189,11 +189,11 @@ func (c *Calendars) bringIn(ctx context.Context, b []byte, name string) (calImpo
 	if name, err = calName(cmp.Or(f.name, name, map[string]string{"calendar": "Calendar", "contacts": "Contacts"}[f.kind])); err != nil {
 		name = trimTo(name, 80)
 	}
-	it := CalItem{ID: randHex(8), Kind: f.kind, Name: cmp.Or(name, "Brought in")}
+	it := CalItem{ID: randHex(8), Kind: f.kind, Name: cmp.Or(name, "Brought in"), owner: c.owner}
 	typ := map[string]string{"calendar": "text/calendar; charset=utf-8", "contacts": "text/vcard; charset=utf-8"}[f.kind]
 	res := calImport{ID: it.ID, Kind: it.Kind, Name: it.Name, Total: len(f.entries), Bad: []string{}}
 
-	code, _, err := c.do(ctx, calOwner, "PUT", it.path(), typ, f.file(f.entries...))
+	code, _, err := c.do(ctx, c.owner, "PUT", it.path(), typ, f.file(f.entries...))
 	if err != nil {
 		return res, err
 	}
@@ -218,7 +218,7 @@ func (c *Calendars) bringIn(ctx context.Context, b []byte, name string) (calImpo
 	for range 4 {
 		wg.Go(func() {
 			for i := range next {
-				code, _, err := c.do(ctx, calOwner, "PUT", made.path()+randHex(16)+made.ext(), typ, f.file(f.entries[i]))
+				code, _, err := c.do(ctx, c.owner, "PUT", made.path()+randHex(16)+made.ext(), typ, f.file(f.entries[i]))
 				refused[i] = code >= 300
 				if err != nil {
 					mu.Lock()

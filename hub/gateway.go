@@ -559,6 +559,10 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := g.h.auth.Session(r)
+	if sess == nil && g.h.auth.whose(r) != "" { // signing in again as the same person wouldn't help
+		notOwners(w, s.Label)
+		return
+	}
 	if sess == nil || sess.App || s.Again && !g.fresh(sess, t, s.Strong) {
 		b, err := webFS.ReadFile("web/login.html")
 		if err != nil {
@@ -746,7 +750,7 @@ func (g *Gateway) view(r *http.Request) map[string]any {
 	hub, local := g.suggest(r)
 	return map[string]any{"enabled": g.enabled(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "suggestUnraid": unraidHome(), "sites": sites,
 		"phones": len(g.h.store.Get().UnlockKeys), "passkeys": len(g.h.store.Get().Login.Passkeys),
-		"codeKind": map[bool]string{true: "totp", false: "password"}[g.h.auth.totpKey != nil]}
+		"codeKind": map[bool]string{true: "totp", false: "password"}[g.h.auth.secondStep() != nil]}
 }
 
 // browserOnly keeps the gateway's settings to a signed-in browser: they decide who gets in where,

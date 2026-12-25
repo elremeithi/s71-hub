@@ -275,7 +275,7 @@ func (p *Podcasts) apiMedia(w http.ResponseWriter, r *http.Request, _ *Session) 
 		req.Header.Set("Range", rg)
 	}
 	req.Header.Set("User-Agent", "S71Hub-Podcasts/1.0")
-	resp, err := (&http.Client{Timeout: 0}).Do(req)
+	resp, err := p.h.web(0).Do(req)
 	if err != nil {
 		jsonErr(w, 502, err)
 		return
@@ -316,7 +316,7 @@ func (p *Podcasts) apiImport(w http.ResponseWriter, r *http.Request, _ *Session)
 		base = "https://" + base
 	}
 	base = strings.TrimSuffix(base, "/index.php")
-	subs, acts, err := importPodcasts(in.Kind, base, in.User, in.Password)
+	subs, acts, err := importPodcasts(p.h.web(0), in.Kind, base, in.User, in.Password)
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -333,9 +333,9 @@ func (p *Podcasts) apiImport(w http.ResponseWriter, r *http.Request, _ *Session)
 	writeJSON(w, 200, map[string]any{"subs": len(subs), "actions": len(acts)})
 }
 
-func importPodcasts(kind, base, user, pass string) ([]string, []podAction, error) {
+func importPodcasts(web *http.Client, kind, base, user, pass string) ([]string, []podAction, error) {
 	jar, _ := cookiejar.New(nil)
-	c := &http.Client{Timeout: 2 * time.Minute, Jar: jar}
+	c := &http.Client{Timeout: 2 * time.Minute, Jar: jar, Transport: web.Transport}
 	get := func(method, u string, v any) error {
 		req, err := http.NewRequest(method, u, nil)
 		if err != nil {

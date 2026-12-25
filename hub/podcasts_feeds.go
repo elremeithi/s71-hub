@@ -52,10 +52,11 @@ type feedCache struct {
 	mu  sync.Mutex
 	m   map[string]*podFeed
 	inf map[string]*sync.Mutex
+	web *http.Client
 }
 
 func newFeedCache(dir string) *feedCache {
-	return &feedCache{dir: dir, m: map[string]*podFeed{}, inf: map[string]*sync.Mutex{}}
+	return &feedCache{dir: dir, m: map[string]*podFeed{}, inf: map[string]*sync.Mutex{}, web: &http.Client{Timeout: 30 * time.Second}}
 }
 
 func feedFile(dir, url string) string {
@@ -93,7 +94,7 @@ func (c *feedCache) get(url string, maxAge time.Duration) *podFeed {
 		return g
 	}
 	c.mu.Unlock()
-	nf, err := fetchFeed(url)
+	nf, err := fetchFeed(c.web, url)
 	if err != nil {
 		if f != nil {
 			cp := *f
@@ -130,16 +131,14 @@ func (c *feedCache) cached(url string) *podFeed {
 	return nil
 }
 
-var feedClient = &http.Client{Timeout: 30 * time.Second}
-
-func fetchFeed(url string) (*podFeed, error) {
+func fetchFeed(web *http.Client, url string) (*podFeed, error) {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "S71Hub-Podcasts/1.0")
 	req.Header.Set("Accept", "application/rss+xml, application/xml, text/xml, */*")
-	resp, err := feedClient.Do(req)
+	resp, err := web.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("can't reach the feed: %w", err)
 	}

@@ -461,7 +461,7 @@ func (t *PCTools) unlocked(s *Session) time.Duration {
 
 // codeKind: what the hub asks for, the authenticator code or, without two-step sign-in, the password.
 func (t *PCTools) codeKind() string {
-	if t.h.auth.totpKey != nil {
+	if t.h.auth.secondStep() != nil {
 		return "totp"
 	}
 	return "password"
