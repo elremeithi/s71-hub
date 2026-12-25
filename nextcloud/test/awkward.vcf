@@ -1,0 +1,20 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:one@example.com
+FN:منى
+item1.CATEGORIES:Family,Work\, old
+PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ
+ BEGIN:VCARDAAAA
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+FN:No UID
+CATEGORIES:Family,Cl
+ ub
+END:VCARD
+begin:vcard
+VERSION:3.0
+UID:three@example.com
+FN:Three
+NOTE:PHOTO: none
+end:vcard

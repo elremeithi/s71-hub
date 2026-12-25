@@ -1,0 +1,77 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//IDN nextcloud.com//Calendar Export v35.0.4//EN
+BEGIN:VEVENT
+UID:ZSV7dvadqe3gUA5bCRfcD1IexlOv0hVx
+DTSTAMP:20261224T232427Z
+SUMMARY:Example event - open me!
+DTSTART:20261231T100000Z
+DTEND:20261231T110000Z
+DESCRIPTION:Welcome to Nextcloud Calendar!\n\nThis is a sample event - expl
+ ore the flexibility of planning with Nextcloud Calendar by making any edit
+ s you want!\n\nWith Nextcloud Calendar\, you can:\n- Create\, edit\, and m
+ anage events effortlessly.\n- Create multiple calendars and share them wit
+ h teammates\, friends\, or family.\n- Check availability and display your 
+ busy times to others.\n- Seamlessly integrate with apps and devices via Ca
+ lDAV.\n- Customize your experience: schedule recurring events\, adjust not
+ ifications and other settings.
+END:VEVENT
+BEGIN:VEVENT
+UID:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ aaaaaaaaaaaaaaaaaaa@example.com
+DTSTAMP:20260101T000000Z
+DTSTART;TZID=Europe/Amsterdam:20260110T100000
+DTEND;TZID=Europe/Amsterdam:20260110T110000
+SUMMARY:عيد ميلاد سعيد يا صديقي العزيز وكل عا
+ م وأنت بخير دائما
+END:VEVENT
+BEGIN:VEVENT
+UID:one@example.com
+DTSTAMP:20260101T000000Z
+DTSTART;TZID=Europe/Amsterdam:20260110T100000
+DTEND;TZID=Europe/Amsterdam:20260110T110000
+SUMMARY:Dentist
+END:VEVENT
+BEGIN:VEVENT
+UID:tags@example.com
+DTSTAMP:20260101T000000Z
+DTSTART;TZID=Europe/Amsterdam:20260110T100000
+DTEND;TZID=Europe/Amsterdam:20260110T110000
+SUMMARY:Fix <info>this</info> & <b>that</b> \\<x>
+DESCRIPTION:a <error>bad</error> </> <a href="https://example.com">link</a>
+  <fg=red>red</> 5<6
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly@example.com
+DTSTAMP:20260101T000000Z
+DTSTART;TZID=Europe/Amsterdam:20260110T100000
+DTEND;TZID=Europe/Amsterdam:20260110T110000
+SUMMARY:Swimming
+RRULE:FREQ=WEEKLY;COUNT=10
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly@example.com
+DTSTAMP:20260101T000000Z
+RECURRENCE-ID;TZID=Europe/Amsterdam:20260117T100000
+DTSTART;TZID=Europe/Amsterdam:20260117T120000
+DTEND;TZID=Europe/Amsterdam:20260117T130000
+SUMMARY:Swimming (later)
+END:VEVENT
+BEGIN:VTIMEZONE
+TZID:Europe/Amsterdam
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR

@@ -1,0 +1,8 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:club1@example.com
+FN:Cy
+N:;Cy;;;
+CATEGORIES:Friends,Sport
+TEL;TYPE=CELL:+31 6 12345671
+END:VCARD

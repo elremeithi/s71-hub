@@ -1,0 +1,11 @@
++---------------------------------+---------------------------+-----------------------------+-------------------+----------+
+| URI                             | Displayname               | Owner principal             | Owner displayname | Writable |
++---------------------------------+---------------------------+-----------------------------+-------------------+----------+
+| personal                        | Personal                  | principals/users/alice      | alice             |  ✓       |
+| work-1                          | Work; plans | 2026 & more | principals/users/alice      | alice             |  ✓       |
+| -                               | عمل                       | principals/users/alice      | alice             |  ✓       |
+| tasks                           | Tasks                     | principals/users/alice      | alice             |  ✓       |
+| empty                           | Empty one                 | principals/users/alice      | alice             |  ✓       |
+| it's $(id) `x`; q               | Awkward uri               | principals/users/alice      | alice             |  ✓       |
+| shared-cal_shared_by_mo o'brien | Family (Mo O'Brien عربي)  | principals/users/mo o'brien | Mo O'Brien عربي   |  x       |
++---------------------------------+---------------------------+-----------------------------+-------------------+----------+

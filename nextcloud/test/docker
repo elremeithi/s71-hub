@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Stands in for docker, with a Nextcloud container behind it.
+
+What it prints was recorded from the real things: the docker command line 29.9, and occ of a Nextcloud
+35.0.4 (real/). It writes down every call, and answers a command it doesn't know the way occ does,
+so nothing a test runs can go unseen. $FAKE/scene.json says what there is.
+"""
+import json, os, sys
+
+FAKE = os.environ["FAKE"]
+REAL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "real")
+with open(FAKE + "/scene.json") as f:
+    scene = json.load(f)
+args = sys.argv[1:]
+with open(FAKE + "/calls", "a") as f:
+    f.write(json.dumps(args) + "\n")
+
+
+def out(s):
+    sys.stdout.buffer.write(s if isinstance(s, bytes) else s.encode())
+
+
+def fail(s, code=1):
+    sys.stderr.write(s + "\n")
+    sys.exit(code)
+
+
+def real(name):
+    with open(os.path.join(REAL, name), "rb") as f:
+        s = f.read()
+    return s.replace(b"@DATA@", scene["data_in"].replace("/", "\\/").encode())
+
+
+if scene.get("daemon") is False:
+    fail("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+boxes = scene["containers"]
+
+if args == ["ps", "-a", "--format", "{{.Names}}"]:
+    out("".join(n + "\n" for n in boxes))
+elif args[:4] == ["inspect", "--type", "container", "--format"] and args[5] == "--" and len(args) == 7:
+    box = boxes.get(args[6])
+    if box is None:
+        out("\n")
+        fail("Error response from daemon: No such container: " + args[6])
+    if args[4] == "{{.Config.Image}}":
+        out(box["image"] + "\n")
+    elif args[4] == "{{.State.Status}}":
+        out(box.get("state", "running") + "\n")
+    elif args[4] == '{{range .Mounts}}{{println "in" .Destination}}{{println "at" .Source}}{{end}}':
+        out("".join("in %s\nat %s\n" % (d, s) for d, s in box.get("mounts", [])) + "\n")
+    else:
+        fail("the stand-in doesn't know this format: " + args[4])
+elif args[0] == "exec" and args[1] == "-u" and args[4] == "php":
+    user, name, path, occ = args[2], args[3], args[5], args[6:]
+    box = boxes.get(name)
+    if box is None:
+        fail("Error response from daemon: No such container: " + name)
+    if box.get("state", "running") != "running":
+        fail("Error response from daemon: container 1f2e is not running")
+    if (user, path) != (("abc", "/app/www/public/occ") if "linuxserver" in box["image"] else ("www-data", "/var/www/html/occ")):
+        out("Could not open input file: %s\n" % path)
+        sys.exit(1)
+    line = " ".join(occ)
+    broken = scene.get("fails", {}).get(line)
+    if broken:
+        out(broken.get("out", ""))
+        if broken.get("err"):
+            sys.stderr.write(broken["err"])
+        sys.exit(broken.get("code", 1))
+    out(scene.get("noise", ""))
+    status = json.loads(real("status"))
+    status.update(scene.get("status", {}))
+    if status["maintenance"] and line != "status --output=json":
+        sys.stderr.write("Nextcloud is in maintenance mode, no apps are loaded.\nCommands provided by apps are unavailable.\n")
+        if occ[0].split(":")[0] in ("dav", "share", "calendar", "files_external"):
+            fail('\n  There are no commands defined in the "%s" namespace.\n' % occ[0].split(":")[0])
+    major = int(status["versionstring"].split(".")[0])
+    if major < 32 and occ[0] in ("calendar:export", "share:list", "dav:list-subscriptions"):
+        fail('\n  Command "%s" is not defined.\n' % occ[0])
+    short = {"alice": "alice", "mo o'brien": "mo"}
+    system = {"datadirectory": scene["data_in"], "dbtype": "mysql", "dbhost": "mariadb:3306", "overwrite.cli.url": scene.get("url", "http://localhost")}
+    system.update(scene.get("system", {}))
+    if line == "status --output=json":
+        out(json.dumps(status) + "\n")
+    elif line == "app:list --output=json":
+        apps = json.loads(real("app-list"))
+        apps["enabled"].update({a: "1.0.0" for a in scene.get("apps", [])})
+        out(json.dumps(apps) + "\n")
+    elif line == "user:list --info --limit=100000 --output=json":
+        out(real("user-list"))
+    elif line == "encryption:status --output=json":
+        out('{"enabled":%s,"defaultModule":"OC_DEFAULT_MODULE"}\n' % ("true" if scene.get("encryption") else "false"))
+    elif occ[:1] == ["config:system:get"]:
+        key = " ".join(occ[1:])
+        if key not in system:
+            sys.exit(1)
+        out(system[key] + "\n")
+    elif occ[:2] == ["user:setting", "--"] and occ[3:] == ["notes", "settings"]:
+        if occ[2] not in scene.get("notes", {}):
+            out('The setting does not exist for user "%s".\n' % occ[2])
+            sys.exit(1)
+        out(json.dumps({"notesPath": scene["notes"][occ[2]], "fileSuffix": ".md"}) + "\n")
+    elif line == "files_external:list --all --output=json":
+        out(real("external"))
+    elif line == "share:list --output=json":
+        out(real("shares"))
+    elif occ[:2] == ["dav:list-calendars", "--"]:
+        out(real("calendars-" + short[occ[2]]))
+    elif occ[:2] == ["dav:list-subscriptions", "--"]:
+        out(real("subscriptions-" + short[occ[2]]))
+    elif occ[:3] == ["calendar:export", "--location=php://stdout", "--"] and len(occ) == 5:
+        given = scene.get("exports", {}).get(occ[4])
+        out(given if given is not None else real({"tasks": "export-tasks", "empty": "export-empty"}.get(occ[4], "export-personal")))
+    else:
+        fail('\n  Command "%s" is not defined.\n' % occ[0])
+else:
+    fail("the stand-in doesn't know: docker " + " ".join(args), 125)

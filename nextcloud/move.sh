@@ -166,6 +166,13 @@ nc() {
 	esac </dev/null 2>"$W/err"
 }
 
+# One of Nextcloud's settings. PHP can print warnings above the answer, and with none there's just those.
+setting() {
+	VALUE=''
+	nc config:system:get "$@" >"$W/out" || return
+	VALUE=$(tail -n 1 "$W/out")
+}
+
 occ_by_hand() {
 	case $KIND in
 	linuxserver) printf 'docker exec %s occ' "$CONTAINER" ;;
@@ -270,9 +277,9 @@ look_at_nextcloud() {
 	[[ ${f[3]} == no ]] || die "Nextcloud is waiting for an update. Open it in your browser, let it finish, then run this again."
 	[[ $MAJOR =~ ^[0-9]+$ ]] || die "Nextcloud's version couldn't be read: $VERSION"
 
-	DATA_IN=$(nc config:system:get datadirectory | tail -n 1)
-	[[ $DATA_IN == /* ]] || die "Nextcloud didn't say where its data folder is: $(why)"
-	DATA_IN=${DATA_IN%/}
+	setting datadirectory
+	[[ $VALUE == /* ]] || die "Nextcloud didn't say where its data folder is: $(why)"
+	DATA_IN=${VALUE%/}
 	if on_server "$DATA_IN"; then DATA=$HERE; else DATA=''; fi
 
 	nc user:list --info --limit=100000 --output=json >"$W/out" || die "Nextcloud didn't list its users: $(why)"
@@ -375,8 +382,8 @@ make_dir() {
 	DIR=$d
 }
 
-# Puts a finished file in a folder. The same file again is left as it is; a newer one gets the date
-# in its name, next to the old one.
+# Puts a finished file in a folder. NEW says how that went: yes, no (the same file is there already),
+# or changed (there's another one by that name, which stays; this one gets the date in its name).
 place() {
 	local from=$1 dir=$2 base=$3 ext=$4 f tmp
 	NEW=no
@@ -384,7 +391,7 @@ place() {
 		[[ -f $f ]] && cmp -s -- "$from" "$f" && PLACED=$f && return
 	done
 	NEW=yes PLACED=$dir/$base.$ext
-	[[ ! -e $PLACED && ! -L $PLACED ]] || PLACED="$dir/$base ($STAMP).$ext"
+	[[ ! -e $PLACED && ! -L $PLACED ]] || NEW=changed PLACED="$dir/$base ($STAMP).$ext"
 	tmp=$(mktemp "$dir/.move.XXXXXX") || die "Can't write in $dir."
 	if cp -- "$from" "$tmp" 2>"$W/err" && chown -- "$OWNER" "$tmp" && chmod 660 -- "$tmp" && mv -nT -- "$tmp" "$PLACED" && [[ ! -e $tmp ]]; then return; fi
 	rm -f -- "$tmp" # the kit's own unfinished file
@@ -465,7 +472,10 @@ save_export() {
 	fi
 	if [[ $kind == calendar ]]; then place "$W/body" "$dir" "$BASE" ics; else place "$W/body" "$dir" "$BASE" vcf; fi
 	SAVED=$((SAVED + 1))
-	if [[ $NEW == no ]]; then line+=' (saved before, nothing changed)'; fi
+	case $NEW in
+	no) line+=' (saved before, nothing changed)' ;;
+	changed) line+=' (changed since you saved it before: use this file, not the older one)' ;;
+	esac
 	say "  $name: $line" "      ${PLACED#"$TO/"}"
 	(($(stat -c %s -- "$PLACED") <= 104857600)) || warn "This file is over 100 MB, more than the hub takes in one go."
 }
@@ -502,7 +512,7 @@ calendars_by_command() {
 		for n in "${!uris[@]}"; do
 			if ! nc calendar:export --location=php://stdout -- "$u" "${uris[n]}" >"$W/out" || ! tail -n 2 "$W/out" | grep -q '^END:VCALENDAR'; then
 				warn "${names[n]}: Nextcloud couldn't export it: $(why "$W/err")" \
-					"    Try: bash move.sh calendars --user '$u' --web"
+					"    Try: bash move.sh calendars --user $(printf %q "$u") --web"
 				FAILED=$((FAILED + 1))
 				continue
 			fi
@@ -569,7 +579,8 @@ find_address() {
 	[[ $ADDRESS_OK == no ]] || return 0
 	local suggest=''
 	if [[ -z $URL ]]; then
-		suggest=$(nc config:system:get overwrite.cli.url | tail -n 1)
+		setting overwrite.cli.url
+		suggest=$VALUE
 		[[ $suggest =~ ^https?://[^/[:space:]]+ && $suggest != *://localhost* ]] || suggest=''
 		say '' 'Which address do you open Nextcloud with at home? For example https://192.168.1.10:444'
 		printf 'Address%s: ' "${suggest:+ [$suggest]}"
@@ -794,6 +805,14 @@ survey() { # count and size of the ordinary files below a folder
 	read -r COUNT BYTES < <(find "$1" -type f -printf '%s\n' | awk '{ n++; s += $1 } END { printf "%d %.0f\n", n, s }')
 }
 
+not_files() {
+	local n f
+	n=$(find "$1" ! -type f ! -type d -printf x | wc -c)
+	((n)) || return 0
+	warn "$(many "$n" 'link to another place, or special file,' 'links to other places, or special files,') can't be copied:"
+	while IFS= read -r -d '' f; do say "    $f"; done < <(find "$1" ! -type f ! -type d -printf '%P\0' | head -z -n 10)
+}
+
 # Turned off isn't enough: files stay encrypted until Nextcloud has decrypted them.
 still_encrypted() {
 	local f head n=0
@@ -814,15 +833,15 @@ needs_files() {
 	[[ ${s[0]} == no ]] || die "Server-side encryption is on, so the files in the data folder can't be read without Nextcloud. They have to be decrypted first." \
 		"The guide says how, under \"If encryption is on\". Nothing was copied."
 	for s in objectstore objectstore_multibucket; do
-		i=$(nc config:system:get $s class | tail -n 1)
-		[[ -z $i ]] || die "This Nextcloud keeps its files in object storage ($i), not in a folder. This kit can't copy from there."
+		setting "$s" class
+		[[ -z $VALUE ]] || die "This Nextcloud keeps its files in object storage ($VALUE), not in a folder. This kit can't copy from there."
 	done
 	[[ -n $DATA ]] || die "Nextcloud's data folder ($DATA_IN) isn't in any of the folders the container is given, so this kit can't reach it."
 	[[ -d $DATA ]] || die "Nextcloud's data folder should be at $DATA, but there's no folder there."
 	[[ -e $DATA/.ncdata || -e $DATA/.ocdata ]] || die "$DATA doesn't look like Nextcloud's data folder: the file .ncdata is missing."
 	for i in "${!USERS[@]}"; do
 		[[ -n ${HOMES[i]} ]] || continue
-		! still_encrypted "${HOMES[i]}" || die "Encryption is off, but $(many "$LOCKED" file) of ${USERS[i]} are still encrypted. They have to be decrypted first." \
+		! still_encrypted "${HOMES[i]}" || die "Encryption is off, but ${USERS[i]} still has $(many "$LOCKED" 'encrypted file'). They have to be decrypted first." \
 			"The guide says how, under \"If encryption is on\". Nothing was copied."
 	done
 }
@@ -841,7 +860,8 @@ copy_tree() { # dry or copy, from, to
 	fi
 	NEW_COUNT=$(sed -n 's/^Number of regular files transferred: //p' "$W/out" | tr -d ,)
 	NEW_BYTES=$(sed -n 's/^Total transferred file size: \([0-9,]*\).*/\1/p' "$W/out" | tr -d ,)
-	NEW_COUNT=${NEW_COUNT:-0} NEW_BYTES=${NEW_BYTES:-0}
+	NEW_DIRS=$(sed -n 's/^Number of created files: .*dir: \([0-9,]*\).*/\1/p' "$W/out" | tr -d ,)
+	NEW_COUNT=${NEW_COUNT:-0} NEW_BYTES=${NEW_BYTES:-0} NEW_DIRS=${NEW_DIRS:-0}
 }
 
 progress() {
@@ -899,7 +919,7 @@ folder_of_notes() { # of user $1, with home $2
 
 step_files() {
 	needs_files
-	local i u n total=0 bytes=0 names=() p from=() to=() who=()
+	local i u n total=0 bytes=0 dirs=0 names=() p from=() to=() who=()
 	FAILED=0
 	[[ $MAINTENANCE == yes ]] || warn "Nextcloud is running, so files can still change during the copy. The guide turns on its maintenance mode first."
 	say "From:  $DATA" "To:    $TO/files" "Left out: old versions, trash, previews and caches."
@@ -916,11 +936,10 @@ step_files() {
 		[[ -d $p ]] || p=$W/nothing
 		copy_tree dry "${HOMES[i]}/files" "$p"
 		((RC == 0 || RC == 24)) || die "Couldn't look through the files of $u: $(why)"
-		total=$((total + NEW_COUNT)) bytes=$((bytes + NEW_BYTES))
+		total=$((total + NEW_COUNT)) bytes=$((bytes + NEW_BYTES)) dirs=$((dirs + NEW_DIRS))
 		say '' "$u: $(many "$COUNT" file), $(human "$BYTES")" "  Still to copy: $(many "$NEW_COUNT" file), $(human "$NEW_BYTES")"
 		((COUNT == NEW_COUNT)) || say "  Already there, and left alone: $(many $((COUNT - NEW_COUNT)) file)"
-		n=$(find "${HOMES[i]}/files" ! -type f ! -type d -printf x | wc -c)
-		((n == 0)) || warn "$(many "$n" 'link or special file' 'links or special files') won't be copied. Nextcloud doesn't show them either."
+		not_files "${HOMES[i]}/files"
 		check_names "${HOMES[i]}/files" >"$W/list"
 		mapfile -d '' -t names <"$W/list"
 		if ((${#names[@]})); then
@@ -940,12 +959,11 @@ step_files() {
 	fi
 	say '' "Together: $(many "$total" file) to copy, $(human "$bytes"). Free there: $(human "$FREE")."
 	((bytes < FREE)) || die "That doesn't fit. Make room, or pick another place with --to. Nothing was copied."
-	((total)) || say "Every file is there already."
+	((total + dirs)) || { say 'Everything is there already.' 'Next: bash move.sh compare' && return; }
 	if [[ $COPY == no ]]; then
 		say 'This only looked: nothing was copied. To copy, run: bash move.sh files --copy'
 		return
 	fi
-	((${#from[@]})) || return 0
 	ask "Copy to $TO/files?" || { say 'Nothing was copied.' && return; }
 	total=0
 	for i in "${!from[@]}"; do
@@ -967,7 +985,7 @@ step_notes() {
 	for i in "${!USERS[@]}"; do
 		u=${USERS[i]}
 		if [[ -z ${HOMES[i]} ]] || ! folder_of_notes "$u" "${HOMES[i]}"; then
-			say "$u: there's no folder \"$NOTES_AT\"." "  If the notes are in another one: bash move.sh notes --user '$u' --notes-folder NAME"
+			say "$u: there's no folder \"$NOTES_AT\"." "  If the notes are in another one: bash move.sh notes --user $(printf %q "$u") --notes-folder NAME"
 			continue
 		fi
 		n=${HOMES[i]}/files/$NOTES_AT
@@ -1089,6 +1107,7 @@ compare_pair() { # Nextcloud's folder, the copy, what to call it, a file name fo
 	done < <(comm -z -23 "$W/a.dirs" "$W/b.dirs")
 
 	say "  The same on both sides: $(many "$((same + dates))" file)"
+	not_files "$1"
 	((missing + differ + unread + dates + extra)) || { say '  Nothing differs.' && return; }
 	((missing == 0)) || warn "Not in the copy: $missing"
 	((differ == 0)) || warn "Different: $differ"
@@ -1136,7 +1155,7 @@ step_compare() {
 	((BAD == 0)) || die "The copy isn't complete yet." \
 		'For what is missing, run: bash move.sh files --copy' \
 		'A file that differs is never replaced. Delete it from the copy yourself if Nextcloud has the right one, then copy again.'
-	say 'Everything in Nextcloud is in the copy, byte for byte.'
+	say 'Every file is in the copy, byte for byte.'
 }
 
 # --- check ---
@@ -1145,8 +1164,10 @@ step_check() {
 	local f i n first=() apps='' have='' db
 	say "Nextcloud:   \"$CONTAINER\", version $VERSION" "Image:       $IMAGE"
 	((MAJOR >= 28 && MAJOR <= 35)) || warn "This kit was checked with Nextcloud 28 to 35. It only reads, so trying is safe, but look at its answers with care."
-	db=$(nc config:system:get dbtype | tail -n 1)
-	n=$(nc config:system:get dbhost | tail -n 1)
+	setting dbtype
+	db=$VALUE
+	setting dbhost
+	n=$VALUE
 	say "Data folder: ${DATA:-not on a folder of the server ($DATA_IN)}" "Database:    ${db:-unknown}${n:+, at $n}"
 	[[ $MAINTENANCE == no ]] || warn 'Maintenance mode is on: calendars, contacts and links need it off.'
 
@@ -1278,7 +1299,7 @@ main() {
 	trap 'rm -rf -- "$W"' EXIT
 	trap stopped INT TERM HUP
 	STAMP=$(date '+%Y-%m-%d %H.%M.%S')
-	KIND='' IMAGE='' MOUNTS=() DIR='' NEW=no CODE='' RC=0 LOGIN='' PASS='' ADDRESS_OK=no
+	KIND='' IMAGE='' MOUNTS=() DIR='' VALUE='' NEW=no CODE='' RC=0 LOGIN='' PASS='' ADDRESS_OK=no
 
 	look_at_nextcloud
 	check_target

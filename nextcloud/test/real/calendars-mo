@@ -1,0 +1,6 @@
++------------+-------------+-----------------------------+-------------------+----------+
+| URI        | Displayname | Owner principal             | Owner displayname | Writable |
++------------+-------------+-----------------------------+-------------------+----------+
+| personal   | Personal    | principals/users/mo o'brien | Mo O'Brien عربي   |  ✓       |
+| shared-cal | Family      | principals/users/mo o'brien | Mo O'Brien عربي   |  ✓       |
++------------+-------------+-----------------------------+-------------------+----------+

@@ -1,0 +1,24 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:contacts1@example.com
+FN:Ann
+N:;Ann;;;
+CATEGORIES:Friends,Sport
+TEL;TYPE=CELL:+31 6 12345671
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:contacts2@example.com
+FN:منى
+N:;منى;;;
+CATEGORIES:Friends,Sport
+TEL;TYPE=CELL:+31 6 12345672
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:contacts3@example.com
+FN:Bob
+N:;Bob;;;
+CATEGORIES:Friends,Sport
+TEL;TYPE=CELL:+31 6 12345673
+END:VCARD
