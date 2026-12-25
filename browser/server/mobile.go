@@ -14,7 +14,7 @@ import (
 //go:embed mobile.css
 var mobileLook []byte // Firefox's own bar
 
-func mobilePrefs(version string) string {
+func mobilePrefs(version, link string) string {
 	major, _, _ := strings.Cut(version, ".")
 	if major == "" || strings.Trim(major, "0123456789") != "" {
 		major = "140"
@@ -30,6 +30,9 @@ func mobilePrefs(version string) string {
 		{"ui.primaryPointerCapabilities", 1},
 		{"ui.allPointerCapabilities", 1},
 		{"toolkit.legacyUserProfileCustomizations.stylesheets", true},
+		// Pages choose their layout as they load, so the first one waits for the phone's size (s71.cfg).
+		{"browser.startup.homepage", "about:blank"},
+		{"s71.first", link},
 	} {
 		if s, ok := p[1].(string); ok {
 			p[1] = jsString(s)

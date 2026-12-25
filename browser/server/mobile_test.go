@@ -7,9 +7,12 @@ import (
 
 func TestMobilePrefs(t *testing.T) {
 	for v, want := range map[string]string{"153.9.0esr": "Firefox/153.0", "140.1": "Firefox/140.0", "": "Firefox/140.0", `1"x`: "Firefox/140.0"} {
-		p := mobilePrefs(v)
+		p := mobilePrefs(v, `https://example.com/"x`)
 		if !strings.Contains(p, "(Android 15; Mobile; rv:") || !strings.Contains(p, want+`");`) {
 			t.Errorf("%q: %s", v, p)
+		}
+		if !strings.Contains(p, `user_pref("s71.first", "https://example.com/\"x");`) {
+			t.Errorf("the first page: %s", p)
 		}
 		for line := range strings.Lines(p) {
 			if !strings.HasPrefix(line, `user_pref("`) || !strings.HasSuffix(line, ");\n") {

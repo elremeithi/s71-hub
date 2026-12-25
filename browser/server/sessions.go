@@ -249,7 +249,7 @@ func (s *supervisor) play(ses *session, link string) error {
 	// could see it.
 	prefs := fmt.Sprintf("user_pref(\"browser.startup.homepage\", %s);\nuser_pref(\"browser.download.dir\", %q);\n", jsString(cmp.Or(link, "about:blank")), loads)
 	if ses.Mobile {
-		prefs += mobilePrefs(s.version)
+		prefs += mobilePrefs(s.version, link)
 		look := filepath.Join(profile, "chrome")
 		if err := errors.Join(os.Mkdir(look, 0o700), os.Chown(look, uidB, uidEgress), writeFor(filepath.Join(look, "userChrome.css"), mobileLook, uidB, uidEgress)); err != nil {
 			return err

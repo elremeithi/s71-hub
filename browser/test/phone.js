@@ -24,6 +24,8 @@ const hub = async (method, path, body) => (await fetch(base + path, { method, he
   const c = await b.newContext({ viewport: { width: 412, height: 780 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true });
   const p = await c.newPage(), errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
+  await wait(5000); // a slow phone: the browser is up long before it
+  check('the first page waits for the phone', !since().some((l) => l.startsWith('facts')));
   await p.goto(base + page);
   const cdp = await c.newCDPSession(p), finger = (type, ...at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at });
   const tap = async (x, y, ms = 60) => { await finger('touchStart', { x, y }); await wait(ms); await finger('touchEnd'); };
