@@ -284,6 +284,13 @@ The keys stay on the server: no page, app or answer contains one, or a piece of 
 
 The top of Dashboard names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
 
+**Large file transfers:** a big copy between a computer at home and the server, of any size, is recognised by itself once it has run for two minutes and moved a few gigabytes. Dashboard then shows which computer, to which share and disk, how fast, how much so far, and what it does to the disks. **Large file transfers** under it lists the earlier ones.
+
+- With turbo writes ("reconstruct write"), Unraid reads all the other disks of the array while it writes one and parity. Every disk is busy at the same speed, and that's normal.
+- It goes by the server's network cards and by how hard Samba or NFS works, so downloads, the mover and parity checks aren't mistaken for one.
+- The computer's name comes from the RaidPilot helper, when it runs. The share and folder come from Unraid's File Activity plugin, when it's installed and on. Without them you see the computer's address and the disk.
+- Several computers connected at once? Add `SYS_PTRACE` (below) to know for certain which one it is.
+
 **Ransomware alert:** the hub watches in the background, whether or not a page is open. It reacts when a computer keeps reading files on the user shares and writing them back at a similar rate for over a minute, with no mover running. Ransomware that is encrypting files looks like that; so can a big sync or backup.
 
 When that happens, the hub:

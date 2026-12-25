@@ -470,6 +470,9 @@ func aiActivity(ctx context.Context, h *Hub, a aiArgs) (string, error) {
 	kinds := map[string]string{"mover": "Mover", "array": "Parity / array work", "smb": "File transfer (SMB) from", "nfs": "File transfer (NFS) from",
 		"shares": "Share access", "container": "Container", "vm": "VM", "kernel": "System", "other": "Program"}
 	var b strings.Builder
+	if t := h.transfers.Now(); t != nil {
+		fmt.Fprintf(&b, "- Large file transfer %s\n", t.line())
+	}
 	for i, g := range act.Groups {
 		if i == 6 {
 			break

@@ -11,6 +11,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -865,7 +866,16 @@ func (p *StatusPage) happening(w PubWidget, ps uParity, movR, dockR json.RawMess
 				cont[g.Ref] += g.Read + g.Write + g.CPU*1e6
 			}
 		}
-		if transfers > 0 {
+		if t := p.h.transfers.Now(); t != nil {
+			r := map[string]any{"kind": "transfer", "title": "Large file transfer", "text": "Copying to the server", "rate": t.Rate}
+			if t.Out {
+				r["text"] = "Copying from the server"
+			}
+			if w.Opts["clients"] {
+				r["who"] = cmp.Or(t.Name, strings.Join(t.Who, " or "))
+			}
+			rows = append(rows, r)
+		} else if transfers > 0 {
 			dir := "Reading and writing"
 			switch {
 			case sharesW > 2*sharesR:

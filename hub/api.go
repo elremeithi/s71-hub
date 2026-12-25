@@ -158,7 +158,10 @@ func (h *Hub) routes() http.Handler {
 		h.guard.Expected(in.Hours)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}))
-	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.sampler.apiActivity(w, h.guard) }))
+	mux.HandleFunc("GET /api/activity", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.sampler.apiActivity(w, h.guard, h.transfers)
+	}))
+	h.transfers.routes(mux)
 	// Desktop and phone apps sign in here and get a bearer token (listed under Settings → Signed-in
 	// devices, where it can be signed out). With two-step sign-in on, the app asks for the code.
 	mux.HandleFunc("POST /api/app/login", func(w http.ResponseWriter, r *http.Request) {

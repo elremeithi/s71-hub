@@ -99,28 +99,16 @@ func (g *Guard) State() *GuardAlert {
 	return &c
 }
 
-func (g *Guard) Run(ctx context.Context) {
+// Start says whether it watches, and with what: call observe with every sample.
+func (g *Guard) Start() bool {
 	if !g.enabled {
 		log.Printf("ransomware alert: off (RANSOMWARE_ALERT=false)")
-		return
+		return false
 	}
 	if g.url == "" || g.key == "" {
 		L.Warnf("guard", "watching, but alerts can't be sent until UNRAID_URL and UNRAID_API_KEY are set")
 	}
-	t := time.NewTicker(guardEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		a, err := g.s.Sample()
-		if err != nil {
-			continue // no process list: nothing to watch
-		}
-		g.observe(a, time.Now())
-	}
+	return true
 }
 
 // matches reports whether a sample looks like files being read and rewritten over file sharing.

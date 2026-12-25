@@ -267,6 +267,7 @@ type Hub struct {
 	backups   *Backups
 	sampler   *Sampler
 	guard     *Guard
+	transfers *Transfers
 	firewall  *Firewall
 	status    *StatusPage
 	clip      *Clipboard
@@ -345,6 +346,7 @@ func main() {
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
 	h.guard = newGuard(h.sampler)
+	h.transfers = newTransfers(h, filepath.Join(hubDir, "transfers.json"))
 	h.firewall = newFirewall(store, filepath.Join(hubDir, "geoip"))
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {
 		log.Fatal(err)
@@ -400,7 +402,11 @@ func main() {
 	h.people.Apply()
 	go h.people.Run(context.Background())
 	go h.backups.scheduler()
-	go h.guard.Run(context.Background())
+	watch := []func(*Activity, time.Time){h.transfers.observe}
+	if h.guard.Start() {
+		watch = append(watch, h.guard.observe)
+	}
+	go h.sampler.Watch(context.Background(), guardEvery, watch...)
 	go h.relay.Run(context.Background())
 	go h.panic.watchHost(context.Background()) // an unlock done with s71-unlock in the Unraid terminal
 	go h.panic.plugin.keepInTouch(context.Background())

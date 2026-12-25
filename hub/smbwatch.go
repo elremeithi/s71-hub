@@ -601,6 +601,19 @@ func (w *SMBWatch) match(c *smbConn) *smbDevice {
 	return addr
 }
 
+// nameOf is what the computer at an address calls itself, when the helper has passed that on.
+func (w *SMBWatch) nameOf(addr string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c := w.conns[addr]; c != nil && c.name != "" {
+		return c.name
+	}
+	if d := w.at(addr); d != nil {
+		return d.Name
+	}
+	return w.names[addr]
+}
+
 func isV4(a string) bool { return !strings.Contains(a, ":") }
 
 // namesake is where another computer with the same name was seen, for the prompt.

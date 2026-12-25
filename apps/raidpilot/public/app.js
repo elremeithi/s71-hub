@@ -863,7 +863,7 @@ VIEWS.activity = {
       : HUB() && h && h.available && !h.fullIO ? '<div class="act-note">Some programs could not be measured. Add <code>--cap-add=SYS_PTRACE</code> to Extra Parameters in the container settings to see every transfer and which computer it comes from.</div>' : '';
     el.innerHTML = `${warn.map(actRow).join('')}
       <div class="list">${busy.length ? busy.map(actRow).join('') : `<div class="item act-idle"><div class="ico" style="color:var(--ok)">${sv(I.check, 20)}</div><div class="grow"><div class="title">Quiet</div><div class="muted small">No parity check, mover or big transfer running right now.</div></div></div>`}</div>
-      ${disks}${note}`;
+      ${disks}${h?.transfers || h?.transfer ? '<div class="act-note"><a href="#" data-act="transfers">Large file transfers</a></div>' : ''}${note}`;
   },
 };
 
@@ -884,11 +884,15 @@ function activityRows({ api, hub }) {
     const speed = Math.max(r, w, sum(shares, 'write'));
     out.push({ icon: AI.mover, level: 'info', title: 'Mover running', sub: `Moving files between cache and array${speed > MB ? ' · ' + rate(speed) : ''}` });
   }
+  // A large copy between a computer and the server, recognised by RaidPilot in the background.
+  const big = hub?.available ? hub.transfer : null;
+  if (big) out.push({ icon: AI.pc, level: 'info', title: 'Large file transfer', sub: transferText(big), more: transferWhy(big, hub) });
   // File sharing: one row per computer. Disk I/O of user shares lands on shfs, so its direction
   // tells copying to or from the server when SMB is the main thing going on.
   const sharesIO = g('shares')[0];
   const smb = [...g('smb'), ...g('nfs')].filter((x) => x.calls >= MB || x.read + x.write >= MB).sort((a, b) => b.calls - a.calls);
   for (const x of smb) {
+    if (big && (!x.ref || big.who.includes(x.ref))) continue;
     const who = x.ref ? `Computer at ${x.ref}` : 'A computer';
     const speed = Math.max(x.read + x.write, x.calls / 2);
     let dir = 'transferring files';
@@ -934,6 +938,50 @@ function activityRows({ api, hub }) {
   return out;
 }
 
+// transferText is a large file transfer in a line: "ROCKET (192.168.1.50) → roms/games on disk1 · 84.0 MB/s now · 612.3 GB in 2h 4m".
+function transferText(t) {
+  const who = t.name && t.who.length === 1 ? `${t.name} (${t.who[0]})` : t.who.length === 1 ? `Computer at ${t.who[0]}` : t.who.length ? `One of ${t.who.join(', ')}` : 'A computer';
+  const at = [t.places?.length ? t.places[t.places.length - 1] : '', t.disks?.length ? (t.places?.length ? 'on ' : '') + t.disks.join(', ') : ''].filter(Boolean).join(' ') || 'the server';
+  const secs = (t.last - t.from) / 1000;
+  return [t.out ? `${at} → ${who}` : `${who} → ${at}`, t.active ? (t.rate >= MB ? `${rate(t.rate)} now` : 'hardly moving right now') : '',
+    `${bytes(t.bytes)} in ${dur(secs)}`, t.active ? '' : `${rate(t.bytes / Math.max(secs, 1))} on average`].filter(Boolean).join(' · ');
+}
+
+// transferWhy says what it does to the disks, and what sets its pace.
+function transferWhy(t, hub) {
+  const out = [], disk = (t.disks || []).join(', ') || 'the disk';
+  if (t.way === 'all') out.push(`Every disk is busy because Unraid reads the others while it writes ${disk} and parity (“reconstruct write”). That's normal, and its fastest way.`);
+  if (t.way === 'twice') out.push(`Unraid reads each spot on ${disk} and parity before it writes it, which takes about twice as long. For big copies, “reconstruct write” is faster, with every disk spinning: Unraid's Settings → Disk Settings → Tunable (md_write_method).`);
+  if (t.slow) out.push(`${t.slow} works all the time and sets the pace.`);
+  else if (t.rate >= 100 * MB && t.rate <= 122 * MB) out.push('That is about all a 1 Gbit/s network carries.');
+  if (t.parity) out.push('A parity check runs at the same time, which slows both.');
+  if (t.mover) out.push('The mover runs at the same time, which slows both.');
+  if (t.who.length > 1 && hub && !hub.fullIO) out.push('With SYS_PTRACE (below) RaidPilot can tell which computer it is.');
+  return out.join(' ');
+}
+
+async function transfersSheet() {
+  const s = openSheet(`<h2>Large file transfers</h2><p class="muted small">Big copies between a computer and the server that ran for more than two minutes. RaidPilot recognises them by itself.</p><div id="trs"><span class="spin"></span></div>`, { wide: true });
+  const at = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const get = async () => {
+    const r = await fetch('/api/transfers', { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const el = $('#trs', s);
+    if (!r) { el.innerHTML = '<div class="empty">Could not load them.</div>'; return; }
+    const row = (t) => `<div class="item act-row"><div class="ico" style="color:${t.active ? 'var(--info)' : 'var(--muted)'}">${sv(AI.pc, 20)}</div><div class="grow"><div class="title">${t.active ? 'Going on, since ' : ''}${esc(at(t.from))}</div>
+      <div class="muted small">${esc(transferText(t))}</div>${t.places?.length > 1 ? `<div class="muted small">Also ${esc(t.places.slice(0, -1).join(', '))}</div>` : ''}</div></div>`;
+    const list = [...(r.now ? [r.now] : []), ...r.list];
+    el.innerHTML = list.length ? `<div class="list">${list.map(row).join('')}</div>${r.list.length ? '<div class="btns" style="margin-top:14px"><button class="btn" id="trx">Clear the list</button></div>' : ''}` : '<div class="empty">None yet.</div>';
+    const x = $('#trx', s);
+    if (x) x.onclick = async () => {
+      if (!(await confirmSheet({ title: 'Clear the list?', text: 'The earlier transfers are forgotten. Your files stay as they are.', ok: 'Clear' }))) return;
+      const d = await fetch('/api/transfers', { method: 'DELETE', credentials: 'same-origin', headers: { 'X-S71': '1' } }).catch(() => null);
+      if (!d?.ok) toast('Could not clear the list', 'bad');
+      get();
+    };
+  };
+  get();
+}
+
 // containerDoing names the busy program inside a container and what that usually means.
 function containerDoing(x, name, image) {
   const prog = String(x.name || ''), p = prog.toLowerCase(), app = (String(name || '') + ' ' + String(image || '')).toLowerCase();
@@ -960,7 +1008,7 @@ function activitySub(x, doing) {
 function actRow(r) {
   const tone = { bad: 'var(--bad)', warn: 'var(--warn)', info: 'var(--info)' }[r.level] || 'var(--muted)';
   return `<div class="item act-row ${r.level === 'bad' ? 'act-bad' : ''}"><div class="ico" style="color:${tone}">${sv(r.icon, 20)}</div>
-    <div class="grow"><div class="title">${esc(r.title)}</div><div class="muted small">${esc(r.sub)}</div>
+    <div class="grow"><div class="title">${esc(r.title)}</div><div class="muted small">${esc(r.sub)}</div>${r.more ? `<div class="muted small act-more">${esc(r.more)}</div>` : ''}
     ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}${r.buttons || ''}</div></div>`;
 }
 
@@ -1460,6 +1508,7 @@ const ACTIONS = {
     softRefresh();
   },
   'guard-help': (d) => guardHelp(d.who),
+  transfers: () => transfersSheet(),
   nav: (d) => {
     closeTopSheet();
     const sec = S.route[0] === 'home' && $('#sec-' + d.to.replace('more/', ''));

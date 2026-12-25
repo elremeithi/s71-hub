@@ -5,11 +5,12 @@ package main
 // server's process table from /proc, mounted read-only at /host/proc (HUB_HOST_PROC), and sums it
 // up per activity. Disk I/O of processes that do not run as root, and the address of the computer
 // an SMB session serves, also need CAP_SYS_PTRACE; without it those parts are missing.
-// Only stat, io, cgroup, cmdline, fd links and net/tcp are read; never mem or environ.
+// Only stat, io, cgroup, cmdline, fd links, net/dev and net/tcp are read; never mem or environ.
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/hex"
 	"net"
 	"net/http"
@@ -53,6 +54,21 @@ type ActivityDisk struct {
 	Dev   string  `json:"dev"`
 	Read  float64 `json:"read"`
 	Write float64 `json:"write"`
+	Busy  float64 `json:"busy"` // percent of the time it was working
+}
+
+// ActivityNet is what the server's network cards carry, in bytes per second.
+type ActivityNet struct {
+	In  float64 `json:"in"`
+	Out float64 `json:"out"`
+}
+
+// shareConn is a computer connected to the file shares, as the server's own table of connections
+// has it. Bytes that wait in one, either way, mean that it's in use this moment.
+type shareConn struct {
+	addr    string
+	nfs     bool
+	in, out bool
 }
 
 type Activity struct {
@@ -63,8 +79,25 @@ type Activity struct {
 	Seconds   float64         `json:"seconds"` // sampling window
 	Groups    []ActivityGroup `json:"groups"`
 	Disks     []ActivityDisk  `json:"disks"`
-	Alert     *GuardAlert     `json:"alert,omitempty"` // ransomware-like activity, from the background guard
+	Net       *ActivityNet    `json:"net,omitempty"`
+	Alert     *GuardAlert     `json:"alert,omitempty"`    // ransomware-like activity, from the background guard
+	Transfer  *Transfer       `json:"transfer,omitempty"` // a large file transfer that's going on (transfers.go)
+	Earlier   int             `json:"transfers"`          // how many there have been
+
+	conns   []shareConn // computers connected to the shares
+	sharing float64     // processor time the file sharing took, in percent of one core
+	mover   bool        // it runs, busy or not
+	tot     hostTotals
 }
+
+// hostTotals are the server's own counters since it started. Whoever adds up what went by takes
+// these: a sample only covers the time since the one before, which another page may have asked for.
+type hostTotals struct {
+	disk map[string]diskCount
+	net  *[2]uint64 // in, out
+}
+
+type diskCount struct{ rd, wr, ms uint64 } // bytes, bytes, milliseconds at work
 
 type Sampler struct {
 	root string
@@ -72,27 +105,29 @@ type Sampler struct {
 	at   time.Time
 	cpu  uint64 // jiffies of all CPUs together
 	prev map[int]procSample
-	disk map[string][2]uint64
+	tot  hostTotals
 	last *Activity
 }
 
 func newSampler() *Sampler { return &Sampler{root: env("HUB_HOST_PROC", "/host/proc")} }
 
 var (
-	dockerID = regexp.MustCompile(`docker[-/]([0-9a-f]{64})`)
+	// "/docker/<id>", "docker-<id>.scope", or "/../<id>" when the hub's container has its own view of
+	// the groups (the default with cgroup v2) and sees the others beside it.
+	dockerID = regexp.MustCompile(`(?:docker[-/]|/\.\./)([0-9a-f]{64})`)
 	guestRe  = regexp.MustCompile(`guest=([^,\x00]+)`)
 	diskRe   = regexp.MustCompile(`^(sd[a-z]+|nvme\d+n\d+|md\d+(p\d+)?|dm-\d+|vd[a-z]+)$`)
 	mdThread = regexp.MustCompile(`^(unraidd|mdrecoveryd|md\d+_|mdresync)`)
 )
 
-func (s *Sampler) apiActivity(w http.ResponseWriter, g *Guard) {
+func (s *Sampler) apiActivity(w http.ResponseWriter, g *Guard, t *Transfers) {
 	a, err := s.Sample()
 	if err != nil {
 		writeJSON(w, http.StatusOK, &Activity{Reason: err.Error()})
 		return
 	}
 	c := *a // the sample is shared; add the guard's state to a copy
-	c.Alert = g.State()
+	c.Alert, c.Transfer, c.Earlier = g.State(), t.Now(), t.Kept()
 	writeJSON(w, http.StatusOK, &c)
 }
 
@@ -117,21 +152,25 @@ func (s *Sampler) Sample() (*Activity, error) {
 		s.take() // first look, or an old baseline: measure over a short window
 		time.Sleep(time.Second)
 	}
-	prevAt, prevCPU, prev, prevDisk := s.at, s.cpu, s.prev, s.disk
+	prevAt, prevCPU, prev, prevTot := s.at, s.cpu, s.prev, s.tot
 	cur, info, fullIO := s.take()
 	secs := s.at.Sub(prevAt).Seconds()
 	cpuTotal := float64(s.cpu - prevCPU)
-	a := &Activity{Available: true, At: s.at.UnixMilli(), Seconds: secs, FullIO: fullIO}
+	a := &Activity{Available: true, At: s.at.UnixMilli(), Seconds: secs, FullIO: fullIO, tot: s.tot, conns: s.shareConns()}
 
 	groups := map[string]*ActivityGroup{}
 	best := map[string]float64{}
 	for pid, c := range cur {
 		in := info[pid]
+		a.mover = a.mover || in.kind == "mover"
 		p, seen := prev[pid]
 		var g ActivityGroup
 		if seen {
 			if cpuTotal > 0 && c.ticks >= p.ticks {
 				g.CPU = float64(c.ticks-p.ticks) / cpuTotal * 100
+				if in.kind == "smb" || in.kind == "nfs" {
+					a.sharing += float64(c.ticks-p.ticks) / secs // 100 ticks a second
+				}
 			}
 			if c.io && p.io && c.rd >= p.rd && c.wr >= p.wr && c.calls >= p.calls {
 				g.Read, g.Write, g.Calls = float64(c.rd-p.rd)/secs, float64(c.wr-p.wr)/secs, float64(c.calls-p.calls)/secs
@@ -168,12 +207,19 @@ func (s *Sampler) Sample() (*Activity, error) {
 	if len(a.Groups) > 12 {
 		a.Groups = a.Groups[:12]
 	}
-	for dev, d := range s.disk {
-		p, ok := prevDisk[dev]
-		if !ok || d[0] < p[0] || d[1] < p[1] {
+	for dev, d := range s.tot.disk {
+		p, ok := prevTot.disk[dev]
+		if !ok || d.rd < p.rd || d.wr < p.wr {
 			continue
 		}
-		a.Disks = append(a.Disks, ActivityDisk{Dev: dev, Read: float64(d[0]-p[0]) / secs, Write: float64(d[1]-p[1]) / secs})
+		x := ActivityDisk{Dev: dev, Read: float64(d.rd-p.rd) / secs, Write: float64(d.wr-p.wr) / secs}
+		if d.ms >= p.ms {
+			x.Busy = min(100, float64(d.ms-p.ms)/secs/10)
+		}
+		a.Disks = append(a.Disks, x)
+	}
+	if n, p := s.tot.net, prevTot.net; n != nil && p != nil && n[0] >= p[0] && n[1] >= p[1] {
+		a.Net = &ActivityNet{In: float64(n[0]-p[0]) / secs, Out: float64(n[1]-p[1]) / secs}
 	}
 	sort.Slice(a.Disks, func(i, j int) bool { return a.Disks[i].Dev < a.Disks[j].Dev })
 	s.last = a
@@ -238,14 +284,14 @@ func (s *Sampler) take() (map[int]procSample, map[int]procInfo, bool) {
 			cmd, _ = os.ReadFile(filepath.Join(dir, "cmdline"))
 		}
 		switch {
+		case name == "nfsd" || name == "rpc.nfsd": // threads of the kernel
+			in.kind, in.ref = "nfs", ""
 		case kthread && mdThread.MatchString(name):
 			in.kind, in.ref = "array", ""
 		case kthread:
 			in.kind, in.ref = "kernel", ""
 		case name == "smbd":
 			in.kind, in.ref = "smb", "" // the computer's address is filled in below
-		case name == "nfsd" || name == "rpc.nfsd":
-			in.kind, in.ref = "nfs", ""
 		case name == "mover" || name == "age_mover" || bytes.Contains(cmd, []byte("/usr/local/sbin/mover")) || bytes.Contains(cmd, []byte("/usr/local/emhttp/plugins/ca.mover.tuning")):
 			in.kind, in.ref = "mover", ""
 		case strings.HasPrefix(name, "qemu-system"):
@@ -274,7 +320,7 @@ func (s *Sampler) take() (map[int]procSample, map[int]procInfo, bool) {
 	}
 	s.prev = cur
 	s.at = time.Now()
-	s.disk = s.readDisks()
+	s.tot = hostTotals{disk: s.readDisks(), net: s.readNet()}
 	return cur, info, fullIO
 }
 
@@ -298,8 +344,8 @@ func (s *Sampler) readCPU() uint64 {
 	return 0
 }
 
-func (s *Sampler) readDisks() map[string][2]uint64 {
-	out := map[string][2]uint64{}
+func (s *Sampler) readDisks() map[string]diskCount {
+	out := map[string]diskCount{}
 	b, err := os.ReadFile(filepath.Join(s.root, "diskstats"))
 	if err != nil {
 		return out
@@ -311,9 +357,101 @@ func (s *Sampler) readDisks() map[string][2]uint64 {
 		}
 		rd, _ := strconv.ParseUint(f[5], 10, 64)
 		wr, _ := strconv.ParseUint(f[9], 10, 64)
-		out[f[2]] = [2]uint64{rd * 512, wr * 512}
+		c := diskCount{rd: rd * 512, wr: wr * 512}
+		if len(f) > 12 {
+			c.ms, _ = strconv.ParseUint(f[12], 10, 64)
+		}
+		out[f[2]] = c
 	}
 	return out
+}
+
+// readNet adds up what the server's own network cards have carried since it started. The server's
+// first program is in the server's own network, and its tables can be read without SYS_PTRACE.
+func (s *Sampler) readNet() *[2]uint64 {
+	b, err := os.ReadFile(filepath.Join(s.root, "1", "net", "dev"))
+	if err != nil {
+		return nil
+	}
+	n, cards := [2]uint64{}, false
+	for _, ln := range strings.Split(string(b), "\n") {
+		name, rest, ok := strings.Cut(ln, ":")
+		f := strings.Fields(rest)
+		if !ok || len(f) < 9 || !netCard.MatchString(strings.TrimSpace(name)) {
+			continue
+		}
+		in, _ := strconv.ParseUint(f[0], 10, 64)
+		out, _ := strconv.ParseUint(f[8], 10, 64)
+		n[0], n[1], cards = n[0]+in, n[1]+out, true
+	}
+	if !cards {
+		return nil
+	}
+	return &n
+}
+
+// netCard is a real card: not a bridge or bond made of them, nor one of their VLANs, which would
+// count the same bytes again.
+var netCard = regexp.MustCompile(`^(eth\d+|en[opsx][0-9a-z]+|wlan\d+)$`)
+
+// shareConns lists the computers connected to the file shares: SMB on port 445, NFS on 2049.
+func (s *Sampler) shareConns() []shareConn {
+	seen := map[shareConn]*shareConn{}
+	var out []*shareConn
+	for _, tbl := range []string{"tcp", "tcp6"} {
+		b, err := os.ReadFile(filepath.Join(s.root, "1", "net", tbl))
+		if err != nil {
+			continue
+		}
+		for _, ln := range strings.Split(string(b), "\n")[1:] {
+			f := strings.Fields(ln)
+			if len(f) < 10 || f[3] != "01" { // 01 = established
+				continue
+			}
+			nfs := strings.HasSuffix(f[1], ":0801")
+			if !nfs && !strings.HasSuffix(f[1], ":01BD") {
+				continue
+			}
+			c := shareConn{addr: hexAddr(f[2]), nfs: nfs}
+			if c.addr == "" || strings.HasPrefix(c.addr, "127.") || c.addr == "::1" {
+				continue
+			}
+			p := seen[c]
+			if p == nil {
+				p = &shareConn{addr: c.addr, nfs: nfs}
+				seen[c] = p
+				out = append(out, p)
+			}
+			tx, rx, _ := strings.Cut(f[4], ":")
+			p.in, p.out = p.in || strings.Trim(rx, "0") != "", p.out || strings.Trim(tx, "0") != ""
+		}
+	}
+	list := make([]shareConn, len(out))
+	for i, p := range out {
+		list[i] = *p
+	}
+	return list
+}
+
+// Watch looks at the server every so often for those who follow what it's doing in the background,
+// so that its programs are gone through once for all of them.
+func (s *Sampler) Watch(ctx context.Context, every time.Duration, who ...func(*Activity, time.Time)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		a, err := s.Sample()
+		if err != nil {
+			continue // no process list: nothing to watch
+		}
+		for _, fn := range who {
+			fn(a, time.Now())
+		}
+	}
 }
 
 // smbClient finds the address of the computer an smbd process serves: the remote end of its
