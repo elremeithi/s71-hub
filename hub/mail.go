@@ -3,9 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,78 +11,67 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
-// S71 Mail runs in a container of its own (it's large: a Rust server, a web client and a
-// sandboxed renderer). The hub shows it in the menu, checks that it's up, and opens it. Its
-// address in the browser and its address from the hub can differ: the browser may come in
-// through Cloudflare or Nginx Proxy Manager, while the hub reaches it on the LAN.
-//
-// Mozilla Thunderbird and Fastmail's own web app, each in a container of its own too
-// (thunderbird/ and fastmail/ in this repository), can take its place. Each has its own
-// addresses; one of the three is Mail in the hub at a time.
+// Mail in the hub is Fastmail's own web app or Mozilla Thunderbird, each in a container of its own
+// (fastmail/ and thunderbird/ in this repository). The hub shows it in the menu, checks that it's
+// up, and opens it. Its address in the browser and its address from the hub can differ: the
+// browser may come in through Cloudflare or Nginx Proxy Manager, while the hub reaches it on the
+// LAN. Each has its own addresses; one of the two is Mail at a time.
+
+const (
+	mailFastmail    = "fastmail"
+	mailThunderbird = "thunderbird"
+)
 
 type MailState struct {
-	// App is what Mail is: "" is S71 Mail, "thunderbird" is Thunderbird, "fastmail" is Fastmail.
-	App    string `json:"app,omitempty"`
-	URL    string `json:"url,omitempty"`    // where the hub reaches it, e.g. http://192.168.1.10:8190
-	Public string `json:"public,omitempty"` // where the browser opens it; empty: URL
-	// The same two addresses for Thunderbird, and for Fastmail.
-	TbURL    string `json:"tbUrl,omitempty"`
-	TbPublic string `json:"tbPublic,omitempty"`
+	App string `json:"app,omitempty"` // which one Mail is: see app
+	// Where the hub reaches each, e.g. http://192.168.1.10:8193, and where the browser opens it
+	// (empty: the same address).
 	FmURL    string `json:"fmUrl,omitempty"`
 	FmPublic string `json:"fmPublic,omitempty"`
+	TbURL    string `json:"tbUrl,omitempty"`
+	TbPublic string `json:"tbPublic,omitempty"`
 	// OpenAs is what Mail in the menu does: "" shows the hub's Mail page, "frame" shows
 	// the mail app inside the hub (kept open while you use other apps), "full" opens it in
 	// this tab, in place of the hub.
 	OpenAs string `json:"openAs,omitempty"`
-	// NotifyKey is the SHA-256 (hex) of the key S71 Mail sends with new-mail and code
-	// notices (MW_S71_HUB_KEY on its container). The key itself is shown once.
-	NotifyKey string `json:"notifyKey,omitempty"`
-	// NewMail shows a pop-up in the hub for each new message, not only for codes.
-	NewMail bool `json:"newMail,omitempty"`
 }
 
-const (
-	mailThunderbird = "thunderbird"
-	mailFastmail    = "fastmail"
-)
+// app is the mail app Mail is: Fastmail unless Thunderbird was chosen.
+func (s MailState) app() string {
+	if s.App == mailThunderbird {
+		return mailThunderbird
+	}
+	return mailFastmail
+}
 
 // urls are a mail app's two addresses: from the hub, and in the browser if that one differs.
 func (s MailState) urls(app string) (url, public string) {
-	switch app {
-	case mailThunderbird:
+	if app == mailThunderbird {
 		return s.TbURL, s.TbPublic
-	case mailFastmail:
-		return s.FmURL, s.FmPublic
 	}
-	return s.URL, s.Public
+	return s.FmURL, s.FmPublic
 }
 
 // addr is where the hub reaches the chosen mail app; open is where the browser opens it.
-func (s MailState) addr() string { u, _ := s.urls(s.App); return u }
+func (s MailState) addr() string { u, _ := s.urls(s.app()); return u }
 
-func (s MailState) open() string { u, public := s.urls(s.App); return cmp.Or(public, u) }
+func (s MailState) open() string { u, public := s.urls(s.app()); return cmp.Or(public, u) }
 
 // mailApp is what differs between them in messages and in Unraid.
 type mailApp struct{ name, container, env string }
 
 // The containers' names in Unraid (their templates' Name).
 var mailApps = map[string]mailApp{
-	"":              {"S71 Mail", env("MAIL_CONTAINER", "S71-Mail"), "MAIL_CONTAINER"},
-	mailThunderbird: {"Thunderbird", env("THUNDERBIRD_CONTAINER", "S71-Thunderbird"), "THUNDERBIRD_CONTAINER"},
 	mailFastmail:    {"Fastmail", env("FASTMAIL_CONTAINER", "S71-Fastmail"), "FASTMAIL_CONTAINER"},
+	mailThunderbird: {"Thunderbird", env("THUNDERBIRD_CONTAINER", "S71-Thunderbird"), "THUNDERBIRD_CONTAINER"},
 }
 
 type Mail struct {
 	h      *Hub
 	client *http.Client
-
-	mu           sync.Mutex
-	window, last time.Time // notices: the current minute, and the latest one
-	count        int
 }
 
 func newMail(h *Hub) *Mail { return &Mail{h: h, client: &http.Client{Timeout: 8 * time.Second}} }
@@ -103,7 +89,7 @@ func mailAddr(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("give a web address like http://192.168.1.10:8190 or https://mail.example.com")
+		return "", errors.New("give a web address like http://192.168.1.10:8193 or https://mail.example.com")
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }
@@ -154,21 +140,18 @@ func (m *Mail) routes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/mail", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().Mail
-		out := map[string]any{"app": st.App, "url": st.URL, "public": st.Public, "tbUrl": st.TbURL, "tbPublic": st.TbPublic,
-			"fmUrl": st.FmURL, "fmPublic": st.FmPublic, "open": st.open(), "openAs": st.OpenAs, "notify": st.NotifyKey != "", "newMail": st.NewMail, "lastNotice": m.lastNotice()}
+		out := map[string]any{"app": st.app(), "tbUrl": st.TbURL, "tbPublic": st.TbPublic,
+			"fmUrl": st.FmURL, "fmPublic": st.FmPublic, "open": st.open(), "openAs": st.OpenAs}
 		if base := st.addr(); base != "" {
-			up, ver, problem := m.check(r.Context(), mailApps[st.App], base)
+			up, ver, problem := m.check(r.Context(), mailApps[st.app()], base)
 			out["up"], out["version"], out["problem"] = up, ver, problem
 		}
 		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("PUT /api/mail/settings", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
-			URL     string `json:"url"`
-			Public  string `json:"public"`
-			OpenAs  string `json:"openAs"`
-			NewMail bool   `json:"newMail"`
-			// Left out by a page from before these apps: they stay as they are.
+			OpenAs string `json:"openAs"`
+			// Left out: they stay as they are.
 			App      *string `json:"app"`
 			TbURL    *string `json:"tbUrl"`
 			TbPublic *string `json:"tbPublic"`
@@ -179,7 +162,7 @@ func (m *Mail) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, err)
 			return
 		}
-		for _, a := range []*string{&in.URL, &in.Public, in.TbURL, in.TbPublic, in.FmURL, in.FmPublic} {
+		for _, a := range []*string{in.TbURL, in.TbPublic, in.FmURL, in.FmPublic} {
 			if a == nil {
 				continue
 			}
@@ -195,14 +178,14 @@ func (m *Mail) routes(mux *http.ServeMux) {
 		}
 		if in.App != nil {
 			if _, ok := mailApps[*in.App]; !ok {
-				jsonErr(w, 400, errors.New("mail app: empty (S71 Mail), thunderbird or fastmail"))
+				jsonErr(w, 400, errors.New("mail app: fastmail or thunderbird"))
 				return
 			}
 		}
 		var was, now MailState
 		if err := h.store.Update(func(st *State) error {
 			was = st.Mail
-			st.Mail.URL, st.Mail.Public, st.Mail.OpenAs, st.Mail.NewMail = in.URL, in.Public, in.OpenAs, in.NewMail
+			st.Mail.OpenAs = in.OpenAs
 			for _, x := range []struct{ to, from *string }{{&st.Mail.App, in.App}, {&st.Mail.TbURL, in.TbURL}, {&st.Mail.TbPublic, in.TbPublic},
 				{&st.Mail.FmURL, in.FmURL}, {&st.Mail.FmPublic, in.FmPublic}} {
 				if x.from != nil {
@@ -216,116 +199,20 @@ func (m *Mail) routes(mux *http.ServeMux) {
 			return
 		}
 		out := map[string]any{"ok": true}
-		L.Infof("mail", "%s saved Mail's settings: %s at %s", who(s), mailApps[now.App].name, cmp.Or(now.addr(), "(no address)"))
+		L.Infof("mail", "%s saved Mail's settings: %s at %s", who(s), mailApps[now.app()].name, cmp.Or(now.addr(), "(no address)"))
 		// A new address for one of these usually means its container was only just added.
-		if was.App != now.App || now.App != "" && was.addr() != now.addr() {
+		if was.app() != now.app() || was.addr() != now.addr() {
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			note, err := m.setContainers(ctx, true)
 			cancel()
 			if err != nil {
 				L.Warnf("mail", "%v", err)
-				note = "Mail is now " + mailApps[now.App].name + ", but the containers weren't all switched: " + err.Error()
+				note = "Mail is now " + mailApps[now.app()].name + ", but the containers weren't all switched: " + err.Error()
 			}
 			out["note"] = note
 		}
 		writeJSON(w, 200, out)
 	}))
-}
-
-// mailNoticeMax caps how many notices S71 Mail may send a minute, so a flood of mail
-// (or a wrong setup) can't flood every device.
-const mailNoticeMax = 30
-
-// mailNotice is what S71 Mail sends for a new message in an inbox.
-type mailNotice struct {
-	From    string `json:"from"`
-	Subject string `json:"subject"`
-	Text    string `json:"text"` // the start of the message, to look for a code
-}
-
-func (m *Mail) lastNotice() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.last.IsZero() {
-		return ""
-	}
-	return m.last.UTC().Format(time.RFC3339)
-}
-
-// allowNotice counts a notice against the per-minute cap.
-func (m *Mail) allowNotice(now time.Time) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if now.Sub(m.window) >= time.Minute {
-		m.window, m.count = now, 0
-	}
-	if m.count >= mailNoticeMax {
-		return false
-	}
-	m.count++
-	m.last = now
-	return true
-}
-
-func notifyKeyHash(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:])
-}
-
-// noticeRoutes are the routes S71 Mail and the settings page use for notifications.
-func (m *Mail) noticeRoutes(mux *http.ServeMux) {
-	h := m.h
-	// A new key replaces the old one; it is shown once.
-	mux.HandleFunc("POST /api/mail/notify-key", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		key := "s71m_" + randHex(24)
-		if err := h.store.Update(func(st *State) error { st.Mail.NotifyKey = notifyKeyHash(key); return nil }); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		L.Infof("mail", "%s made a new notification key for S71 Mail", who(s))
-		writeJSON(w, 200, map[string]any{"key": key})
-	}))
-	mux.HandleFunc("DELETE /api/mail/notify-key", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		if err := h.store.Update(func(st *State) error { st.Mail.NotifyKey = ""; return nil }); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		L.Infof("mail", "%s turned off S71 Mail notifications", who(s))
-		writeJSON(w, 200, map[string]any{"ok": true})
-	}))
-	// S71 Mail calls this with its key, not a session.
-	mux.HandleFunc("POST /api/mail/notify", func(w http.ResponseWriter, r *http.Request) {
-		st := h.store.Get().Mail
-		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if st.NotifyKey == "" || key == "" ||
-			subtle.ConstantTimeCompare([]byte(notifyKeyHash(key)), []byte(st.NotifyKey)) != 1 {
-			jsonErr(w, 401, errors.New("wrong or missing notification key"))
-			return
-		}
-		if !m.Enabled() {
-			jsonErr(w, 404, errors.New("Mail is switched off in Settings, Services"))
-			return
-		}
-		var in mailNotice
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
-			jsonErr(w, 400, errors.New("bad notice"))
-			return
-		}
-		in.From, in.Subject, in.Text = clipLine(in.From, 200), clipLine(in.Subject, 300), clipText(in.Text, 2000)
-		if !m.allowNotice(time.Now()) {
-			jsonErr(w, 429, errors.New("too many notices this minute"))
-			return
-		}
-		// A code goes to every device's clipboard like one from a phone notification.
-		text := strings.TrimSpace(in.Subject + "\n" + in.Text)
-		svc := &Session{ID: "s71-mail", Device: "S71 Mail"}
-		it, _, err := h.clip.Add(svc, text, "notification", "otp")
-		code := err == nil && it != nil && it.Kind == "otp"
-		if !code && st.NewMail {
-			h.clip.broadcast(clipEvent{"mail", map[string]any{"from": in.From, "subject": in.Subject, "at": time.Now()}}, "")
-		}
-		writeJSON(w, 200, map[string]any{"code": code})
-	})
 }
 
 // clipLine keeps one line of at most n characters.
@@ -352,7 +239,7 @@ func (m *Mail) follow(ctx context.Context) string {
 	note, err := m.setContainers(ctx, on)
 	if err != nil {
 		note = ""
-		if st.URL != "" || st.TbURL != "" || st.FmURL != "" { // Mail that was never set up may have no containers at all
+		if st.TbURL != "" || st.FmURL != "" { // Mail that was never set up may have no containers at all
 			L.Warnf("mail", "%v", err)
 			return "Mail is " + map[bool]string{true: "on", false: "off"}[on] + " in the hub, but its container wasn't changed: " + err.Error()
 		}
@@ -366,7 +253,7 @@ func (m *Mail) follow(ctx context.Context) string {
 var errNoMailContainer = errors.New("Unraid has no container")
 
 // setContainers makes the containers follow the hub: with Mail on, the chosen app's runs and
-// the others' don't; with Mail off, none does. The answer is what happened, for the person who
+// the other one's doesn't; with Mail off, neither does. The answer is what happened, for the person who
 // flipped the switch.
 func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 	st := m.h.store.Get().Mail
@@ -377,9 +264,9 @@ func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 		}
 		return note, err
 	}
-	note, err := set(st.App, on)
+	note, err := set(st.app(), on)
 	if err != nil && on {
-		return "", err // the other ones stay as they are: better than no mail at all
+		return "", err // the other one stays as it is: better than no mail at all
 	}
 	notes, problems := []string{}, []string{}
 	add := func(note string, err error) {
@@ -392,9 +279,9 @@ func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 		}
 	}
 	add(note, err)
-	for _, o := range mailServices {
-		if o.app != st.App {
-			add(set(o.app, false))
+	for _, app := range mailServices {
+		if app != st.app() {
+			add(set(app, false))
 		}
 	}
 	if len(problems) > 0 {

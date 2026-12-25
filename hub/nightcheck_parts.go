@@ -1125,10 +1125,10 @@ func (n *NightCheck) mail(ctx context.Context, s *checkSheet) {
 		s.skip("No address is set for the mail app.")
 		return
 	}
-	if up, ver, problem := m.check(ctx, mailApps[st.App], base); !up {
-		s.bad(mailApps[st.App].name+" doesn't answer.", problem)
+	if up, ver, problem := m.check(ctx, mailApps[st.app()], base); !up {
+		s.bad(mailApps[st.app()].name+" doesn't answer.", problem)
 	} else {
-		s.ok(strings.TrimSpace(mailApps[st.App].name + " " + ver + " answers."))
+		s.ok(strings.TrimSpace(mailApps[st.app()].name + " " + ver + " answers."))
 	}
 }
 

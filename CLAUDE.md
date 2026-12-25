@@ -19,9 +19,9 @@ The owner's standing rule, for every session: whenever you report on work, show 
 progress bar for every task, the main task and each of its sub-tasks, for example:
 
 ```
-Mail notices          [██████████░░░░░░░░░░]  50%
+Sign-in notices       [██████████░░░░░░░░░░]  50%
   Hub side            [████████████████████] 100%
-  S71 Mail side       [██████████░░░░░░░░░░]  50%
+  Phone app side      [░░░░░░░░░░░░░░░░░░░░]   0%
 ```
 
 Use 20 blocks, round to the nearest step, and update the bars each time you report.
@@ -37,7 +37,7 @@ model on the assistant's own requests before offering it: see `hub/ai_try_test.g
 
 Until December 2026 the hub was called S71 Hub, and the Unraid page inside it RaidPilot. On
 screen and in the guides, write **RaidPilot** (or "the hub") and **Dashboard**, without "the"
-in front of it. S71 Mail and S71 Panic keep their names.
+in front of it. S71 Panic keeps its name.
 
 These old names do real work, so leave them as they are:
 
@@ -53,5 +53,4 @@ These old names do real work, so leave them as they are:
   `"from": "S71 Hub"`, links that start with `s71hub:`
 - the Windows app's file `S71Hub.exe`, registry keys, data folder and mutex; the phone app's id
   and its `S71HubApp/` marker
-- labels in other projects: **S71 Hub account** in DialDeck, **S71 Hub address** and **S71 Hub key**
-  in the S71-Mail container
+- a label in another project: **S71 Hub account** in DialDeck

@@ -1,6 +1,6 @@
 # S71 Thunderbird
 
-Mozilla Thunderbird, with its add-ons, running on your server and shown in a browser page. In RaidPilot it can take the place of S71 Mail: **Mail → Settings → Mail app**. It works on its own too.
+Mozilla Thunderbird, with its add-ons, running on your server and shown in a browser page. In RaidPilot it can be the Mail app, in place of Fastmail: **Mail → Settings → Mail app**. It works on its own too.
 
 It is the real desktop program, so everything it does is there: add-ons, calendar, address books, filters, OpenPGP. [Xpra](https://github.com/Xpra-org/xpra) sends its windows to the page.
 
@@ -39,9 +39,9 @@ Keep `--stop-timeout=30`: on a stop, Thunderbird is closed properly, and a messa
 - **Links** in a message open in your own browser. It may ask once whether the page may open pop-ups.
 - **One screen at a time:** opening it on another device moves it there, just as you left it. The first one shows a button to take it back.
 - **Copy and paste** work both ways. Over plain `http`, use Ctrl+C and Ctrl+V rather than the menu.
-- **Phones:** writing works, with a keyboard button in the corner. The three-column mail view stays a desktop view, so S71 Mail is easier there.
+- **Phones:** writing works, with a keyboard button in the corner. The three-column mail view stays a desktop view, so a mail app made for phones is easier there.
 - **No sound, printing or camera.** To print, save as PDF to the files folder.
-- Codes on every device and new-mail notices in the hub come from S71 Mail only.
+- New mail shows only on its page: the hub doesn't tell you about it.
 
 ## How it is built
 

@@ -109,17 +109,16 @@ The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In t
 
 ## Mail
 
-Mail is one of three apps, each in a container of its own. Each has a switch under **Settings → Services**. One runs at a time, so switching one on switches the others off:
+Mail is Fastmail or Thunderbird, each in a container of its own. Each has a switch under **Settings → Services**. One runs at a time, so switching one on switches the other off:
 
-- **S71 Mail** (`S71-Mail`, the default). It also sends one-time codes to every device's clipboard and shows new-mail notices in the hub.
+- **Fastmail** (`S71-Fastmail`, the default): Fastmail's own web app, kept open and signed in on the server. Links in your mail open in your own browser. See [fastmail/README.md](fastmail/README.md). **Own window** on the Mail page opens Fastmail itself in a window of your browser instead, which needs no container.
 - **Thunderbird** (`S71-Thunderbird`): the real Mozilla Thunderbird with its add-ons, shown in the browser. See [thunderbird/README.md](thunderbird/README.md).
-- **Fastmail** (`S71-Fastmail`): Fastmail's own web app, kept open and signed in on the server. Links in your mail open in your own browser. See [fastmail/README.md](fastmail/README.md). **Own window** on the Mail page opens Fastmail itself in a window of your browser instead, which needs no container.
 
-Each has its own addresses, accounts and settings. All follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app, there or under **Mail → Settings → Mail app**, starts its container and stops the others.
+Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app, there or under **Mail → Settings → Mail app**, starts its container and stops the other one.
 
-**No mail in the hub:** switch all off. The containers stop and stay off after a restart of the server, and Mail leaves the menu, the home page and the pop-ups. Accounts and settings are kept for when you switch one on again.
+**No mail in the hub:** switch both off. The containers stop and stay off after a restart of the server, and Mail leaves the menu and the home page. Accounts and settings are kept for when you switch one on again.
 
-Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER`, `THUNDERBIRD_CONTAINER` and `FASTMAIL_CONTAINER`.
+Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `FASTMAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
 ## Isolated browser
 

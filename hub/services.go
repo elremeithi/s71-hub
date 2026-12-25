@@ -20,20 +20,13 @@ func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true)
 // nativeServices are the services the hub runs itself, apart from the assistant.
 var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", nginxService, "mail", "torrents", "links", "timeline", photosService, "pctools"}
 
-// mailServices are the mail apps' own switches, and what each makes Mail in the hub. Mail is
-// one of them at a time: switching one on switches the others off, and with all off there is
-// no Mail in the hub. "mail" as a whole still works too: the last one used, or none.
-var mailServices = []struct{ id, app string }{{"s71mail", ""}, {"thunderbird", mailThunderbird}, {"fastmail", mailFastmail}}
+// mailServices are the mail apps, each with a switch of its own. Mail is one of them at a time:
+// switching one on switches the other off, and with both off there is no Mail in the hub.
+// "mail" as a whole still works too: the last one used, or none.
+var mailServices = []string{mailFastmail, mailThunderbird}
 
-// mailService says which mail app a switch is for, if it is one of theirs.
-func mailService(id string) (app string, ok bool) {
-	for _, m := range mailServices {
-		if m.id == id {
-			return m.app, true
-		}
-	}
-	return "", false
-}
+// isMail says whether a switch is Mail's, or one of its apps'.
+func isMail(id string) bool { return id == "mail" || slices.Contains(mailServices, id) }
 
 // serviceOn says whether a service the hub runs itself is allowed and not switched off.
 func (h *Hub) serviceOn(id string) bool {
@@ -68,9 +61,9 @@ func (h *Hub) services() []Service {
 	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", photosService: "Immich", "pctools": "PC tools"}
 	for _, id := range nativeServices {
 		if id == "mail" {
-			for _, m := range mailServices {
-				out = append(out, Service{ID: m.id, Name: mailApps[m.app].name, On: h.serviceOn(id) && h.store.Get().Mail.App == m.app, Locked: !envOn(id),
-					Env: "ENABLE_MAIL", Note: "Mail app, one at a time. With all off, Mail is gone from the hub."})
+			for _, app := range mailServices {
+				out = append(out, Service{ID: app, Name: mailApps[app].name, On: h.serviceOn(id) && h.store.Get().Mail.app() == app, Locked: !envOn(id),
+					Env: "ENABLE_MAIL", Note: "Mail app, one at a time. With both off, Mail is gone from the hub."})
 			}
 			continue
 		}
@@ -91,14 +84,14 @@ func (h *Hub) setService(id string, on bool) error {
 		go h.ai.eng.Apply()
 		return nil
 	}
-	if app, ok := mailService(id); ok {
+	if app := id; slices.Contains(mailServices, app) {
 		if on && envOn("mail") {
 			if err := h.store.Update(func(st *State) error { st.Mail.App = app; return nil }); err != nil {
 				return err
 			}
 		}
-		if !on && h.store.Get().Mail.App != app {
-			return nil // another one is Mail, or Mail is off: this one is off already
+		if !on && h.store.Get().Mail.app() != app {
+			return nil // the other one is Mail, or Mail is off: this one is off already
 		}
 		id = "mail"
 	}
@@ -195,7 +188,7 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		}
 		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
 		out := map[string]any{"ok": true}
-		if _, ok := mailService(id); (ok || id == "mail") && h.mail != nil {
+		if isMail(id) && h.mail != nil {
 			out["note"] = h.mail.follow(r.Context())
 		}
 		if id == isolatedBrowser {

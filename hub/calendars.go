@@ -25,7 +25,7 @@ import (
 )
 
 // Calendars and contacts: a CalDAV and CardDAV server for phones (DAVx5 on Android, the iPhone's
-// own accounts), Thunderbird and S71 Mail. It is Radicale, run by the hub like its other apps and
+// own accounts) and Thunderbird. It is Radicale, run by the hub like its other apps and
 // reached only through it, under /cal/. Everything is kept as plain .ics and .vcf files.
 //
 // Radicale trusts the name the hub gives it (X-Remote-User). Devices sign in with a password of

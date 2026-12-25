@@ -67,8 +67,8 @@ func TestServicesSwitch(t *testing.T) {
 		id string
 		on bool
 		in bool
-	}{{"thunderbird", true, true}, {"s71mail", false, true}, {"thunderbird", false, false}, {"fastmail", true, true}, {"thunderbird", false, true},
-		{"s71mail", true, true}, {"s71mail", false, false}} {
+	}{{"thunderbird", true, true}, {"fastmail", false, true}, {"thunderbird", false, false}, {"fastmail", true, true}, {"thunderbird", false, true},
+		{"fastmail", false, false}, {"mail", true, true}} {
 		if err := h.setService(x.id, x.on); err != nil || inMenu("mail") != x.in {
 			t.Fatalf("%s %v: %v, in the menu %v", x.id, x.on, err, inMenu("mail"))
 		}

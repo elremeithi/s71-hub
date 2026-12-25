@@ -973,7 +973,7 @@ async function pageFirewall(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings
-const MAIL_APPS = ['s71mail', 'thunderbird', 'fastmail']; // Mail is one of these, or not in the hub at all
+const MAIL_APPS = ['fastmail', 'thunderbird']; // Mail is one of these, or not in the hub at all
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
@@ -2164,7 +2164,6 @@ const Codes = {
       if (await this.autoCopy(it)) return;
       if (this.on(it.kind)) this.show(it);
     });
-    es.addEventListener('mail', (e) => this.mail(JSON.parse(e.data)));
     es.addEventListener('delete', (e) => { const { id } = JSON.parse(e.data); for (const k of [...this.items.keys()]) if (!id || k === id) this.close(k); });
     es.onerror = () => { // sync off on the hub (403) or the hub restarting: try again in a while
       if (es.readyState === EventSource.CLOSED) { this.es = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.start(), 60000); }
@@ -2196,23 +2195,6 @@ const Codes = {
     // Codes stay until copied, closed or expired; text and pictures close by themselves.
     this.items.set(it.id, { it, el, timer: setTimeout(() => this.close(it.id), otp ? left : 15000) });
     if (otp && (document.visibilityState === 'hidden' || !document.hasFocus())) this.notify(it);
-  },
-  // New mail without a code (only when that's on in Mail's settings): sender and subject, closing by itself.
-  mail(n) {
-    const id = 'mail-' + Math.random().toString(36).slice(2);
-    const el = document.createElement('div');
-    el.className = 'code-pop';
-    el.setAttribute('role', 'status');
-    el.innerHTML = `<div class="hd">${icon('mail', 16)}<b>New mail</b><button class="x" aria-label="Close">×</button></div>
-      <div class="tx"><b>${esc(n.from || '')}</b><br>${esc(n.subject || '(no subject)')}</div>
-      <a class="btn primary cp" href="#/mail">Open Mail</a>`;
-    $('.x', el).onclick = () => this.close(id);
-    $('.cp', el).onclick = () => this.close(id);
-    this.box().appendChild(el);
-    this.items.set(id, { it: { id, kind: 'mail' }, el, timer: setTimeout(() => this.close(id), 15000) });
-    if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted' && !this.appHere()) {
-      try { new Notification('New mail: ' + (n.subject || '(no subject)'), { body: n.from || '', tag: id, icon: '/assets/icon.png' }); } catch {}
-    }
   },
   async copy(id) {
     const c = this.items.get(id); if (!c) return false;
@@ -3041,8 +3023,8 @@ const PH_STATUS = {
 const PH_REPLY = { IP: 'An address', CNAME: 'An alias', NODATA: 'No such record', NXDOMAIN: 'No such name', DOMAIN: 'A name', RRNAME: 'A record name', SERVFAIL: 'Server failure', REFUSED: 'Refused', NOTIMP: 'Not supported', DNSSEC: 'DNSSEC data', BLOB: 'Other data', OTHER: 'Other', NONE: 'No reply', UNKNOWN: 'Unknown' };
 const phStatusName = (st) => (PH_STATUS[st] || [st])[0];
 
-// Whether the hub's page and S71 Mail are on the same site (the same last two parts of the
-// host name, or the same host), so its Strict sign-in cookie carries into a frame.
+// Whether the hub's page and an address are on the same site (the same last two parts of the
+// host name, or the same host), so that a Strict sign-in cookie carries into a frame.
 const frameSameSite = (open) => {
   let h; try { h = new URL(open).hostname; } catch { return true; }
   const site = (x) => (/^[\d.]+$|:/.test(x) ? x : x.split('.').slice(-2).join('.'));
@@ -3218,15 +3200,13 @@ async function pageTorrents(el, pg, sub) {
   pg.onLeave = () => document.removeEventListener('visibilitychange', onVis);
 }
 
-// Mail is S71 Mail, Thunderbird or Fastmail, each in its own container; this page checks that the
-// chosen one is up, opens it, and switches between them. url and pub: its two addresses' names.
+// Mail is Fastmail or Thunderbird, each in its own container; this page checks that the chosen
+// one is up, opens it, and switches between them. url and pub: its two addresses' names.
 const MAILS = {
-  '': { name: 'S71 Mail', box: 'S71-Mail', port: 8190, url: 'url', pub: 'public', host: 'mail',
-    about: 'S71 Mail: Gmail, Outlook and any IMAP account in one private client, with trackers and remote images blocked. It runs in its own container, S71-Mail.' },
-  thunderbird: { name: 'Thunderbird', box: 'S71-Thunderbird', port: 8191, url: 'tbUrl', pub: 'tbPublic', host: 'thunderbird', frame: 'TB_FRAME_ANCESTORS',
-    about: 'Mozilla Thunderbird with its add-ons, running on your server and shown here. It has its own container, S71-Thunderbird.', tip: ' On a phone, S71 Mail is easier to use.' },
   fastmail: { name: 'Fastmail', box: 'S71-Fastmail', port: 8193, url: 'fmUrl', pub: 'fmPublic', host: 'fastmail', frame: 'FM_FRAME_ANCESTORS',
     about: 'Fastmail\'s own web app, kept open and signed in on your server and shown here. It has its own container, S71-Fastmail.' },
+  thunderbird: { name: 'Thunderbird', box: 'S71-Thunderbird', port: 8191, url: 'tbUrl', pub: 'tbPublic', host: 'thunderbird', frame: 'TB_FRAME_ANCESTORS',
+    about: 'Mozilla Thunderbird with its add-ons, running on your server and shown here. It has its own container, S71-Thunderbird.' },
 };
 // Fastmail itself, in a window of this browser: it needs no container, and has its own sign-in there.
 // The window's name brings the same one back next time; once it's on Fastmail it can't be read from here.
@@ -3245,25 +3225,21 @@ async function pageMail(el, pg) {
   let m = await api('GET', '/api/mail');
   const draw = () => {
     if (pg.dead) return;
-    const id = m.app || '', a = MAILS[id], name = a.name, url = m[a.url], pub = m[a.pub], set = !!url;
+    const id = m.app, a = MAILS[id], name = a.name, url = m[a.url], pub = m[a.pub], set = !!url;
     const own = id === 'fastmail' && (!inApp || appFrom(2, 3)) ? `<button class="btn" id="mlOwn" title="app.fastmail.com${inApp ? '' : ' in a window of this browser'}">${inApp ? 'Fastmail itself' : 'Own window'}</button>` : '';
     el.innerHTML = `<h1>Mail</h1><p class="sub">${a.about}</p>
       ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>${name} <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${id === 'fastmail' ? 'Firefox ' : ''}${esc(m.version)}</span>` : ''}</b>
           <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}${own ? inApp ? ' <b>Fastmail itself</b> opens it on this device, quicker to the touch, with a sign-in of its own.' : ' <b>Own window</b> opens Fastmail itself in this browser, with a sign-in of its own.' : ''}</span></div>
-          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a>${own}</div>` : id ? `<div class="card"><b>Set up ${name}</b>
+          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a>${own}</div>` : `<div class="card"><b>Set up ${name}</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
             <li>In Unraid, add the <b>${a.box}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">${id}/s71-${id}.xml</span>), and set a password${id === 'fastmail' ? ' for its page. Pick a new one, not your Fastmail password' : ''}.</li>
             <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:${a.port}</span>, and save.</li>
             <li>Open it, sign in with that password, and ${id === 'fastmail' ? 'then to Fastmail in it, with <b>Keep me logged in</b> ticked' : 'add your mail accounts in Thunderbird'}.</li></ol></div>${own ? `
-          <div class="setting" style="margin-top:12px"><div class="txt"><b>Without the container</b><span>Opens Fastmail itself ${inApp ? 'on this device' : 'in a window of this browser'}. It isn't kept open on the server.</span></div>${own}</div>` : ''}` : `<div class="card"><b>Set up S71 Mail</b>
-          <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
-            <li>In Unraid, add the <b>S71-Mail</b> container from its template (S71 Mail repository, <span class="mono">deploy/unraid/s71-mail.xml</span>), and set an admin password.</li>
-            <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8190</span>, and save.</li>
-            <li>Open it, sign in to the admin console with that password, and add your mail accounts.</li></ol></div>`}
+          <div class="setting" style="margin-top:12px"><div class="txt"><b>Without the container</b><span>Opens Fastmail itself ${inApp ? 'on this device' : 'in a window of this browser'}. It isn't kept open on the server.</span></div>${own}</div>` : ''}`}
       <h2>Settings</h2>
       <div class="cards">
-        <div class="setting"><div class="txt"><b>Mail app</b><span>Changing it starts the chosen app's container and stops the others. Accounts and settings aren't shared: each has its own.${a.tip || ''}</span></div>
+        <div class="setting"><div class="txt"><b>Mail app</b><span>Changing it starts the chosen app's container and stops the other one. Accounts and settings aren't shared: each has its own.</span></div>
           <select class="inp" id="mlApp" style="max-width:340px" aria-label="Mail app">${Object.entries(MAILS).map(([v, x]) => `<option value="${v}" ${v === id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
         <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches ${name} on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:${a.port}" value="${esc(url)}"></div>
         <div class="setting"><div class="txt"><b>When I pick Mail in the menu</b><span>${m.openAs === 'frame' || m.openAs === 'full' ? 'This page stays at <span class="mono">#/mail/settings</span>.' : 'Show this page, with the ways to open it.'}</span></div>
@@ -3271,24 +3247,16 @@ async function pageMail(el, pg) {
         <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://${a.host}.example.com" value="${esc(pub)}"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
-      <h2>Notifications</h2>
-      ${id ? `<p class="muted small" style="margin:0 0 8px">Codes and new-mail notices come only from S71 Mail. While ${name} is the mail app, S71-Mail is stopped and none arrive.${id === 'fastmail' ? ' Fastmail shows its own on its page, while that is open.' : ''}</p>` : ''}
-      <div class="cards">
-        <div class="setting"><div class="txt"><b>Codes and new mail from S71 Mail</b><span>${m.notify ? `On. One-time codes found in new mail go to the clipboard on every device, like codes from your phone.${m.lastNotice ? ' Last notice ' + esc(ago(m.lastNotice)) + '.' : ' No notice yet.'}` : 'Off. Make a key, then put it in the S71-Mail container as <b>S71 Hub key</b> (<span class="mono">MW_S71_HUB_KEY</span>), with this hub\'s address as <b>S71 Hub address</b> (<span class="mono">MW_S71_HUB_URL</span>).'}</span></div>
-          <button class="btn" id="mlKey">${m.notify ? 'New key' : 'Make a key'}</button>${m.notify ? '<button class="btn danger" id="mlKeyOff">Turn off</button>' : ''}</div>
-        <div id="mlKeyBox"></div>
-        <div class="setting"><div class="txt"><b>Also pop up for mail without a code</b><span>Shows the sender and subject in the hub for each new message in an inbox.</span></div><label class="switch"><input type="checkbox" id="mlNew" ${m.newMail ? 'checked' : ''} aria-label="Pop up for mail without a code"></label></div>
-      </div>
-      ${!set ? '' : id ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the ${a.box} container, set <b>Shown inside the hub</b> (<span class="mono">${a.frame}</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give ' + name + ' an https address too, under <b>Address in the browser</b>.' : ''}</p></div>` : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside the hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>`}`;
+      ${!set ? '' : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the ${a.box} container, set <b>Shown inside the hub</b> (<span class="mono">${a.frame}</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give ' + name + ' an https address too, under <b>Address in the browser</b>.' : ''}</p></div>`}`;
     const save = async () => {
       try {
         const app = $('#mlApp').value, addr = {};
         for (const x of Object.values(MAILS)) { addr[x.url] = m[x.url]; addr[x.pub] = m[x.pub]; }
         addr[a.url] = $('#mlUrl').value; addr[a.pub] = $('#mlPub').value;
-        const { note } = await api('PUT', '/api/mail/settings', { app, ...addr, openAs: $('#mlAs').value, newMail: $('#mlNew').checked });
+        const { note } = await api('PUT', '/api/mail/settings', { app, ...addr, openAs: $('#mlAs').value });
         if (S.frames.mail) { S.frames.mail.remove(); delete S.frames.mail; } // the address may have changed
         S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail');
-        const now = MAILS[m.app || ''].name;
+        const now = MAILS[m.app].name;
         if (note) { toast('Saved. ' + note, /weren't/.test(note) ? 'bad' : ''); setTimeout(async () => { m = await api('GET', '/api/mail').catch(() => m); if (!el.contains(document.activeElement)) draw(); }, 6000); } // its container may still be starting
         else toast(m.up ? `Saved. ${now} is running.` : `Saved, but ${now} isn't reachable yet.`, m.up ? '' : 'bad');
         draw(); } catch (e) { toast(e.message, 'bad'); m = await api('GET', '/api/mail').catch(() => m); draw(); }
@@ -3296,21 +3264,6 @@ async function pageMail(el, pg) {
     $('#mlSave').onclick = save;
     $('#mlApp').onchange = save;
     $('#mlAs').onchange = save;
-    $('#mlNew').onchange = save;
-    $('#mlKey').onclick = async () => {
-      if (m.notify && !confirm('Make a new key? S71 Mail stops sending notices until you put the new key in its container.')) return;
-      try {
-        const { key } = await api('POST', '/api/mail/notify-key');
-        m = await api('GET', '/api/mail'); draw();
-        $('#mlKeyBox').innerHTML = `<div class="card"><b>Copy this key now. It isn't shown again.</b><div class="row" style="margin-top:8px"><input class="inp mono" readonly value="${esc(key)}" id="mlKeyVal"><button class="btn primary" id="mlKeyCopy">Copy</button></div>
-          <p class="muted small" style="margin:8px 0 0">In Unraid, edit the S71-Mail container: <b>S71 Hub address</b> <span class="mono">${esc(location.origin)}</span> (or the hub's address on your network) and <b>S71 Hub key</b> this key. Then apply.</p></div>`;
-        $('#mlKeyCopy').onclick = async () => { try { await navigator.clipboard.writeText(key); toast('Key copied'); } catch { $('#mlKeyVal').select(); } };
-      } catch (e) { toast(e.message, 'bad'); }
-    };
-    if ($('#mlKeyOff')) $('#mlKeyOff').onclick = async () => {
-      if (!confirm('Turn off notices from S71 Mail? Its key stops working.')) return;
-      try { await api('DELETE', '/api/mail/notify-key'); m = await api('GET', '/api/mail'); draw(); toast('Notices from S71 Mail are off'); } catch (e) { toast(e.message, 'bad'); }
-    };
     if ($('#mlOwn')) $('#mlOwn').onclick = fastmailWindow;
     if ($('#mlFull')) $('#mlFull').onclick = (e) => { e.preventDefault(); history.replaceState(null, '', '#/mail/settings'); location.assign(m.open); };
   };

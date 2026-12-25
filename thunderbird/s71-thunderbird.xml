@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/elremeithi/s71-hub/issues</Support>
   <Project>https://github.com/elremeithi/s71-hub/tree/main/thunderbird</Project>
-  <Overview>Mozilla Thunderbird with its add-ons, running on your server and shown in a browser page. In RaidPilot it can take the place of S71 Mail (Mail, Settings, Mail app).[br][br]The page shows all your mail. Keep it on your home network, or put it behind HTTPS and a sign-in.</Overview>
+  <Overview>Mozilla Thunderbird with its add-ons, running on your server and shown in a browser page. In RaidPilot it can be the Mail app (Mail, Settings, Mail app).[br][br]The page shows all your mail. Keep it on your home network, or put it behind HTTPS and a sign-in.</Overview>
   <Category>Productivity: Network:Web</Category>
   <WebUI>http://[IP]:[PORT:8191]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/thunderbird/s71-thunderbird.xml</TemplateURL>
