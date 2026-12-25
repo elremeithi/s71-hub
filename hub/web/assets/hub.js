@@ -929,6 +929,7 @@ async function pageFirewall(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings
+const MAIL_APPS = ['s71mail', 'thunderbird']; // Mail is one of these, or not in the hub at all
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
@@ -946,7 +947,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -979,7 +980,8 @@ async function pageSettings(el, pg) {
       c.disabled = true;
       try {
         const res = await api('PUT', '/api/services/' + id, { on: c.checked });
-        if (!c.checked && S.frames[id]) { S.frames[id].remove(); delete S.frames[id]; }
+        const fr = MAIL_APPS.includes(id) ? 'mail' : id; // either mail app shows in the same frame
+        if ((!c.checked || fr === 'mail') && S.frames[fr]) { S.frames[fr].remove(); delete S.frames[fr]; }
         toast(res.note || (c.checked ? 'Starting' : 'Switched off'), res.note && /wasn't changed/.test(res.note) ? 'bad' : '');
         setTimeout(async () => { await draw(); renderNav(); }, 1200);
       } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }

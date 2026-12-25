@@ -1,14 +1,12 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Services can be switched off in the hub's settings while it runs, to save memory and CPU: an
@@ -21,6 +19,21 @@ func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true)
 
 // nativeServices are the services the hub runs itself, apart from the assistant.
 var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline", "pctools"}
+
+// mailServices are the two mail apps' own switches, and what each makes Mail in the hub. Mail is
+// one of the two at a time: switching one on switches the other off, and with both off there is
+// no Mail in the hub. "mail" as a whole still works too: the last one used, or none.
+var mailServices = []struct{ id, app string }{{"s71mail", ""}, {"thunderbird", mailThunderbird}}
+
+// mailService says which mail app a switch is for, if it is one of theirs.
+func mailService(id string) (app string, ok bool) {
+	for _, m := range mailServices {
+		if m.id == id {
+			return m.app, true
+		}
+	}
+	return "", false
+}
 
 // serviceOn says whether a service the hub runs itself is allowed and not switched off.
 func (h *Hub) serviceOn(id string) bool {
@@ -39,6 +52,9 @@ type Service struct {
 	Name   string `json:"name"`
 	On     bool   `json:"on"`
 	Locked bool   `json:"locked"` // off in the container settings
+	// Env is the setting that locked it, when that isn't ENABLE_<ID>; Note says more under the name.
+	Env  string `json:"env,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 func (h *Hub) services() []Service {
@@ -46,8 +62,15 @@ func (h *Hub) services() []Service {
 	for _, d := range h.apps.Defs() {
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
 	}
-	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "mail": "Mail", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", "pctools": "PC tools"}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", "pctools": "PC tools"}
 	for _, id := range nativeServices {
+		if id == "mail" {
+			for _, m := range mailServices {
+				out = append(out, Service{ID: m.id, Name: mailApps[m.app].name, On: h.serviceOn(id) && h.store.Get().Mail.App == m.app, Locked: !envOn(id),
+					Env: "ENABLE_MAIL", Note: "Mail app, one at a time. With both off, Mail is gone from the hub."})
+			}
+			continue
+		}
 		out = append(out, Service{ID: id, Name: names[id], On: h.serviceOn(id), Locked: !envOn(id)})
 	}
 	out = append(out, Service{ID: isolatedBrowser, Name: "Isolated browser", On: h.browser.Enabled(), Locked: !h.browser.allowed()})
@@ -63,6 +86,17 @@ func (h *Hub) setService(id string, on bool) error {
 		}
 		go h.ai.eng.Apply()
 		return nil
+	}
+	if app, ok := mailService(id); ok {
+		if on && envOn("mail") {
+			if err := h.store.Update(func(st *State) error { st.Mail.App = app; return nil }); err != nil {
+				return err
+			}
+		}
+		if !on && h.store.Get().Mail.App != app {
+			return nil // the other one is Mail, or Mail is off: this one is off already
+		}
+		id = "mail"
 	}
 	p := h.apps.Get(id)
 	if p == nil && id != isolatedBrowser && id != offsiteCopy && !slices.Contains(nativeServices, id) {
@@ -147,16 +181,8 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		}
 		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
 		out := map[string]any{"ok": true}
-		if id == "mail" && h.mail != nil && h.mail.Enabled() == in.On && cmp.Or(h.store.Get().Mail.URL, h.store.Get().Mail.TbURL) != "" {
-			// The mail apps run in containers of their own: switch those too.
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-			note, err := h.mail.setContainers(ctx, in.On)
-			cancel()
-			if err != nil {
-				L.Warnf("mail", "%v", err)
-				note = "Mail is " + map[bool]string{true: "on", false: "off"}[in.On] + " in the hub, but its container wasn't changed: " + err.Error()
-			}
-			out["note"] = note
+		if _, ok := mailService(id); (ok || id == "mail") && h.mail != nil {
+			out["note"] = h.mail.follow(r.Context())
 		}
 		if id == isolatedBrowser {
 			ctx, cancel := context.WithTimeout(r.Context(), browserStart)
