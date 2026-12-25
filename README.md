@@ -278,7 +278,7 @@ Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so 
 **The files are not encrypted on the server's disk.** Whoever can read that folder can read the notes. The notes Flowchat has now are encrypted, and they stay as they are.
 
 1. **Switch it on.** Open Flowchat inside the hub, then **Settings** → **Notes as files…**. Type a folder and press **Switch on**. With Shelf showing all of Unraid's shares, start with a share you have, such as `documents/Notes`.
-2. **Copy the notes you have.** In the same window, press **Copy to files**. The encrypted ones stay until you press **Remove the encrypted ones…**, which removes only those whose copy is still there and the same.
+2. **Copy the notes you have.** In the same window, press **Copy to files**. The encrypted ones stay until you press **Remove the encrypted ones…**, which leaves any without an up-to-date copy.
 3. **Bring in Nextcloud Notes.** Copy the *contents* of its `Notes` folder into the new one, with dates: `cp -a "<nextcloud data>/<user>/files/Notes/." /mnt/user/documents/Notes/`, then `chown -R 99:100 /mnt/user/documents/Notes`. File names become titles, subfolders become folders, and the `.attachments.…` folders are the pictures. Favourites aren't carried over.
 
 - **Changes from outside** show up within about 20 seconds for new, renamed and deleted notes, 5 seconds for the note you have open, and 3 minutes for the text of the others. Nothing is read while no page shows Notes, so the disks can sleep. File-change events aren't used, because they don't always arrive on Unraid's user shares.

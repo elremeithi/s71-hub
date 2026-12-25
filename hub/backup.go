@@ -477,6 +477,7 @@ func (b *Backups) start(part string) (*Job, error) {
 	}
 	j := &Job{ID: randHex(4), Kind: "backup", What: label, Phase: "Counting files", Started: time.Now()}
 	b.job = j
+	first := *j // the answer: j itself changes as it runs
 	go func() {
 		name, err := b.run(j, kind, sel)
 		b.mu.Lock()
@@ -491,7 +492,7 @@ func (b *Backups) start(part string) (*Job, error) {
 		j.Phase, j.Result = "Done", name
 		log.Printf("backup saved: %s", name)
 	}()
-	return j, nil
+	return &first, nil
 }
 
 func (b *Backups) setPhase(j *Job, p string) {
@@ -1034,6 +1035,7 @@ func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, s *Session)
 		}
 	}
 	b.job = j
+	first := *j // the answer: j itself changes as it runs
 	b.mu.Unlock()
 	go func() {
 		err := b.restore(j, file, pw, m, parts, in.Shares && m.Shares)
@@ -1047,7 +1049,7 @@ func (b *Backups) apiRestore(w http.ResponseWriter, r *http.Request, s *Session)
 		}
 		j.Phase, j.Result = "Done", strings.Join(parts, ", ")
 	}()
-	writeJSON(w, 200, map[string]any{"job": j})
+	writeJSON(w, 200, map[string]any{"job": first})
 }
 
 func readManifest(file, pw string) (*Manifest, error) {
