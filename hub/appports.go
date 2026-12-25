@@ -180,16 +180,21 @@ func (h *Hub) ownPortPage(w http.ResponseWriter, name string) {
 	_, _ = w.Write([]byte(page))
 }
 
-// appPortServers makes the servers for the apps' own ports. A port that can't be used is logged
-// and left out; the hub and the other apps carry on.
-func (h *Hub) appPortServers() []*http.Server {
-	// the container ports already listening (the host side of a port mapping can differ)
+// portsTaken are the container ports already listening (the host side of a port mapping can differ).
+func (h *Hub) portsTaken() map[string]string {
 	taken := map[string]string{
 		"8443":                        "FastDAV",
 		env("SYNCKING_PORT", "38400"): "Syncking",
 		syncServerListenPort():        "the Syncking server",
 	}
 	taken[portOf(h.cfg.Listen)] = "the hub"
+	return taken
+}
+
+// appPortServers makes the servers for the apps' own ports. A port that can't be used is logged
+// and left out; the hub and the other apps carry on.
+func (h *Hub) appPortServers() []*http.Server {
+	taken := h.portsTaken()
 	var out []*http.Server
 	for _, d := range h.apps.Defs() {
 		if d.OwnPort == "" || d.Locked { // also for apps switched off in the hub, which can be turned back on

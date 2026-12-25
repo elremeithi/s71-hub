@@ -175,6 +175,7 @@ type State struct {
 	SyncServer SyncServerState `json:"syncServer"`
 	Browser    BrowserState    `json:"browser"`
 	Offsite    OffsiteState    `json:"offsite"`
+	Drop       DropState       `json:"drop"`
 	Calendars  CalendarsState  `json:"calendars"`
 }
 
@@ -277,6 +278,7 @@ type Hub struct {
 	smb        *SMBWatch
 	browser    *Browser
 	offsite    *Offsite
+	drop       *Drop
 }
 
 func main() {
@@ -342,6 +344,7 @@ func main() {
 	h.mail = newMail(h)
 	h.browser = newBrowser(h)
 	h.offsite = newOffsite(h)
+	h.drop = newDrop(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
@@ -383,6 +386,8 @@ func main() {
 	go h.smb.Run(context.Background())
 	go h.browser.Run()
 	go h.offsite.Run(context.Background())
+	h.drop.Apply()
+	go h.drop.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,
@@ -404,6 +409,7 @@ func main() {
 	h.phones.Stop()
 	h.apps.StopAll()
 	h.ai.eng.Stop()
+	h.drop.Stop()
 	_ = srv.Close()
 	for _, s := range appSrvs {
 		_ = s.Close()
