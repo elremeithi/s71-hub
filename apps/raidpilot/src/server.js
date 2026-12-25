@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { UnraidClient, endpoint } = require('./unraid');
 const { MockClient } = require('./mock');
 const { Live, stream, TOPICS } = require('./live');
+const { ownId, isOwn, ownLast } = require('./own');
 
 const PORT = Number(process.env.PORT || 8484);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -119,6 +120,7 @@ function httpErr(status, msg) { return Object.assign(new Error(msg), { status })
 const cname = (c) => (c.names?.[0] || c.id).replace(/^\//, '');
 
 // ---------------- jobs (container updates run in the background) ----------------
+const OWN = (() => { try { return ownId(fs.readFileSync('/proc/self/mountinfo', 'utf8')); } catch (_) { return ''; } })();
 const jobs = new Map();
 function newJob(serverId, title, items) {
   const job = { id: crypto.randomBytes(6).toString('hex'), serverId, title, output: '', items: items.map((name) => ({ name, status: 'queued' })), done: false, ok: null, started: Date.now(), finished: null };
@@ -139,6 +141,7 @@ async function updateOne(sid, job, item) {
   const c = list.find((x) => cname(x) === item.name);
   if (!c) { item.status = 'failed'; log(job, `${item.name}: not found`); return false; }
   if (!c.templatePath) log(job, `${item.name}: no Unraid template found; the API may refuse to re-create it`);
+  if (isOwn(c, OWN)) log(job, `${item.name}: this is the container Dashboard runs in. It goes away for a minute and comes back updated.`);
   const before = c.created;
   const t0 = Date.now();
   log(job, `${item.name}: pulling ${c.image} and re-creating...`);
@@ -301,7 +304,7 @@ route('GET', '/api/s/:sid/live', (req, res, p, b, url) => {
 // ---------------- dashboard ----------------
 // ?live=1: the page gets the metrics as they come, so leave them out
 route('GET', '/api/s/:sid/overview', async (req, res, p, b, url) => {
-  const ops = ['Info', 'Metrics', 'Temps', 'ArraySummary', 'Counts', 'VmCounts', 'NotifyCounts', 'Alerts', 'Ups'].filter((op) => op !== 'Metrics' || !url.searchParams.has('live'));
+  const ops = ['Info', 'Metrics', 'Temps', 'ArraySummary', 'Counts', 'VmCounts', 'NotifyCounts', 'Ups'].filter((op) => op !== 'Metrics' || !url.searchParams.has('live'));
   const results = await Promise.allSettled(ops.map((op) => gql(p.sid, op, {}, { partial: true, timeout: 20000 })));
   const out = { errors: {} };
   results.forEach((r, i) => {
@@ -358,9 +361,9 @@ route('POST', '/api/s/:sid/docker/check-updates', async (req, res, p) => {
 });
 // body: { names: [..] } or { all: true }, plus force: true to re-pull regardless of update status
 route('POST', '/api/s/:sid/docker/update', async (req, res, p, b) => {
-  const list = (await gql(p.sid, 'Containers')).docker.containers;
+  const list = ownLast((await gql(p.sid, 'Containers')).docker.containers, OWN);
   let names;
-  if (Array.isArray(b.names) && b.names.length) names = b.names.map(String).filter((n) => list.some((c) => cname(c) === n));
+  if (Array.isArray(b.names) && b.names.length) names = list.map(cname).filter((n) => b.names.map(String).includes(n));
   else if (b.all) names = list.filter((c) => (b.force ? true : c.isUpdateAvailable === true) && !c.isOrphaned).map(cname);
   else throw httpErr(400, 'Pick containers to update');
   if (!names.length) throw httpErr(400, b.force ? 'No containers found' : 'No updates available. Use force update to re-pull anyway.');

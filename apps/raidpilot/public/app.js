@@ -61,6 +61,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></svg>',
   archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m5 12 5 5L20 7"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>',
 };
 
@@ -125,8 +126,8 @@ const Live = {
     es.addEventListener('log', (e) => { const d = JSON.parse(e.data); if (d.reload) S.follow?.load(); else S.follow?.add(d.add); });
     es.addEventListener('notify', (e) => {
       const o = S.data.overview, n = JSON.parse(e.data);
-      if (o) { o.NotifyCounts = { notifications: { overview: n } }; S.overviewAt = 0; paintHeader(); } // the next round also gets the alerts
-      if ($('#nchips')) VIEWS['more/notifications'].load().then(() => { if ($('#nchips') && !document.querySelector('.armed')) VIEWS['more/notifications'].paint(); }).catch(() => {});
+      if (o) { o.NotifyCounts = { notifications: { overview: n } }; paintHeader(); }
+      Notes.refresh();
     });
   },
 };
@@ -148,7 +149,7 @@ function openSheet(html, { wide = false, onClose } = {}) {
   const bd = document.createElement('div');
   bd.className = 'backdrop';
   bd.innerHTML = `<div class="sheet ${wide ? 'wide' : ''}" role="dialog"><div class="grab"></div>${html}</div>`;
-  bd.addEventListener('click', (e) => { if (e.target === bd) close(); });
+  bd.addEventListener('click', (e) => { if (e.target === bd) bd.close(); });
   root.appendChild(bd);
   function close() { bd.remove(); onClose && onClose(); }
   bd.close = close;
@@ -260,6 +261,16 @@ function start() {
 }
 function route() {
   const parts = (location.hash.replace(/^#\/?/, '') || (HUB() ? 'home' : localStorage.getItem('rp.tab') || 'dashboard')).split('/').map(decodeURIComponent);
+  if (parts.join('/') === Notes.path && S.sid) { // a panel over the page that's there, not a page of its own
+    if (!$('#main')) { S.route = [HUB() ? 'home' : 'dashboard']; renderShell(); showView(); }
+    Notes.open();
+    return;
+  }
+  if (Notes.el && $('#main') && parts.join('/') === S.route.join('/')) { // back to the page underneath, as it was
+    [...$('#sheet-root').children].forEach((s) => s !== Notes.el && s.close());
+    Notes.hide();
+    return;
+  }
   localStorage.setItem('rp.tab', parts.join('/'));
   S.route = parts;
   [...$('#sheet-root').children].forEach((s) => s.close());
@@ -267,7 +278,7 @@ function route() {
   renderShell();
   showView();
 }
-const go = (hash) => { if (location.hash === '#/' + hash) route(); else location.hash = '#/' + hash; };
+const go = (hash) => { if (location.hash === '#/' + hash) route(); else { if (hash === Notes.path) Notes.before = history.length; location.hash = '#/' + hash; } };
 
 function renderShell() {
   const srv = S.servers.find((s) => s.id === S.sid);
@@ -345,7 +356,6 @@ VIEWS.dashboard = {
     const info = o.Info?.info, m = o.Metrics?.metrics, arr = o.ArraySummary?.array;
     const conts = o.Counts?.docker?.containers || [];
     const doms = o.VmCounts?.vms?.domains || [];
-    const unread = o.NotifyCounts?.notifications?.overview?.unread;
     const capK = arr?.capacity?.kilobytes;
     const capUsed = Number(capK?.used) * 1024, capTotal = Number(capK?.total) * 1024;
     const capPct = capTotal ? (100 * capUsed) / capTotal : null;
@@ -353,7 +363,7 @@ VIEWS.dashboard = {
     const { temps, fans } = readSensors(o.Temps?.metrics?.temperature?.sensors || []);
     const ups = o.Ups?.upsDevices || [];
     const nets = netsOf(m);
-    const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps', 'Alerts'].includes(k));
+    const sectionErrs = Object.entries(o.errors || {}).filter(([k]) => !['Ups', 'Temps'].includes(k));
     V('dashboard').innerHTML = `${errBox()}${attentionCard(o)}
       <div class="grid">
         <div class="card">
@@ -381,7 +391,6 @@ VIEWS.dashboard = {
       <div class="tiles">
         <div class="tile" data-act="nav" data-to="docker"><div class="muted small">Containers</div><div class="n">${conts.filter((c) => c.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${conts.length}</span></div><div class="small">${conts.filter((c) => c.isUpdateAvailable).length ? `<span class="pill accent">${conts.filter((c) => c.isUpdateAvailable).length} updates</span>` : '<span class="muted">running</span>'}</div></div>
         <div class="tile" data-act="nav" data-to="vms"><div class="muted small">VMs</div><div class="n">${doms.filter((d) => d.state === 'RUNNING').length}<span class="muted" style="font-size:15px"> / ${doms.length}</span></div><div class="small muted">running</div></div>
-        <div class="tile" data-act="nav" data-to="more/notifications"><div class="muted small">Notifications</div><div class="n">${unread?.total ?? '–'}</div><div class="small">${unread?.alert ? `<span class="pill bad">${unread.alert} alert</span> ` : ''}${unread?.warning ? `<span class="pill warn">${unread.warning} warn</span>` : unread?.alert ? '' : '<span class="muted">unread</span>'}</div></div>
         ${nets.map((n) => `<div class="tile" data-net="${esc(n.name)}">${netTile(n)}</div>`).join('')}
       </div>
       ${temps.length || fans.length || ups.length ? '<div class="section-title">Sensors</div><div class="grid">' : ''}
@@ -417,7 +426,6 @@ function paintMetrics() {
 }
 function attentionCard(o) {
   const upd = (o.Counts?.docker?.containers || []).filter((c) => c.isUpdateAvailable);
-  const alerts = (o.Alerts?.notifications?.warningsAndAlerts || []).slice(0, 4);
   const pc = o.ArraySummary?.array?.parityCheckStatus;
   const stopped = o.ArraySummary?.array && o.ArraySummary.array.state !== 'STARTED';
   const rows = [];
@@ -429,7 +437,6 @@ function attentionCard(o) {
     rows.push(`<div class="act-row"><span class="pill accent">update</span><div class="grow ellipsis">${esc(n)}</div>${job ? '<span class="spin"></span>' : `<button class="btn sm" data-act="c-update" data-name="${esc(n)}" data-confirm="Update?">Update</button>`}</div>`);
   }
   if (upd.length > 5) rows.push(`<div class="act-row"><div class="grow muted">and ${upd.length - 5} more</div><button class="btn sm" data-act="nav" data-to="docker">View all</button></div>`);
-  for (const a of alerts) rows.push(`<div class="act-row"><span class="pill ${a.importance === 'ALERT' ? 'bad' : 'warn'}">${a.importance === 'ALERT' ? 'alert' : 'warn'}</span><div class="grow"><div class="ellipsis">${esc(a.subject || a.title)}</div><div class="muted small ellipsis">${esc(a.description)}</div></div><button class="qbtn" data-act="n-archive" data-id="${esc(a.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button></div>`);
   if (!rows.length) return '';
   return `<div class="card attention" style="margin-bottom:12px"><h3>Needs attention ${upd.length > 1 ? `<button class="btn sm primary" data-act="docker-update-all" data-confirm="Update ${upd.length}?">Update all ${upd.length}</button>` : ''}</h3>${rows.join('')}</div>`;
 }
@@ -973,9 +980,8 @@ function activityDisks({ api, hub }) {
 
 // ---------------------------------------------------------------- home (RaidPilot: everything on one page)
 const HOME_PARTS = [
-  ['dashboard', 0], ['activity', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000], ['notifications', 30000],
+  ['dashboard', 0], ['activity', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000],
 ];
-const homeView = (k) => (k === 'notifications' ? VIEWS['more/notifications'] : VIEWS[k]);
 VIEWS.home = {
   every: 5000,
   last: {},
@@ -983,7 +989,6 @@ VIEWS.home = {
     const sec = (k, title, body, extra = '') => `<section class="home-sec" id="sec-${k}"><div class="home-head"><h2>${title}</h2>${extra}</div>${body}</section>`;
     const tool = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
     const dockerShell = VIEWS.docker.shell().replace('<div id="v" style="margin-top:12px"></div>', '<div id="v-docker" style="margin-top:12px"></div>');
-    const notifShell = VIEWS['more/notifications'].shell().replace('<div id="v"></div>', '<div id="v-notifications"></div>');
     return `${sec('activity', "What's happening", '<div id="v-activity"></div>')}
       <div id="v-dashboard"></div>
       <div class="home-grid">
@@ -993,7 +998,6 @@ VIEWS.home = {
         <div class="home-col">
           ${sec('storage', 'Storage', '<div id="v-storage"></div>')}
           ${sec('vms', 'Virtual machines', '<div id="v-vms"></div>')}
-          ${sec('notifications', 'Notifications', notifShell)}
           ${sec('tools', 'Tools', `<div class="list">
             <div id="unraid-web"></div>
             ${tool('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
@@ -1008,17 +1012,17 @@ VIEWS.home = {
   mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
   async load(first) {
     const now = Date.now(), L = VIEWS.home.last;
-    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || (now - L[k] >= every && !(k === 'notifications' && canWait('notify', first, L[k], 300000))));
-    const res = await Promise.allSettled(due.map(([k]) => homeView(k).load(first)));
+    const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
+    const res = await Promise.allSettled(due.map(([k]) => VIEWS[k].load(first)));
     due.forEach(([k], i) => { if (res[i].status === 'fulfilled') L[k] = now; });
     const dash = due.findIndex(([k]) => k === 'dashboard');
     if (dash >= 0 && res[dash].status === 'rejected') throw res[dash].reason;
   },
   paint() {
     for (const [k] of HOME_PARTS) {
-      const data = { dashboard: 'overview', activity: 'activity', docker: 'containers', vms: 'vms', storage: 'array', notifications: 'notifs' }[k];
+      const data = { dashboard: 'overview', activity: 'activity', docker: 'containers', vms: 'vms', storage: 'array' }[k];
       if (k !== 'dashboard' && !S.data[data]) continue;
-      try { homeView(k).paint(); } catch (e) { const el = $('#v-' + k); if (el) el.innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
+      try { VIEWS[k].paint(); } catch (e) { const el = $('#v-' + k); if (el) el.innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
     }
   },
 };
@@ -1142,7 +1146,6 @@ VIEWS.more = {
   shell: () => {
     const row = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
     return `<div class="list">
-      ${row('more/notifications', 'Notifications', 'Read, archive and clear server notifications')}
       ${row('more/logs', 'Logs', 'Syslog, Docker, libvirt and other log files')}
       ${row('more/plugins', 'Plugins', 'See and install Unraid plugins')}
       ${row('more/settings', 'Unraid settings', 'SSH, UPS and API keys')}
@@ -1160,31 +1163,88 @@ VIEWS.more = {
   paint() {},
 };
 
-VIEWS['more/notifications'] = {
-  every: 30000,
-  shell: () => `<div class="toolbar"><div class="chips" id="nchips"></div><div class="grow"></div>
-    <button class="btn sm" data-act="n-test">Send test</button><button class="btn sm" id="n-bulk"></button></div><div id="v"></div>`,
-  async load(first) {
-    if (S.route[0] !== 'home' && first === false && canWait('notify', first, S.notifsAt, 300000)) return;
-    S.data.notifs = await sapi(`/notifications?type=${S.nType}`);
-    S.notifsAt = Date.now();
+// ---------------------------------------------------------------- notifications (a panel from the side)
+// It slides in over the page from the bell and leaves the page underneath as it was. It has an
+// address of its own, so the Back button closes it too.
+const Notes = {
+  path: 'more/notifications',
+  el: null, timer: null, at: 0, err: null, before: 0,
+  open() {
+    if (Notes.el) return Notes.refresh();
+    [...$('#sheet-root').children].forEach((s) => s.close());
+    const bd = openSheet('');
+    Notes.el = bd;
+    bd.classList.add('side');
+    bd.close = Notes.close;
+    bd.sheet.className = 'side-panel';
+    bd.sheet.setAttribute('aria-modal', 'true');
+    bd.sheet.setAttribute('aria-label', 'Notifications');
+    bd.sheet.innerHTML = `<div class="side-head"><h2>Notifications</h2><div class="grow"></div>
+        <button class="icon-btn" data-act="n-close" title="Close" aria-label="Close">${sv(I.close, 22)}</button></div>
+      <div class="side-tools"><div class="chips" id="nchips"></div><div class="grow"></div><button class="btn sm primary" id="n-bulk" disabled>Archive all</button></div>
+      <div class="side-list" id="n-list"><div class="empty"><span class="spin"></span></div></div>
+      <div class="side-foot"><button class="btn sm" data-act="n-test">Send a test notification</button></div>`;
+    document.documentElement.classList.add('side-open');
+    bd.sheet.querySelector('[data-act=n-close]').focus({ preventScroll: true });
+    S.nType = 'UNREAD';
+    if (S.data.notifs?.type === S.nType) Notes.paint();
+    Notes.refresh();
+    Notes.timer = setInterval(() => { if (!document.hidden && !(isLive('notify') && Date.now() - Notes.at < 300000)) Notes.refresh(); }, 30000);
+  },
+  // Closing goes back to the entry before, unless something else was opened since.
+  close() {
+    const base = '#/' + S.route.map(enc).join('/');
+    if (location.hash !== '#/' + Notes.path) return Notes.hide();
+    if (Notes.before && history.length === Notes.before + 1 && history.length < 50) history.back();
+    else location.replace(base);
+  },
+  hide() {
+    const bd = Notes.el;
+    if (!bd) return;
+    clearInterval(Notes.timer);
+    Object.assign(Notes, { el: null, before: 0 });
+    document.documentElement.classList.remove('side-open');
+    bd.classList.add('going');
+    setTimeout(() => bd.remove(), 180);
+    $('header.top [data-to="more/notifications"]')?.focus({ preventScroll: true });
+  },
+  async refresh(counts) { // counts: also with the panel closed, for the number on the bell
+    if (!Notes.el && !counts || !S.sid) return;
+    const type = S.nType, sid = S.sid;
+    try {
+      const got = await sapi(`/notifications?type=${type}`);
+      if (type !== S.nType || sid !== S.sid) return; // another list was picked meanwhile
+      S.data.notifs = { ...got, type };
+      Notes.at = Date.now(); Notes.err = null;
+      if (S.data.overview) { S.data.overview.NotifyCounts = { notifications: { overview: got.overview } }; paintHeader(); }
+    } catch (e) { Notes.err = e.message; }
+    if (Notes.el && !Notes.el.querySelector('.armed')) Notes.paint();
   },
   paint() {
-    const n = S.data.notifs;
-    if (!n) { V('notifications').innerHTML = errBox(); return; }
-    $('#nchips').innerHTML = `<button class="chip ${S.nType === 'UNREAD' ? 'active' : ''}" data-act="ntype" data-t="UNREAD">Unread ${n.overview.unread.total}</button><button class="chip ${S.nType === 'ARCHIVE' ? 'active' : ''}" data-act="ntype" data-t="ARCHIVE">Archived ${n.overview.archive.total}</button>`;
+    const n = S.data.notifs?.type === S.nType ? S.data.notifs : null, unread = S.nType === 'UNREAD', count = S.data.notifs?.overview;
+    const err = Notes.err ? `<div class="err-box"><b>Could not get the notifications.</b><br>${esc(Notes.err)}</div>` : '';
+    $('#nchips').innerHTML = [['UNREAD', 'Unread', count?.unread.total], ['ARCHIVE', 'Archived', count?.archive.total]].map(([t, label, c]) => `<button class="chip ${S.nType === t ? 'active' : ''}" data-act="ntype" data-t="${t}">${label}${c === undefined ? '' : ' ' + c}</button>`).join('');
     const bulk = $('#n-bulk');
-    bulk.textContent = S.nType === 'UNREAD' ? 'Archive all' : 'Delete all';
-    bulk.dataset.act = S.nType === 'UNREAD' ? 'n-archive-all' : 'n-delete-archived';
-    if (S.nType === 'UNREAD') delete bulk.dataset.confirm; else bulk.dataset.confirm = 'Delete all?';
-    bulk.disabled = !n.list.length;
-    V('notifications').innerHTML = errBox() + (n.list.length ? `<div class="list">${n.list.map((x) => `<div class="item notif ${esc(x.importance)}" style="cursor:default;align-items:flex-start">
-      <div class="grow"><div class="row between"><span class="title">${esc(x.subject || x.title)}</span><span class="muted small" style="white-space:nowrap">${esc(x.formattedTimestamp || when(x.timestamp))}</span></div>
-      <div class="muted small">${esc(x.title)}</div><div style="margin-top:4px;overflow-wrap:anywhere">${esc(x.description)}</div></div>
-      <div class="qa" style="flex-direction:column">${S.nType === 'UNREAD' ? `<button class="qbtn" data-act="n-archive" data-id="${esc(x.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button>` : ''}<button class="qbtn bad" data-act="n-delete" data-id="${esc(x.id)}" data-type="${S.nType}" title="Delete" aria-label="Delete">${sv(I.trash)}</button></div></div>`).join('')}</div>`
-      : '<div class="empty">Nothing here. All clear.</div>');
+    bulk.textContent = unread ? 'Archive all' : 'Delete all';
+    bulk.className = 'btn sm ' + (unread ? 'primary' : 'danger');
+    bulk.dataset.act = unread ? 'n-archive-all' : 'n-delete-archived';
+    if (unread) delete bulk.dataset.confirm; else bulk.dataset.confirm = 'Delete all?';
+    bulk.disabled = !n?.list.length;
+    $('#n-list').innerHTML = err + (!n ? (err ? '' : '<div class="empty"><span class="spin"></span></div>') : n.list.length ? `<div class="list">${n.list.map((x) => `<div class="item notif ${esc(x.importance)}">
+      <div class="grow"><div class="title">${esc(x.subject || x.title)}</div>
+      <div class="muted small">${[x.title, noteTime(x)].filter(Boolean).map(esc).join(' · ')}</div><div class="notif-text">${esc(x.description)}</div></div>
+      <div class="qa">${unread ? `<button class="qbtn" data-act="n-archive" data-id="${esc(x.id)}" title="Archive" aria-label="Archive">${sv(I.archive)}</button>` : ''}<button class="qbtn bad" data-act="n-delete" data-id="${esc(x.id)}" data-type="${S.nType}" title="Delete" aria-label="Delete">${sv(I.trash)}</button></div></div>`).join('')}</div>`
+      : `<div class="empty">${unread ? 'No unread notifications. All clear.' : 'The archive is empty.'}</div>`);
   },
 };
+// Short, as the place is narrow: the time today, the day before that.
+function noteTime(x) {
+  const t = new Date(x.timestamp);
+  if (!Number.isFinite(t.getTime())) return x.formattedTimestamp || '';
+  const now = new Date(), time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (t.toDateString() === now.toDateString()) return time;
+  return t.toLocaleDateString([], { day: 'numeric', month: 'short', ...(t.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }) + ', ' + time;
+}
 
 VIEWS['more/logs'] = {
   async load() { S.data.logs = await sapi('/logs'); },
@@ -1564,7 +1624,8 @@ const ACTIONS = {
     softRefresh();
   },
   // notifications
-  ntype: (d) => { S.nType = d.t; showView(); },
+  ntype: (d) => { S.nType = d.t; Notes.paint(); Notes.refresh(); },
+  'n-close': () => Notes.close(),
   'n-archive': async (d, el) => {
     el.closest('.item')?.classList.add('leaving');
     try { await sapi('/notifications/archive', { method: 'POST', body: { id: d.id } }); } catch (e) { toast(e.message, 'bad'); }
@@ -1599,7 +1660,7 @@ const ACTIONS = {
     <dt><kbd>s</kbd></dt><dd>Select mode (Docker)</dd><dt><kbd>r</kbd></dt><dd>Refresh</dd><dt><kbd>Esc</kbd></dt><dd>Close / leave select mode</dd></dl>`),
 };
 function refreshAfterNotify() {
-  if (S.route[1] === 'notifications' || S.route[0] === 'dashboard') setTimeout(softRefresh, 250);
+  setTimeout(() => Notes.refresh(true), 250);
 }
 
 // Tap-to-confirm: buttons with data-confirm need a second tap within 4 s.

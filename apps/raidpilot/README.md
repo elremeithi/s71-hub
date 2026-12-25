@@ -9,11 +9,11 @@ Install it on your phone's home screen (it is a PWA) and you get a native-feelin
 | Area | What you can do |
 |---|---|
 | Dashboard | Hostname, Unraid and API versions, uptime, CPU (total and per thread), RAM, array usage, parity status, network throughput, temperatures, UPS |
-| Docker | Start, stop, restart, pause and resume; logs; WebUI link; autostart toggle; search and filters; **live CPU/RAM/network stats**; check for updates; update one or all |
+| Docker | Start, stop, restart, pause and resume; logs; WebUI link; autostart toggle; search and filters; **live CPU/RAM/network stats**; check for updates; update one or all (the container Dashboard runs in goes last, as its update ends the page for a minute) |
 | Docker, advanced | **Force update** of one container, a chosen set, or all of them; remove a container (optionally with its image) |
 | VMs | Start, shut down, pause, resume, reboot; advanced: force stop, hard reset |
 | Storage | Start and stop the array (with passphrase for encrypted arrays); parity check start, pause, resume and cancel, with or without corrections; parity history; every disk with temperature, usage, errors, spin state, SMART status, serial and firmware; shares |
-| Notifications | Unread and archived; archive one or all; delete; send a test notification |
+| Notifications | A panel from the side, opened with the bell: unread and archived; archive one or all; delete; send a test notification. A tap beside it, the X, Esc or Back closes it |
 | Logs | syslog, docker.log, libvirt and every other file the API exposes, with follow mode |
 | Plugins | List of installed plugins; install one from the address of its `.plg` file and follow it line by line |
 | Unraid settings | SSH on, off and its port; UPS settings; the API keys with their rights (never the keys themselves) |

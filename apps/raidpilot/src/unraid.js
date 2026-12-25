@@ -36,7 +36,6 @@ const OPS = {
   // Separate, so an older Unraid API without these fields does not break the query above.
   ActivityVars: `query ActivityVars { vars { shareMoverActive mdResyncAction fsProgress } }`,
   Counts: `query Counts { docker { containers { id names state isUpdateAvailable } } }`,
-  Alerts: `query Alerts { notifications { warningsAndAlerts { id title subject description importance timestamp formattedTimestamp } } }`,
   VmCounts: `query VmCounts { vms { domains { id state } } }`,
   NotifyCounts: `query NotifyCounts { notifications { overview { unread { info warning alert total } } } }`,
   Ups: `query Ups { upsDevices { id name model status battery { chargeLevel estimatedRuntime health } power { loadPercentage currentPower } } }`,

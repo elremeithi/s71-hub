@@ -103,7 +103,6 @@ const handlers = {
   },
   ActivityVars: () => ({ vars: { shareMoverActive: false, mdResyncAction: parity.running ? 'check P' : 'check P', fsProgress: '' } }),
   Counts: () => ({ docker: { containers: containers.map(({ id, names, state, isUpdateAvailable }) => ({ id, names, state, isUpdateAvailable })) } }),
-  Alerts: () => ({ notifications: { warningsAndAlerts: notifications.filter((n) => n.importance !== 'INFO') } }),
   VmCounts: () => ({ vms: { domains: vms.map(({ id, state }) => ({ id, state })) } }),
   NotifyCounts: () => ({ notifications: { overview: { unread: counts(notifications) } } }),
   Ups: () => ({ upsDevices: [{ id: 'ups', name: 'APC Back-UPS', model: 'BR1500MS2', status: 'Online', battery: { chargeLevel: 100, estimatedRuntime: 2460, health: 'Good' }, power: { loadPercentage: 23, currentPower: 207 } }] }),
