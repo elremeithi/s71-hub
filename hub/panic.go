@@ -352,6 +352,9 @@ func (p *Panic) runLock(st *PanicState) {
 	if h.ai != nil {
 		h.ai.eng.Stop()
 	}
+	if h.drop != nil {
+		h.drop.Apply() // closed while the lock is on
+	}
 	h.apps.StopAll()
 	p.step(st, "hub", "Lock the hub", "ok", fmt.Sprintf("%d sign-ins ended, %d connections cut, apps stopped", n, cut))
 
@@ -644,6 +647,9 @@ func (p *Panic) Unlock(restore bool, how string) error {
 	}
 	if h.ai != nil {
 		go h.ai.eng.Apply()
+	}
+	if h.drop != nil {
+		h.drop.Apply()
 	}
 	L.Warnf("panic", "server unlocked %s", st.EndedHow)
 	_ = h.guard.sendFn("Server unlocked", "The panic lock ended "+st.EndedHow+".")

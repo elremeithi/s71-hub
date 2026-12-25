@@ -139,7 +139,7 @@ func appDefs(cfg *Config) []*AppDef {
 			ID: "flowchat", Name: "Flowchat", Desc: "Chat, notes and file drop between your devices.",
 			Port: 47805, Entry: "", Config: cd("flowchat"),
 			Cmd: []string{"node", ad("flowchat/server.js")}, Dir: ad("flowchat"),
-			Env: append([]string{"PORT=47805", "HOST=127.0.0.1", "DATA_DIR=" + cd("flowchat"), "NODE_ENV=production"},
+			Env: append(append([]string{"PORT=47805", "HOST=127.0.0.1", "DATA_DIR=" + cd("flowchat"), "NODE_ENV=production"}, notesEnv(pass)...),
 				pass("APP_PASSWORD", "OLD_APP_PASSWORD", "ENCRYPTION_KEY", "TOTP_SECRET", "SESSION_DAYS", "CODES_PIN", "RETENTION_DAYS", "MAX_UPLOAD_MB", "WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_INCLUDE_TEXT")...),
 			OwnPort: ownPortSetting("flowchat"),
 		},

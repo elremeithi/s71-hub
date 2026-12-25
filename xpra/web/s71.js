@@ -75,6 +75,14 @@
     if (!win || popup) return;
     if (wid === main) win.div.classList.add('s71-main');
     if (wid === main || (phone() && win.resizable)) win.set_maximized(true);
+    else if (win.decorated) {
+      // Xpra moves a new window down by its title bar's height, also when the page was only loaded
+      // again: each reload moved it further. This also keeps all of a new window on the page.
+      win.y = Math.max(win.topoffset, Math.min(y, this.desktop_height - win.h - win.bottomoffset));
+      win.x = Math.max(win.leftoffset, Math.min(x, this.desktop_width - win.w - win.rightoffset));
+      win.updateCSSGeometry();
+      win.geometry_cb(win);
+    }
     if (wid === main) document.title = win.title || S71_APP.title;
   };
 

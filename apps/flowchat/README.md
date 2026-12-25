@@ -49,6 +49,24 @@ brightness and stays on while a code is shown.
   to turn it off. Signing out removes the copy. In a browser this copy is not
   encrypted, so keep the device locked.
 
+## Notes as files
+
+Inside S71 Hub, notes can be Markdown files in a folder of Shelf instead of one
+encrypted store. It is off until you switch it on under **Settings** → **Notes as
+files…**, and the encrypted notes stay as they are. The files are **not** encrypted
+on the server's disk. The steps are in
+[S71 Hub's README](../../README.md#notes-as-files).
+
+Outside the hub the choice isn't shown, unless you set `NOTES_ROOT` to a folder the
+container can write to.
+
+- `notefiles.js` is the server side and `public/notefiles.js` the page. Without
+  `NOTES_ROOT` neither does anything.
+- Only what you change in a note is written: every other line stays as another
+  editor wrote it.
+- HTML in a note is shown as text and never runs.
+- Tests: `node --test test/*.test.js`
+
 ## Install on Unraid
 
 Every push to `main` builds a new image and publishes it as
@@ -88,6 +106,7 @@ With the Compose Manager plugin you can use `docker-compose.yml` instead: copy
 | `WEBHOOK_SECRET` | off | Signs outgoing webhooks. |
 | `WEBHOOK_INCLUDE_TEXT` | `1` | `0` announces only that a message arrived, without text or file name. |
 | `MAX_UPLOAD_MB` | `2048` | Largest file that can be uploaded. |
+| `NOTES_ROOT` | off | Folder that may hold notes as files. S71 Hub sets it to Shelf's files. |
 | `SESSION_DAYS` | `90` | How long an unused device stays signed in. |
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy so login throttling sees real client addresses. |
 | `PUID` / `PGID` | `99` / `100` | Owner of the files in `/data` (Unraid's nobody:users). |
@@ -190,7 +209,7 @@ names and contents, the device list and webhooks are stored encrypted
 128 MB of memory per guess, which makes guessing slow). A copy of the appdata
 folder, such as a backup or a stolen disk, is unreadable without the password.
 It does not protect against someone who controls the running server, because
-the password is in the container settings.
+the password is in the container settings. Notes kept as files are not encrypted.
 
 - **Use a long password.** Someone holding a copy of the folder can try
   passwords offline; the scrypt cost slows that down but cannot save a short one.

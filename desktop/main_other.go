@@ -32,7 +32,7 @@ func main() {
 		SetClipboardImage: func(png, dib []byte) error {
 			return os.WriteFile(filepath.Join(*dir, "clipboard.png"), png, 0o600)
 		},
-		Notify:  func(n core.Note) { fmt.Printf("NOTIFY %q %q copy=%q\n", n.Title, n.Body, n.CopyID) },
+		Notify:  func(n core.Note) { fmt.Printf("NOTIFY %q %q copy=%q signin=%q\n", n.Title, n.Body, n.CopyID, n.Signin) },
 		Status:  func(s string) { fmt.Println("STATUS", s) },
 		OpenURL: func(u string) { fmt.Println("OPEN", u) },
 	}

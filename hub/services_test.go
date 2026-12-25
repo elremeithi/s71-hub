@@ -62,6 +62,17 @@ func TestServicesSwitch(t *testing.T) {
 		t.Fatalf("office listed %d times", n)
 	}
 
+	// Mail is one of two apps, each with a switch: in the menu with either, gone with neither.
+	for _, x := range []struct {
+		id string
+		on bool
+		in bool
+	}{{"thunderbird", true, true}, {"s71mail", false, true}, {"thunderbird", false, false}, {"s71mail", true, true}, {"s71mail", false, false}} {
+		if err := h.setService(x.id, x.on); err != nil || inMenu("mail") != x.in {
+			t.Fatalf("%s %v: %v, in the menu %v", x.id, x.on, err, inMenu("mail"))
+		}
+	}
+
 	// Off in the container settings: the hub can't turn it on.
 	t.Setenv("ENABLE_PODCASTS", "false")
 	if err := h.setService("podcasts", true); err == nil {

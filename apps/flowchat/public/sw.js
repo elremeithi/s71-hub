@@ -5,7 +5,7 @@
 const CACHE = 'flowchat-shell-v1';
 // Paths are relative to the worker's folder, so the app also works under a path prefix (S71 Hub).
 const BASE = new URL('./', self.location.href).pathname;
-const SHELL = ['', 'app.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'vendor/qrcode.js'].map((p) => BASE + p);
+const SHELL = ['', 'app.js', 'notefiles.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'vendor/qrcode.js'].map((p) => BASE + p);
 const EXTRA = ['vendor/jsQR.js'].map((p) => BASE + p);
 
 self.addEventListener('install', (e) => {

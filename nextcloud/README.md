@@ -108,7 +108,7 @@ bash move.sh links
 
 The list is in `from-nextcloud/reports/public links.txt`: the folder or file, what guests can do, when it ends, and whether it has a password. The address itself isn't in it, only its first letters.
 
-The old addresses stop working when Nextcloud stops. Drop, the hub's own page for guests, is [step 3 of the plan](../docs/data-suite-plan.md#the-steps) and isn't there yet. **If people still use some of these links, wait with step 5** until you can send them something new. What you did up to here stays good.
+The old addresses stop working when Nextcloud stops. **If people still use some of these links, make new ones before step 5** with [Drop](../README.md#drop-links-for-guests), the hub's own page for guests, and send them. A Drop link opens a folder of Shelf's, so for a folder that is only in Nextcloud, do steps 5 to 8 first, then make the link from the copy. What you did up to here stays good.
 
 You're done with the app passwords now. Remove them in Nextcloud, on the page where you made them.
 
@@ -159,6 +159,8 @@ bash move.sh notes
 ```
 
 Your notes came along with the files already. This puts them in a folder of their own, with their pictures. They're ordinary `.md` files, and categories are folders.
+
+To go on writing in them, copy what is in `from-nextcloud/notes/<user>` to the folder you use for [notes as files](../README.md#notes-as-files) in Flowchat, or pick that folder itself there. Do that after step 8, because `compare` looks at this copy too.
 
 ### 8. Compare
 

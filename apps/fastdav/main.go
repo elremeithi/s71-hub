@@ -518,6 +518,12 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) *Principal
 	return nil
 }
 
+// inert says whether a browser only shows a file of this type, and runs nothing in it.
+func inert(ct string) bool {
+	return strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") || ct == "application/pdf" ||
+		strings.HasPrefix(ct, "image/") && !strings.Contains(ct, "svg")
+}
+
 // serveFile is the GET/HEAD fast path: hands the *os.File straight to
 // http.ServeContent so the kernel uses sendfile(2). Range, If-Range,
 // If-None-Match and If-Modified-Since are handled by net/http.
@@ -549,7 +555,12 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, root string) 
 	}
 	h := w.Header()
 	h.Set("ETag", fmt.Sprintf(`"%x%x"`, fi.ModTime().UnixNano(), fi.Size()))
-	h.Set("Content-Type", contentTypeFor(fi.Name()))
+	ct := contentTypeFor(fi.Name())
+	h.Set("Content-Type", ct)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if !inert(ct) { // a web page or a drawing someone put here must not act as whoever opens it in a browser
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	}
 	h.Set("Accept-Ranges", "bytes")
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
 	return true

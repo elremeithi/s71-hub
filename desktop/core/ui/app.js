@@ -22,7 +22,35 @@ function toast(msg, kind = '') { const d = document.createElement('div'); d.clas
 
 // The app opens the pop-up with what it's for: a note (a code, a notice), or nothing for a click
 // on the tray icon. Esc closes it.
-window.s71Open = (note) => { banner = note && (note.Title || note.Code) ? note : null; tab = 'history'; search = ''; refresh().then(() => { $('#main').scrollTop = 0; }); };
+window.s71Open = (note) => {
+  if (note && note.Signin) { openedFor = note.Signin; refresh(); return; } // shown above everything else (asks)
+  openedFor = ''; banner = note && (note.Title || note.Code) ? note : null; tab = 'history'; search = '';
+  refresh(true).then(() => { $('#main').scrollTop = 0; });
+};
+// New browsers asking to sign in to the hub. The app can turn one down; approving takes the
+// number on the new screen, on the hub's own page or in the phone's prompt.
+let openedFor = window.s71First?.Signin || ''; // the request the pop-up opened for by itself, until it's touched
+let asksShown = '';
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { openedFor = ''; }, true);
+function drawAsks() {
+  const list = st.signedIn ? st.signins || [] : [];
+  const now = JSON.stringify(list);
+  if (now === asksShown) return;
+  asksShown = now;
+  $('#asks').innerHTML = list.map((q) => `<div class="note ask" role="alertdialog" aria-label="Sign-in request"><div class="badge">Sign-in request</div>
+    <b>Someone wants to sign in${q.site ? ' to open ' + esc(q.site) : ' to your hub'}</b>
+    <div class="muted small">${esc(q.device)} · ${esc(q.ip)}${q.where ? ' (' + esc(q.where) + ')' : ''}</div>
+    <div class="m">Not you? Turn it down. If it's you, approve it on your phone, or on a page of the hub with the number the new screen shows.</div>
+    <div class="row"><button class="btn primary" data-no="${esc(q.id)}">Turn down</button><button class="btn" data-hub="1">Open the hub</button></div></div>`).join('');
+  document.querySelectorAll('[data-no]').forEach((b) => { b.onclick = async () => {
+    b.disabled = true;
+    try { toast((await api('POST', '/api/signin-decline', { id: b.dataset.no })).result || 'Turned down'); } catch (e) { toast(e.message, 'bad'); b.disabled = false; }
+    refresh();
+  }; });
+  document.querySelectorAll('[data-hub]').forEach((b) => { b.onclick = () => api('POST', '/api/signin-open').catch((e) => toast(e.message, 'bad')); });
+  // Answered somewhere else, and nobody touched the pop-up that opened for it: it closes again.
+  if (openedFor && !list.some((q) => q.id === openedFor)) { openedFor = ''; if (!list.length) api('POST', '/api/hide').catch(() => {}); }
+}
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('#f')) api('POST', '/api/hide').catch(() => {}); });
 function bannerView() {
   const n = banner;
@@ -43,13 +71,13 @@ function draw() {
   pill.className = 'pill ' + (st.connected ? 'ok' : 'warn');
   pill.textContent = st.connected ? 'Connected' : 'Connecting…';
   const s = st.settings;
-  const focus = document.activeElement?.id;
+  const at = document.activeElement, focus = at?.id, caret = at?.selectionStart;
   const warn = `${st.hubOff ? '<div class="card" style="border:1px solid #fce10055">Clipboard sync is turned off on the hub (Clipboard page → Rules).</div>' : ''}
     ${!st.connected && st.error ? `<div class="card" style="border:1px solid #ff99a455">${esc(st.error)}. Trying again by itself.</div>` : ''}`;
   const tabs = `<nav class="tabs"><button data-tab="history" class="${tab === 'history' ? 'on' : ''}">History</button><button data-tab="settings" class="${tab === 'settings' ? 'on' : ''}">Settings</button></nav>`;
   $('#main').innerHTML = (tab === 'history' ? bannerView() : '') + warn + tabs + (tab === 'history' ? historyView(s) : settingsView(s));
   if ($('#nb')) $('#nb').onclick = () => { banner = null; draw(); };
-  if (focus && $('#' + focus)) $('#' + focus).focus();
+  if (focus && $('#' + focus)) { $('#' + focus).focus(); if (caret != null) $('#' + focus).setSelectionRange(caret, at.selectionEnd); }
   document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
   if (tab === 'history') wireHistory(); else wireSettings();
 }
@@ -88,6 +116,7 @@ function settingsView(s) {
        ['popText', false, 'Open for text', 'Off: text goes on the clipboard and in the history quietly.'],
        ['popImages', false, 'Open for pictures', 'Off: pictures go on the clipboard and in the history quietly.'],
        ['noHistory', true, 'Keep a history on this PC', 'Everything synced, for 30 days. Click the tray icon to see it.'],
+       ['noSigninPopup', true, 'Open for sign-in requests', 'When a new browser asks to sign in to your hub, so you can turn it down if it isn\'t you. Off: it still shows here when you open the pop-up.'],
        ['autostart', false, 'Start with Windows', 'Starts in the tray when you sign in to Windows.']].map(([k, inv, t, d]) =>
       `<div class="setting"><div class="txt">${t}<span>${d}</span></div><input type="checkbox" class="switch" data-set="${k}" data-inv="${inv}" ${(inv ? !s[k] : s[k]) ? 'checked' : ''} aria-label="${t}"></div>`).join('')}
     <div class="row"><span class="dim small" style="flex:1">Open the pop-up for codes, text and pictures</span><button class="btn" data-pops="1">Show all</button><button class="btn" data-pops="0">Hide all</button></div>
@@ -150,9 +179,10 @@ function drawSignIn() {
   };
 }
 
-async function refresh() {
+async function refresh(all) {
   try { st = await api('GET', '/api/state'); } catch { return; }
-  const editing = document.activeElement && document.activeElement.matches('input:not([type=checkbox]),textarea');
+  drawAsks();
+  const editing = !all && document.activeElement && document.activeElement.matches('input:not([type=checkbox]),textarea');
   if (!st.signedIn && $('#f')) { $('#status').textContent = 'Not signed in'; return; } // don't wipe the form being typed
   if (editing && st.signedIn && ($('#text') || $('#search'))) { // keep typing; only the status pill changes
     $('#status').className = 'pill ' + (st.connected ? 'ok' : 'warn'); $('#status').textContent = st.connected ? 'Connected' : 'Connecting…'; return;
@@ -160,4 +190,4 @@ async function refresh() {
   draw();
 }
 refresh();
-setInterval(refresh, 2000);
+setInterval(() => refresh(), 2000);

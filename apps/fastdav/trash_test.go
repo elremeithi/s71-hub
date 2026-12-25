@@ -81,6 +81,29 @@ func (c client) trash() (items []trashed) {
 	return out.Items
 }
 
+// A web page or a drawing among the files, perhaps put there by someone else, runs nothing in the
+// browser of whoever opens it. Pictures, videos and PDFs are shown as they are.
+func TestFilesRunNothing(t *testing.T) {
+	_, data, c := newTestDAV(t, 0)
+	for name, held := range map[string]bool{"page.html": true, "page.xhtml": true, "drawing.svg": true, "data.xml": true, "script.js": true, "odd.zzz": true,
+		"photo.jpg": false, "film.mp4": false, "paper.pdf": false} {
+		if err := os.WriteFile(filepath.Join(data, name), []byte("<script>1</script>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("GET", c.url+"/"+name, nil)
+		req.SetBasicAuth(c.user, c.pass)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		csp := res.Header.Get("Content-Security-Policy")
+		if res.StatusCode != 200 || strings.HasPrefix(csp, "sandbox; default-src 'none'") != held || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: %d, policy %q", name, res.StatusCode, csp)
+		}
+	}
+}
+
 func TestDeleteGoesToTheTrash(t *testing.T) {
 	t.Parallel()
 	_, data, c := newTestDAV(t, 30)

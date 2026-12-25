@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), and the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts). S71 Mail doesn't show them yet. The kit and guide for step 5 are ready too: [Leaving Nextcloud](../nextcloud/README.md). The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts), step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). S71 Mail doesn't show calendars yet, and Drop hasn't been tried through Cloudflare or another proxy yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -18,7 +18,7 @@ Sizes: **S** is a change to one app, **M** a new hub page or service like Reader
 | Phone photos | Shelf for Android syncs any folder by itself, and can free the phone once each file is checked | No faces or map | None needed | – |
 | File drop with guests | Nothing. Flowchat's file drop is for your own devices | All of it | Drop: a link to one folder | M |
 | Sharing without an account | Only 24-hour, one-file links for TVs | All of it | The same Drop page | – |
-| Notes | Flowchat → Notes: a rich editor that reads and writes Nextcloud's Markdown, live on all devices | Kept in one encrypted file: no folders, pictures or import; needs a connection | Same editor, but one `.md` file per note in a Shelf folder | M |
+| Notes | Flowchat → Notes: a rich editor that reads and writes Nextcloud's Markdown, live on all devices | Was one encrypted file, without folders, pictures or import | Built: the same editor, with one `.md` file per note in a Shelf folder if you choose it | M |
 | Calendars, contacts | S71 Mail has the pages, but it is not a server. Its sync code connects only to Nextcloud, and that part is off | A server for DAVx5 | Radicale, run by the hub | M |
 | …in the browser | Thunderbird, in its container | S71 Mail can't show them | "Calendar server" setting in S71 Mail, reusing its sync code | M |
 | Documents, sheets, slides | Office page: WordCraft, GridCraft, DeckCraft on Shelf's files. Warns if a file is open elsewhere | WordCraft and GridCraft call themselves alpha, DeckCraft early; no live co-editing | Test with your own files first | – |
@@ -64,13 +64,17 @@ Each step is useful even if you stop there.
 
 **Step 2.** The hub starts Radicale like its other apps (this adds Python to the hub's image), and only the hub can reach it. DAVx5 signs in with a device password that opens calendars and contacts only, as DialDeck's does for its data. The hub also answers the standard discovery address, so DAVx5 needs just the hub's address. Radicale's "only what changed" sync worked in the test here; DAVx5 itself was not tried.
 
-**Step 3.** A link opens one Shelf folder, to look, to add, or both. It has an end date, an optional password and a size limit. Guests give a name, can't delete or replace anything, and need no app. Uploads go in 8 MB pieces, as Shelf's do now, because [Cloudflare's free plan refuses requests over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413). Links live on an address of their own, where nothing else of the hub answers.
+**Step 3 (built).** A link opens one Shelf folder, to look, to add, or both. It has an end date (30 days unless changed, a year at most), an optional password and size limits. Guests give a name, can't delete or replace anything, and need no app. Uploads go in 8 MB pieces, as Shelf's do now, because [Cloudflare's free plan refuses requests over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413), and go on after a break. Links live on an address of their own, which leads to port 8186, where nothing else of the hub answers. [The README](../README.md#drop-links-for-guests) has the steps. Three things were decided while building it:
 
-**Step 4.** On the phone, use the hub's page. For offline notes, sync the folder with Shelf and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Shelf's sync never passes on a deletion, so notes need that added as an option.
+- **The hub keeps each link's key, not only its hash**, because the page has to show the link and its QR code again later. It's in a file only the hub's own user can read, like the hub's other secrets. The key stands after the `#` of the link, so it isn't in any log.
+- **Drop runs inside the hub, not as a program of its own.** The country firewall, the panic button and Shelf's small pictures work without handing the hub's secret to another program. In exchange, every step in a guest folder is done with the rights of `PUID`, not the hub's.
+- **Shelf's top folder, `appdata` and the hub's own folders can't be shared**, because Shelf often shows the whole server.
 
-**Step 5.** A script for Unraid's terminal and a [guide](../nextcloud/README.md). It copies and never changes anything in Nextcloud. Do it after step 3 if people still use your links, because they stop working with Nextcloud. Notes don't have to wait for step 4: they are copied as plain files, and Flowchat can be pointed at that folder later.
+**Step 4.** Built, and off until you switch it on in Flowchat's Settings. The encrypted notes stay until you remove them. On the phone, use the hub's page. For offline notes, sync the folder with the S71 Hub app and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Phone sync never passes on a deletion, so delete a note in both places; an option for that would be a change to the phone app. It doesn't sync the pictures either, because Nextcloud's `.attachments.…` folders are hidden.
 
-**Switches.** Radicale, Drop and Notes each get a row under Settings → Services and an `ENABLE_…` setting. Off means stopped, data kept. Backrest and Collabora are containers the hub can start and stop, as it does for Mail; Backrest must be on for its schedule to run. Drop and Notes live inside programs you already run, so they add little.
+**Step 5.** A script for Unraid's terminal and a [guide](../nextcloud/README.md). It copies and never changes anything in Nextcloud. If people still use your links, send them new ones from Drop first, because the old ones stop working with Nextcloud.
+
+**Switches.** Radicale and Drop each get a row under Settings → Services and an `ENABLE_…` setting. Notes have an `ENABLE_NOTES` setting, but their switch is in Flowchat's own Settings, next to the folder and the button that copies the encrypted notes: nothing is started or stopped for them. Off means stopped, data kept. Backrest and Collabora are containers the hub can start and stop, as it does for Mail; Backrest must be on for its schedule to run. Drop and Notes live inside programs you already run, so they add little.
 
 ## Moving the data
 
@@ -86,7 +90,7 @@ First [back up Nextcloud](https://github.com/nextcloud/documentation/blob/master
 | Calendars and tasks | `occ calendar:export` or the `?export` address for each, then **Bring in a file** in the hub | Number of events, and a few repeating ones | The Calendar page's import, or `occ calendar:import` from 32 | Sharing, subscriptions (add them again), birthdays, trash |
 | Contacts | The `?export` address of each address book, then **Bring in a file** | Number of contacts, photos, groups | Import the `.vcf` | Sharing |
 | Phone | Add the hub as a second DAVx5 account. Once the counts match, turn off sync on the old one | New event appears both ways | Turn the old account on again | – |
-| Notes | Copy the `Notes` folder. Categories are folders; pictures are in `.attachments.…` | Number of files | Copy back, then `occ files:scan` | Favourites |
+| Notes | Switch on [notes as files](../README.md#notes-as-files), then copy what is in the `Notes` folder into the new one with `cp -a`. Categories are folders; pictures are in `.attachments.…` | Number of files | Copy back, then `occ files:scan` | Favourites |
 | Files | If encryption is or was on, decrypt first. Then copy `data/<user>/files` with dates to a normal share | Compare both sides by checksum | Copy changed files back, then `occ files:scan` | Old versions, trash, comments, tags |
 | Shares | List your links, make new ones in Drop for those still used, and send them | Open each while signed out | Old links work while Nextcloud runs | The old addresses |
 

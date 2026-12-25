@@ -81,10 +81,19 @@
         <input id="noteSearch" type="search" placeholder="Search notes" aria-label="Search notes" autocomplete="off">
         <button id="noteNew" type="button" class="primary">New note</button>
       </div>
+      <div id="notesFiles" class="notes-files" hidden>
+        <select id="notesFolder" aria-label="Folder"></select>
+        <button id="filesSettings" type="button" class="ghost">Files…</button>
+        <p id="filesNote" class="files-note" hidden></p>
+      </div>
       <ul id="noteList" class="note-list"></ul>
       <div id="notesEmpty" class="empty notes-empty" hidden>
         <p><strong>No notes yet.</strong></p>
         <p>Notes are kept on your server, encrypted, and stay in sync on every signed-in device.</p>
+      </div>
+      <div id="filesEmpty" class="empty notes-empty" hidden>
+        <p><strong>No notes in this folder yet.</strong></p>
+        <p>Each note you write here is a Markdown file of its own, on every signed-in device.</p>
       </div>
       <p id="notesNoMatch" class="muted notes-nomatch" hidden>No notes match your search.</p>
     </div>
@@ -92,6 +101,8 @@
       <div class="editor-bar">
         <a id="noteBack" class="ghost back" href="#notes">‹ Notes</a>
         <span id="noteState" class="note-state" aria-live="polite"></span>
+        <button id="notePicture" type="button" class="ghost" hidden>Picture</button>
+        <input id="pictureFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp" multiple hidden>
         <button id="noteDelete" type="button" class="ghost">Delete</button>
       </div>
       <div id="noteConflict" class="conflict" role="alert" hidden>
@@ -101,7 +112,10 @@
           <button id="conflictMine" type="button" class="primary">Keep mine</button>
         </span>
       </div>
+      <div id="fileBar" class="conflict" role="status" hidden></div>
+      <button id="noteFolder" type="button" class="note-folder" title="Move to another folder" hidden></button>
       <input id="noteTitle" class="note-title" type="text" maxlength="200" placeholder="Title" aria-label="Note title" autocomplete="off">
+      <p id="noteWarn" class="muted small note-warn" hidden>The framed text is shown as it is written in the file, because the editor can't show all of it.</p>
       <textarea id="noteBody" class="note-body" aria-hidden="true" tabindex="-1" hidden></textarea>
       <div id="notePreview" class="note-preview md" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note text" spellcheck="true"
         data-placeholder="Start writing. Type # for a heading, - for a list, [] for a to-do."></div>
@@ -208,12 +222,54 @@
   </div>
   <p id="hookOut" class="muted small" hidden></p>
   <p id="hookError" class="error" role="alert" hidden></p>
+  <div id="filesOffer" hidden>
+    <h2 class="dlg-h2">Notes as files</h2>
+    <p class="muted small">Keep your notes as Markdown files in a folder of Shelf, so other editors and phone sync can use them too.</p>
+    <button id="filesOfferBtn" type="button" class="primary">Notes as files…</button>
+  </div>
   <h2 class="dlg-h2">Recently removed QR codes</h2>
   <p class="muted small">Removed codes stay here for 30 days, including ones removed on a phone, so you can bring them back.</p>
   <ul id="trashList" class="device-list"></ul>
   <p id="trashEmpty" class="muted small" hidden>Nothing removed in the last 30 days.</p>
   <p id="versionLine" class="muted small version-line"></p>
   <form method="dialog" class="dlg-row"><button id="appSettingsBtn" type="button" class="ghost" hidden>Phone app settings</button><button class="primary">Done</button></form>
+</dialog>
+
+<dialog id="filesDlg" class="files-dlg">
+  <h2>Notes as files</h2>
+  <p>Each note is a Markdown file (.md) of its own, in a folder inside Shelf's files. Shelf, phone sync and other editors can open the same notes. Subfolders are the note's folders here, and pictures are kept beside the notes, as in Nextcloud Notes: a folder copied over from there just works.</p>
+  <p class="files-plain"><strong>The files are not encrypted on the server's disk.</strong> Whoever can read that folder can read the notes. The notes Flowchat has now are encrypted; switching this on doesn't change them or copy them.</p>
+  <label for="filesFolder">Folder inside Shelf's files</label>
+  <input id="filesFolder" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Notes">
+  <p id="filesShares" class="muted small" hidden>Shelf shows all of Unraid's shares here, so start with a share you have, such as documents/Notes. A first folder that doesn't exist yet becomes a new share.</p>
+  <p id="filesInHub" class="muted small" hidden>To change this, open Flowchat inside S71 Hub.</p>
+  <p id="filesError" class="error" role="alert" hidden></p>
+  <div class="files-row">
+    <button id="filesSwitch" type="button" class="primary">Switch on</button>
+    <button id="filesStop" type="button" class="ghost" title="The files stay where they are">Stop using files</button>
+  </div>
+  <div id="filesStore" hidden>
+    <h2 class="dlg-h2">Encrypted notes</h2>
+    <p id="filesCount" role="status"></p>
+    <ul id="filesFailed" class="files-failed"></ul>
+    <p class="muted small">Copying makes a file of each note and leaves the encrypted one as it is. They stay until you remove them here. Under "Encrypted notes" in the list of folders you can still open them.</p>
+    <div class="files-row">
+      <button id="filesCopy" type="button" class="primary">Copy to files</button>
+      <button id="filesClear" type="button" class="danger-ghost">Remove the encrypted ones…</button>
+    </div>
+  </div>
+  <form method="dialog" class="dlg-row"><button class="ghost">Done</button></form>
+</dialog>
+
+<dialog id="folderDlg">
+  <h2>Move to a folder</h2>
+  <form method="dialog" class="folder-form">
+    <label for="folderName">Folder</label>
+    <input id="folderName" type="text" list="folderNames" maxlength="300" autocomplete="off" dir="auto" placeholder="No folder">
+    <datalist id="folderNames"></datalist>
+    <p class="muted small">Type a new name to make a folder. Work/Plans is the folder Plans inside Work.</p>
+    <div class="dlg-row"><button value="no" class="ghost" formnovalidate>Cancel</button><button value="move" class="primary">Move</button></div>
+  </form>
 </dialog>
 
 <dialog id="confirmDlg">
@@ -225,6 +281,7 @@
 </dialog>
 
 <script src="vendor/qrcode.js"></script>
+<script src="notefiles.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
