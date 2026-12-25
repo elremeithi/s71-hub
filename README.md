@@ -360,6 +360,16 @@ A new link lets guests look and add, and ends after 30 days, unless you change t
 
 `ENABLE_DROP=false` keeps it off for good. `DROP_LISTEN` changes the port inside the container.
 
+## Timeline
+
+A location history of your own, instead of Google's. The phone app records where you go and sends it here; each day shows on a map with its stays and trips. Nothing goes anywhere else.
+
+- **Visits.** Every place says how often you were there, for how long in all, and lists the times. A spot you went to more than once shows up under **Places** even before it has a name.
+- **Real names.** Under **Settings** on the Timeline page, pick the countries you go to. RaidPilot fetches the whole list of shops, offices and other places of each from [Overture Maps](https://overturemaps.org) (made ready once a month by `placenames/build.py`) and looks your stays up in it here, so nobody is asked about where you've been. A name is only offered: with several shops in one building, a phone can't tell which one you were in.
+- **From your map app.** With the phone app's version 2.3 or newer, share a place from Vela Maps, Google Maps, Organic Maps or another map app to RaidPilot and choose **Timeline**. A file of saved places (Vela's own, GPX, KML or GeoJSON) works too. Those names come first. With [Shizuku](https://github.com/RikkaApps/Shizuku), the app also fetches where each drive in Vela Maps went, by itself, and the way there if you want.
+- **To your map app.** Places download as GPX, KML and GeoJSON, and as a list for Vela Maps that has your visits in each place's note.
+- **What a lost phone gives away.** The app's sign-in can add points and names but never read them.
+
 ## RaidPilot app for Android
 
 One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
