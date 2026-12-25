@@ -3066,7 +3066,11 @@ const MAILS = {
 // Fastmail itself, in a window of this browser: it needs no container, and has its own sign-in there.
 // The window's name brings the same one back next time; once it's on Fastmail it can't be read from here.
 // ui=desktop: Fastmail picks its layout by the kind of browser, and gives Android the phone one, on a large tablet too.
+// The Android app has a screen of its own for it since 2.3, and takes the link there; a phone opens Fastmail's app.
+const inApp = document.documentElement.classList.contains('in-app');
+const appFrom = (major, minor) => { const v = / S71HubApp\/(\d+)\.(\d+)/.exec(navigator.userAgent); return !!v && (+v[1] > major || (+v[1] === major && +v[2] >= minor)); };
 function fastmailWindow() {
+  if (inApp) { location.href = 'https://app.fastmail.com/?ui=desktop'; return; }
   const w = window.open('', 's71-fastmail', 'popup,width=1200,height=850');
   if (!w) return toast('Your browser held the window back. Allow pop-ups for this page, then try again.', 'bad');
   try { if (w.location.href === 'about:blank') w.location.href = 'https://app.fastmail.com/?ui=desktop'; } catch { /* it's there already */ }
@@ -3077,17 +3081,17 @@ async function pageMail(el, pg) {
   const draw = () => {
     if (pg.dead) return;
     const id = m.app || '', a = MAILS[id], name = a.name, url = m[a.url], pub = m[a.pub], set = !!url;
-    const own = id === 'fastmail' && !document.documentElement.classList.contains('in-app') ? '<button class="btn" id="mlOwn" title="app.fastmail.com in a window of this browser">Own window</button>' : '';
+    const own = id === 'fastmail' && (!inApp || appFrom(2, 3)) ? `<button class="btn" id="mlOwn" title="app.fastmail.com${inApp ? '' : ' in a window of this browser'}">${inApp ? 'Fastmail itself' : 'Own window'}</button>` : '';
     el.innerHTML = `<h1>Mail</h1><p class="sub">${a.about}</p>
       ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>${name} <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${id === 'fastmail' ? 'Firefox ' : ''}${esc(m.version)}</span>` : ''}</b>
-          <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}${own ? ' <b>Own window</b> opens Fastmail itself in this browser, with a sign-in of its own.' : ''}</span></div>
+          <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}${own ? inApp ? ' <b>Fastmail itself</b> opens it on this device, quicker to the touch, with a sign-in of its own.' : ' <b>Own window</b> opens Fastmail itself in this browser, with a sign-in of its own.' : ''}</span></div>
           <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a>${own}</div>` : id ? `<div class="card"><b>Set up ${name}</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
             <li>In Unraid, add the <b>${a.box}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">${id}/s71-${id}.xml</span>), and set a password${id === 'fastmail' ? ' for its page. Pick a new one, not your Fastmail password' : ''}.</li>
             <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:${a.port}</span>, and save.</li>
             <li>Open it, sign in with that password, and ${id === 'fastmail' ? 'then to Fastmail in it, with <b>Keep me logged in</b> ticked' : 'add your mail accounts in Thunderbird'}.</li></ol></div>${own ? `
-          <div class="setting" style="margin-top:12px"><div class="txt"><b>Without the container</b><span>Opens Fastmail itself in a window of this browser. It isn't kept open on the server.</span></div>${own}</div>` : ''}` : `<div class="card"><b>Set up S71 Mail</b>
+          <div class="setting" style="margin-top:12px"><div class="txt"><b>Without the container</b><span>Opens Fastmail itself ${inApp ? 'on this device' : 'in a window of this browser'}. It isn't kept open on the server.</span></div>${own}</div>` : ''}` : `<div class="card"><b>Set up S71 Mail</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
             <li>In Unraid, add the <b>S71-Mail</b> container from its template (S71 Mail repository, <span class="mono">deploy/unraid/s71-mail.xml</span>), and set an admin password.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8190</span>, and save.</li>
