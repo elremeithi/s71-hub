@@ -45,8 +45,9 @@ const (
 )
 
 type CalendarsState struct {
-	On        bool          `json:"on,omitempty"`
-	Passwords []CalPassword `json:"passwords,omitempty"`
+	On        bool                   `json:"on,omitempty"`
+	Passwords []CalPassword          `json:"passwords,omitempty"`
+	Holidays  map[string]HolidayPick `json:"holidays,omitempty"` // a place (AE, GB-SCT) -> how it's shown
 }
 
 // CalPassword lets in one device. Guest is set when it's someone else's: their name in Radicale.
@@ -120,10 +121,12 @@ type Calendars struct {
 	books sync.Map   // an address book's id -> calBook, for the page
 	mu    sync.Mutex // one change of the shares at a time
 	sw    sync.Mutex // one switch at a time
+	hol   *Holidays
 }
 
 func newCalendars(h *Hub) *Calendars {
 	c := &Calendars{h: h, base: "http://127.0.0.1:" + strconv.Itoa(calPort)}
+	c.hol = newHolidays(c)
 	tr := &http.Transport{MaxConnsPerHost: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 5 * time.Second}
 	c.http = &http.Client{Transport: tr}
 	if p := h.apps.Get(calendarsApp); p != nil {
@@ -430,8 +433,8 @@ func (c *Calendars) items(ctx context.Context) ([]CalItem, error) {
 	for _, r := range ms.Responses {
 		href, _ := url.PathUnescape(r.Href)
 		id := strings.Trim(strings.TrimPrefix(href, "/"+calOwner+"/"), "/")
-		if id == "" || strings.Contains(id, "/") || slices.ContainsFunc(shares, func(s calShare) bool { return s.PathOrToken == "/"+calOwner+"/"+id+"/" }) {
-			continue // the list itself, or birthdays, which belong to their address book
+		if id == "" || strings.Contains(id, "/") || strings.HasPrefix(id, calHolidays) || slices.ContainsFunc(shares, func(s calShare) bool { return s.PathOrToken == "/"+calOwner+"/"+id+"/" }) {
+			continue // the list itself, holidays, or birthdays, which belong to their address book
 		}
 		it := CalItem{ID: id, Shares: map[string]string{}}
 		for _, st := range r.Stats {
@@ -784,6 +787,7 @@ func (c *Calendars) routes(mux *http.ServeMux) {
 
 	browser := c.browser
 	c.pageRoutes(mux)
+	c.hol.routes(mux)
 	const quick = 30 * time.Second
 
 	mux.HandleFunc("GET /api/calendars", c.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

@@ -1,0 +1,80 @@
+name: holidays
+
+# Makes the list of public holidays the calendar offers (holidays/build.py) and puts it where every
+# hub looks twice a day. The newest versions of the two collections are used on purpose, as that's how
+# announced dates arrive; so the job that runs them can't write anything, and what it made is read
+# with the hub's own checks before it's published.
+on:
+  schedule:
+    - cron: "37 3,15 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["holidays/**", ".github/workflows/holidays.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: holidays
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fetch the collections
+        run: |
+          pip install --only-binary :all: -r requirements.txt
+          npm install --ignore-scripts --no-audit --no-fund
+        working-directory: holidays
+      - name: The list published last
+        run: curl -fsSL -m 60 -o last.json.gz "https://github.com/${{ github.repository }}/releases/download/holidays/holidays.json.gz" || rm -f last.json.gz
+        working-directory: holidays
+      - name: Make the list
+        run: |
+          y=$(date -u +%Y)
+          node second.js "$y" "$((y + 2))" > second.json
+          python -I build.py second.json holidays.json.gz last.json.gz | tee -a "$GITHUB_STEP_SUMMARY"
+        working-directory: holidays
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holidays
+          path: holidays/holidays.json.gz
+          retention-days: 14
+
+  publish:
+    needs: make
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: holidays
+          path: hub
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hub/go.mod
+          cache-dependency-path: hub/go.sum
+      - name: Check it the way the hub does
+        run: go test -run 'TestHolidaysBuiltIn' .
+        working-directory: hub
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view holidays >/dev/null 2>&1 || gh release create holidays --latest=false --title "Public holidays" --notes "The list of public holidays RaidPilot's calendar uses. Made by .github/workflows/holidays.yml, replaced twice a day."
+          gh release upload holidays hub/holidays.json.gz --clobber

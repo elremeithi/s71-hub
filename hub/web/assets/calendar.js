@@ -160,7 +160,9 @@ function cvSide(kind, draw) {
     const list = Cv.items.filter((x) => x.kind === 'calendar' && !(kind === 'tasks' && x.readOnly));
     el.innerHTML = `<h2>Calendars</h2>${list.map((x) => `<label class="cv-cal" style="${cvPaint(x)}"><input type="checkbox" data-id="${esc(x.id)}" ${Cv.hidden.has(x.id) ? '' : 'checked'}><span dir="auto">${esc(x.name)}</span></label>`).join('') || '<p class="muted small">There\'s no calendar yet.</p>'}
       ${kind === 'tasks' ? '' : `<label class="f cv-ws"><span>Week starts on</span>${cvSelect('cvWeek', [['', 'Automatic'], ['6', 'Saturday'], ['0', 'Sunday'], ['1', 'Monday']], cvGet('week', ''))}</label>`}
+      ${kind === 'tasks' ? '' : '<button class="btn sm cv-hol" data-hol>Public holidays…</button>'}
       <a class="small" href="#/settings/calendars">Calendars and devices</a>`;
+    if ($('[data-hol]', el)) $('[data-hol]', el).onclick = () => cvHolidays();
     $$('[data-id]', el).forEach((c) => { c.onchange = () => { Cv.hidden[c.checked ? 'delete' : 'add'](c.dataset.id); cvSet('hidden', [...Cv.hidden]); draw(); }; });
     if ($('#cvWeek', el)) $('#cvWeek', el).onchange = (e) => { cvSet('week', e.target.value); draw(true); };
   };
@@ -200,6 +202,7 @@ const cvWhen = (o) => {
 };
 const cvName = (o) => o.title || '(No title)';
 const cvAria = (o) => esc(`${cvName(o)}, ${cvWhen(o)}, ${o.it.name}${o.off ? ', cancelled' : ''}`);
+const cvUnsure = (o) => o.it.holidays && /^X-S71-HOLIDAY:[^|]*\|(expected|one)\|/m.test(o.e.data); // a holiday that isn't certain is drawn with a broken edge
 const cvLong = (o) => o.allDay || o.end - o.start >= CV_DAY; // shown along the top, not among the hours
 
 // cvLanes gives each event a line of its own where they share a day: [{ o, a, b, lane }], a and b in days from the first.
@@ -242,7 +245,7 @@ function cvCalendar(body, pg) {
 
   const chip = (o, style, cls = '') => {
     const i = shown.push(o) - 1, long = cvLong(o);
-    return `<button class="cv-ev ${long ? 'full' : ''} ${o.off ? 'off' : ''} ${cls}" style="${cvPaint(o.it)};${style}" data-i="${i}" aria-label="${cvAria(o)}">${long ? '' : `<span class="tm">${cvTime(o.start)}</span>`}<span class="tt" dir="auto">${esc(cvName(o))}</span></button>`;
+    return `<button class="cv-ev ${long ? 'full' : ''} ${o.off ? 'off' : ''} ${cvUnsure(o) ? 'unsure' : ''} ${cls}" style="${cvPaint(o.it)};${style}" data-i="${i}" aria-label="${cvAria(o)}">${long ? '' : `<span class="tm">${cvTime(o.start)}</span>`}<span class="tt" dir="auto">${esc(cvName(o))}</span></button>`;
   };
   // A day's events below one another, for the phone's month and for the list.
   const more = (list) => (list.length > CV_FULL ? `<p class="muted small cv-rest">${list.length - CV_FULL} more on this day aren't shown.</p>` : '');
@@ -384,9 +387,10 @@ function cvOpen(o) {
       ${line('users', d.people.length ? `${d.organizer ? `<span class="muted">Invited by</span> <span dir="auto">${esc(d.organizer.name)}</span><br>` : ''}${d.people.slice(0, 60).map((p) => `<span dir="auto">${esc(p.name)}</span>${CV_ANSWER[p.answer] ? ` <span class="dim small">${CV_ANSWER[p.answer]}</span>` : ''}`).join('<br>')}` : '')}
       ${line('calendars', `<span dir="auto">${esc(o.it.name)}</span>`)}
       ${d.notes ? `<div class="cv-notes cv-pre" dir="auto">${cvText(d.notes)}</div>` : ''}
-      ${o.it.readOnly ? '<p class="note">This comes from the contact\'s birthday. Change it there.</p>' : d.people.length ? '<p class="note">Changes you make here aren\'t sent to the others.</p>' : ''}</div>
+      ${o.it.holidays ? '' : o.it.readOnly ? '<p class="note">This comes from the contact\'s birthday. Change it there.</p>' : d.people.length ? '<p class="note">Changes you make here aren\'t sent to the others.</p>' : ''}</div>
     <div class="foot">${o.it.readOnly ? '' : '<button class="btn danger" data-del>Delete</button><span class="cv-gap"></span><button class="btn primary" data-edit>Edit</button>'}<button class="btn" data-close>Close</button></div>`);
   ($('[data-edit]', x.el) || $('[data-close]', x.el)).focus();
+  if (o.it.holidays) holEvent(o, x);
   if (o.it.readOnly) return;
   $('[data-edit]', x.el).onclick = () => { x.close(); cvEdit(o); };
   $('[data-del]', x.el).onclick = async () => { const w = o.repeats ? await cvWhich('Delete a repeating event', ['one', 'later', 'all'], 'Delete', d.people.length) : 'all'; if (w) { x.close(); cvRemove(o, w); } };

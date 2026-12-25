@@ -279,6 +279,13 @@ The hub can keep your calendars, tasks and contacts, on a page of its own and fo
 - **Passwords.** Each device gets its own, shown once. It opens your calendars and contacts and nothing else of the hub, so it needs no two-step code. If you lose a device, remove its password on the same page.
 - **Sharing.** **Share with someone** makes a password for another person. They see only the calendars you pick, and can change only those you allow.
 - **Birthdays.** Switch on **Birthdays calendar** next to an address book, and your devices and the page get a calendar of the birthdays in it.
+- **Public holidays.** On the calendar page, **Public holidays…** adds a country's, or a region's, as a calendar you can only look at, also on your phone. Every day says how sure it is:
+  - **Official**: on the government's own list, or in its announcement. Lists are read for the UK, France, Japan, Hong Kong, Singapore and the US (federal holidays).
+  - **By law**: a fixed day the government names, such as the UAE's National Day. It can still be moved.
+  - **2 collections agree**, or **Not certain** when only one has it: no official list is read for that country yet.
+  - **Expected**: follows the moon and isn't announced yet, so it can move by a day or two.
+
+  Days that aren't certain have a broken edge, and "(expected)" or "(not certain)" in their name on your phone. Once a day is announced, open it and pick **Change the day**; when the list has it as official, that counts again. The hub looks for a new list twice a day on GitHub, where `holidays/build.py` makes it. It doesn't tell GitHub which countries you picked.
 - **Deleted ones.** A calendar or address book deleted here or on a device is kept for 30 days under **Deleted**. Single events and contacts aren't.
 - **Where they are.** Plain `.ics` and `.vcf` files under `/config/calendars/data`, in the hub's backups.
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
@@ -403,6 +410,7 @@ hub/            Go: sign-in, app supervisor, proxy, DialDeck, ArrDeck, backups, 
 apps/raidpilot  Node      apps/flowchat  Node      apps/dialdeck  Node (screenshot worker)
 apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
+holidays        makes the list of public holidays (Python), published twice a day
 ```
 
 Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The hub signs requests with a secret it makes at every boot, so the apps trust the hub's sign-in and skip their own login screens.

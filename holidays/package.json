@@ -1,0 +1,6 @@
+{
+  "name": "holiday-check",
+  "private": true,
+  "description": "The second collection the holiday list is checked against (see build.py)",
+  "dependencies": { "date-holidays": "^3.40.1" }
+}
