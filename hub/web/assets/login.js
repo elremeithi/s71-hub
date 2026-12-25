@@ -84,7 +84,7 @@ fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).the
   $('#ver').textContent = 'Version ' + c.version;
   if (c.person) { // a site that asks again: only the phone's own prompt will do, not another hub page
     NAMES.device = 'Approve on your phone';
-    $('#devAsk').textContent = 'Approve this sign-in on your phone, with your fingerprint, face or PIN.';
+    $('#devAsk').textContent = 'Approve this sign-in on your phone, with your fingerprint, face or PIN.' + (people ? ' This works only for the owner\'s phone. Everybody else: use a passkey or your password.' : '');
     $('#devGo').textContent = 'Ask my phone';
     $('#devHow').textContent = 'Approve it on your phone if it shows this number:';
   }

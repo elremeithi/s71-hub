@@ -169,6 +169,7 @@ type State struct {
 	Links      LinksState    `json:"links"`
 	Timeline   TimelineState `json:"timeline"`
 	Gateway    GatewayState  `json:"gateway"`
+	OIDC       OIDCState     `json:"oidc"` // apps that sign in with RaidPilot (oidc.go)
 	SMB        SMBState      `json:"smb"`
 	Off        []string      `json:"off,omitempty"` // services switched off in the hub (services.go)
 
@@ -249,6 +250,7 @@ type Hub struct {
 	approvals *Approvals
 	logins    *Logins
 	gateway   *Gateway
+	oidc      *OIDC
 	relay     *RelayClient
 	cfg       *Config
 	store     *Store
@@ -370,6 +372,7 @@ func main() {
 	h.approvals = newApprovals(h)
 	h.logins = newLogins(h)
 	h.gateway = newGateway(h)
+	h.oidc = newOIDC(h)
 	h.relay = newRelayClient(h)
 	h.guard.onAlert = h.approvals.Alert
 	h.people = newPeople(h)

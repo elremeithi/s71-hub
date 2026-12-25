@@ -93,15 +93,19 @@ type GateSignIn struct {
 
 type gateCode struct {
 	site, try, session, uri string
+	person                  string // whose session it is, "" for the owner's
 	expires                 time.Time
 }
 
 // gateTry is what a browser carries from the site to the hub's sign-in page, signed by the hub.
 type gateTry struct {
-	Site string `json:"s"`
-	Try  string `json:"n"` // sha256 of the site's gateTryCookie
-	URI  string `json:"u"`
+	Site string `json:"s,omitempty"`
+	Try  string `json:"n,omitempty"` // sha256 of the site's gateTryCookie
+	URI  string `json:"u,omitempty"`
 	At   int64  `json:"t"` // ns
+	// For an app that signs in with RaidPilot (oidc.go): its id, and what it asked for.
+	App string `json:"a,omitempty"`
+	Q   string `json:"q,omitempty"`
 }
 
 type Gateway struct {
@@ -183,10 +187,10 @@ func (a *Auth) LetIn(session string, g GateSignIn) bool {
 }
 
 // GateOpen reports whether a site's cookie is good: made for that site, not older than the site
-// allows, and its hub session still signed in.
-func (a *Auth) GateOpen(tok, site string, ttl time.Duration) bool {
+// allows, and its hub session still signed in. person is whose session that is.
+func (a *Auth) GateOpen(tok, site string, ttl time.Duration) (person string, ok bool) {
 	if len(tok) != 64 {
-		return false
+		return "", false
 	}
 	hash := hashToken(tok)
 	now := time.Now()
@@ -201,17 +205,36 @@ func (a *Auth) GateOpen(tok, site string, ttl time.Duration) bool {
 				continue
 			}
 			if g.Site != site || now.Sub(g.At) > ttl {
-				return false
+				return "", false
 			}
 			if now.Sub(g.Seen) > 10*time.Minute {
 				s.Gates = slices.Clone(s.Gates)
 				s.Gates[i].Seen = now
 				a.dirty = true
 			}
-			return true
+			return s.Person, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// keepGates ends the sign-ins for sites that aren't open to that person any more.
+func (a *Auth) keepGates(may func(person, site string) bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.sessions {
+		if s.Person == "" || len(s.Gates) == 0 {
+			continue
+		}
+		var keep []GateSignIn
+		for _, g := range s.Gates {
+			if may(s.Person, g.Site) {
+				keep = append(keep, g)
+			}
+		}
+		a.dirty = a.dirty || len(keep) < len(s.Gates)
+		s.Gates = keep
+	}
 }
 
 // CloseGates ends the sign-ins for a site: all of them, or one session's.
@@ -253,7 +276,7 @@ func (a *Auth) gateList(site GateSite) []map[string]any {
 			}
 		}
 		if last != nil {
-			out = append(out, map[string]any{"session": s.ID, "device": s.Device, "ip": last.IP, "at": last.At.UnixMilli(),
+			out = append(out, map[string]any{"session": s.ID, "person": s.Person, "device": s.Device, "ip": last.IP, "at": last.At.UnixMilli(),
 				"seen": last.Seen.UnixMilli(), "until": last.At.Add(site.ttl()).UnixMilli()})
 		}
 	}
@@ -292,15 +315,21 @@ func (g *Gateway) open(v string) (t gateTry, old bool, err error) {
 // loginFor says what the sign-in page was opened for, from its address; nothing when it's the
 // hub's own sign-in.
 func (g *Gateway) loginFor(v string) loginFor {
-	if v == "" || !g.enabled() {
+	if v == "" || g == nil {
 		return loginFor{}
 	}
 	t, _, err := g.open(v)
 	if err != nil {
 		return loginFor{}
 	}
-	s, _ := g.site(t.Site)
-	return loginFor{Site: s.Label, Person: s.Again, Strong: s.Strong}
+	if t.App != "" {
+		return g.h.oidc.loginFor(t)
+	}
+	s, ok := g.site(t.Site)
+	if !ok || !g.enabled() {
+		return loginFor{}
+	}
+	return loginFor{Site: s.Label, ID: s.ID, Person: s.Again, Strong: s.Strong, People: s.forPeople() && g.h.openToSome(s.ID)}
 }
 
 // issue makes the one-time code that takes a signed-in browser back to the site.
@@ -416,7 +445,11 @@ func (g *Gateway) Wrap(next http.Handler) http.Handler {
 
 func (g *Gateway) signedIn(r *http.Request, s GateSite) bool {
 	c, err := r.Cookie(gateCookie)
-	return err == nil && g.h.auth.GateOpen(c.Value, s.ID, s.ttl())
+	if err != nil {
+		return false
+	}
+	person, ok := g.h.auth.GateOpen(c.Value, s.ID, s.ttl())
+	return ok && g.h.mayOpenSite(person, s)
 }
 
 // check answers auth_request: 204 lets the request through, 401 doesn't.
@@ -498,6 +531,8 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, s GateSite) {
 		why = "the code was for another site"
 	case try == "" || subtle.ConstantTimeCompare([]byte(try), []byte(c.try)) != 1:
 		why = "the code was made in another browser"
+	case !g.h.mayOpenSite(c.person, s):
+		why = "it isn't open to them any more"
 	}
 	ip := g.visitorIP(r)
 	tok := randHex(32)
@@ -514,8 +549,12 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, s GateSite) {
 		linkPage(w, http.StatusBadRequest, "This sign-in link doesn't work any more", `It works once, for a minute, in the browser it was made in. <a style="color:#ff8c2f" href="`+html.EscapeString(s.url())+`/">Open `+html.EscapeString(s.Label)+`</a> to start again. If this keeps happening, allow cookies for `+html.EscapeString(s.Host)+".")
 		return
 	}
-	L.Infof("auth", "gateway: %s opened %s from %s", deviceName(r), s.Host, ip)
-	g.h.record(SignInRecord{Method: "gateway", OK: true, Device: deviceName(r), IP: ip, Where: g.h.where(r), Note: s.Label + " (" + s.Host + ")"})
+	x := g.h
+	if o := g.h.people.byID(c.person); o != nil {
+		x = o.Hub
+	}
+	L.Infof("auth", "gateway: %s%s opened %s from %s", x.by(), deviceName(r), s.Host, ip)
+	x.record(SignInRecord{Method: "gateway", OK: true, Device: deviceName(r), IP: ip, Where: g.h.where(r), Note: s.Label + " (" + s.Host + ")"})
 	http.SetCookie(w, &http.Cookie{Name: gateCookie, Value: tok, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: int(s.ttl().Seconds())})
 	w.Header().Set("Location", s.url()+c.uri)
 	w.WriteHeader(http.StatusFound)
@@ -534,18 +573,22 @@ func (g *Gateway) fresh(s *Session, t gateTry, strong bool) bool {
 }
 
 // start is the sign-in page for a site, on the hub's address. Signed in (again, for a site that
-// asks for that), the browser goes back to the site with a code.
+// asks for that), the browser goes back to the site with a code. Apps that sign in with RaidPilot
+// come here too (oidc.go).
 func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if !g.enabled() {
-		linkPage(w, http.StatusNotFound, "Not found", "The gateway is switched off on this hub.")
-		return
-	}
+	noStore(w)
 	v := r.URL.Query().Get("r")
 	t, old, err := g.open(v)
 	if err != nil {
 		linkPage(w, http.StatusBadRequest, "This link doesn't work any more", "Open the site you wanted again.")
+		return
+	}
+	if t.App != "" {
+		g.h.oidc.start(w, r, t, old)
+		return
+	}
+	if !g.enabled() {
+		linkPage(w, http.StatusNotFound, "Not found", "The gateway is switched off on this hub.")
 		return
 	}
 	s, ok := g.site(t.Site)
@@ -558,24 +601,13 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
-	sess := g.h.auth.Session(r)
-	if sess == nil && g.h.auth.whose(r) != "" { // signing in again as the same person wouldn't help
-		notOwners(w, s.Label)
+	x, sess := g.h.asWho(r)
+	if sess != nil && !g.h.mayOpenSite(x.person, s) { // signing in again as the same person wouldn't help
+		notOpen(w, s.Label)
 		return
 	}
 	if sess == nil || sess.App || s.Again && !g.fresh(sess, t, s.Strong) {
-		b, err := webFS.ReadFile("web/login.html")
-		if err != nil {
-			http.Error(w, "missing page", 500)
-			return
-		}
-		sub := "Sign in to open " + s.Label
-		if s.Again && sess != nil {
-			sub = s.Label + " asks again: confirm it's you"
-		}
-		b = []byte(strings.Replace(string(stampAssets(b)), "Sign in to your server", html.EscapeString(sub), 1))
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(b)
+		g.page(w, s.Label, s.Again && sess != nil)
 		return
 	}
 	if g.h.logins.limited("gate:"+sess.ID+":"+s.ID, gateRounds) {
@@ -583,9 +615,30 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
 		linkPage(w, http.StatusTooManyRequests, "Going round in circles", html.EscapeString(s.Label)+" keeps sending you back to sign in. Wait a few minutes. If it goes on, allow cookies for "+html.EscapeString(s.Host)+" in this browser.")
 		return
 	}
-	code := g.issue(gateCode{site: s.ID, try: t.Try, session: sess.ID, uri: t.URI})
+	code := g.issue(gateCode{site: s.ID, try: t.Try, session: sess.ID, person: x.person, uri: t.URI})
 	w.Header().Set("Location", s.url()+gateReserved+"cb?code="+code)
 	w.WriteHeader(http.StatusFound)
+}
+
+// page is the hub's sign-in page, saying what it's for.
+func (g *Gateway) page(w http.ResponseWriter, what string, again bool) {
+	b, err := webFS.ReadFile("web/login.html")
+	if err != nil {
+		http.Error(w, "missing page", 500)
+		return
+	}
+	sub := "Sign in to open " + what
+	if again {
+		sub = what + " asks again: confirm it's you"
+	}
+	b = []byte(strings.Replace(string(stampAssets(b)), "Sign in to your server", html.EscapeString(sub), 1))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(b)
+}
+
+// notOpen is what somebody sees at a site or app that isn't open to them.
+func notOpen(w http.ResponseWriter, what string) {
+	linkPage(w, http.StatusForbidden, "Not open to you", html.EscapeString(what)+" isn't open to you: ask the owner of this RaidPilot. To sign in as somebody else here, sign out in RaidPilot first.")
 }
 
 // ---------- settings ----------
@@ -744,8 +797,15 @@ func (g *Gateway) view(r *http.Request) map[string]any {
 		if open == nil {
 			open = []string{}
 		}
+		in := g.h.auth.gateList(s)
+		for _, x := range in {
+			if id := x["person"].(string); id != "" {
+				p, _ := g.h.people.person(id)
+				x["person"] = p.shown()
+			}
+		}
 		sites = append(sites, map[string]any{"id": s.ID, "host": s.Host, "label": s.Label, "minutes": s.Minutes, "again": s.Again, "strong": s.Strong, "kind": s.Kind, "direct": s.Direct, "open": open,
-			"asked": asked[s.ID], "signIns": g.h.auth.gateList(s)})
+			"asked": asked[s.ID], "signIns": in})
 	}
 	hub, local := g.suggest(r)
 	return map[string]any{"enabled": g.enabled(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "suggestUnraid": unraidHome(), "sites": sites,

@@ -728,18 +728,38 @@ What it can't take care of:
 - **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as Dashboard. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
 - **Firewall:** the country firewall also applies to this page.
 
+## Sign-in for apps
+
+Immich, Jellyfin, Open WebUI, Paperless-ngx, Audiobookshelf, Mealie, Grafana, Vaultwarden and many other apps can show a **Sign in with RaidPilot** button instead of asking for a password of their own. It works with every app that supports OpenID Connect (also called OIDC, OAuth or SSO). RaidPilot signs you in, with your phone, a passkey or your password, and tells the app who you are.
+
+1. Open **Settings → Sign-in for apps**. Enter RaidPilot's own https address and the e-mail address you use in your apps, then press **Save** and **Check the address**. The apps' containers must be able to reach that address.
+2. Press **Add an app**, pick it and enter where you open it. The addresses it sends people back to are filled in; for **Another app**, take them from the app's own guide ("redirect URI" or "callback URL").
+3. Follow the steps it shows. The client secret is shown once; **Steps → Make a new secret** replaces it.
+
+- **Keep a way in without RaidPilot,** such as the app's own admin password, for a day the hub isn't running.
+- **Only you, at first.** An app opens for nobody else until you tick it for them under **People**.
+- **Ask again** makes every sign-in to the app take your phone's prompt, a passkey or your password, also when you're signed in to RaidPilot. **Not with the password** leaves only the phone and a passkey.
+- **The app keeps a sign-in of its own.** Closing an app to somebody, or switching them off, stops new sign-ins at once, but doesn't end one that's open in the app. End that in the app.
+- **Your account in the app** is usually found by its e-mail address, sometimes by its username. The apps you add get your username, name, e-mail address and groups if they ask for them, nothing else, and what they get opens nothing in RaidPilot.
+- **Groups:** you're in `raidpilot-admins` and `raidpilot-users`, everybody else is in `raidpilot-users`.
+- **Phone and TV apps** use the button too where the app supports it (Immich and Audiobookshelf do). Jellyfin's TV apps don't: use its Quick Connect.
+- **For the technically minded:** authorization code flow with PKCE (S256), RS256, `client_secret_basic` or `client_secret_post`, no refresh tokens. Discovery is at `/.well-known/openid-configuration` and answers only when an app is set up. The key is in the hub's settings and its backup.
+
+Radarr, Sonarr, Prowlarr, qBittorrent, Nginx Proxy Manager and Unraid can't sign in this way: put them behind the gateway. RaidPilot sends such a site no header with your name, because at home anybody could send the same header straight to the site.
+
 ## People
 
 Give family or friends a sign-in of their own: **Settings → People → Add someone**. You pick what's open to them and get a link (and a QR code) to send. They choose their own password with it; it works once, for 7 days.
 
 - **Their own data.** Everyone has their own clipboard, Shelf, Flowchat, Office documents, calendars and contacts, podcasts, reader and short links, timeline and DialDeck. They never see yours, and your pages don't show theirs. The data is on your server, in `/config/people`, and in your backups (part **People**), so whoever has the server can read it there. Their files are in Shelf's share: see below.
-- **Only what you open.** Someone new has nothing open until you tick it. Your own Shelf, Flowchat and documents, Pi-hole, Dashboard, backups, logs, the gateway's sites and every setting of the server stay yours alone. What a page fetches for them (feeds, pictures) can come from the internet only, never from your home network.
+- **Only what you open.** Someone new has nothing open until you tick it. Your own Shelf, Flowchat and documents, Pi-hole, Dashboard, backups, logs and every setting of the server stay yours alone. What a page fetches for them (feeds, pictures) can come from the internet only, never from your home network.
 - **Their files.** Shelf and Office show them one folder of your Shelf and nothing outside it, also not through a link inside it. It's `People/` and their username, unless you pick another (**Change** → **Their folder in your Shelf**). RaidPilot makes the folder; you see it in your own Shelf. Two people can't have the same folder, or one inside the other. If you pick another folder later, the files in the old one stay where they are.
 - **Shelf and Flowchat start when they open them** and stop after 20 minutes without use, so people who aren't there cost no memory. The first page then takes a second or so longer. Notes as files stays a part of your own Flowchat. Office uses the apps you installed; only you can install or update them.
 - **Shelf's folder sync on their phone:** the server's address is RaidPilot's own with `/app/shelf` behind it, and they sign in with their username and password. With an authenticator app, folder sync needs a password of its own: **Settings → Password for Shelf's folder sync**. It opens their Shelf and nothing else.
 - **ArrDeck and Torrents are yours, shared.** Open them only to people you'd let use your server for downloading:
   - **ArrDeck** shows them your movies and shows, what's coming and what's downloading. They can add a title, with one of your quality profiles and folders, and have it searched for. They can't delete or change anything, pick a release by hand, or see manga, indexers, settings, addresses and paths.
   - **Torrents** lets them search with your indexers and download with your qBittorrent. Their downloads go into a folder with their username, inside the folder your downloads go to, and have a tag in qBittorrent (`RaidPilot`, their username and an id). They see, pause and remove only their own; your list says who added what. A pasted magnet link is cut down to the torrent, its name and its trackers on the internet.
+- **Other sites and apps.** Under **Other sites and apps** you can open single sites behind the [gateway](#gateway-the-hubs-sign-in-for-other-sites) and single [apps that sign in with RaidPilot](#sign-in-for-apps). They then see them on their first page. Unraid's own pages, and whatever is set to **Not with the password**, can't be opened to anybody. What somebody can do in a site or app is decided there, so look at its own users too. For apps you can enter the person's e-mail address; only you can change it, because many apps find an account by it.
 - **Signing in.** They sign in on the same page, with their username and password, a passkey, or by approving on one of their own signed-in devices. They can add an authenticator app of their own under Settings. The phone prompts and away hours are for the owner's sign-ins. The RaidPilot apps for Android and Windows work with their username too, for what's open to them.
 - **You stay in charge.** Under **Change** you can open or close a service, sign them out everywhere, switch them off, make a link for a new password, or remove them. Opening something or removing someone asks for your authenticator code (or password). Every sign-in is under Recent sign-ins with their name, and Panic signs everybody out.
 - **Removed people:** what they had is kept for 30 days in `/config/people-removed`, then deleted. Their files stay in your Shelf, and their downloads in qBittorrent.

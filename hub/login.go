@@ -93,12 +93,15 @@ type loginReq struct {
 // loginFor is what a sign-in is for, when it's to open a site behind the gateway (gateway.go).
 type loginFor struct {
 	Site string // its name, shown where the sign-in is approved
+	ID   string // its id
 	// Person: the site asks for the person again. An approval typed on a hub page isn't
 	// enough then, since anyone at a computer left signed in could give it: only the phone's
 	// prompt (fingerprint, face or PIN), a passkey or the password are.
 	Person bool
 	// Strong: the password isn't enough either.
 	Strong bool
+	// People: it's open to somebody besides the owner, so the page asks who's there.
+	People bool
 }
 
 // takes is what the site takes, in words.
@@ -181,7 +184,7 @@ func (l *Logins) WaysFor(f loginFor) []string {
 	w := l.ways()
 	out := []string{}
 	n, keys, here := l.approvers(), len(l.h.store.Get().Login.Passkeys), l.h.auth.Count()
-	if f.Site == "" {
+	if f.Site == "" || f.People {
 		for _, x := range l.everyone()[1:] {
 			c := x.auth.Count()
 			n, keys, here = n+c, keys+len(x.store.Get().Login.Passkeys), here+c
@@ -289,17 +292,19 @@ var errLoginLimit = errors.New("too many sign-in requests from here: wait a few 
 
 // StartFor is Start for whoever has this name. It never says that nobody has it, or that they've
 // no device to ask.
-func (l *Logins) StartFor(r *http.Request, user string) (*loginReq, error) {
+func (l *Logins) StartFor(r *http.Request, user string, f loginFor) (*loginReq, error) {
 	to, person := l, loginNobody
 	if x := l.h.at(user); x != l.h {
-		to, person = x.logins, x.person
+		if !f.Person { // only the owner's phone answers for a site that asks again
+			to, person = x.logins, x.person
+		}
 	} else if strings.EqualFold(strings.TrimSpace(user), l.h.cfg.User) {
 		person = ""
 	}
 	if !l.ways().Device {
 		return nil, errors.New("approving on a signed-in device isn't available")
 	}
-	return to.start(r, false, loginFor{}, person)
+	return to.start(r, false, f, person)
 }
 
 // Start makes a sign-in request for the browser r. With qr it's answered by opening the QR
@@ -438,9 +443,9 @@ func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, 
 		l.mu.Unlock()
 		return "", errors.New("this sign-in request ran out, or the link is wrong")
 	}
-	if approve && q.For.Site != "" && l.h.main != nil {
+	if approve && q.For.Site != "" && !l.h.top().mayEnter(l.h.person, q.For.ID) {
 		l.mu.Unlock()
-		return "", errors.New("only the owner of this RaidPilot can let somebody in to " + q.For.Site)
+		return "", errors.New(q.For.Site + " isn't open to you: ask the owner of this RaidPilot")
 	}
 	if approve && q.For.Person {
 		l.mu.Unlock()
@@ -647,8 +652,8 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 		var q *loginReq
 		var err error
 		f := h.gateway.loginFor(in.Gate)
-		if !in.QR && f.Site == "" && strings.TrimSpace(in.User) != "" {
-			q, err = l.StartFor(r, in.User)
+		if !in.QR && (f.Site == "" || f.People) && strings.TrimSpace(in.User) != "" {
+			q, err = l.StartFor(r, in.User, f)
 		} else {
 			q, err = l.Start(r, in.QR, f)
 		}

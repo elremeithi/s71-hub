@@ -103,7 +103,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		f := h.gateway.loginFor(r.URL.Query().Get("gate"))
 		writeJSON(w, 200, map[string]any{"totp": h.auth.secondStep() != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person, "strong": f.Strong, "site": f.Site,
-			"people": f.Site == "" && len(h.people.all()) > 0}) // then the page asks who you are
+			"people": (f.Site == "" || f.People) && len(h.people.all()) > 0}) // then the page asks who you are
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)
 	h.sessionRoutes(mux)
@@ -211,6 +211,7 @@ func (h *Hub) routes() http.Handler {
 	h.loginRoutes(mux)
 	h.peopleRoutes(mux)
 	h.gateway.routes(mux)
+	h.oidc.routes(mux)
 	h.dialdeck.routes(mux)
 	h.shareRoutes(mux)
 	h.downloads.routes(mux)

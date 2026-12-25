@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +42,7 @@ func pplApps(t *testing.T) (h *Hub, mux http.Handler, owner *http.Cookie, share 
 	share = t.TempDir()
 	t.Setenv("SHELF_ROOT", share)
 	was := personPorts
-	personPorts = 48100 + os.Getpid()%100*10 // the tests run side by side
+	personPorts = freePorts(t, 10) // the tests run side by side, perhaps each with the same process number
 	t.Cleanup(func() { personPorts = was })
 	h0, _, _, _, _ := approvalEnv(t)
 	h0.cfg.AppsDir, h0.cfg.PUID, h0.cfg.PGID = apps, os.Getuid(), os.Getgid()
@@ -81,6 +84,25 @@ func (c pplCase) shelfLogin(user, pass string) (int, string) {
 	var v struct{ Token string }
 	_ = json.Unmarshal([]byte(out), &v)
 	return code, v.Token
+}
+
+// freePorts finds the first of n ports in a row that nobody uses.
+func freePorts(t *testing.T, n int) int {
+	t.Helper()
+next:
+	for range 200 {
+		first := 20000 + rand.IntN(12000) // below the ones the system hands out
+		for p := first; p < first+n; p++ {
+			l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+			if err != nil {
+				continue next
+			}
+			l.Close()
+		}
+		return first
+	}
+	t.Fatal("no free ports")
+	return 0
 }
 
 func plainJSON(v any) string { b, _ := json.Marshal(v); return string(b) }

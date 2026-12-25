@@ -26,7 +26,16 @@ function peopleFolderShows(el) {
   $$('.may input', el).forEach((c) => c.addEventListener('change', show));
   show();
 }
-const peoplePicked = (el) => $$('.may input:checked', el).map((c) => c.value);
+const peoplePicked = (el) => $$('.may input:checked:not([data-door])', el).map((c) => c.value);
+// The other sites and apps: behind the gateway, or signing in with RaidPilot (signin_apps.js).
+const peopleDoors = (d, has, mail) => (d.doors.length ? `<div class="f" style="margin-top:14px"><span>Other sites and apps</span><div class="may">${d.doors.map((v) => `<label class="chk"><input type="checkbox" data-door="${v.app ? 'app' : 'site'}" value="${esc(v.id)}" ${has.includes(v.id) ? 'checked' : ''}> ${icon(v.app ? 'key' : 'globe', 16)} ${esc(v.name)}</label>`).join('')}</div><span class="dim small" style="margin-top:4px">What they can do there is up to that site or app, so look at its own users too.</span></div>` : '')
+  + `<label class="f hidden" id="ppMailBox" style="margin-top:12px"><span>Their e-mail address in these apps</span><input class="inp" id="ppMail" type="email" maxlength="254" spellcheck="false" autocapitalize="none" value="${esc(mail)}" placeholder="sara@example.com"><span class="dim small" style="margin-top:4px">Many apps find an account by it, so only you can set it. Use one that's really theirs.</span></label>`;
+const peopleDoorsPicked = (el) => $$('[data-door]:checked', el).map((c) => c.value);
+function peopleMailShows(el) {
+  const show = () => $('#ppMailBox', el).classList.toggle('hidden', !$('[data-door=app]:checked', el) && !$('#ppMail', el).value);
+  $$('[data-door]', el).forEach((c) => c.addEventListener('change', show));
+  show();
+}
 
 async function pagePeople(el, pg) {
   let d = await api('GET', '/api/people');
@@ -39,7 +48,7 @@ async function pagePeople(el, pg) {
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(d.owner)}</b><span>You, the owner. Your password is set in the container settings.</span></div><span class="pill accent">Everything</span></div>
       ${d.people.map((p) => { const [k, t] = state(p); return `<div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span>
         <div class="txt"><b>${esc(p.name || p.user)}${p.name && p.name.toLowerCase() !== p.user ? ` <span class="dim small">${esc(p.user)}</span>` : ''}</b>
-          <span>${p.may.length ? p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)).join(', ') : 'Nothing is open to them yet'}${p.may.includes('shelf') || p.may.includes('office') ? `<br>Files in Shelf: ${esc(p.folder)}` : ''}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
+          <span>${[...p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)), ...p.doors.map((id) => esc(d.doors.find((v) => v.id === id)?.name || id))].join(', ') || 'Nothing is open to them yet'}${p.may.includes('shelf') || p.may.includes('office') ? `<br>Files in Shelf: ${esc(p.folder)}` : ''}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
         <span class="pill ${k}">${esc(t)}</span><button class="btn sm" data-edit="${esc(p.id)}">Change</button></div>`; }).join('')}</div>
       ${d.people.length ? '' : '<p class="muted">Nobody else yet.</p>'}`;
     $('#ppNew', el).onclick = add;
@@ -51,6 +60,7 @@ async function pagePeople(el, pg) {
       <label class="f"><span>Username, to sign in with</span><input class="inp" id="ppUser" maxlength="32" autocapitalize="none" spellcheck="false" placeholder="sara"></label>
       <div class="f"><span>Open to them</span>${peopleBoxes(d, [])}</div>
       ${peopleFolder('')}
+      ${peopleDoors(d, [], '')}
       <p class="dim small">You get a link to send them. They choose their own password with it.</p></div>
       <div class="foot"><button class="btn primary" id="ppAdd">Continue</button><button class="btn" data-close>Cancel</button></div>`);
     const name = $('#ppName', w.el), user = $('#ppUser', w.el), folder = $('#ppFolder', w.el);
@@ -60,13 +70,14 @@ async function pagePeople(el, pg) {
     name.oninput = () => { if (!typed) user.value = name.value.toLowerCase().normalize('NFD').replace(/[^a-z0-9._-]/g, ''); usual(); };
     usual();
     peopleFolderShows(w.el);
+    peopleMailShows(w.el);
     name.focus();
     $('#ppAdd', w.el).onclick = async () => {
       if (!/^[a-z0-9][a-z0-9._-]{1,31}$/i.test(user.value.trim())) { user.focus(); toast('A username has 2 to 32 letters a to z, digits, dots, dashes or underscores', 'bad'); return; }
       const a = await peopleCode(d, 'Add ' + (name.value.trim() || user.value.trim()));
       if (!a) return;
       try {
-        const r = await api('POST', '/api/people', { user: user.value, name: name.value, may: peoplePicked(w.el), folder: folder.value, code: a.code });
+        const r = await api('POST', '/api/people', { user: user.value, name: name.value, may: peoplePicked(w.el), folder: folder.value, doors: peopleDoorsPicked(w.el), mail: $('#ppMail', w.el).value, code: a.code });
         w.close(); showInvite(r); d = await api('GET', '/api/people'); draw();
       } catch (e) { toast(e.message, 'bad'); }
     };
@@ -77,6 +88,7 @@ async function pagePeople(el, pg) {
       <label class="f"><span>Name</span><input class="inp" id="ppName" maxlength="40" value="${esc(p.name)}"></label>
       <div class="f"><span>Open to them</span>${peopleBoxes(d, p.may)}</div>
       ${peopleFolder(p.folder)}
+      ${peopleDoors(d, p.doors, p.mail)}
       <div class="row" style="margin-top:14px"><button class="btn sm" id="ppLink">${p.waiting ? 'New invitation link' : 'Link for a new password'}</button>
         ${p.devices ? '<button class="btn sm" id="ppOut">Sign out everywhere</button>' : ''}
         <button class="btn sm" id="ppOff">${p.off ? 'Switch on again' : 'Switch off'}</button><button class="btn sm danger" id="ppDel">Remove…</button></div></div>
@@ -88,10 +100,12 @@ async function pagePeople(el, pg) {
       act(() => api('PUT', '/api/people/' + p.id, { ...body, code }), done);
     };
     peopleFolderShows(w.el);
+    peopleMailShows(w.el);
     $('#ppSave', w.el).onclick = () => {
       const may = peoplePicked(w.el), folder = $('#ppFolder', w.el).value.trim();
       const moved = folder !== p.folder && (folder || p.folder !== 'People/' + p.user);
-      put({ name: $('#ppName', w.el).value, may, folder }, moved || may.some((id) => !p.may.includes(id)), moved ? 'Saved. Files in the old folder stay there' : 'Saved');
+      const doors = peopleDoorsPicked(w.el), mail = $('#ppMail', w.el).value.trim();
+      put({ name: $('#ppName', w.el).value, may, folder, doors, mail }, moved || mail.toLowerCase() !== p.mail || may.some((id) => !p.may.includes(id)) || doors.some((id) => !p.doors.includes(id)), moved ? 'Saved. Files in the old folder stay there' : 'Saved');
     };
     $('#ppOff', w.el).onclick = () => put({ off: !p.off }, p.off, p.off ? 'Switched on' : 'Switched off, and signed out everywhere');
     const out = $('#ppOut', w.el);
@@ -194,7 +208,8 @@ function accountPasskeys(lg) {
 
 // A person's first page: what's open to them.
 function pagePersonHome(el) {
+  const doors = (S.me.doors || []).filter((v) => /^https?:\/\//.test(v.url));
   const items = [...(S.me.clip?.enabled ? [{ id: 'clip', name: 'Clipboard', go: 'clipboard' }] : []), ...S.me.menu.map((m) => ({ ...m, go: NATIVE[m.id] ? m.id : 'app/' + m.id }))];
-  el.innerHTML = `<h1>Hello, ${esc(S.me.name)}</h1><p class="sub">${items.length ? 'This is open to you:' : 'Nothing is open to you yet: ask the owner of this RaidPilot.'}</p>
-    <div class="grid">${items.map((m) => `<a class="card" style="text-decoration:none;color:inherit" href="#/${esc(m.go)}"><div class="row">${icon(m.id, 22)}<b>${esc(m.name)}</b></div></a>`).join('')}</div>`;
+  el.innerHTML = `<h1>Hello, ${esc(S.me.name)}</h1><p class="sub">${items.length || doors.length ? 'This is open to you:' : 'Nothing is open to you yet: ask the owner of this RaidPilot.'}</p>
+    <div class="grid">${items.map((m) => `<a class="card" style="text-decoration:none;color:inherit" href="#/${esc(m.go)}"><div class="row">${icon(m.id, 22)}<b>${esc(m.name)}</b></div></a>`).join('')}${doors.map((v) => `<a class="card" style="text-decoration:none;color:inherit" href="${esc(v.url)}" target="_blank" rel="noopener"><div class="row">${icon('globe', 22)}<div><b>${esc(v.name)}</b><div class="dim small">${esc(v.url.replace(/^https?:\/\/|\/$/g, ''))}</div></div></div></a>`).join('')}</div>`;
 }

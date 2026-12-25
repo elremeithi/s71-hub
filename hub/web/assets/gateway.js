@@ -21,7 +21,7 @@ async function pageGateway(el, pg) {
       ${c ? `<div class="note">${esc(c.text)}</div>${c.also ? `<div class="err">${esc(c.also)}</div>` : ''}` : ''}
       ${s.strong && !d.phones && !d.passkeys ? '<div class="err">Nobody can open it yet: it takes your phone\'s prompt or a passkey, and neither is set up. Add a passkey under <a href="#/settings">Settings → Sign-in</a>, or set up the phone under <a href="#/server">Server</a>.</div>' : ''}
       ${s.strong && d.codeKind !== 'totp' ? '<div class="note">The hub has no authenticator code (HUB_TOTP_SECRET), so whoever learns your hub password could sign in to the hub, add a passkey of their own there and use it here. Set one in the container settings.</div>' : ''}
-      ${s.signIns.length ? `<table class="t"><tr><th>Signed in</th><th>Address</th><th>Since</th><th>Until</th><th></th></tr>${s.signIns.map((x) => `<tr><td>${esc(x.device)}</td><td class="mono small">${esc(x.ip)}</td><td>${ago(x.at)}</td><td>${when(x.until)}</td>
+      ${s.signIns.length ? `<table class="t"><tr><th>Signed in</th><th>Address</th><th>Since</th><th>Until</th><th></th></tr>${s.signIns.map((x) => `<tr><td>${x.person ? `<b>${esc(x.person)}</b> · ` : ''}${esc(x.device)}</td><td class="mono small">${esc(x.ip)}</td><td>${ago(x.at)}</td><td>${when(x.until)}</td>
         <td style="text-align:right"><button class="btn sm danger" data-do="end" data-session="${esc(x.session)}">End</button></td></tr>`).join('')}</table>
         ${s.signIns.length > 1 ? '<button class="btn sm" data-do="endall">End all of them</button>' : ''}` : '<p class="dim small" style="margin:8px 0 0">Nobody is signed in to it.</p>'}</div>`;
   }
@@ -40,7 +40,7 @@ async function pageGateway(el, pg) {
         <p class="dim small" style="margin:0">After changing the second one, paste each site's nginx text again.</p></div>
       <div class="row" style="margin:22px 0 8px"><h2 style="margin:0;flex:1">Sites</h2>${d.sites.some((s) => s.kind === 'unraid') ? '' : `<button class="btn" id="gwUnraid" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add Unraid's own pages</button> `}<button class="btn ${ready ? 'primary' : ''}" id="gwAdd" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add a site</button></div>
       <div class="cards">${d.sites.map(siteCard).join('') || '<p class="muted small" style="margin:0">None yet. Nothing changes for a site until you add it here and paste its text into nginx.</p>'}</div>
-      <p class="dim small" style="margin-top:14px">A signed-in browser gets in without asking again, unless the site is set to ask again. Ending a hub sign-in, removing the device under Settings, or the panic button closes these sites for it at the next click. If the hub isn't running they stay closed: use the site's own address at home, for example http://192.168.1.10.</p>`;
+      <p class="dim small" style="margin-top:14px">A signed-in browser gets in without asking again, unless the site is set to ask again. Ending a hub sign-in, removing the device under Settings, or the panic button closes these sites for it at the next click. A site is only for you until you open it to somebody under <a href="#/settings/people">People</a>. If the hub isn't running they stay closed: use the site's own address at home, for example http://192.168.1.10.</p>`;
     $('#gwSave', el).onclick = saveAddresses;
     $('#gwAdd', el).onclick = () => edit(null);
     const un = $('#gwUnraid', el);

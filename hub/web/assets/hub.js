@@ -154,6 +154,7 @@ function route() {
   if (kind === 'server') return showPage('server', pageServer);
   if (kind === 'settings' && id === 'assistant') return showPage('settings', (el, pg) => pageAssistant(el, pg, 'setup'));
   if (kind === 'settings' && id === 'gateway') return showPage('settings', pageGateway); // gateway.js
+  if (kind === 'settings' && id === 'signin-apps') return showPage('settings', pageSignInApps); // signin_apps.js
   if (kind === 'settings' && id === 'syncserver') return showPage('settings', pageSyncServer); // syncserver.js
   if (kind === 'settings' && id === 'calendars') return showPage('settings', pageCalendars); // calendars.js
   if (kind === 'settings' && id === 'people') return showPage('settings', pagePeople); // people.js
@@ -1050,6 +1051,8 @@ function signInSection(lg) {
       <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div>
       <div class="setting"><span style="color:var(--muted)">${icon('globe', 22)}</span><div class="txt"><b>Gateway</b><span>Put this sign-in in front of other sites on your server: Unraid's own page, Nginx Proxy Manager, your router.</span></div>
       <a class="btn sm" href="#/settings/gateway">Set up sites</a></div>
+      <div class="setting"><span style="color:var(--muted)">${icon('key', 22)}</span><div class="txt"><b>Sign-in for apps</b><span>A "Sign in with RaidPilot" button in Immich, Jellyfin and other apps, instead of a password of their own.</span></div>
+      <a class="btn sm" href="#/settings/signin-apps">Set up apps</a></div>
       <div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>People</b><span>Give family or friends a sign-in of their own, and choose what's open to them.</span></div>
       <a class="btn sm" href="#/settings/people">People</a></div></div>
     <h3 style="margin:18px 0 8px">Passkeys</h3>

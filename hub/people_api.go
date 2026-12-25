@@ -42,6 +42,9 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 				names = append(names, s.name)
 			}
 		}
+		for _, d := range h.doorsOf(x) {
+			names = append(names, d.Name)
+		}
 		writeJSON(w, 200, map[string]any{"user": x.User, "name": x.shown(), "again": x.Pass != "", "services": names, "min": personPassMin,
 			"signedIn": h.auth.Session(r) != nil || h.auth.whose(r) != ""})
 	})
@@ -82,8 +85,8 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/people", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
-			User, Name, Code, Folder string
-			May                      []string
+			User, Name, Code, Folder, Mail string
+			May, Doors                     []string
 		}
 		if readJSON(r, &in) != nil {
 			jsonErr(w, 400, errors.New("bad request"))
@@ -107,6 +110,16 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			jsonErr(w, 400, err)
 			return
 		}
+		doors, err := h.someDoors(in.Doors, nil)
+		if err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
+		addr, err := cleanMail(in.Mail)
+		if err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
 		x := Person{ID: randHex(6), User: user}
 		if x.Folder, err = p.goodFolder(x, in.Folder); err != nil {
 			jsonErr(w, 400, err)
@@ -123,13 +136,16 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			}
 		}
 		key := randHex(16)
-		x = Person{ID: x.ID, User: user, Folder: x.Folder, Name: cleanName(in.Name, ""), May: may, Created: time.Now(), Invite: hashToken(key), InviteUntil: time.Now().Add(inviteDays * 24 * time.Hour)}
+		x = Person{ID: x.ID, User: user, Folder: x.Folder, Name: cleanName(in.Name, ""), May: may, Doors: doors, Mail: addr, Created: time.Now(), Invite: hashToken(key), InviteUntil: time.Now().Add(inviteDays * 24 * time.Hour)}
 		if err := h.store.Update(func(st *State) error {
 			if len(st.People) >= peopleMost {
 				return fmt.Errorf("there are %d people already, the most there can be", peopleMost)
 			}
 			if slices.ContainsFunc(st.People, func(o Person) bool { return strings.EqualFold(o.User, user) }) {
 				return errors.New("somebody has that username already")
+			}
+			if err := mailTaken(st, x.ID, addr); err != nil {
+				return err
 			}
 			st.People = append(st.People, x)
 			return nil
@@ -138,15 +154,15 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			return
 		}
 		p.Apply()
-		L.Warnf("people", "%s added by %s, with %s", user, who(s), servicesOf(may))
+		L.Warnf("people", "%s added by %s, with %s", user, who(s), h.opened(x))
 		writeJSON(w, 200, inviteOut(r, x, key))
 	}))
 	mux.HandleFunc("PUT /api/people/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
-			Name, Folder *string
-			May          *[]string
-			Off          *bool
-			Code         string
+			Name, Folder, Mail *string
+			May, Doors         *[]string
+			Off                *bool
+			Code               string
 		}
 		x, ok := p.person(r.PathValue("id"))
 		if readJSON(r, &in) != nil {
@@ -173,8 +189,32 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
-		// Opening something asks for the code, and so does another folder; closing it doesn't.
-		opens := in.Off != nil && !*in.Off && !ok || folder != x.Folder || slices.ContainsFunc(may, func(id string) bool { return !slices.Contains(x.May, id) })
+		doors, addr := x.Doors, x.Mail
+		if in.Doors != nil {
+			var err error
+			if doors, err = h.someDoors(*in.Doors, x.Doors); err != nil {
+				jsonErr(w, 400, err)
+				return
+			}
+		}
+		if in.Mail != nil {
+			var err error
+			if addr, err = cleanMail(*in.Mail); err != nil {
+				jsonErr(w, 400, err)
+				return
+			}
+			st := h.store.Get()
+			if err := mailTaken(&st, x.ID, addr); err != nil {
+				jsonErr(w, 409, err)
+				return
+			}
+		}
+		// Opening something asks for the code, and so does another folder, or another address, which is
+		// who they are in other apps. Closing doesn't.
+		more := func(now, was []string) bool {
+			return slices.ContainsFunc(now, func(id string) bool { return !slices.Contains(was, id) })
+		}
+		opens := in.Off != nil && !*in.Off && !ok || folder != x.Folder || addr != x.Mail || more(may, x.May) || more(doors, x.Doors)
 		if opens {
 			if err := h.checkCode(r, in.Code); err != nil {
 				jsonErr(w, 403, err)
@@ -189,7 +229,7 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			}
 		}
 		if err := p.change(x.ID, func(x *Person) error {
-			x.May, x.Folder = may, folder
+			x.May, x.Folder, x.Doors, x.Mail = may, folder, doors, addr
 			if in.Name != nil {
 				x.Name = cleanName(*in.Name, "")
 			}
@@ -202,7 +242,7 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			return
 		}
 		now, on := p.person(x.ID)
-		L.Warnf("people", "%s changed by %s: %s, with %s", x.User, who(s), map[bool]string{true: "can sign in", false: "switched off"}[on], servicesOf(now.May))
+		L.Warnf("people", "%s changed by %s: %s, with %s", x.User, who(s), map[bool]string{true: "can sign in", false: "switched off"}[on], h.opened(now))
 		writeJSON(w, 200, p.view())
 	}))
 	mux.HandleFunc("POST /api/people/{id}/invite", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -304,11 +344,34 @@ func inviteOut(r *http.Request, x Person, key string) map[string]any {
 	return out
 }
 
-func servicesOf(may []string) string {
-	if len(may) == 0 {
+// opened says what's open to somebody, for the log.
+func (h *Hub) opened(x Person) string {
+	out := slices.Clone(x.May)
+	for _, d := range h.doorsOf(x) {
+		out = append(out, d.Name)
+	}
+	if len(out) == 0 {
 		return "nothing open"
 	}
-	return strings.Join(may, ", ")
+	return strings.Join(out, ", ")
+}
+
+// someDoors checks which sites and apps are being opened. One that had been opened may be gone by now.
+func (h *Hub) someDoors(in, was []string) ([]string, error) {
+	var out []string
+	all := h.doors()
+	for _, id := range in {
+		if !slices.ContainsFunc(all, func(d Door) bool { return d.ID == id }) {
+			if slices.Contains(was, id) {
+				continue
+			}
+			return nil, errors.New("that site or app can't be opened to others")
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 func someServices(in []string) ([]string, error) {
@@ -340,7 +403,7 @@ func goodPassword(user, pass string) error {
 func (p *People) view() map[string]any {
 	list := []map[string]any{}
 	for _, x := range p.h.store.Get().People {
-		m := map[string]any{"id": x.ID, "user": x.User, "name": x.Name, "off": x.Off, "may": x.May, "folder": x.folder(), "created": x.Created.UnixMilli(),
+		m := map[string]any{"id": x.ID, "user": x.User, "name": x.Name, "off": x.Off, "may": x.May, "mail": x.Mail, "doors": ids(p.h.doorsOf(x)), "folder": x.folder(), "created": x.Created.UnixMilli(),
 			"waiting": x.Pass == "", "codes": x.TOTP != "", "devices": 0}
 		if x.Invite != "" && time.Now().Before(x.InviteUntil) {
 			m["inviteUntil"] = x.InviteUntil.UnixMilli()
@@ -365,7 +428,15 @@ func (p *People) view() map[string]any {
 		}
 		svc = append(svc, map[string]any{"id": s.id, "name": s.name, "note": s.note, "on": on})
 	}
-	return map[string]any{"people": list, "services": svc, "owner": p.h.cfg.User, "codeKind": p.h.codeKind()}
+	return map[string]any{"people": list, "services": svc, "doors": p.h.doors(), "owner": p.h.cfg.User, "codeKind": p.h.codeKind()}
+}
+
+func ids(list []Door) []string {
+	out := []string{}
+	for _, d := range list {
+		out = append(out, d.ID)
+	}
+	return out
 }
 
 // any is a person's hub, switched off or not.

@@ -53,6 +53,7 @@ func pplHub(t *testing.T, h *Hub) (*Hub, http.Handler, *http.Cookie) {
 	h.ai = newAssistant(h, dir)
 	h.logins = newLogins(h)
 	h.gateway = newGateway(h)
+	h.oidc = newOIDC(h)
 	h.relay = newRelayClient(h)
 	h.people = newPeople(h)
 	h.smb = newSMBWatch(h, filepath.Join(dir, "smb-devices.json"))
@@ -854,7 +855,7 @@ func TestPeopleAtTheOwnersDoors(t *testing.T) {
 	gate, _ := e.signIn(e.unraid, "/Main", owner)
 	e.check(e.unraid, 204, "the owner", gate)
 	_, start := e.begin(e.unraid, "/Main")
-	if w := e.hub(start, sara); w.Code != 403 || !strings.Contains(w.Body.String(), "Unraid is only for the owner") {
+	if w := e.hub(start, sara); w.Code != 403 || !strings.Contains(w.Body.String(), "Unraid isn't open to you") {
 		t.Errorf("sara at a site: %d %.200s", w.Code, w.Body)
 	}
 	e.check(e.unraid, 401, "her hub cookie at the site", sara, &http.Cookie{Name: gateCookie, Value: sara.Value})

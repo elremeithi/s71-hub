@@ -49,7 +49,12 @@ type Person struct {
 	AppPass string `json:"appPass,omitempty"`
 	Outs    int    `json:"outs,omitempty"`
 	// May lists the services open to them (personServices).
-	May         []string  `json:"may"`
+	May []string `json:"may"`
+	// Doors are the other sites and apps open to them, by id: behind the gateway (gateway.go), and
+	// the ones that sign in with RaidPilot (oidc.go). Those tell people apart by the address, so only
+	// the owner sets it.
+	Doors       []string  `json:"doors,omitempty"`
+	Mail        string    `json:"mail,omitempty"`
 	Invite      string    `json:"invite,omitempty"` // the hash of their link's key
 	InviteUntil time.Time `json:"inviteUntil,omitzero"`
 	Created     time.Time `json:"created"`
@@ -228,6 +233,7 @@ func (p *People) Apply() {
 		off[x.ID] = x.Off
 	}
 	p.h.auth.endAll(func(id string) bool { return id != "" && (!is[id] || off[id]) })
+	p.h.auth.keepGates(p.h.mayEnter)
 	for _, o := range p.each() { // and what they had open live ends
 		if off[o.person] || !o.may(clipApp) {
 			o.clip.kickAll()
@@ -485,7 +491,7 @@ var everybodys = func() *http.ServeMux {
 		"/healthz", "/assets/", "/manifest.webmanifest", "/sw.js", "/login/approve", "/status", "/status/data",
 		"/api/config", "/api/login", "/api/login/request", "/api/login/request/wait", "/api/login/request/cancel", "/api/login/wait",
 		"/api/login/passkey/begin", "/api/login/passkey/finish", "/api/app/login",
-		"/join", "/api/join", "/api/join/look", "/gate/", "/s/", "/qr/",
+		"/join", "/api/join", "/api/join/look", "/gate/", "/oidc/", "/s/", "/qr/",
 		"/dialdeck/connect", "/index.php/login/", "/status.php", "/.well-known/",
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
@@ -570,7 +576,7 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
 			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
-			"clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), "dialdeck": on("dialdeck"),
+			"doors": h.main.doorsOf(x), "clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), "dialdeck": on("dialdeck"),
 		})
 	}))
 	h.menuRoute(mux)
