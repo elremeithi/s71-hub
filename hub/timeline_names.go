@@ -35,7 +35,7 @@ import (
 
 const (
 	namesURL     = "https://github.com/elremeithi/s71-hub/releases/download/places/"
-	namesMaxFile = 300 << 20
+	namesMaxFile = 700 << 20
 	namesReach   = 150.0 // metres: how far from a stay a name may be. Indoors a phone is often this wrong
 )
 
@@ -111,7 +111,7 @@ func openNames(path string) (*nameFile, error) {
 		return nil, err
 	}
 	defer f.Close()
-	head, err := bufio.NewReaderSize(io.LimitReader(f, 16<<20), 1<<16).ReadBytes('\n')
+	head, err := bufio.NewReaderSize(io.LimitReader(f, 64<<20), 1<<16).ReadBytes('\n')
 	if err != nil {
 		return nil, errors.New("not a file of place names")
 	}

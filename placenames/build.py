@@ -29,7 +29,7 @@ import duckdb
 
 BUCKET = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 CELL = 0.02
-MOST = 300 << 20  # as in hub/timeline_names.go
+MOST = 700 << 20  # the hub takes no larger file (namesMaxFile); the United States have about 420 MB
 SURE = 0.5  # Overture's own figure for how sure it is that a place is there
 
 
