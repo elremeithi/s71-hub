@@ -112,7 +112,7 @@ type aiEnv struct {
 	cookie *http.Cookie
 }
 
-func newAIEnv(t *testing.T) *aiEnv {
+func newAIEnv(t testing.TB) *aiEnv {
 	t.Helper()
 	h := testHub(t)
 	var err error
@@ -126,6 +126,7 @@ func newAIEnv(t *testing.T) *aiEnv {
 	t.Cleanup(us.Close)
 	h.guard.url, h.guard.key = us.URL, "test-key"
 	h.ai = newAssistant(h, h.cfg.ConfigDir)
+	h.ai.modelOnly = true
 	_ = h.store.Update(func(s *State) error {
 		s.AI = AIState{On: true, Engine: "external", URL: es.URL, ExtModel: "test"}
 		return nil
@@ -216,7 +217,7 @@ func TestAssistantLooksUpAndAnswers(t *testing.T) {
 	second := e.eng.got[1]
 	e.eng.mu.Unlock()
 	msgs := second["messages"].([]any)
-	if msgs[0].(map[string]any)["content"] != aiSystem {
+	if msgs[0].(map[string]any)["content"] != e.h.aiSystem() {
 		t.Fatal("the instructions must come first, unchanged (prompt cache)")
 	}
 	res := msgs[len(msgs)-1].(map[string]any)

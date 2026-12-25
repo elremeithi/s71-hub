@@ -26,6 +26,13 @@ Mail notices          [██████████░░░░░░░░░
 
 Use 20 blocks, round to the nearest step, and update the bars each time you report.
 
+## The server it runs on
+
+Assume an older 4-core processor with AVX2 (no AVX-512), 32 GB of DDR3 memory and other work
+going on. Choose defaults, AI models and background work that stay quick on it. Memory speed is
+the limit for an AI model there, so the size of the model file decides how fast it writes. Try a
+model on the assistant's own requests before offering it: see `hub/ai_try_test.go`.
+
 ## Names: RaidPilot is the hub, Dashboard is the Unraid page
 
 Until December 2026 the hub was called S71 Hub, and the Unraid page inside it RaidPilot. On

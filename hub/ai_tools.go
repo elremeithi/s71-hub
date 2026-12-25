@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type aiArgs map[string]any
@@ -66,9 +67,12 @@ type aiTool struct {
 	Params map[string]any
 	Level  string // default level
 	Min    string // lowest level the setup page allows ("" = auto)
-	Need   string // "unraid" | "ha" | ""
+	Need   string // the service it needs, an aiLink's ID (ai_links.go), or ""
 	Group  string // for the setup page
 	Title  string // for the setup page
+	Slow   string // what the card says while Prepare works, when that can take a while
+	AutoOK bool   // may be set to run by itself, though it changes something
+	Final  bool   // the hub's own result is the whole answer: the model isn't asked to repeat it
 	// Prepare checks the arguments, finds the exact target and returns what the hub is about to
 	// do, in words; it may add resolved values (ids) to the arguments. levelUp raises the level
 	// for this one call (for example a forced VM power-off).
@@ -76,7 +80,9 @@ type aiTool struct {
 	// Target names the argument that says what the action is for. The user must have named it:
 	// a small model sometimes picks the wrong thing late in a long conversation.
 	Target string
-	Run    func(ctx context.Context, h *Hub, a aiArgs) (string, error)
+	// Said is a word the user must have written for the action to make sense at all.
+	Said string
+	Run  func(ctx context.Context, h *Hub, a aiArgs) (string, error)
 }
 
 var levelRank = map[string]int{"auto": 0, "approve": 1, "code": 2}
@@ -113,12 +119,12 @@ func (h *Hub) aiTools() []*aiTool {
 	if h.dialdeck.Enabled() {
 		appIDs = append(appIDs, "dialdeck")
 	}
-	return []*aiTool{
+	out := []*aiTool{
 		{Name: "hub_status", Group: "Hub", Title: "Check the hub and its apps", Level: "auto",
-			Desc:   "State of RaidPilot and its apps (running, crashed, restarts), the time, and any ransomware alert.",
+			Desc:   "Only RaidPilot itself and its built-in apps (running, crashed, restarts), the time, and any ransomware alert. For the server use server_status.",
 			Params: obj(map[string]any{}), Run: aiHubStatus},
 		{Name: "server_status", Group: "Unraid", Title: "Check the server", Level: "auto", Need: "unraid",
-			Desc:   "Unraid server: array state, space, parity check, each disk (status, temperature, errors, how full), CPU and memory use.",
+			Desc:   "How the server is doing: array state, space, parity check, each disk (status, temperature, errors, how full), CPU and memory use.",
 			Params: obj(map[string]any{}), Run: aiServerStatus},
 		{Name: "list_containers", Group: "Unraid", Title: "List Docker containers", Level: "auto", Need: "unraid",
 			Desc: "Docker containers on Unraid with their state and whether an update is waiting.", Params: obj(map[string]any{}),
@@ -177,11 +183,11 @@ func (h *Hub) aiTools() []*aiTool {
 			Desc: "Start, pause, resume or cancel a parity check. correct=true fixes errors it finds.",
 			Params: obj(map[string]any{"action": strP("What to do", "start", "pause", "resume", "cancel"),
 				"correct": map[string]any{"type": "boolean", "description": "Write corrections (start only)"}}, "action"),
-			Prepare: aiPrepParity, Run: aiRunParity},
+			Prepare: aiPrepParity, Run: aiRunParity, Said: "parity"},
 		{Name: "array", Group: "Unraid", Title: "Start or stop the array", Level: "code", Min: "approve", Need: "unraid",
 			Desc:    "Start or stop the Unraid array. Stopping it stops every share, container and VM that uses it.",
 			Params:  obj(map[string]any{"action": strP("What to do", "start", "stop")}, "action"),
-			Prepare: aiPrepArray, Run: aiRunArray},
+			Prepare: aiPrepArray, Run: aiRunArray, Said: "array"},
 		{Name: "ha_states", Group: "Home Assistant", Title: "Look up Home Assistant devices", Level: "auto", Need: "ha",
 			Desc: "Find Home Assistant devices and their state (lights, switches, sensors, doors...).",
 			Params: obj(map[string]any{"search": strP("Words in the name or id, for example kitchen light"),
@@ -193,6 +199,16 @@ func (h *Hub) aiTools() []*aiTool {
 				"data":      map[string]any{"type": "object", "description": "Extra settings, for example {\"brightness_pct\": 40}"}}, "action", "entity_id"),
 			Prepare: aiPrepHA, Run: aiRunHA, Target: "entity_id"},
 	}
+	for _, l := range aiLinks {
+		if l.Tools == nil {
+			continue
+		}
+		for _, t := range l.Tools(h) {
+			t.Need, t.Group = l.ID, l.Name
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (h *Hub) appName(id string) string {
@@ -538,6 +554,9 @@ func aiUnraidLog(ctx context.Context, h *Hub, a aiArgs) (string, error) {
 func aiClip(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }

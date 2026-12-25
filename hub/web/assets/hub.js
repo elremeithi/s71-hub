@@ -2238,10 +2238,11 @@ const aiTimeFull = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'full', 
 
 async function pageAssistant(el, pg, tab) {
   const AI_KEY = 's71.ai.chat', AI_DRAFT = 's71.ai.draft';
-  const v = { tab: tab === 'setup' ? 'setup' : 'chat', d: null, chat: '', items: [], busy: false, draft: localStorage.getItem(AI_DRAFT) || '', streamTxt: null, ctrl: null };
+  const v = { tab: tab === 'setup' ? 'setup' : 'chat', d: null, cards: {}, chat: '', items: [], busy: false, draft: localStorage.getItem(AI_DRAFT) || '', streamTxt: null, ctrl: null };
   const remember = (id) => localStorage.setItem(AI_KEY, id || ''); // '' : a new conversation
   async function load(warm) {
     v.d = await api('GET', '/api/ai' + (warm ? '?warm=1' : ''));
+    v.on = Object.fromEntries(v.d.links.map((l) => [l.id, l.on]));
   }
   async function openChat(id) {
     v.chat = id; v.items = [];
@@ -2256,6 +2257,25 @@ async function pageAssistant(el, pg, tab) {
   const scrollDown = () => { const b = $('#aiMsgs', el); if (b) b.scrollTop = b.scrollHeight; };
   const toolIcon = { running: '<span class="spin sm"></span>', done: '✓', error: '!', waiting: '?', declined: '✕' };
   const lvlTxt = { auto: '', approve: 'Needs your approval', code: 'Needs your approval and ' + (v.d?.codeKind === 'totp' ? 'authenticator code' : 'password') };
+  // A card for a whole list: what's ticked and chosen is kept here while the page redraws.
+  const cardOf = (t) => v.cards[t.id] || (v.cards[t.id] = { on: new Set(t.items.filter((x) => x.on).map((x) => x.id)), pick: {}, options: Object.fromEntries((t.options || []).map((o) => [o.id, o.value])), open: {} });
+  const cardCount = (n) => n ? `Approve ${n}` : 'Tick at least one';
+  function listHTML(t) {
+    const c = cardOf(t), can = (x) => x.state === 'new' || x.state === 'check';
+    const row = (x) => {
+      const picks = x.pick || [], as = picks.find((p) => p.id === c.pick[x.id]) || {}, img = as.id ? as.image : x.image, open = can(x) && picks.length > 1 && (x.state === 'check' || c.open[x.id]);
+      return `<li class="ai-li ${can(x) ? '' : 'off'}">${can(x) ? `<input type="checkbox" data-tick="${esc(x.id)}" aria-label="${esc(as.title || x.name)}" ${c.on.has(x.id) ? 'checked' : ''}>` : ''}
+        ${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="noimg"></span>'}
+        <div class="grow"><b>${esc(as.title || x.name)}</b><span class="dim small">${esc(as.id ? 'Your choice' : x.note || '')}</span>${open ? `<select class="inp" data-pick="${esc(x.id)}" aria-label="Which one">${picks.map((p) => `<option value="${esc(p.id)}" ${(c.pick[x.id] || picks[0].id) === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}</div>
+        ${can(x) && picks.length > 1 && !open ? `<button class="btn sm" data-change="${esc(x.id)}">Change</button>` : ''}</li>`;
+    };
+    const part = (xs, title) => xs.length ? `<details><summary class="dim small">${title} (${xs.length})</summary><ul class="ai-list">${xs.map(row).join('')}</ul></details>` : '';
+    const look = t.items.filter((x) => x.state === 'check'), sure = t.items.filter((x) => x.state === 'new');
+    return `${look.length ? `<p class="small ai-look">Have a look at ${look.length === 1 ? 'this one' : 'these ' + look.length} first</p>` : ''}
+      <ul class="ai-list ${look.length + sure.length > 12 ? 'long' : ''}">${look.map(row).join('')}${sure.map(row).join('')}</ul>
+      ${part(t.items.filter((x) => x.state === 'have'), 'Already there')}${part(t.items.filter((x) => x.state === 'none'), 'Not found')}
+      ${(t.options || []).length ? `<div class="ai-opts">${t.options.map((o) => `<label class="small muted">${esc(o.name)}<select class="inp" data-opt="${esc(o.id)}">${o.values.map((x) => `<option value="${esc(x.id)}" ${c.options[o.id] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}`;
+  }
   function itemHTML(it) {
     if (it.k === 'user') {
       const t = [it.sent ? 'Sent ' + aiTime(it.sent) : '', it.got ? (it.sent ? 'received ' : 'Received ') + aiTime(it.got) : ''].filter(Boolean).join(' · ');
@@ -2265,20 +2285,18 @@ async function pageAssistant(el, pg, tab) {
     if (it.k === 'error') return `<div class="ai-err">${esc(it.v)}</div>`;
     const t = it.v;
     if (t.status === 'waiting') {
-      const code = it.needCode;
+      const code = it.needCode, list = (t.items || []).length > 0, n = list ? cardOf(t).on.size : 0;
       return `<div class="ai-tool ai-ask-card" data-id="${esc(t.id)}"><div class="ai-tl"><span class="ai-ic w">?</span><b>${esc(t.label)}</b></div>
-        <p class="muted small">${code ? 'This one is protected: approve it with your ' + (it.codeKind === 'totp' ? 'authenticator code.' : 'hub password.') : 'The assistant wants to do this. Nothing happens until you approve.'}</p>
+        <p class="muted small">${code ? 'This one is protected: approve it with your ' + (it.codeKind === 'totp' ? 'authenticator code.' : 'hub password.') : 'The assistant wants to do this. Nothing happens until you approve.'}</p>${list ? listHTML(t) : ''}
         <div class="row">${code ? `<input class="inp" type="${it.codeKind === 'totp' ? 'text' : 'password'}" inputmode="${it.codeKind === 'totp' ? 'numeric' : 'text'}" autocomplete="off" placeholder="${it.codeKind === 'totp' ? '6-digit code' : 'Hub password'}" data-code style="width:180px">` : ''}
-        <button class="btn primary" data-ok>Approve</button><button class="btn" data-no>Decline</button></div></div>`;
+        <button class="btn primary" data-ok ${list && !n ? 'disabled' : ''}>${list ? cardCount(n) : 'Approve'}</button><button class="btn" data-no>Decline</button></div></div>`;
     }
     const cls = { done: 'ok', error: 'bad', declined: '', running: 'accent' }[t.status] || '';
-    return `<div class="ai-tool st-${t.status}"><div class="ai-tl"><span class="ai-ic ${cls}">${toolIcon[t.status] || ''}</span><span>${esc(t.label)}</span>${t.status === 'declined' ? '<span class="pill">Declined</span>' : ''}${t.level !== 'auto' && t.status === 'done' ? '<span class="pill ok">Approved</span>' : ''}</div>
+    return `<div class="ai-tool st-${t.status}"><div class="ai-tl"><span class="ai-ic ${cls}">${toolIcon[t.status] || ''}</span><span>${esc(t.label)}</span>${t.status === 'running' ? `<span class="dim small" data-step="${esc(t.id)}">${esc(t.step || '')}</span>` : ''}${t.status === 'declined' ? '<span class="pill">Declined</span>' : ''}${t.level !== 'auto' && t.status === 'done' ? '<span class="pill ok">Approved</span>' : ''}</div>
       ${t.result ? `<details><summary class="dim small">${t.status === 'error' ? 'What went wrong' : 'What it found'}</summary><pre>${esc(t.result)}</pre></details>` : ''}</div>`;
   }
   function suggestions() {
-    const s = ['How is the server doing?', "What's using the disks right now?", 'Any errors in the logs today?', 'Which containers are stopped?'];
-    if (v.d.ha) s.push('Which lights are on?');
-    return s;
+    return [...['How is the server doing?', "What's using the disks right now?", 'Any errors in the logs today?'], ...(v.on.unraid ? ['Which containers are stopped?'] : []), ...v.d.links.filter((l) => l.on).flatMap((l) => l.ask || [])];
   }
   function chatHTML() {
     const st = v.d.status;
@@ -2287,7 +2305,7 @@ async function pageAssistant(el, pg, tab) {
       <aside class="ai-hist"><button class="btn" id="aiNew" style="width:100%">New conversation</button>
         ${v.d.chats.map((c) => `<div class="ai-hrow ${c.id === v.chat ? 'on' : ''}"><button data-chat="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || 'Conversation')}<span class="dim small">${ago(c.updated)}</span></button><button class="btn icon sm" data-del="${esc(c.id)}" aria-label="Delete conversation">✕</button></div>`).join('')}</aside>
       <section class="ai-main">
-        <div class="ai-msgs" id="aiMsgs">${v.items.length ? v.items.map(itemHTML).join('') : `<div class="ai-empty"><p class="muted">Ask about the server, the hub's apps, the logs${v.d.ha ? ' or Home Assistant' : ''}, or ask it to do something. Actions wait for your approval.</p><div class="chips">${suggestions().map((s) => `<button class="chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
+        <div class="ai-msgs" id="aiMsgs">${v.items.length ? v.items.map(itemHTML).join('') : `<div class="ai-empty"><p class="muted">Ask about the server, the hub's apps, the logs${v.on.arr ? ', your movies and shows' : ''}${v.on.ha ? ', Home Assistant' : ''}, or ask it to do something. Actions wait for your approval.</p><div class="chips">${suggestions().map((s) => `<button class="chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`}
           ${v.streamTxt !== null ? `<div class="ai-a" id="aiLive">${v.streamTxt ? aiMd(v.streamTxt) : '<span class="ai-dots"><i></i><i></i><i></i></span>'}</div>` : ''}</div>
         <form class="ai-form" id="aiForm"><textarea id="aiIn" rows="1" placeholder="Message the assistant" aria-label="Message">${esc(v.draft)}</textarea>
           ${v.busy ? '<button class="btn" type="button" id="aiStop">Stop</button>' : '<button class="btn primary" id="aiSend">Send</button>'}</form>
@@ -2309,9 +2327,10 @@ async function pageAssistant(el, pg, tab) {
     }).join('');
     const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · your own model file</div></div>
       <div class="row">${s.model === f.file ? '' : `<button class="btn" data-use="${esc(f.file)}">Use</button>`}<button class="btn" data-rm="${esc(f.file)}">Delete</button></div></div>`).join('');
-    const groups = [...new Set(v.d.tools.map((t) => t.group))].filter((g) => g !== 'Home Assistant' || v.d.ha); // shown once it is set up
+    const groups = [...new Set(v.d.tools.map((t) => t.group))];
+    const needs = (g) => (v.d.links.find((l) => l.name === g && !l.on) || {}).needs;
     const st = v.d.status, slow = st.gen && st.gen < 8 && s.model !== v.d.catalog[0].file;
-    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub and Unraid${v.d.ha ? ', and Home Assistant' : ''}. The model runs on this server: no online AI is used, and nothing you ask leaves your network.</span></div>
+    return `<div class="setting"><div class="txt"><b>Assistant</b><span>A chat that checks and manages the hub and Unraid${v.on.arr ? ', movies and shows' : ''}${v.on.ha ? ', and Home Assistant' : ''}. The model runs on this server: no online AI is used, and nothing you ask leaves your network${v.on.arr ? ', except titles that Radarr and Sonarr look up' : ''}.</span></div>
         <label class="switch"><input type="checkbox" id="aiOn" ${s.on ? 'checked' : ''} aria-label="Assistant on"></label></div>
       <h2>Engine</h2>
       <div class="seg" role="radiogroup"><label><input type="radio" name="aiEng" value="builtin" ${ext ? '' : 'checked'}> Built into the hub</label><label><input type="radio" name="aiEng" value="external" ${ext ? 'checked' : ''}> An engine on my network (Ollama, llama.cpp, LocalAI)</label></div>
@@ -2328,9 +2347,9 @@ async function pageAssistant(el, pg, tab) {
       <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
         <p class="dim small">Only addresses on this server or your local network are accepted. Handy for a graphics card: run Ollama from Unraid's apps with the GPU, then put its address here.</p></div>
       <h2>What it may do</h2>
-      <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. ${v.d.ha ? 'Unlocking doors, disarming alarms and forcing' : 'Stopping the array and forcing'} a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
-      ${groups.map((g) => `<div class="ai-lv-g"><b>${esc(g)}</b>${v.d.tools.filter((t) => t.group === g).map((t) => `<div class="ai-lv ${t.available ? '' : 'na'}"><span>${esc(t.title)}${t.available ? '' : `<span class="dim small"> · needs ${g === 'Home Assistant' ? 'HA_URL and HA_TOKEN' : 'UNRAID_URL and UNRAID_API_KEY'}</span>`}</span>
-        <select class="inp" data-lv="${t.name}" aria-label="${esc(t.title)}">${AI_LEVELS.filter(([k]) => k === 'off' || (t.min ? ['approve', 'code'].indexOf(k) >= ['approve', 'code'].indexOf(t.min) : t.default === 'auto' || k !== 'auto')).map(([k, txt]) => `<option value="${k}" ${t.level === k ? 'selected' : ''}>${txt}${k === t.default ? ' (default)' : ''}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
+      <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. ${v.on.ha ? 'Unlocking doors, disarming alarms and forcing' : 'Stopping the array and forcing'} a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
+      ${groups.map((g) => `<div class="ai-lv-g"><b>${esc(g)}</b>${needs(g) ? `<div class="dim small">Not set up. It needs ${esc(needs(g))}.</div>` : ''}${v.d.tools.filter((t) => t.group === g && (t.available || !needs(g))).map((t) => `<div class="ai-lv"><span>${esc(t.title)}</span>
+        <select class="inp" data-lv="${t.name}" aria-label="${esc(t.title)}">${AI_LEVELS.filter(([k]) => k === 'off' || (t.min ? ['approve', 'code'].indexOf(k) >= ['approve', 'code'].indexOf(t.min) : t.auto || k !== 'auto')).map(([k, txt]) => `<option value="${k}" ${t.level === k ? 'selected' : ''}>${txt}${k === t.default ? ' (default)' : ''}</option>`).join('')}</select></div>`).join('')}</div>`).join('')}
       <p class="dim small">Not possible: rebooting or shutting down the server itself. Unraid's API has no way to do it, so the assistant tells you to use Unraid's own page.</p>
       <div class="row" style="margin-top:16px"><button class="btn primary" id="aiSave">Save</button></div>`;
   }
@@ -2370,6 +2389,14 @@ async function pageAssistant(el, pg, tab) {
       $$('[data-sugg]', el).forEach((b) => { b.onclick = () => send(b.dataset.sugg); });
       $$('.ai-ask-card', el).forEach((c) => {
         const go = (ok) => { const code = $('[data-code]', c); if (ok && code && !code.value.trim()) { code.focus(); return; } approve(c.dataset.id, ok, code ? code.value : ''); };
+        const card = v.cards[c.dataset.id], ok = $('[data-ok]', c);
+        if (card) {
+          $$('[data-tick]', c).forEach((x) => { x.onchange = () => { card.on[x.checked ? 'add' : 'delete'](x.dataset.tick); ok.textContent = cardCount(card.on.size); ok.disabled = !card.on.size; }; });
+          const redraw = () => { const m = $('#aiMsgs', el), at = m.scrollTop, in_ = $('.ai-list', c).scrollTop; draw(); $('#aiMsgs', el).scrollTop = at; const l = $(`[data-id="${c.dataset.id}"] .ai-list`, el); if (l) l.scrollTop = in_; };
+          $$('[data-pick]', c).forEach((x) => { x.onchange = () => { card.pick[x.dataset.pick] = x.value; card.on.add(x.dataset.pick); redraw(); }; });
+          $$('[data-opt]', c).forEach((x) => { x.onchange = () => { card.options[x.dataset.opt] = x.value; }; });
+          $$('[data-change]', c).forEach((x) => { x.onclick = () => { card.open[x.dataset.change] = true; redraw(); }; });
+        }
         $('[data-ok]', c).onclick = () => go(true); $('[data-no]', c).onclick = () => go(false);
         const code = $('[data-code]', c); if (code) code.onkeydown = (e) => { if (e.key === 'Enter') go(true); };
       });
@@ -2428,7 +2455,9 @@ async function pageAssistant(el, pg, tab) {
           else if (ev.t === 'text') { v.streamTxt += ev.v; const live = $('#aiLive', el); if (live) { live.innerHTML = aiMd(v.streamTxt); scrollDown(); } continue; }
           else if (ev.t === 'tool' || ev.t === 'approve') {
             flush(); const it = { k: 'tool', v: ev.v, needCode: ev.needCode, codeKind: ev.codeKind };
-            const j = v.items.findIndex((x) => x.k === 'tool' && x.v.id === ev.v.id); if (j >= 0) v.items[j] = it; else v.items.push(it);
+            const j = v.items.findIndex((x) => x.k === 'tool' && x.v.id === ev.v.id), was = j >= 0 && v.items[j].v; if (j >= 0) v.items[j] = it; else v.items.push(it);
+            const step = was && was.status === 'running' && ev.v.status === 'running' && was.label === ev.v.label && $(`[data-step="${ev.v.id}"]`, el);
+            if (step) { step.textContent = ev.v.step || ''; continue; }
           } else if (ev.t === 'error') { flush(); v.items.push({ k: 'error', v: ev.v }); }
           else if (ev.t === 'speed') { v.d.status.gen = ev.v; continue; }
           else if (ev.t === 'done') flush();
@@ -2453,7 +2482,7 @@ async function pageAssistant(el, pg, tab) {
     }
   }
   function send(text) { const sent = Date.now(); v.items.push({ k: 'user', v: text, sent }); v.draft = ''; localStorage.removeItem(AI_DRAFT); stream('/api/ai/chat', { chat: v.chat, text, sent }); }
-  const approve = (id, ok, code) => stream('/api/ai/approve', { chat: v.chat, id, ok, code });
+  const approve = (id, ok, code) => { const c = v.cards[id]; stream('/api/ai/approve', { chat: v.chat, id, ok, code, picks: c && ok ? { on: [...c.on], pick: c.pick, options: c.options } : undefined }); };
   await load(true);
   // back to the conversation you had open, or the one still being answered
   const kept = localStorage.getItem(AI_KEY), recent = v.d.chats[0];

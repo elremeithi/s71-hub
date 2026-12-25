@@ -41,6 +41,7 @@ type AIState struct {
 	IdleMin  int               `json:"idleMin"`         // unload the model after this many idle minutes; 0: never
 	Start    string            `json:"start,omitempty"` // when the model loads: "" or "first" (at the first message, then it stays loaded) or "hub" (when the hub starts)
 	Levels   map[string]string `json:"levels,omitempty"`
+	Picks    map[string]string `json:"picks,omitempty"` // what was last chosen on a card (aiOption), offered first next time
 }
 
 // aiModel is a model the setup page offers to download. The default is the smallest model that

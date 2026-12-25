@@ -221,7 +221,7 @@ func keys(m map[string]string) []string {
 	return out
 }
 
-func testHub(t *testing.T) *Hub {
+func testHub(t testing.TB) *Hub {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := openStore(filepath.Join(dir, "state.json"))

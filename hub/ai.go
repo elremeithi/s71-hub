@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -20,8 +21,9 @@ import (
 )
 
 // The instructions stay the same from message to message, so the engine reads them once and
-// keeps them cached: that is what makes a CPU-only model answer quickly.
-const aiSystem = `You are the assistant built into RaidPilot, which runs on the user's Unraid server. You help check and manage the hub, its apps, and the Unraid server.
+// keeps them cached: that is what makes a CPU-only model answer quickly. Lines for the services
+// that are set up are added to them (ai_links.go).
+const aiRules = `You are the assistant built into RaidPilot, which runs on the user's Unraid server. You help check and manage the hub, its apps, and the Unraid server.
 
 Rules:
 - Use the tools to find out facts. Never guess the state of the server, a disk, a container or a device.
@@ -39,6 +41,10 @@ type aiToolView struct {
 	Level  string `json:"level"`  // auto | approve | code
 	Status string `json:"status"` // running | done | error | waiting | declined
 	Result string `json:"result,omitempty"`
+	// Actions on a list (ai_links.go): what's in it, the choices, and how far it is.
+	Items   []aiItem   `json:"items,omitempty"`
+	Options []aiOption `json:"options,omitempty"`
+	Step    string     `json:"step,omitempty"`
 }
 
 type aiChat struct {
@@ -54,6 +60,7 @@ type aiPending struct {
 	Call  toolCall `json:"call"`
 	Args  aiArgs   `json:"args"`
 	Level string   `json:"level"`
+	Final bool     `json:"final,omitempty"` // its result is the answer
 }
 
 type Assistant struct {
@@ -65,6 +72,8 @@ type Assistant struct {
 	busy   sync.Mutex
 	cancel context.CancelFunc
 	live   *aiLive // the reply being written, so a page opened later can show it
+	// modelOnly leaves every request to the model, for tests and for trying models.
+	modelOnly bool
 }
 
 // aiLive is the reply being written: it keeps going when the page is left or closed.
@@ -110,20 +119,18 @@ func (a *Assistant) save() {
 // level is the level an action runs at: the setting, or the action's default.
 func (a *Assistant) level(t *aiTool) string {
 	lv := a.h.store.Get().AI.Levels[t.Name]
-	if lv == "" || (lv != "off" && levelRank[lv] < levelRank[t.Min]) {
+	if lv == "" || (lv != "off" && levelRank[lv] < levelRank[t.Min]) || (lv == "auto" && !t.autoOK()) {
 		lv = t.Level
 	}
 	return lv
 }
 
+// autoOK: looking things up may run by itself, and so may a few harmless changes.
+func (t *aiTool) autoOK() bool { return t.Min == "" && (t.Level == "auto" || t.AutoOK) }
+
 func (a *Assistant) available(t *aiTool) bool {
-	switch t.Need {
-	case "unraid":
-		return a.h.guard.url != "" && a.h.guard.key != ""
-	case "ha":
-		return haOn()
-	}
-	return true
+	l := aiLinkOf(t.Need)
+	return l == nil || l.On(a.h)
 }
 
 // offered lists the actions the model is told about, in a fixed order (it is part of the
@@ -143,7 +150,7 @@ func (a *Assistant) offered() ([]*aiTool, []map[string]any) {
 
 // history is what the model sees: the instructions and the latest part of the conversation,
 // starting at a user message so no action result is cut from the action that asked for it.
-func (c *aiChat) history() []chatMsg {
+func (c *aiChat) history(rules string) []chatMsg {
 	msgs := c.Msgs
 	if len(msgs) > 16 {
 		msgs = msgs[len(msgs)-16:]
@@ -152,12 +159,34 @@ func (c *aiChat) history() []chatMsg {
 		}
 	}
 	out := make([]chatMsg, 0, len(msgs)+1)
-	out = append(out, chatMsg{Role: "system", Content: aiSystem})
+	out = append(out, chatMsg{Role: "system", Content: rules})
 	for _, m := range msgs {
+		if m.Role == "user" {
+			m.Content = aiShorten(m.Content)
+		}
 		m.Sent, m.Got, m.At = 0, 0, 0
 		out = append(out, m)
 	}
 	return out
+}
+
+// aiShorten is a user's message as the model sees it. Of a long list it needs only the start: the
+// hub reads the list itself, and the model would spend a long time on it.
+func aiShorten(s string) string {
+	const most = 10
+	if n := len(arrList(s)); n > most+4 {
+		lines := strings.Split(s, "\n")
+		i, seen := 0, 0
+		for ; i < len(lines) && seen < most; i++ {
+			if strings.TrimSpace(lines[i]) != "" {
+				seen++
+			}
+		}
+		if len(s) < 80*n {
+			return strings.Join(lines[:i], "\n") + fmt.Sprintf("\n[… %d lines in all. The hub has the whole list.]", n)
+		}
+	}
+	return aiClip(s, 4000)
 }
 
 type aiEmit func(ev map[string]any)
@@ -165,13 +194,29 @@ type aiEmit func(ev map[string]any)
 // run talks to the model until it answers in words or an action waits for approval.
 func (a *Assistant) run(ctx context.Context, c *aiChat, emit aiEmit) {
 	tools, defs := a.offered()
+	rules := a.h.aiSystem()
 	for round := 0; round < 6; round++ {
-		rep, err := a.eng.Complete(ctx, c.history(), defs, 700, func(s string) { emit(map[string]any{"t": "text", "v": s}) })
+		// Small models sometimes write an action out as text instead of calling it. Text that starts
+		// like one is held back until it's clear what it is.
+		sent, all := 0, ""
+		rep, err := a.eng.Complete(ctx, c.history(rules), defs, 700, func(s string) {
+			if all += s; !aiLooksLikeCall(all) {
+				emit(map[string]any{"t": "text", "v": all[sent:]})
+				sent = len(all)
+			}
+		})
 		if err != nil {
 			if ctx.Err() == nil {
 				emit(map[string]any{"t": "error", "v": err.Error()})
 			}
 			return
+		}
+		if len(rep.Calls) == 0 {
+			if call := aiWrittenCall(rep.Text, tools); call != nil {
+				rep.Calls, rep.Text = []toolCall{*call}, ""
+			} else if sent < len(all) {
+				emit(map[string]any{"t": "text", "v": all[sent:]})
+			}
 		}
 		msg := chatMsg{Role: "assistant", Content: strings.TrimSpace(rep.Text), At: time.Now().UnixMilli()}
 		if len(rep.Calls) > 0 {
@@ -194,15 +239,205 @@ func (a *Assistant) run(ctx context.Context, c *aiChat, emit aiEmit) {
 			}
 			return
 		}
-		if !a.step(ctx, c, tools, msg.ToolCalls[0], emit) {
+		if !a.step(ctx, c, tools, msg.ToolCalls[0], false, emit) {
 			return // waiting for approval
 		}
 	}
 	emit(map[string]any{"t": "error", "v": "Stopped after several steps without an answer. Try asking more simply."})
 }
 
-// step handles one action the model asked for; it reports false when it waits for approval.
-func (a *Assistant) step(ctx context.Context, c *aiChat, tools []*aiTool, call toolCall, emit aiEmit) bool {
+func aiLooksLikeCall(s string) bool {
+	s = strings.TrimSpace(s)
+	return s == "" || s[0] == '{' || s[0] == '[' || strings.HasPrefix(s, "```") || strings.HasPrefix(s, "<tool") || strings.HasPrefix("<tool", s)
+}
+
+// aiWrittenCall reads an action a model wrote as text: {"name": "vm", "arguments": {…}}, alone or
+// between tags. It goes through the same checks and approvals as any other.
+func aiWrittenCall(s string, tools []*aiTool) *toolCall {
+	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
+	if !aiLooksLikeCall(s) || i < 0 || j < i {
+		return nil
+	}
+	var in struct {
+		Name       string
+		Function   json.RawMessage
+		Arguments  json.RawMessage
+		Parameters json.RawMessage
+	}
+	if json.NewDecoder(strings.NewReader(s[i:j+1])).Decode(&in) != nil {
+		return nil
+	}
+	if in.Name == "" {
+		_ = json.Unmarshal(in.Function, &in.Name)
+	}
+	if !slices.ContainsFunc(tools, func(t *aiTool) bool { return t.Name == in.Name }) {
+		return nil
+	}
+	args := in.Arguments
+	if len(args) == 0 {
+		args = in.Parameters
+	}
+	var str string
+	if json.Unmarshal(args, &str) == nil { // arguments as a string of JSON
+		args = json.RawMessage(str)
+	}
+	call := &toolCall{Type: "function"}
+	call.Function.Name, call.Function.Arguments = in.Name, string(args)
+	return call
+}
+
+// quick starts an action straight from the user's words, without the model, when it's certain
+// what they ask for: "restart plex", or a pasted list of movies. It's instant, and a small model
+// can't get it wrong. Everything else is the same: the checks, the card, the approval.
+func (a *Assistant) quick(ctx context.Context, c *aiChat, tools []*aiTool, text string) (*toolCall, bool) {
+	if a.modelOnly {
+		return nil, false
+	}
+	var q *aiQuick
+	for _, l := range aiLinks {
+		if q == nil && l.Quick != nil && l.On(a.h) {
+			q = l.Quick(ctx, a.h, text)
+		}
+	}
+	if q == nil {
+		q = a.quickAction(ctx, tools, text)
+	}
+	if q == nil || !slices.ContainsFunc(tools, func(t *aiTool) bool { return t.Name == q.Tool }) {
+		return nil, false
+	}
+	b, _ := json.Marshal(q.Args)
+	call := toolCall{ID: "t" + randHex(6), Type: "function"}
+	call.Function.Name, call.Function.Arguments = q.Tool, string(b)
+	a.mu.Lock()
+	c.Msgs = append(c.Msgs, chatMsg{Role: "assistant", At: time.Now().UnixMilli(), ToolCalls: []toolCall{call}})
+	a.mu.Unlock()
+	return &call, q.Final
+}
+
+var (
+	reAiPolite = regexp.MustCompile(`(?i)^\W*(?:(?:hi|hey|hello|ok|okay|please|pls|plz|can you|could you|would you|will you|can we|i want to|i want you to|i'd like to|i would like to|let'?s|go ahead and|just)\b[\s,]*)*`)
+	reAiThanks = regexp.MustCompile(`(?i)(?:[\s,.!]*\b(?:please|pls|plz|thanks|thank you|thx|for me)\b)*[\s.!?]*$`)
+	reAiVerb   = regexp.MustCompile(`(?i)^(restart|reboot|start|stop|pause|unpause|resume|cancel|shut ?down|turn off|turn on|power off|power on)\s+(?:up\s+)?(?:(?:the|my|a)\s+)?(.{2,60}?)(?:\s+(docker container|container|docker|vm|virtual machine|app))?(?:\s+again)?$`)
+	reAiVerbs  = regexp.MustCompile(`(?i)\b(restart|reboot|start|stop|pause|unpause|resume|shut ?down|turn off|turn on|power off|power on)\b`)
+	aiVerbs    = map[string]string{"shutdown": "stop", "shut down": "stop", "turn off": "stop", "power off": "stop", "turn on": "start", "power on": "start", "reboot": "restart"}
+)
+
+// aiPlain takes the politeness off a request.
+func aiPlain(s string) string {
+	return reAiThanks.ReplaceAllString(reAiPolite.ReplaceAllString(strings.TrimSpace(s), ""), "")
+}
+
+func aiVerb(s string) string {
+	s = strings.ToLower(s)
+	return cmpStr(aiVerbs[s], s)
+}
+
+// quickAction reads "restart plex" and the like: one verb and the exact name of one container,
+// VM or hub app.
+func (a *Assistant) quickAction(ctx context.Context, tools []*aiTool, text string) *aiQuick {
+	m := reAiVerb.FindStringSubmatch(aiPlain(text))
+	if m == nil {
+		return nil
+	}
+	verb, name, kind := aiVerb(m[1]), aiSquash(m[2]), strings.ToLower(m[3])
+	switch {
+	case name == "array" && (verb == "start" || verb == "stop"):
+		return &aiQuick{"array", aiArgs{"action": verb}, true}
+	case name == "paritycheck" && verb != "restart" && verb != "unpause":
+		return &aiQuick{"parity_check", aiArgs{"action": map[string]string{"stop": "cancel"}[verb] + map[bool]string{true: verb}[verb != "stop"]}, true}
+	case verb == "cancel":
+		return nil
+	}
+	offered := func(n string) bool {
+		return slices.ContainsFunc(tools, func(t *aiTool) bool { return t.Name == n })
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	var found []*aiQuick
+	if kind != "vm" && kind != "virtual machine" && kind != "app" && offered("container") {
+		cs, err := aiContainers(ctx, a.h)
+		if err != nil {
+			return nil
+		}
+		for _, c := range cs {
+			if aiSquash(c.name()) == name {
+				v := map[string]string{"resume": "unpause"}[verb]
+				found = append(found, &aiQuick{"container", aiArgs{"name": c.name(), "action": cmpStr(v, verb)}, true})
+			}
+		}
+	}
+	if !strings.Contains(kind, "docker") && kind != "container" && kind != "app" && offered("vm") {
+		if vs, err := aiVMs(ctx, a.h); err == nil {
+			for _, d := range vs {
+				if aiSquash(d.Name) == name {
+					v := map[string]string{"restart": "reboot", "unpause": "resume"}[verb]
+					found = append(found, &aiQuick{"vm", aiArgs{"name": d.Name, "action": cmpStr(v, verb)}, true})
+				}
+			}
+		}
+	}
+	if verb == "restart" && (kind == "" || kind == "app") && offered("restart_app") {
+		for _, d := range a.h.apps.Defs() {
+			if d.On() && (aiSquash(d.ID) == name || aiSquash(d.Name) == name) {
+				found = append(found, &aiQuick{"restart_app", aiArgs{"app": d.ID}, true})
+			}
+		}
+	}
+	if len(found) != 1 {
+		return nil
+	}
+	return found[0]
+}
+
+func aiSquash(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+// aiSaidVerb is the one thing the user asked to do to a container or VM, or "".
+func aiSaidVerb(said string) string {
+	verb := ""
+	for _, m := range reAiVerbs.FindAllString(said, -1) {
+		if v := aiVerb(m); verb != "" && v != verb {
+			return ""
+		} else {
+			verb = v
+		}
+	}
+	return verb
+}
+
+// say ends a turn with the hub's own words instead of the model's.
+func (a *Assistant) say(c *aiChat, text string, emit aiEmit) {
+	at := time.Now().UnixMilli()
+	a.mu.Lock()
+	c.Msgs = append(c.Msgs, chatMsg{Role: "assistant", Content: text, At: at})
+	a.mu.Unlock()
+	emit(map[string]any{"t": "text", "v": text})
+	emit(map[string]any{"t": "at", "v": at})
+}
+
+// card is what an action's Prepare and Run get to work with. The page and the conversation only
+// ever get copies of it, so they never see one half written.
+func (a *Assistant) card(c *aiChat, v *aiToolView, said []string, emit aiEmit) *aiCard {
+	k := &aiCard{aiToolView: v, Said: said}
+	k.show = func() {
+		cp := *v
+		a.mu.Lock()
+		c.Tools[v.ID] = &cp
+		a.mu.Unlock()
+		emit(map[string]any{"t": "tool", "v": &cp})
+	}
+	return k
+}
+
+// step handles one action the model asked for; it reports false when the turn ends there, waiting
+// for approval or answered. final: the action's own result is the answer.
+func (a *Assistant) step(ctx context.Context, c *aiChat, tools []*aiTool, call toolCall, final bool, emit aiEmit) bool {
 	i := slices.IndexFunc(tools, func(t *aiTool) bool { return t.Name == call.Function.Name })
 	reply := func(v *aiToolView, out string) {
 		a.mu.Lock()
@@ -225,6 +460,11 @@ func (a *Assistant) step(ctx context.Context, c *aiChat, tools []*aiTool, call t
 		if err := json.Unmarshal([]byte(s), &args); err != nil {
 			reply(nil, "Error: the arguments were not valid JSON. Call the tool again with valid JSON arguments.")
 			return true
+		}
+		for k := range args {
+			if strings.HasPrefix(k, "_") { // these are the hub's own
+				delete(args, k)
+			}
 		}
 	}
 	if missing := aiMissing(t, args); missing != "" {
@@ -256,21 +496,50 @@ func (a *Assistant) step(ctx context.Context, c *aiChat, tools []*aiTool, call t
 			return true
 		}
 	}
+	if t.Said != "" && !strings.Contains(strings.ToLower(c.recentUserText(3)), t.Said) {
+		reply(nil, "Error: the user did not ask for this. Answer their question, or ask what they mean.")
+		return true
+	}
+	if t.Name == "container" || t.Name == "vm" { // the user's verb counts, not the model's
+		have := aiVerb(args.str("action"))
+		if verb := aiSaidVerb(c.recentUserText(1)); verb != "" && verb != have && !(verb == "stop" && have == "force_stop") && !(verb+have == "resumeunpause" || verb+have == "unpauseresume") {
+			args["action"] = verb
+			if t.Name == "vm" && verb == "restart" {
+				args["action"] = "reboot"
+			}
+		}
+	}
 	v := &aiToolView{ID: call.ID, Tool: t.Name, Label: t.Title, Level: a.level(t)}
+	card := a.card(c, v, c.userTexts(6), emit)
+	ctx = context.WithValue(ctx, aiCardKey{}, card)
 	if t.Prepare != nil {
+		if t.Slow != "" {
+			v.Status, v.Label = "running", t.Slow
+			card.show()
+		}
 		label, up, err := t.Prepare(ctx, a.h, args)
+		v.Step = ""
 		if err != nil {
 			v.Status, v.Result = "error", err.Error()
-			reply(v, "Error: "+err.Error())
-			return true
+			if ctx.Err() != nil {
+				v.Result = "Stopped."
+			}
+			reply(v, "Error: "+v.Result)
+			return ctx.Err() == nil
 		}
 		v.Label, v.Level = label, maxLevel(v.Level, up)
+		if card.Answer != "" { // nothing left to do
+			v.Status = "done"
+			reply(v, "Nothing to do.")
+			a.say(c, card.Answer, emit)
+			return false
+		}
 	}
 	if v.Level != "auto" {
 		v.Status = "waiting"
 		a.mu.Lock()
 		c.Tools[call.ID] = v
-		c.Pending = &aiPending{Call: call, Args: args, Level: v.Level}
+		c.Pending = &aiPending{Call: call, Args: args, Level: v.Level, Final: final}
 		a.mu.Unlock()
 		emit(map[string]any{"t": "approve", "v": v, "needCode": v.Level == "code", "codeKind": a.codeKind()})
 		return false
@@ -282,6 +551,14 @@ func (a *Assistant) step(ctx context.Context, c *aiChat, tools []*aiTool, call t
 		v.Status, v.Result = "error", err.Error()
 		reply(v, "Error: "+err.Error())
 		return true
+	}
+	v.Step = ""
+	if t.Final || final {
+		v.Status = "done"
+		L.Infof("assistant", "done: %s", v.Label)
+		reply(v, "Done.")
+		a.say(c, out, emit)
+		return false
 	}
 	v.Status, v.Result = "done", aiClip(out, 1500)
 	L.Debugf("assistant", "looked up: %s", v.Label)
@@ -418,10 +695,14 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 	h := a.h
 	mux.HandleFunc("GET /api/ai", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().AI
+		links := []map[string]any{}
+		for _, l := range aiLinks {
+			links = append(links, map[string]any{"id": l.ID, "name": l.Name, "on": l.On(h), "needs": l.Needs, "ask": l.Ask})
+		}
 		tools := []map[string]any{}
 		for _, t := range h.aiTools() {
 			tools = append(tools, map[string]any{"name": t.Name, "title": t.Title, "group": t.Group, "level": a.level(t),
-				"default": t.Level, "min": t.Min, "available": a.available(t)})
+				"default": t.Level, "min": t.Min, "auto": t.autoOK(), "available": a.available(t)})
 		}
 		a.mu.Lock()
 		running := ""
@@ -440,10 +721,10 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"settings": st, "status": a.eng.Status(r.Context()), "catalog": aiCatalog,
 			"files": a.eng.Files(), "download": a.eng.DownloadState(), "tools": tools, "chats": chats, "hardware": hostHardware(),
-			"builtin": bin, "modelsDir": a.eng.dir, "unraid": h.guard.url != "" && h.guard.key != "", "ha": haOn(), "codeKind": a.codeKind(), "running": running})
+			"builtin": bin, "modelsDir": a.eng.dir, "links": links, "codeKind": a.codeKind(), "running": running})
 		if r.URL.Query().Get("warm") == "1" {
 			_, defs := a.offered()
-			a.eng.Warm([]chatMsg{{Role: "system", Content: aiSystem}}, defs)
+			a.eng.Warm([]chatMsg{{Role: "system", Content: h.aiSystem()}}, defs)
 		}
 	}))
 	mux.HandleFunc("PUT /api/ai/settings", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -472,7 +753,7 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 				delete(in.Levels, k)
 			}
 		}
-		if err := h.store.Update(func(st *State) error { st.AI = in; return nil }); err != nil {
+		if err := h.store.Update(func(st *State) error { in.Picks = st.AI.Picks; st.AI = in; return nil }); err != nil {
 			jsonErr(w, 500, err)
 			return
 		}
@@ -558,7 +839,7 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("write a message"))
 			return
 		}
-		text := aiClip(strings.TrimSpace(in.Text), 4000)
+		text := aiClip(strings.TrimSpace(in.Text), 16000) // a long list; the model sees less (aiShorten)
 		c := a.chat(in.Chat)
 		a.stream(w, r, c, func(ctx context.Context, emit aiEmit) {
 			a.mu.Lock()
@@ -572,6 +853,10 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			c.Msgs = append(c.Msgs, chatMsg{Role: "user", Content: text, Sent: in.Sent, Got: got})
 			a.mu.Unlock()
 			emit(map[string]any{"t": "user", "sent": in.Sent, "got": got})
+			tools, _ := a.offered()
+			if call, final := a.quick(ctx, c, tools, text); call != nil && !a.step(ctx, c, tools, *call, final, emit) {
+				return
+			}
 			a.run(ctx, c, emit)
 		})
 	}))
@@ -581,6 +866,7 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		var in struct {
 			Chat, ID, Code string
 			OK             bool
+			Picks          *aiPicks // a card with a list: what's ticked and chosen
 		}
 		if err := readJSON(r, &in); err != nil {
 			jsonErr(w, 400, err)
@@ -589,12 +875,19 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 		a.mu.Lock()
 		c := a.chats[in.Chat]
 		var p *aiPending
+		list := false
 		if c != nil {
-			p = c.Pending
+			if p = c.Pending; p != nil && c.Tools[p.Call.ID] != nil {
+				list = len(c.Tools[p.Call.ID].Items) > 0
+			}
 		}
 		a.mu.Unlock()
 		if p == nil || p.Call.ID != in.ID {
 			jsonErr(w, 409, errors.New("this action is no longer waiting"))
+			return
+		}
+		if in.OK && list && (in.Picks == nil || len(in.Picks.On) == 0) {
+			jsonErr(w, 400, errors.New("tick at least one line first"))
 			return
 		}
 		if in.OK && p.Level == "code" {
@@ -620,8 +913,14 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 				emit(map[string]any{"t": "error", "v": "this action is no longer waiting"})
 				return
 			}
-			v := c.Tools[in.ID]
+			v := new(aiToolView)
+			*v = *c.Tools[in.ID]
+			v.Items, v.Options = slices.Clone(v.Items), slices.Clone(v.Options)
+			for i := range v.Items {
+				v.Items[i].Pick = slices.Clone(v.Items[i].Pick)
+			}
 			if !in.OK {
+				v = c.Tools[in.ID]
 				// no need to ask the model: the answer is always the same, and instant
 				a.decline(c, "The user declined. Do not try again unless asked.")
 				const reply = "OK, I left it as it is."
@@ -637,8 +936,10 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			p := c.Pending
 			c.Pending = nil
 			v.Status = "running"
+			v.apply(in.Picks)
 			a.mu.Unlock()
-			emit(map[string]any{"t": "tool", "v": v})
+			card := a.card(c, v, c.userTexts(6), emit)
+			card.show()
 			t := (*aiTool)(nil)
 			for _, x := range h.aiTools() {
 				if x.Name == p.Call.Function.Name {
@@ -649,21 +950,33 @@ func (a *Assistant) routes(mux *http.ServeMux) {
 			out, err := "", errors.New("this action is no longer available")
 			if t != nil {
 				// a fresh context: an action that was approved finishes even if the page closes
-				rctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+				rctx, cancel := context.WithTimeout(context.WithValue(context.Background(), aiCardKey{}, card), 30*time.Minute)
 				out, err = t.Run(rctx, h, p.Args)
 				cancel()
 			}
-			a.mu.Lock()
+			final := t != nil && (t.Final || p.Final) && err == nil
+			v.Step = ""
+			told := out
 			if err != nil {
-				v.Status, v.Result, out = "error", err.Error(), "Error: "+err.Error()
+				v.Status, v.Result, told = "error", err.Error(), "Error: "+err.Error()
 				L.Warnf("assistant", "failed: %s: %v", v.Label, err)
 			} else {
-				v.Status, v.Result = "done", aiClip(out, 1500)
+				v.Status = "done"
+				if final {
+					told = "Done."
+				} else {
+					v.Result = aiClip(out, 1500)
+				}
 				L.Infof("assistant", "done: %s", v.Label)
 			}
-			c.Msgs = append(c.Msgs, chatMsg{Role: "tool", ToolCallID: p.Call.ID, Content: aiClip(out, 3000)})
+			a.mu.Lock()
+			c.Msgs = append(c.Msgs, chatMsg{Role: "tool", ToolCallID: p.Call.ID, Content: aiClip(told, 3000)})
 			a.mu.Unlock()
-			emit(map[string]any{"t": "tool", "v": v})
+			card.show()
+			if final {
+				a.say(c, out, emit)
+				return
+			}
 			a.run(ctx, c, emit)
 		})
 	}))
@@ -695,14 +1008,17 @@ func (c *aiChat) view(codeKind string) map[string]any {
 }
 
 // recentUserText is what the user wrote in their last n messages.
-func (c *aiChat) recentUserText(n int) string {
+func (c *aiChat) recentUserText(n int) string { return strings.Join(c.userTexts(n), " ") }
+
+// userTexts are the user's last n messages, the latest first.
+func (c *aiChat) userTexts(n int) []string {
 	var parts []string
 	for i := len(c.Msgs) - 1; i >= 0 && len(parts) < n; i-- {
 		if c.Msgs[i].Role == "user" {
 			parts = append(parts, c.Msgs[i].Content)
 		}
 	}
-	return strings.Join(parts, " ")
+	return parts
 }
 
 // aiNamed reports whether the user's words name the target: one of its words (three letters or

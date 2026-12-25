@@ -321,6 +321,14 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .ai-tool pre { margin: 6px 0 0; white-space: pre-wrap; font: 12px/1.45 Consolas, ui-monospace, monospace; color: var(--muted); max-height: 260px; overflow: auto; }
 .ai-ask-card { border-color: #fce10066; background: #2f2c1f; }
 .ai-ask-card p { margin: 6px 0 10px; }
+.ai-list { list-style: none; margin: 0 0 8px; padding: 0; } .ai-list.long { max-height: 60vh; overflow-y: auto; border-bottom: 1px solid #ffffff12; }
+.ai-li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-top: 1px solid #ffffff12; } .ai-li:first-child { border-top: 0; }
+.ai-li input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.ai-li img, .ai-li .noimg { width: 32px; height: 48px; border-radius: 4px; object-fit: cover; background: #ffffff10; flex: none; }
+.ai-li .grow { flex: 1; min-width: 0; } .ai-li b { display: block; font-weight: 600; overflow-wrap: anywhere; } .ai-li .grow > span { display: block; }
+.ai-li .inp { width: 100%; margin-top: 5px; } .ai-li.off { opacity: .75; }
+.ai-look { color: var(--warn); margin: 0 0 4px; }
+.ai-opts { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; } .ai-opts label { flex: 1 1 200px; min-width: 0; } .ai-opts .inp { width: 100%; margin-top: 4px; }
 .ai-empty { margin: auto; text-align: center; max-width: 520px; }
 .ai-empty .chips { justify-content: center; } .ai-empty .chip { cursor: pointer; padding: 0 12px; }
 .ai-form { display: flex; gap: 8px; align-items: flex-end; background: var(--card); border: 1px solid var(--stroke2); border-radius: 10px; padding: 6px; }
