@@ -5,7 +5,8 @@
 //   node real.js <the hub's program> <folder with the apps> <bw>      CHROME=<browser> SHOTS=<folder>
 //
 // An account is made, filled, and backed up on the vault's own schedule's terms. Then the server is lost:
-// a new hub with nothing in it gets that one backup, at the same address. Nobody signs in again.
+// a new hub with nothing in it gets that one backup, at the same address. Nobody signs in again. Last, the
+// same vault runs in a container of its own, as many people have it, and moves into RaidPilot from there.
 const { execFile, execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs'), http = require('http'), https = require('https'), net = require('net'), os = require('os'), path = require('path');
@@ -32,7 +33,8 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days
   '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:TRUE'], { stdio: 'ignore' });
 fs.copyFileSync(cert, roots);
 const seen = []; // the vault's requests, to know who signed in again
-const forward = (req) => ({ host: '127.0.0.1', port: PORT, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https', 'x-real-ip': '203.0.113.9' } });
+let behind = PORT;
+const forward = (req) => ({ host: '127.0.0.1', port: behind, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https', 'x-real-ip': '203.0.113.9' } });
 const front = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, (req, res) => {
   const note = { at: req.headers.host, line: `${req.method} ${req.url.split('?')[0]}`, body: '' };
   if (req.url.startsWith('/identity/connect/token')) req.on('data', (d) => { note.body += d; });
@@ -55,12 +57,12 @@ const passwords = () => seen.filter((s) => /grant_type=password/.test(s.body)).l
 
 // ---------------------------------------------------------------- the hub
 class Hub {
-  constructor(name) { this.dir = path.join(T, name); this.bk = path.join(this.dir, 'backups'); this.cfg = path.join(this.dir, 'config'); fs.mkdirSync(this.bk, { recursive: true }); fs.mkdirSync(this.cfg); }
+  constructor(name, env = {}) { this.env = env; this.dir = path.join(T, name); this.bk = path.join(this.dir, 'backups'); this.cfg = path.join(this.dir, 'config'); fs.mkdirSync(this.bk, { recursive: true }); fs.mkdirSync(this.cfg); }
   async start() {
     const off = Object.fromEntries('raidpilot shelf syncking fastdav flowchat arrdeck dialdeck podcasts office pihole mail torrents links pctools browser drop timeline immich nginx'.split(' ').map((a) => [`ENABLE_${a.toUpperCase()}`, 'false']));
     const log = fs.openSync(path.join(this.dir, 'log'), 'a');
     this.p = spawn(HUB, [], { stdio: ['ignore', log, log], env: { PATH: process.env.PATH, ...off, HUB_LISTEN: `127.0.0.1:${PORT}`, HUB_CONFIG_DIR: this.cfg, HUB_BACKUP_DIR: this.bk, HUB_APPS_DIR: APPS,
-      SHELF_ROOT: path.join(this.dir, 'files'), HUB_PASSWORD: PW, HUB_TRUST_PROXY: 'true', PUID: String(process.getuid()), PGID: String(process.getgid()), SSL_CERT_FILE: roots, TZ: 'Asia/Dubai' } });
+      SHELF_ROOT: path.join(this.dir, 'files'), HUB_PASSWORD: PW, HUB_TRUST_PROXY: 'true', PUID: String(process.getuid()), PGID: String(process.getgid()), SSL_CERT_FILE: roots, TZ: 'Asia/Dubai', ...this.env } });
     await until('the hub', () => fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.ok));
     const r = await fetch(`http://127.0.0.1:${PORT}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify({ user: 'admin', password: PW }) });
     this.cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -283,13 +285,69 @@ async function main() {
   await one.run(['create', 'item', login('After the move', 'nora', 'y')]);
   ok('a change shows by itself there again', await pg.locator('text=After the move').first().waitFor().then(() => true, () => false));
   ok('nobody signed in again', passwords() === count, `${count} sign-ins before, ${passwords()} now`);
+
+  console.log('\n# The same vault in a container of its own, which moves into RaidPilot');
+  await b.stop();
+  const appdata = path.join(T, 'appdata'), theirs = path.join(appdata, 'vaultwarden'), tpl = path.join(T, 'templates');
+  fs.cpSync(path.join(b.cfg, 'vaultwarden'), theirs, { recursive: true });
+  fs.rmSync(path.join(theirs, 'raidpilot.json'));
+  fs.mkdirSync(tpl);
+  const vars = { DOMAIN: VAULT, SIGNUPS_ALLOWED: 'false', ADMIN_TOKEN: 'an-old-token', INVITATION_ORG_NAME: 'Our house' };
+  fs.writeFileSync(path.join(tpl, 'my-vaultwarden.xml'), `<?xml version="1.0"?><Container version="2"><Name>vaultwarden</Name><Repository>vaultwarden/server:latest</Repository><Network>bridge</Network>
+    <Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path">/mnt/user/appdata/vaultwarden</Config>${Object.entries(vars).map(([k, x]) => `<Config Name="${k}" Target="${k}" Default="" Type="Variable">${x}</Config>`).join('')}</Container>`);
+  const own = path.join(APPS, 'vaultwarden');
+  const said = fs.openSync(path.join(T, 'old.log'), 'a'), box2 = spawn(path.join(own, 'vaultwarden'), [], { cwd: own, stdio: ['ignore', said, said], env: { ...vars, DATA_FOLDER: theirs, WEB_VAULT_FOLDER: path.join(own, 'web-vault'), ROCKET_ADDRESS: '127.0.0.1', ROCKET_PORT: '18091' } });
+  alone = box2;
+  behind = 18091;
+  await until('the old container', () => fetch('http://127.0.0.1:18091/alive').then((r) => r.ok));
+  await one.run(['create', 'item', login('In the old container', 'nora', 'z')]);
+  ok('the phone uses it there', (await phone.renewIt()).status === 200 && (await phone.sync()).ciphers?.length === 3);
+  const done = []; // what RaidPilot asks of Unraid
+  const unraid = http.createServer((req, res) => {
+    let q = ''; req.on('data', (d) => { q += d; });
+    req.on('end', async () => {
+      let data = { docker: { containers: [{ id: 'c:vw', names: ['/vaultwarden'], state: 'RUNNING', autoStart: true }] } };
+      if (q.includes('stop(id')) { done.push('stop'); box2.kill(); await new Promise((r) => box2.once('exit', r)); data = { docker: { stop: { state: 'EXITED' } } }; } else if (q.includes('updateAutostart')) { done.push('autostart off'); data = { docker: { updateAutostartConfiguration: true } }; }
+      res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ data }));
+    });
+  });
+  await new Promise((r) => unraid.listen(0, '127.0.0.1', r));
+  const c = new Hub('third', { HUB_IMPORT_DIR: appdata, UNRAID_TEMPLATES_DIR: tpl, UNRAID_URL: `http://127.0.0.1:${unraid.address().port}`, UNRAID_API_KEY: 'a-key' });
+  hub = c;
+  await c.start();
+  await c.api('PUT', '/api/services/vaultwarden', { on: true });
+  const found = await c.api('GET', '/api/vaultwarden/old');
+  ok('RaidPilot finds it', found.items.length === 1 && !found.items[0].blocked, JSON.stringify(found.items.map((i) => [i.container, i.state, i.settings, i.blocked, i.warnings])));
+  behind = PORT;
+  await web.ctx.clearCookies({ domain: '127.0.0.1' });
+  await home.goto(HOME + '/login');
+  await home.locator('#others button:has-text("password")').click().catch(() => {});
+  await home.fill('input[name=user]', 'admin'); await home.fill('input[type=password]', PW); await home.press('input[type=password]', 'Enter');
+  await home.locator('nav >> text=Vaultwarden').first().click();
+  await home.locator('[data-old]').click();
+  await web.shot(home, '8-move-in');
+  await home.locator('.dialog button:has-text("Move in")').click();
+  await home.locator('#vwOld >> text=Moved in').first().waitFor();
+  ok('moved in, with the old one stopped and not starting by itself', done.join(', ') === 'stop, autostart off' && !(await c.api('GET', '/api/vaultwarden/old')).job.error, done.join(', '));
+  await until('Vaultwarden', alive);
+  await web.shot(home, '9-moved-in');
+  const now = await c.api('GET', '/api/vaultwarden');
+  ok('its address and settings came along', now.address === VAULT && !now.signUps && now.extra.includes('INVITATION_ORG_NAME') && !now.extra.includes('ADMIN_TOKEN'), now.extra.trim());
+  ok('the phone is still signed in', (await phone.renewIt()).status === 200 && (await phone.sync()).ciphers?.length === 3);
+  await one.run(['sync', '--force']);
+  ok('so is the app, with the last entry too', (await one.json(['get', 'item', 'In the old container'])).login.password === 'z');
+  ok('the old copy is untouched', fs.existsSync(path.join(theirs, 'db.sqlite3')) && !fs.existsSync(path.join(theirs, 'raidpilot.json')));
+  ok('and nobody signed in again', passwords() === count);
+  unraid.close();
 }
 
-let hub;
+let hub, alone;
 (async () => {
   try { await main(); } catch (e) { failed++; console.log('FAIL', e); for (const [i, p] of (web.ctx?.pages() || []).entries()) await web.shot(p, 'fail-' + i).catch(() => {}); }
   await web.ctx?.close().catch(() => {});
   await hub?.stop().catch(() => {});
+  alone?.kill();
+  if (failed && fs.existsSync(path.join(T, 'old.log'))) console.log('\n--- the old container said\n' + fs.readFileSync(path.join(T, 'old.log'), 'utf8').split('\n').slice(-25).join('\n'));
   if (failed && hub) console.log('\n--- the hub said\n' + hub.log().split('\n').slice(-40).join('\n'));
   console.log(failed ? `\n${failed} FAILED` : '\nALL OK');
   fs.rmSync(T, { recursive: true, force: true });

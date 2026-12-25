@@ -1,0 +1,49 @@
+# The vault with the real Vaultwarden, its web vault in Chrome and Bitwarden's own command line app
+# (vaultwarden/test/real.js): a backup, a restore on a clean install and a move from an old container,
+# with everybody staying signed in. Publishes nothing.
+# Bitwarden's apps change often, so it also runs once a month.
+name: vaultwarden
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["hub/vault*.go", "hub/backup.go", "hub/import.go", "hub/web/assets/vault.js", "Dockerfile", "vaultwarden/**", ".github/workflows/vaultwarden.yml"]
+  schedule:
+    - cron: "41 5 17 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vaultwarden-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26", cache-dependency-path: hub/go.sum }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Get the hub, Vaultwarden as in the image, and Bitwarden's app
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP"; mkdir -p "$t/apps/vaultwarden" "$t/node"
+          image=$(sed -n 's/^FROM \(vaultwarden\/server:[^ ]*\) AS vaultwarden$/\1/p' Dockerfile)
+          echo "$image"
+          (cd "$t/node" && npm init -y >/dev/null && npm i --no-fund --no-audit @bitwarden/cli playwright-core@1.63.0) &
+          c=$(docker create "$image")
+          docker cp "$c:/vaultwarden" "$t/apps/vaultwarden/" && docker cp "$c:/web-vault" "$t/apps/vaultwarden/"
+          docker rm "$c" >/dev/null
+          (cd hub && go build -o "$t/s71hub" .)
+          wait %1
+          "$t/apps/vaultwarden/vaultwarden" --version
+      - name: Use them
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          NODE_PATH="$RUNNER_TEMP/node/node_modules" CHROME=$(command -v google-chrome) SHOTS="$RUNNER_TEMP/shots" \
+            node vaultwarden/test/real.js "$RUNNER_TEMP/s71hub" "$RUNNER_TEMP/apps" "$RUNNER_TEMP/node/node_modules/.bin/bw"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/shots", retention-days: 7 }

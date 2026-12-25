@@ -66,6 +66,7 @@ async function pageVault(el, pg) {
     el.innerHTML = `<div class="row" style="align-items:flex-start;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:240px"><h1>Vaultwarden</h1><p class="sub">Passwords for the Bitwarden apps and browser extensions, on your own server. ${d.state === 'running' ? '<span class="pill ok">Running</span>' : d.address ? `<span class="pill warn">${esc(d.state)}</span>` : ''} <span class="dim small">${esc(d.version || '')}</span></p></div>
         ${d.reached ? '<a class="btn primary" href="#/vaultwarden">Open the vault</a>' : ''}</div>
       ${d.reached ? `<div class="card"><b>In the Bitwarden apps</b><p class="muted" style="margin:6px 0 0">Before you sign in, choose <b>Self-hosted</b> as the server, and enter <span class="mono">${esc(d.address)}</span>.</p><div id="vwReach">${reached()}</div></div>` : steps()}
+      ${d.address ? '' : `<div id="vwOld">${oldHTML()}</div>`}
       <h2>Settings</h2>
       <div class="cards">
         <form class="setting" id="vwAddrForm"><div class="txt"><b>Address</b><span>${d.reached ? 'With another address, every app has to be signed in again there, and passkeys for the vault stop working.' : 'The name of the vault, without anything behind it.'}</span></div>
@@ -78,16 +79,16 @@ async function pageVault(el, pg) {
       <details style="margin-top:18px" id="vwMore"><summary>More settings of Vaultwarden</summary><div class="card" style="margin-top:8px"><p class="muted small" style="margin:0 0 8px">Mail, sign-in with RaidPilot, notices to phones: one setting per line, as in <a href="https://github.com/dani-garcia/vaultwarden/blob/main/.env.template" target="_blank" rel="noopener">Vaultwarden's list</a>. For sign-in with RaidPilot, copy the lines from <a href="#/settings/signin-apps">Sign-in for apps</a>. Passwords and keys show as stars, and stay as they are when you leave the stars.</p>
         <textarea class="inp mono" id="vwExtra" rows="7" style="width:100%" spellcheck="false" autocapitalize="off" aria-label="More settings" placeholder="SMTP_HOST=smtp.example.com&#10;SMTP_FROM=vault@example.com">${esc(d.extra)}</textarea>
         <div class="row" style="margin-top:8px"><button class="btn" id="vwExtraSave">Save and restart Vaultwarden</button></div></div></details>
-      <div id="vwOld">${oldHTML()}</div>`;
+      ${d.address ? `<div id="vwOld">${oldHTML()}</div>` : ''}`;
     wire();
   };
 
   // ---------------------------------------------------------------- an existing Vaultwarden
   const oldHTML = () => {
     if (!old || (!old.items.length && !old.job.running)) return '';
-    const j = old.job, run = j.running || (j.log.length && old.ours);
+    const j = old.job, log = j.log || [], run = j.running || (log.length && old.ours);
     return `<h2>Move in from its own container</h2><p class="muted small">RaidPilot stops the old container, switches its autostart off and copies its data in. The old copy stays as it is. Then send the same address to RaidPilot instead, and every app stays signed in.</p>
-      ${run ? `<div class="card"><div class="row"><b style="flex:1">${j.running ? 'Moving in' : j.error ? 'Finished, with problems' : 'Moved in'}</b>${j.running ? '<span class="spin"></span>' : ''}</div><pre class="imp-log">${esc(j.log.join('\n'))}</pre>${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}</div>` : ''}
+      ${run ? `<div class="card"><div class="row"><b style="flex:1">${j.running ? 'Moving in' : j.error ? 'Finished, with problems' : 'Moved in'}</b>${j.running ? '<span class="spin"></span>' : ''}</div><pre class="imp-log">${esc(log.join('\n'))}</pre>${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}</div>` : ''}
       ${old.note ? `<div class="note">${esc(old.note)}</div>` : ''}
       <div class="imp-items">${old.items.map((it) => `<div class="card imp-item ${it.blocked ? 'na' : ''}"><div class="row"><div style="flex:1;min-width:0"><b>${esc(it.container)}</b> ${it.state ? `<span class="muted small">${esc(it.state)}</span>` : ''}</div>${it.done ? `<span class="pill ok">Moved in ${ago(it.done)}</span>` : ''}${it.blocked ? '' : `<button class="btn sm" data-old="${esc(it.container)}" ${j.running ? 'disabled' : ''}>Move in…</button>`}</div>
         ${it.data ? `<div class="dim small mono imp-data">${esc(it.data)} · ${bytes(it.size)} · ${it.files} files</div>` : ''}

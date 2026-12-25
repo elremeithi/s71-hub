@@ -363,6 +363,44 @@ The hub can keep your calendars, tasks and contacts, on a page of its own and fo
 
 `ENABLE_CALENDARS=false` keeps it off for good.
 
+## Vaultwarden
+
+A password vault for the Bitwarden apps and browser extensions, on your own server. RaidPilot runs the official [Vaultwarden](https://github.com/dani-garcia/vaultwarden) with its [web vault](https://github.com/vaultwarden/vw_web_builds), as their makers publish them, unchanged. It's off until you switch it on.
+
+**You need** a name of its own with an https certificate, such as `vault.example.com`: the Bitwarden apps don't work without https. RaidPilot's own address can't be used for it.
+
+1. **Switch it on:** Settings → Services → **Vaultwarden**. Then open **Vaultwarden** in the menu. Do you have Vaultwarden in a container already? Go to [Moving in](#moving-in-from-your-own-vaultwarden-container) instead of the next steps.
+2. **Give it its address,** such as `https://vault.example.com`.
+3. **Send that name to RaidPilot.** With Nginx Proxy Manager connected, **Add the site** fills in the new site for you. In another reverse proxy, send the name to RaidPilot's own address and port, with WebSockets on (they bring changes to your devices at once). The name also has to be in your domain's DNS. **Check it** says whether the name leads to RaidPilot, with https and WebSockets.
+4. **Make your account.** Switch **New accounts** on, open the vault, make the account, and switch it off again.
+5. **In the Bitwarden apps,** choose **Self-hosted** as the server before you sign in, and enter the address.
+
+- **In RaidPilot.** The menu opens the web vault inside RaidPilot. Only pages you opened RaidPilot at yourself may show it that way. The vault keeps its own sign-in: signing in to RaidPilot doesn't open it, and your master password never reaches RaidPilot.
+- **Admin page.** Vaultwarden's own page for accounts, invitations and trying out mail is closed at the vault's address. **Open** on the settings page asks for your RaidPilot password or code, and gives a link that works once. It stays open for an hour, in that browser only.
+- **More settings.** Mail, notices to phones and the rest: one line each, as in [Vaultwarden's list](https://github.com/dani-garcia/vaultwarden/blob/main/.env.template). To sign in to the vault with RaidPilot, copy the lines from [Sign-in for apps](#sign-in-for-apps) there; the master password is still needed to open it. RaidPilot sets the address, the port, the folder and the admin key itself, so those are refused.
+- **Behind a reverse proxy,** set **Behind a reverse proxy** (`HUB_TRUST_PROXY`) to `true` in RaidPilot's container settings. Otherwise Vaultwarden sees all visitors as one, and somebody who guesses passwords can hold up your own sign-in.
+- **The panic button and the country firewall** cover the vault's address too.
+
+### Backups of the vault
+
+It's in every full backup, and has its own, much smaller ones: every hour, whenever something has changed. RaidPilot keeps the newest 48, and one a day for 30 days. Change that under **Backups** on its page. Vaultwarden keeps running meanwhile: its own backup command makes a clean copy of the database, and the keys, attachments and settings go with it.
+
+**Bringing it back, also on a new server:** put the zip in the backup folder (or upload it) and press **Restore** under [Backup & restore](#backup-and-restore). It has the address and the settings, so nothing has to be set up first. Then send the same name to the new server. **At the same address, your apps and browser extensions stay signed in.** Entries changed after the backup was made are gone from the server; a device that still has them takes the server's version when it syncs, so export the vault there first.
+
+This is tested with the real programs whenever something about it changes, and once a month (`vaultwarden/test`): the web vault, Bitwarden's command line app, and a device that signs in the way the phone apps do. A clean RaidPilot gets one backup, and all three carry on, without a new sign-in.
+
+**Keep the backups safe.** Entries are always encrypted with your master password. But a backup also has the account names and the keys that keep apps signed in, so set `BACKUP_PASSWORD` before you copy backups elsewhere. If you forget the master password, no backup helps: keep it, and your two-step recovery code, on paper.
+
+### Moving in from your own Vaultwarden container
+
+1. In RaidPilot's container settings, map **Old app data** (`/import`, read only) to `/mnt/user/appdata`, and **Unraid templates** to `/boot/config/plugins/dockerMan/templates-user`.
+2. Open **Vaultwarden** in the menu. The old container is listed under **Move in from its own container**. Press **Move in…**: RaidPilot stops it, switches its autostart off, copies its data and takes over its settings. The old copy stays as it is, so you can go back by starting it again.
+3. In your reverse proxy, send the same address to RaidPilot instead of the old container. Everybody stays signed in.
+
+A vault in MySQL, MariaDB or PostgreSQL can't move in: RaidPilot keeps it in SQLite, as Vaultwarden does by itself.
+
+`ENABLE_VAULTWARDEN=false` keeps it off for good.
+
 ## Notes as files
 
 Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so Shelf, phone sync and other editors open the same notes. It's off until you switch it on.
@@ -539,6 +577,7 @@ hub/            Go: sign-in, app supervisor, proxy, DialDeck, ArrDeck, backups, 
 apps/raidpilot  Node      apps/flowchat  Node      apps/dialdeck  Node (screenshot worker)
 apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
+vaultwarden     tests of the official Vaultwarden inside the hub, with real Bitwarden clients
 holidays        makes the list of public holidays (Python), published every 3 hours
 towns           makes the list of towns that names photo folders (Python)
 ```

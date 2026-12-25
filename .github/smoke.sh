@@ -24,7 +24,7 @@ bad=$(jq -r '[.apps[] | select(.enabled and (.state != "running" or .restarts > 
 [ -z "$bad" ] || { echo "::error::apps not running cleanly: $bad"; exit 1; }
 
 # each app at the page the hub's menu opens (/app/<id>/<entry>); calendars has no page, see below
-for path in $(jq -r '.apps[] | select(.enabled and .id != "calendars") | "/app/\(.id)/\(.entry)"' me.json); do
+for path in $(jq -r '.apps[] | select(.enabled and .id != "calendars" and .id != "vaultwarden") | "/app/\(.id)/\(.entry)"' me.json); do
   code=$(curl -s -o /dev/null -w '%{http_code}' -b jar "$B$path")
   echo "  $path -> $code"
   case $code in 2*|3*) ;; *) echo "::error::$path did not answer behind the hub ($code)"; exit 1;; esac
@@ -34,6 +34,18 @@ pw=$(api POST /api/calendars/devices '{"name":"phone"}' | jq -r .password)
 code=$(curl -s -o dav.xml -w '%{http_code}' -u "phone:$pw" -X PROPFIND -H 'Depth: 1' $B/cal/s71/)
 [ "$code" = 207 ] && grep -q Smoke dav.xml || { echo "::error::a device can't reach its calendars ($code)"; exit 1; }
 echo "Calendars ok"
+# Vaultwarden: off until it's on and has an address, which nothing else of the hub answers at.
+api PUT /api/services/vaultwarden '{"on":true}' >/dev/null
+api PUT /api/vaultwarden '{"address":"https://vault.example.com"}' >/dev/null
+vault() { curl -s -H 'Host: vault.example.com' -o vault.txt -w '%{http_code}' "$B$1"; }
+for i in $(seq 30); do [ "$(vault /alive)" = 200 ] && break; sleep 1; done
+[ "$(vault /alive)" = 200 ] && [ "$(vault /)" = 200 ] && grep -qi '<app-root' vault.txt || { echo "::error::Vaultwarden doesn't answer at its address"; exit 1; }
+[ "$(vault /admin)" = 403 ] && [ "$(vault /api/me)" != 200 ] || { echo "::error::Vaultwarden's address is too open"; exit 1; }
+api POST /api/backups '{"part":"vaultwarden"}' >/dev/null
+for i in $(seq 30); do ls "$RUNNER_TEMP"/bk/s71-hub-vaultwarden-*.zip >/dev/null 2>&1 && break; sleep 1; done
+unzip -l "$RUNNER_TEMP"/bk/s71-hub-vaultwarden-*.zip | grep -q vaultwarden/db.sqlite3 || { echo "::error::no backup of the vault"; exit 1; }
+[ "$(stat -c %u:%g "$RUNNER_TEMP/cfg/vaultwarden/db.sqlite3")" = 99:100 ] || { echo "::error::the vault's files belong to somebody else"; exit 1; }
+echo "Vaultwarden ok: $(curl -s -H 'Host: vault.example.com' $B/api/config | jq -c '[.version,.server.name]')"
 # Drop: its port is closed until it's on. Then a guest adds a file, which belongs to PUID:PGID.
 G=http://127.0.0.1:8186
 ! curl -s -m 5 -o /dev/null $G/ || { echo "::error::the guests' port answers while Drop is off"; exit 1; }
