@@ -748,49 +748,12 @@ type ngxTarget struct {
 // targets lists this server's containers with an open port, for the "goes to" box.
 func (n *Nginx) targets(ctx context.Context) []ngxTarget {
 	out := []ngxTarget{}
-	var d struct {
-		Docker struct {
-			Containers []struct {
-				Names      []string
-				State      string
-				WebUIURL   string `json:"webUiUrl"`
-				LanIPPorts []string
-				Ports      []struct {
-					PrivatePort, PublicPort int
-					Type                    string
-				}
-			}
+	list, _ := n.h.containersAt(ctx, n.defaults().Host)
+	for _, c := range list {
+		if c.Running && c.At != "" {
+			out = append(out, ngxTarget{Name: c.Name, Target: c.At})
 		}
 	}
-	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
-	defer stop()
-	if err := n.h.unraidGQL(ctx, `query { docker { containers { names state webUiUrl lanIpPorts ports { privatePort publicPort type } } } }`, nil, &d); err != nil {
-		return out
-	}
-	home := cmp.Or(n.defaults().Host, hostOnly(strings.TrimPrefix(strings.TrimPrefix(unraidHome(), "http://"), "https://")))
-	for _, c := range d.Docker.Containers {
-		if len(c.Names) == 0 || !strings.EqualFold(c.State, "running") {
-			continue
-		}
-		t := ""
-		if u, err := url.Parse(c.WebUIURL); err == nil && u.Port() != "" && reNgxIP.MatchString(u.Hostname()) {
-			t = u.Scheme + "://" + u.Host // the page Unraid's own menu opens
-		}
-		for _, p := range c.LanIPPorts {
-			if t == "" && strings.Contains(p, ":") {
-				t = strings.TrimSuffix(p, "/tcp")
-			}
-		}
-		for _, p := range c.Ports {
-			if t == "" && p.PublicPort > 0 && strings.EqualFold(p.Type, "tcp") && home != "" {
-				t = fmt.Sprintf("%s:%d", home, p.PublicPort)
-			}
-		}
-		if t != "" {
-			out = append(out, ngxTarget{Name: strings.TrimPrefix(c.Names[0], "/"), Target: t})
-		}
-	}
-	slices.SortFunc(out, func(a, b ngxTarget) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return out
 }
 

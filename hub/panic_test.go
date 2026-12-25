@@ -21,7 +21,8 @@ type panicServer struct {
 	running map[string]bool
 	auto    map[string]bool
 	vmOn    bool
-	extra   [][2]string // more containers: id, name
+	extra   [][2]string       // more containers: id, name
+	at      map[string]string // where Unraid says a running one answers: id -> 192.168.1.10:8193
 }
 
 func (s *panicServer) log(c string) { s.mu.Lock(); s.calls = append(s.calls, c); s.mu.Unlock() }
@@ -49,6 +50,7 @@ func (s *panicServer) unraid(w http.ResponseWriter, r *http.Request) {
 			Names     []string `json:"names"`
 			State     string   `json:"state"`
 			AutoStart bool     `json:"autoStart"`
+			At        []string `json:"lanIpPorts"`
 		}
 		var cs []c
 		for _, x := range append([][2]string{{"c:plex", "/plex"}, {"c:npm", "/nginx-proxy-manager"}, {"c:old", "/old"}, {"c:hub", "/S71-Hub"}}, s.extra...) {
@@ -56,7 +58,11 @@ func (s *panicServer) unraid(w http.ResponseWriter, r *http.Request) {
 			if s.running[x[0]] {
 				st = "RUNNING"
 			}
-			cs = append(cs, c{x[0], []string{x[1]}, st, s.auto[x[0]]})
+			var at []string
+			if s.running[x[0]] && s.at[x[0]] != "" {
+				at = []string{s.at[x[0]] + "/tcp"}
+			}
+			cs = append(cs, c{x[0], []string{x[1]}, st, s.auto[x[0]], at})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"docker": map[string]any{"containers": cs}}})
 		return

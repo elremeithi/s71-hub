@@ -3208,6 +3208,22 @@ async function pageTorrents(el, pg, sub) {
   pg.onLeave = () => document.removeEventListener('visibilitychange', onVis);
 }
 
+// The hub's companions (Fastmail, Thunderbird, the isolated browser) are containers of their own. These
+// help to add one: a command that puts its template on the server with everything filled in but the
+// password, and a card that looks for the container until it's there (containers.go).
+const boxCommand = (dir, box, frame, hub) => {
+  const from = [...new Set([location.origin, hub])].filter((o) => /^https?:\/\/[\w.:[\]-]+$/.test(o || '')).join(' ');
+  return `f=/boot/config/plugins/dockerMan/templates-user/my-${box}.xml; [ -s $f ] && echo "It is there already" || { x=$(curl -fsSL https://raw.githubusercontent.com/elremeithi/s71-hub/main/${dir}/s71-${dir}.xml) && echo "$x" | sed 's|\\(Target="${frame}".*>\\)</Config>|\\1${from}</Config>|' > $f && echo Done; }`;
+};
+const boxSteps = (b, found) => `<div class="card"><b>Add ${esc(b.box)}</b>
+  <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
+    <li>Paste this in Unraid's terminal (<span class="mono">&gt;_</span> at the top right of its page). It puts the template there, filled in except for the password.
+      <div class="row" style="margin:6px 0;align-items:flex-start"><code class="mono small" style="flex:1;min-width:0;max-height:5.2em;overflow:auto;word-break:break-all;line-height:1.5">${esc(boxCommand(b.dir, b.box, b.frame, b.hub))}</code><button class="btn sm" type="button" data-boxcopy>Copy</button></div></li>
+    <li>In Unraid: <b>Docker → Add Container</b>, pick <b>${esc(b.box)}</b> at <b>Template</b>, type a <b>Password</b>${b.pick ? ` (${b.pick})` : ''}, and press <b>Apply</b>.</li>
+    <li>${found?.problem ? 'Come back here, type its address below and save.' : 'Come back here. This page finds it by itself.'}</li>${b.then ? `
+    <li>${b.then}</li>` : ''}</ol></div>`;
+const wireBox = (b, el) => { const c = $('[data-boxcopy]', el); if (c) c.onclick = () => ptCopy(boxCommand(b.dir, b.box, b.frame, b.hub)); }; // pctools.js
+
 // Mail is Fastmail or Thunderbird, each in its own container; this page checks that the chosen
 // one is up, opens it, and switches between them. url and pub: its two addresses' names.
 const MAILS = {
@@ -3230,7 +3246,37 @@ function fastmailWindow() {
   w.focus();
 }
 async function pageMail(el, pg) {
-  let m = await api('GET', '/api/mail');
+  let m = await api('GET', '/api/mail'), found = null, using = false;
+  const box = () => { const a = MAILS[m.app]; return { dir: m.app, box: a.box, frame: a.frame, hub: m.hub, pick: m.app === 'fastmail' ? 'a new one, not your Fastmail password' : '',
+    then: `Open it, sign in with that password, and ${m.app === 'fastmail' ? 'then to Fastmail in it, with <b>Keep me logged in</b> ticked' : 'add your mail accounts in Thunderbird'}.` }; };
+  // Without an address: is the container there? Asked again and again, so that it shows up here once it's added.
+  const setup = () => {
+    const b = box(), c = found?.container;
+    if (!found) return `<div class="card muted"><span class="spin"></span> Looking for ${b.box} on this server…</div>`;
+    if (!c) return (found.problem ? `<div class="note">RaidPilot can't look for ${b.box} itself: ${esc(found.problem)}.</div>` : '') + boxSteps(b, found);
+    return `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>${b.box} is on this server${c.running ? '' : ', but stopped'}</b><span>${c.at ? `At <span class="mono">${esc(c.at)}</span>. ` : ''}${using ? 'Waiting until it answers, up to a minute…' : 'One press, and it\'s Mail in RaidPilot.'}</span></div>
+      <button class="btn primary" id="mlUse" ${using ? 'disabled' : ''}>${using ? 'One moment…' : c.running ? 'Use it' : 'Start and use it'}</button></div>`;
+  };
+  const drawSetup = () => {
+    const at = $('#mlFind', el);
+    if (!at) return;
+    const html = setup();
+    if (at.dataset.now !== html) { at.innerHTML = html; at.dataset.now = html; wireBox(box(), at); }
+    if ($('#mlUse', at)) $('#mlUse', at).onclick = async () => {
+      using = true; drawSetup();
+      try {
+        const { note } = await api('POST', '/api/mail/use');
+        S.me = await api('GET', '/api/me'); m = await api('GET', '/api/mail');
+        toast(`${MAILS[m.app].name} is ready.` + (note && !/already/.test(note) ? ' ' + note : ''));
+      } catch (e) { toast(e.message, 'bad'); }
+      using = false; draw();
+    };
+  };
+  const look = async () => {
+    if (pg.dead || using || m[MAILS[m.app].url]) return;
+    try { found = await api('GET', '/api/mail/find'); } catch { return; }
+    if (!pg.dead) drawSetup();
+  };
   const draw = () => {
     if (pg.dead) return;
     const id = m.app, a = MAILS[id], name = a.name, url = m[a.url], pub = m[a.pub], set = !!url;
@@ -3238,12 +3284,7 @@ async function pageMail(el, pg) {
     el.innerHTML = `<h1>Mail</h1><p class="sub">${a.about}</p>
       ${set ? `<div class="setting"><span style="color:var(--muted)">${icon('mail', 22)}</span><div class="txt"><b>${name} <span class="pill ${m.up ? 'ok' : 'bad'}">${m.up ? 'Running' : 'Not reachable'}</span>${m.version ? ` <span class="dim small">${id === 'fastmail' ? 'Firefox ' : ''}${esc(m.version)}</span>` : ''}</b>
           <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}${own ? inApp ? ' <b>Fastmail itself</b> opens it on this device, quicker to the touch, with a sign-in of its own.' : ' <b>Own window</b> opens Fastmail itself in this browser, with a sign-in of its own.' : ''}</span></div>
-          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a>${own}</div>` : `<div class="card"><b>Set up ${name}</b>
-          <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
-            <li>In Unraid, add the <b>${a.box}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">${id}/s71-${id}.xml</span>), and set a password${id === 'fastmail' ? ' for its page. Pick a new one, not your Fastmail password' : ''}.</li>
-            <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
-            <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:${a.port}</span>, and save.</li>
-            <li>Open it, sign in with that password, and ${id === 'fastmail' ? 'then to Fastmail in it, with <b>Keep me logged in</b> ticked' : 'add your mail accounts in Thunderbird'}.</li></ol></div>${own ? `
+          <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a>${own}</div>` : `<div id="mlFind"></div>${own ? `
           <div class="setting" style="margin-top:12px"><div class="txt"><b>Without the container</b><span>Opens Fastmail itself ${inApp ? 'on this device' : 'in a window of this browser'}. It isn't kept open on the server.</span></div>${own}</div>` : ''}`}
       <h2>Settings</h2>
       <div class="cards">
@@ -3255,7 +3296,9 @@ async function pageMail(el, pg) {
         <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://${a.host}.example.com" value="${esc(pub)}"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
-      ${!set ? '' : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the ${a.box} container, set <b>Shown inside the hub</b> (<span class="mono">${a.frame}</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give ' + name + ' an https address too, under <b>Address in the browser</b>.' : ''}</p></div>`}`;
+      ${set && m.up && !m.frames?.includes(location.origin) ? `<div class="note" style="margin-top:16px"><b>Open here ${m.frames ? 'won\'t' : 'may not'} work yet.</b> ${a.box} ${m.frames ? 'doesn\'t know' : 'has to know'} this page's address. In Unraid, edit the container and set <b>Shown inside the hub</b> (<span class="mono">${a.frame}</span>) to <span class="mono">${esc([...(m.frames || []), location.origin].join(' '))}</span>. Full page always works.</div>` : ''}
+      ${set && location.protocol === 'https:' && /^http:/.test(m.open) ? `<div class="note" style="margin-top:16px">This hub is open over https, and a browser won't show an http page inside it. Give ${name} an https address too, for example on the <a href="#/nginx">Nginx page</a> with WebSockets on, and enter it as <b>Address in the browser</b>.</div>` : ''}`;
+    drawSetup();
     const save = async () => {
       try {
         const app = $('#mlApp').value, addr = {};
@@ -3267,7 +3310,7 @@ async function pageMail(el, pg) {
         const now = MAILS[m.app].name;
         if (note) { toast('Saved. ' + note, /weren't/.test(note) ? 'bad' : ''); setTimeout(async () => { m = await api('GET', '/api/mail').catch(() => m); if (!el.contains(document.activeElement)) draw(); }, 6000); } // its container may still be starting
         else toast(m.up ? `Saved. ${now} is running.` : `Saved, but ${now} isn't reachable yet.`, m.up ? '' : 'bad');
-        draw(); } catch (e) { toast(e.message, 'bad'); m = await api('GET', '/api/mail').catch(() => m); draw(); }
+        found = null; draw(); look(); } catch (e) { toast(e.message, 'bad'); m = await api('GET', '/api/mail').catch(() => m); draw(); }
     };
     $('#mlSave').onclick = save;
     $('#mlApp').onchange = save;
@@ -3276,7 +3319,9 @@ async function pageMail(el, pg) {
     if ($('#mlFull')) $('#mlFull').onclick = (e) => { e.preventDefault(); history.replaceState(null, '', '#/mail/settings'); location.assign(m.open); };
   };
   draw();
-  every(pg, 30000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
+  look();
+  every(pg, 5000, look);
+  every(pg, 30000, async () => { if (using || el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
 }
 
 // Private DNS is Android's own setting: lookups over TLS to a server by its name, without a VPN.

@@ -60,6 +60,22 @@ async function pageBrowser(el, pg) {
   let d = await api('GET', '/api/browser');
   let busy = false;
   const ready = () => d.url && d.keySet;
+  let found = null; // the container, before it has an address here
+  const box = () => ({ dir: 'browser', box: d.container, frame: 'IB_FRAME_ANCESTORS', hub: d.hub });
+  const drawSetup = () => {
+    const at = $('#ibFind', el), c = found?.container;
+    if (!at) return;
+    const html = !found ? `<div class="card muted"><span class="spin"></span> Looking for ${esc(d.container)} on this server…</div>`
+      : c ? `<div class="card"><b>${esc(d.container)} is on this server${c.running ? '' : ', but stopped'}</b><p class="muted small" style="margin:6px 0 0">${c.at ? `Its address is filled in below: <span class="mono">${esc(c.at)}</span>. Type the password you gave it, and save.` : 'Start it in Unraid, so that its address can be filled in here.'}</p></div>`
+        : (found.problem ? `<div class="note">RaidPilot can't look for ${esc(d.container)} itself: ${esc(found.problem)}.</div>` : '') + boxSteps({ ...box(), then: found.problem ? '' : 'Type the same password below, and save.' }, found);
+    if (at.dataset.now !== html) { at.innerHTML = html; at.dataset.now = html; wireBox(box(), at); }
+    if (c?.at && !$('#ibAddr', el).value) $('#ibAddr', el).value = c.at;
+  };
+  const look = async () => {
+    if (pg.dead || busy || d.url) return;
+    try { found = await api('GET', '/api/browser/find'); } catch { return; }
+    if (!pg.dead) drawSetup();
+  };
   const state = () => (d.up ? '<span class="pill ok">Running</span>' : d.canManage && !d.always ? '<span class="pill">Stopped</span>' : '<span class="pill bad">Not reachable</span>');
   const list = () => d.sessions.map((s) => `<div class="setting"><div class="txt"><b>${esc(s.site || 'Blank page')}</b><span>Opened ${ago(s.created)}${s.mobile ? ' for a phone' : ''}${s.watched ? ', in view now' : ''}. Closes in ${Math.max(1, Math.round(s.left / 60))} min if you don't use it.${s.downloads?.length ? ` ${s.downloads.length} ${s.downloads.length === 1 ? 'download' : 'downloads'}.` : ''}</span></div>
       <button class="btn sm" data-show="${esc(s.id)}">Show</button><button class="btn sm danger" data-close="${esc(s.id)}">Close and wipe</button></div>`).join('');
@@ -69,11 +85,7 @@ async function pageBrowser(el, pg) {
     el.innerHTML = `<div class="row" style="align-items:flex-start;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:240px"><h1>Isolated browser</h1><p class="sub">Opens links you don't trust in a browser on your server, not on this device. Each one starts clean, can't reach your home network, and is wiped when you close it.</p></div>${ready() ? '<a class="btn" href="#/browser">Open the browser</a>' : ''}</div>
       ${ready() ? `<form class="cards" id="ibGo"><div class="setting"><span style="color:var(--muted)">${icon('browser', 22)}</span><input class="inp" id="ibUrl" style="flex:1;min-width:200px" placeholder="Paste a link" aria-label="Link" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn primary" id="ibOpen">Open isolated</button></div></form>
       <p class="muted small" style="margin:8px 0 0"><span id="ibState">${state()}</span> ${d.up ? esc(d.version ? 'Firefox ' + d.version : '') : d.canManage && !d.always ? 'It starts when you open the browser, which then takes up to a minute.' : esc(d.problem || '')}</p>
-      <div id="ibList"></div>` : `<div class="card"><b>Set it up</b>
-        <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
-          <li>In Unraid, add the <b>${esc(d.container)}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">browser/s71-browser.xml</span>), and set a password.</li>
-          <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
-          <li>Type its address and that password below, and save.</li></ol></div>`}
+      <div id="ibList"></div>` : d.url ? '<div class="note">Type the container\'s password below, and save.</div>' : '<div id="ibFind"></div>'}
       <h2>Settings</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches the container on your network.</span></div><input class="inp" id="ibAddr" style="max-width:340px" placeholder="http://192.168.1.10:8192" value="${esc(d.url)}" aria-label="Address from the hub"></div>
@@ -87,6 +99,7 @@ async function pageBrowser(el, pg) {
       ${d.openAs !== 'full' && !http && !frameSameSite(d.public || d.url) ? '<div class="note">Its address isn\'t on this hub\'s domain, so your browser may not keep its sign-in inside the hub. Give both an address on the same domain, or show it full page.</div>' : ''}
       <h2>From other apps</h2><div class="card"><p class="muted small" style="margin:0">Other pages and apps can send a link here with this address in front of it. The hub shows the link and asks before it opens.</p><p class="mono small" style="margin:8px 0 0;word-break:break-all">${esc(location.origin)}/open#https://example.com/page</p></div>` : ''}`;
     drawList();
+    drawSetup();
     const go = $('#ibGo', el);
     if (go) go.onsubmit = async (e) => {
       e.preventDefault();
@@ -123,5 +136,7 @@ async function pageBrowser(el, pg) {
     if ($('#ibState', el)) $('#ibState', el).innerHTML = state();
   };
   draw();
+  look();
+  every(pg, 5000, look);
   every(pg, 10000, refresh);
 }

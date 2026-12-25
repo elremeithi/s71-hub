@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMailContainerFollowsSwitch(t *testing.T) {
@@ -42,6 +46,24 @@ func TestMailContainerFollowsSwitch(t *testing.T) {
 
 // mailSettings is a hub with the two mail containers and the settings route.
 func mailSettings(t *testing.T) (*Hub, *panicServer, func(body string) (int, string)) {
+	h, s, call := mailCalls(t)
+	return h, s, func(body string) (int, string) {
+		t.Helper()
+		path := "/api/mail/settings"
+		if strings.Contains(body, `"on"`) {
+			path = "/api/services/mail"
+		}
+		if id, rest, ok := strings.Cut(body, " "); ok && strings.HasPrefix(rest, `{"on"`) { // one mail app's own switch
+			path, body = "/api/services/"+id, rest
+		}
+		code, out := call("PUT", path, body)
+		note, _ := out["note"].(string)
+		problem, _ := out["error"].(string)
+		return code, note + problem
+	}
+}
+
+func mailCalls(t *testing.T) (*Hub, *panicServer, func(method, path, body string) (int, map[string]any)) {
 	h, s, _ := panicEnv(t)
 	h.mail = newMail(h)
 	var err error
@@ -55,23 +77,16 @@ func mailSettings(t *testing.T) (*Hub, *panicServer, func(body string) (int, str
 	h.serviceRoutes(mux)
 	rec := httptest.NewRecorder()
 	h.auth.NewSession(rec, httptest.NewRequest("POST", "/api/login", nil))
-	return h, s, func(body string) (int, string) {
+	return h, s, func(method, path, body string) (int, map[string]any) {
 		t.Helper()
-		path := "/api/mail/settings"
-		if strings.Contains(body, `"on"`) {
-			path = "/api/services/mail"
-		}
-		if id, rest, ok := strings.Cut(body, " "); ok && strings.HasPrefix(rest, `{"on"`) { // one mail app's own switch
-			path, body = "/api/services/"+id, rest
-		}
-		r := httptest.NewRequest("PUT", path, strings.NewReader(body))
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Cookie", rec.Header().Get("Set-Cookie"))
 		r.Header.Set("X-S71", "1")
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
-		var out struct{ Note, Error string }
+		out := map[string]any{}
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
-		return w.Code, out.Note + out.Error
+		return w.Code, out
 	}
 }
 
@@ -250,5 +265,133 @@ func TestMailOldState(t *testing.T) {
 	b, _ := json.Marshal(st.Mail)
 	if string(b) != `{"tbUrl":"http://192.168.1.10:8191","openAs":"full"}` {
 		t.Fatalf("saved as %s", b)
+	}
+}
+
+// box answers as one of the mail containers does.
+func mailBox(t *testing.T, app string, frames string) (at string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self' "+frames)
+		if r.URL.Path == "/api/version" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"app": app, "version": "153.0"})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+// RaidPilot finds the container by itself: no address to type.
+func TestMailFindsItsContainer(t *testing.T) {
+	h, s, call := mailCalls(t)
+	s.extra = nil
+	if code, out := call("GET", "/api/mail/find", ""); code != 200 || out["container"] != nil || out["problem"] != nil {
+		t.Fatalf("not added yet: %d %v", code, out)
+	}
+	if code, out := call("POST", "/api/mail/use", ""); code != 409 || !strings.Contains(out["error"].(string), "S71-Fastmail") {
+		t.Fatalf("not added yet: %d %v", code, out)
+	}
+
+	// added, and stopped: one press starts it, waits for it and saves its address
+	s.extra = [][2]string{{"c:fm", "/S71-Fastmail"}, {"c:tb", "/S71-Thunderbird"}}
+	s.running["c:fm"], s.running["c:tb"] = false, true
+	s.at = map[string]string{"c:fm": mailBox(t, "fastmail", "http://192.168.1.10:8080 https://hub.example.com")}
+	_, out := call("GET", "/api/mail/find", "")
+	if c := out["container"].(map[string]any); c["name"] != "S71-Fastmail" || c["running"] != false {
+		t.Fatalf("stopped: %v", out)
+	}
+	if code, out := call("POST", "/api/mail/use", ""); code != 200 {
+		t.Fatalf("use: %d %v", code, out)
+	}
+	if st := h.store.Get().Mail; st.FmURL != "http://"+s.at["c:fm"] || st.app() != mailFastmail || !s.running["c:fm"] || s.running["c:tb"] {
+		t.Fatalf("saved %+v, running %v", st, s.running)
+	}
+	_, out = call("GET", "/api/mail", "")
+	if out["up"] != true || out["version"] != "153.0" || !slices.Equal(anyStrings(out["frames"]), []string{"http://192.168.1.10:8080", "https://hub.example.com"}) {
+		t.Fatalf("then: %v", out)
+	}
+
+	// another program at its address isn't taken for it, and one that doesn't answer isn't saved
+	_ = h.store.Update(func(st *State) error { st.Mail.FmURL = ""; return nil })
+	s.at["c:fm"] = mailBox(t, "thunderbird", "")
+	if code, out := call("POST", "/api/mail/use", ""); code != 409 || !strings.Contains(out["error"].(string), "something else") || h.store.Get().Mail.FmURL != "" {
+		t.Fatalf("something else: %d %v", code, out)
+	}
+	s.at["c:fm"] = "127.0.0.1:1"
+	short, stop := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer stop()
+	if _, err := h.mail.use(short, mailFastmail); err == nil || !strings.Contains(err.Error(), "doesn't answer") || h.store.Get().Mail.FmURL != "" {
+		t.Fatalf("no answer: %v", err)
+	}
+
+	// no way to ask Unraid: the page says so, and the address can be typed
+	h.guard.key = ""
+	if code, out := call("GET", "/api/mail/find", ""); code != 200 || out["problem"] == nil {
+		t.Fatalf("without Unraid: %d %v", code, out)
+	}
+}
+
+func anyStrings(v any) (out []string) {
+	l, _ := v.([]any)
+	for _, x := range l {
+		s, _ := x.(string)
+		out = append(out, s)
+	}
+	return out
+}
+
+// The page's command puts the template on the server with the hub's address in the right field: tried
+// with the templates themselves.
+func TestCompanionCommand(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node here")
+	}
+	js, _ := webFS.ReadFile("web/assets/hub.js")
+	src := string(js)
+	from := strings.Index(src, "const boxCommand = ")
+	fn := src[from : from+strings.Index(src[from:], "\n};\n")+4]
+	for _, x := range [][3]string{{"fastmail", "S71-Fastmail", "FM_FRAME_ANCESTORS"}, {"thunderbird", "S71-Thunderbird", "TB_FRAME_ANCESTORS"}, {"browser", "S71-Browser", "IB_FRAME_ANCESTORS"}} {
+		tpl := filepath.Join("..", x[0], "s71-"+x[0]+".xml")
+		before, err := os.ReadFile(tpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(node, "-e", `const location = { origin: "https://hub.example.com" };`+fn+`process.stdout.write(boxCommand(...process.argv.slice(1)))`, x[0], x[1], x[2], "http://192.168.1.10:8080").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := string(out)
+		if !strings.Contains(cmd, "/main/"+x[0]+"/s71-"+x[0]+".xml)") || !strings.Contains(cmd, "/templates-user/my-"+x[1]+".xml;") {
+			t.Fatalf("%s: %s", x[0], cmd)
+		}
+		to := filepath.Join(t.TempDir(), "my.xml")
+		cmd = strings.Replace(cmd, "/boot/config/plugins/dockerMan/templates-user/my-"+x[1]+".xml", to, 1)
+		cmd = "curl() { cat " + tpl + "; }; " + cmd
+		if out, err := exec.Command("bash", "-c", cmd).CombinedOutput(); err != nil || string(out) != "Done\n" {
+			t.Fatalf("%s: %v %s", x[0], err, out)
+		}
+		after, _ := os.ReadFile(to)
+		var a, b struct {
+			Config []struct {
+				Target string `xml:",attr"`
+				Value  string `xml:",chardata"`
+			}
+		}
+		if xml.Unmarshal(before, &b) != nil || xml.Unmarshal(after, &a) != nil || len(a.Config) != len(b.Config) {
+			t.Fatalf("%s: the template broke:\n%s", x[0], after)
+		}
+		for i, c := range a.Config {
+			want := b.Config[i].Value
+			if c.Target == x[2] {
+				want = "https://hub.example.com http://192.168.1.10:8080"
+			}
+			if c.Value != want {
+				t.Errorf("%s, %s: %q, want %q", x[0], c.Target, c.Value, want)
+			}
+		}
+		if out, _ := exec.Command("bash", "-c", cmd).CombinedOutput(); string(out) != "It is there already\n" {
+			t.Errorf("%s again: %s", x[0], out)
+		}
 	}
 }

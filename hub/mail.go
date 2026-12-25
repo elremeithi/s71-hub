@@ -96,6 +96,20 @@ func mailAddr(s string) (string, error) {
 
 // check asks the mail app whether it's up, and its version.
 func (m *Mail) check(ctx context.Context, app mailApp, base string) (up bool, version, problem string) {
+	p := m.probe(ctx, app, base)
+	return p.Up, p.Version, p.Problem
+}
+
+// mailProbe is what a container says of itself.
+type mailProbe struct {
+	Up      bool
+	Version string
+	Problem string
+	App     string   // fastmail, thunderbird; empty: it doesn't say
+	Frames  []string // the addresses whose pages may show it; nil: it doesn't say
+}
+
+func (m *Mail) probe(ctx context.Context, app mailApp, base string) (p mailProbe) {
 	get := func(path string) (*http.Response, error) {
 		req, _ := http.NewRequestWithContext(ctx, "GET", base+path, nil)
 		return m.client.Do(req)
@@ -104,27 +118,101 @@ func (m *Mail) check(ctx context.Context, app mailApp, base string) (up bool, ve
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Timeout() {
-			return false, "", "it didn't answer in time. Check the address and that the " + app.container + " container is running."
+			p.Problem = "it didn't answer in time. Check the address and that the " + app.container + " container is running."
+			return p
 		}
-		return false, "", "can't reach it (" + strings.TrimPrefix(err.Error(), "Get \""+base+"/healthz\": ") + "). Check the address and that the " + app.container + " container is running."
+		p.Problem = "can't reach it (" + strings.TrimPrefix(err.Error(), "Get \""+base+"/healthz\": ") + "). Check the address and that the " + app.container + " container is running."
+		return p
 	}
 	res.Body.Close()
 	if res.StatusCode != 200 {
-		return false, "", "it answered " + res.Status + " to a health check. Is this " + app.name + "'s address?"
+		p.Problem = "it answered " + res.Status + " to a health check. Is this " + app.name + "'s address?"
+		return p
+	}
+	p.Up = true
+	for _, v := range res.Header.Values("Content-Security-Policy") {
+		for _, rule := range strings.Split(v, ";") {
+			if f := strings.Fields(rule); len(f) > 0 && f[0] == "frame-ancestors" {
+				p.Frames = slices.DeleteFunc(append([]string{}, f[1:]...), func(s string) bool { return strings.HasPrefix(s, "'") })
+			}
+		}
 	}
 	if res, err := get("/api/version"); err == nil {
 		var v map[string]any
 		if json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&v) == nil {
 			for _, k := range []string{"version", "server", "release"} {
 				if s, ok := v[k].(string); ok && s != "" {
-					version = s
+					p.Version = s
 					break
 				}
 			}
+			p.App, _ = v["app"].(string)
 		}
 		res.Body.Close()
 	}
-	return true, version, ""
+	return p
+}
+
+var mailStarts = 45 * time.Second // for a container that has just been started; a variable only for the tests
+
+// use takes the app's container on this server: starts it if it's stopped, waits until it answers, and
+// saves its address.
+func (m *Mail) use(ctx context.Context, id string) (string, error) {
+	app := mailApps[id]
+	ctx, cancel := context.WithTimeout(ctx, mailStarts)
+	defer cancel()
+	c, err := m.h.findContainer(ctx, app)
+	if err != nil {
+		return "", err
+	}
+	if c == nil {
+		return "", fmt.Errorf("%w named %s", errNoMailContainer, app.container)
+	}
+	if !c.Running {
+		if _, err := m.h.setContainer(ctx, "mail", app, true, true); err != nil {
+			return "", err
+		}
+	}
+	var p mailProbe
+	for {
+		if c != nil && c.At != "" {
+			if p = m.probe(ctx, app, c.At); p.Up {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			if c == nil || c.At == "" {
+				return "", fmt.Errorf("%s runs, but Unraid doesn't say where it answers. Type its address under Settings", app.container)
+			}
+			return "", fmt.Errorf("%s doesn't answer at %s. Its log in Unraid says why: without a password it stops right away", app.container, c.At)
+		case <-time.After(time.Second):
+		}
+		if x, err := m.h.findContainer(ctx, app); err == nil {
+			c = x
+		}
+	}
+	if p.App != "" && p.App != id {
+		return "", fmt.Errorf("something else answers at %s. Type the address of %s under Settings", c.At, app.name)
+	}
+	if err := m.h.store.Update(func(st *State) error {
+		st.Mail.App = id
+		if id == mailThunderbird {
+			st.Mail.TbURL = c.At
+		} else {
+			st.Mail.FmURL = c.At
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	defer cancel()
+	note, err := m.setContainers(ctx, true)
+	if err != nil {
+		L.Warnf("mail", "%v", err)
+	}
+	return note, nil
 }
 
 func (m *Mail) routes(mux *http.ServeMux) {
@@ -142,11 +230,25 @@ func (m *Mail) routes(mux *http.ServeMux) {
 		st := h.store.Get().Mail
 		out := map[string]any{"app": st.app(), "tbUrl": st.TbURL, "tbPublic": st.TbPublic,
 			"fmUrl": st.FmURL, "fmPublic": st.FmPublic, "open": st.open(), "openAs": st.OpenAs}
+		out["hub"] = h.dialdeck.origin(r)
 		if base := st.addr(); base != "" {
-			up, ver, problem := m.check(r.Context(), mailApps[st.app()], base)
-			out["up"], out["version"], out["problem"] = up, ver, problem
+			p := m.probe(r.Context(), mailApps[st.app()], base)
+			out["up"], out["version"], out["problem"], out["frames"] = p.Up, p.Version, p.Problem, p.Frames
 		}
 		writeJSON(w, 200, out)
+	}))
+	mux.HandleFunc("GET /api/mail/find", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		writeJSON(w, 200, h.found(r.Context(), mailApps[h.store.Get().Mail.app()]))
+	}))
+	mux.HandleFunc("POST /api/mail/use", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		id := h.store.Get().Mail.app()
+		note, err := m.use(r.Context(), id)
+		if err != nil {
+			jsonErr(w, http.StatusConflict, err)
+			return
+		}
+		L.Infof("mail", "%s set up %s at %s", who(s), mailApps[id].name, h.store.Get().Mail.addr())
+		writeJSON(w, 200, map[string]any{"ok": true, "note": note})
 	}))
 	mux.HandleFunc("PUT /api/mail/settings", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {

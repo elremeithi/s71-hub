@@ -335,7 +335,7 @@ func (b *Browser) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/browser", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().Browser
 		out := map[string]any{"url": st.URL, "public": st.Public, "keySet": st.Key != "", "openAs": st.OpenAs, "always": st.Always,
-			"canManage": b.canManage(), "container": browserApp.container, "sessions": []BrowserSession{}}
+			"canManage": b.canManage(), "container": browserApp.container, "hub": h.dialdeck.origin(r), "sessions": []BrowserSession{}}
 		if st.URL != "" && st.Key != "" {
 			up, ver, problem := h.mail.check(r.Context(), browserApp, st.URL)
 			out["up"], out["version"], out["problem"] = up, ver, problem
@@ -348,6 +348,9 @@ func (b *Browser) routes(mux *http.ServeMux) {
 			}
 		}
 		writeJSON(w, 200, out)
+	}))
+	mux.HandleFunc("GET /api/browser/find", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		writeJSON(w, 200, h.found(r.Context(), browserApp))
 	}))
 	mux.HandleFunc("PUT /api/browser/settings", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
