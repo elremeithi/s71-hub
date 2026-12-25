@@ -295,20 +295,17 @@ func newPhotoTry(t *testing.T) *photoTry { return photoTryOn(t, testHub(t)) }
 
 func photoTryOn(t *testing.T, h *Hub) *photoTry {
 	t.Helper()
-	old := time.Local
 	dubai, err := time.LoadLocation("Asia/Dubai")
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Local = dubai
-	t.Cleanup(func() { time.Local = old })
 	share := t.TempDir()
 	t.Setenv("SHELF_ROOT", share)
 	h.cfg.AppKey = strings.Repeat("k", 64)
 	p := newPhotos(h)
 	h.photos = p
 	e := &photoTry{t: t, p: p, base: filepath.Join(share, "Photos"), at: time.Now()}
-	p.now = func() time.Time { return e.at }
+	p.now, p.zone = func() time.Time { return e.at }, dubai
 	p.where = func(time.Time) (float64, float64, float64, bool) { return 0, 0, 0, false }
 	if err := p.make("Photos"); err != nil {
 		t.Fatal(err)

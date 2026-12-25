@@ -427,6 +427,7 @@ A location history of your own, instead of Google's. The phone app records where
 - **From your map app.** With the phone app's version 2.3 or newer, share a place from Vela Maps, Waze, Google Maps, Organic Maps or another map app to RaidPilot and choose **Timeline**. A file of saved places (Vela's own, GPX, KML or GeoJSON) works too. Those names come first. With [Shizuku](https://github.com/RikkaApps/Shizuku), the app also fetches where each drive in Vela Maps went, by itself, and the way there if you want.
 - **To your map app.** Places download as GPX, KML and GeoJSON, and as a list for Vela Maps that has your visits in each place's note. **Waze** next to a place drives there.
 - **Past drives from Waze.** Waze shows no other app where you've driven. Where privacy law makes it (the EU, the US and Brazil, says [its help page](https://support.google.com/waze/answer/9002354)), it gives you your data as a ZIP with the drives of about the last 3 months: unpack it, then bring the `account_activity` files in under **Settings** on the Timeline page. It shows them on a map first. Times the Timeline already knows are left out. New drives need none of this, as the phone app records them itself.
+- **Past years from Google.** Under **Settings** on the Timeline page, bring in what Google recorded: an old export from [Google Takeout](https://takeout.google.com) (the ZIP as it is, `Records.json`, or the months in `Semantic Location History`) or a new one that the phone made (`Timeline.json`, `location-history.json`). It shows them on a map first and keeps nothing until you say yes. A point a minute on the way and one in ten minutes while you stay somewhere are kept: a year takes about 5 MB. Google's names of places are offered for stays nearby. What your phone recorded for RaidPilot itself stays as it is. If the Timeline is set to delete old days, set that to **Forever** first.
 - **What a lost phone gives away.** The app's sign-in can add points, names and your answers but never read them. To ask you about a place, the phone gets public names near a point it sends, the same for everybody, and nothing about what you've saved or said.
 
 ### Vacation mode
@@ -439,6 +440,40 @@ Under **Timeline → Settings → I'm on vacation**, or in the phone's app under
 - in another country the days change to it by themselves, once the phone has been on a mobile network there for half an hour. Back in your own country, the app switches vacation mode off and says so, with a button to keep it on. On a vacation at home, switch it off yourself.
 
 What you answer on the page still goes before any name worked out by RaidPilot. Switching it on the phone needs app 2.4 or newer; older versions don't ask anything.
+
+## Immich: a photo folder that sorts itself
+
+**Immich** in the menu gives you one folder for photos and videos. What you put in is sorted by day and place, and the official [Immich](https://immich.app) shows it as an external library:
+
+```
+Photos/Drop here/                                 put them in here
+Photos/Library/2026/2026-12-25 Dubai/IMG_1234.jpg they end up here
+Photos/Needs a look/                              no date, or not a photo
+Photos/Immich backup/                             copies of Immich's database
+```
+
+**Set it up.** Open **Immich** in the menu and press **Make the folder**; it goes into Shelf's files. Then connect Immich: its address at home, and an API key that its administrator makes with the rights the page lists. The page shows the path to add to Immich's container on Unraid, checks it, and adds the library.
+
+**How it sorts**
+- A file is taken once it has been still for a minute, so half-copied ones stay where they are.
+- The day comes from the photo itself, or from its name (`IMG-20261225-WA0001.jpg`), or from the small file that Google Photos puts beside an exported photo. Videos only know universal time; they get the day it was where they were made.
+- The place comes from the photo. For photos without one, it's where the Timeline says you were then, or the place you gave in vacation mode. The names of towns are on your server ([GeoNames](https://www.geonames.org), CC BY 4.0), so nobody is asked.
+- Photos and videos that belong together stay together: Live Photos, raw files with their JPEG, and `.xmp` or `.aae` files beside them.
+- Two different photos with the same name on the same day become `IMG_1.jpg` and `IMG_1 (2).jpg`.
+- An exact copy of a photo that's in the library already is deleted from **Drop here**. Every byte is compared right before.
+- What can't be sorted goes to **Needs a look**. Give those a day on the page, and they go into the library.
+
+**What it never does:** change a photo, put a file over another one, or move a photo that's in the library. Immich would take a moved photo for a new one and forget its albums and faces. So a changed switch counts for new photos only.
+
+**The switches,** and how they start: a folder for each year (on), the place in the folder's name (on), the files' own names (on), finding the place with the Timeline (on), telling Immich that place in a small `.xmp` file beside the photo (on), the date in a file's name (on), deleting exact copies (on), copies of Immich's database (on), and letting Immich delete files (**off**).
+
+**When Immich may not delete,** its container gets the folder read-only. Then Immich can't write what you change there either: a new date, place, rating or description of such a photo can be lost when Immich reads the file again. Albums, favourites and faces are kept in its database and aren't affected.
+
+**From your phone.** In the RaidPilot app, add a sync folder from `DCIM/Camera` to `Photos/Drop here/Phone`. **Two-way sync** leaves the photos on the phone, also after they're sorted; **Move to server** takes them off it. Don't back up the same photos with Immich's own app as well, or they show twice.
+
+**Moving to another PC.** The newest 7 copies of Immich's database are kept in **Immich backup**, with a guide beside them, so there's one folder to copy. Photos that were uploaded to Immich itself aren't in it: they're in Immich's own upload folder.
+
+**Switch it off** under Settings → Services, or for good with `ENABLE_IMMICH=false`. The folder stays.
 
 ## RaidPilot app for Android
 
@@ -504,6 +539,7 @@ apps/raidpilot  Node      apps/flowchat  Node      apps/dialdeck  Node (screensh
 apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
 holidays        makes the list of public holidays (Python), published every 3 hours
+towns           makes the list of towns that names photo folders (Python)
 ```
 
 Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The hub signs requests with a secret it makes at every boot, so the apps trust the hub's sign-in and skip their own login screens.

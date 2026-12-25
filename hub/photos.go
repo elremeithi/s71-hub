@@ -104,6 +104,7 @@ type Photos struct {
 	dir    string
 	settle time.Duration // a file is left alone until it has been still for this long
 	now    func() time.Time
+	zone   *time.Location                                    // home's time zone (TZ)
 	where  func(time.Time) (float64, float64, float64, bool) // the Timeline, replaced in tests
 	wake   chan struct{}
 
@@ -124,7 +125,7 @@ type Photos struct {
 }
 
 func newPhotos(h *Hub) *Photos {
-	p := &Photos{h: h, dir: filepath.Join(h.cfg.ConfigDir, "immich"), settle: time.Minute, now: time.Now, wake: make(chan struct{}, 1), seen: map[string]photoStamp{}}
+	p := &Photos{h: h, dir: filepath.Join(h.cfg.ConfigDir, "immich"), settle: time.Minute, now: time.Now, zone: time.Local, wake: make(chan struct{}, 1), seen: map[string]photoStamp{}}
 	p.where = func(t time.Time) (float64, float64, float64, bool) { return h.timeline.whereAt(t) }
 	if b, err := os.ReadFile(filepath.Join(p.dir, "state.json")); err == nil {
 		_ = json.Unmarshal(b, &p.mem)
@@ -574,7 +575,7 @@ func (p *Photos) settleFacts(st PhotosState, media []photoFile, all []photoFacts
 	if s.Wall.IsZero() && s.At.IsZero() {
 		return s, ""
 	}
-	zone := time.Local
+	zone := p.zone
 	if s.Placed {
 		if t, ok := p.towns.at(s.Lat, s.Lon); ok {
 			s.Place, zone = cmp.Or(t.Town, t.Country), cmp.Or(t.Zone, zone)
@@ -610,7 +611,7 @@ func (p *Photos) fromTimeline(s photoSpot) (photoSpot, *time.Location, string) {
 		w := s.Wall
 		return time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, loc)
 	}
-	zone, sure := time.Local, !s.At.IsZero()
+	zone, sure := p.zone, !s.At.IsZero()
 	for range 2 {
 		lat, lon, m, ok := p.where(in(zone))
 		if !ok || m > inTown {
@@ -621,14 +622,14 @@ func (p *Photos) fromTimeline(s photoSpot) (photoSpot, *time.Location, string) {
 			break
 		}
 		if t.Zone == nil || sure || sameClock(t.Zone, zone, in(zone)) {
-			s.Lat, s.Lon, s.Learned, s.Exact = lat, lon, true, m <= onSpot && (sure || zone == time.Local)
+			s.Lat, s.Lon, s.Learned, s.Exact = lat, lon, true, m <= onSpot && (sure || zone == p.zone)
 			s.Place = cmp.Or(t.Town, t.Country)
 			return s, cmp.Or(t.Zone, zone), ""
 		}
 		zone = t.Zone
 	}
-	place, cc := p.h.timeline.awayPlace(in(time.Local))
-	return s, time.Local, cmp.Or(place, p.towns.countries[cc])
+	place, cc := p.h.timeline.awayPlace(in(p.zone))
+	return s, p.zone, cmp.Or(place, p.towns.countries[cc])
 }
 
 func sameClock(a, b *time.Location, t time.Time) bool {

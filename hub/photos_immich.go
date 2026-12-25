@@ -350,7 +350,7 @@ func (p *Photos) addLibrary(ctx context.Context, at string) error {
 		}
 		if len(ok.ImportPaths) != 1 || !ok.ImportPaths[0].IsValid {
 			why := ""
-			if len(ok.ImportPaths) == 1 {
+			if len(ok.ImportPaths) == 1 && !strings.Contains(ok.ImportPaths[0].Message, "ENOENT") {
 				why = " (" + ok.ImportPaths[0].Message + ")"
 			}
 			return fmt.Errorf("Immich doesn't see a folder at %s%s. Add it to Immich's container first, as shown here, and try again", at, why)

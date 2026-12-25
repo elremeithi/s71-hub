@@ -107,6 +107,7 @@ async function pagePhotos(el, pg) {
       <h2>How it sorts</h2>
       <p class="muted small">This counts for new photos. What's in the library stays where it is: Immich would take a moved photo for a new one, and forget its albums and faces.</p>
       <div class="ph-choices">${d.choices.map((c) => `<label class="setting switch"><div class="txt"><b>${esc(c.title)}</b><span>${esc(c.text)}${c.id === 'deletes' ? '. While it is off, changes to a photo\'s date, place or description made in Immich can\'t be written beside it' : ''}.</span></div><input type="checkbox" data-c="${c.id}" ${c.on ? 'checked' : ''}></label>`).join('')}</div>
+      <p class="small muted">Names of towns © <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. They're on your server, so nobody is asked where a photo was taken.</p>
       <h2>From your phone</h2>
       <div class="card ph-phone"><p>The RaidPilot app can send new photos by itself. In its folder sync, add a folder: on the phone <b>DCIM/Camera</b>, on the server <b>${esc(d.folder)}/Drop here/Phone</b>.</p>
         <p><b>Two-way sync</b> leaves the photos on your phone, also after they're sorted here. <b>Move to server</b> takes them off the phone to free space.</p>
