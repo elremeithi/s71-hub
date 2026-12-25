@@ -13,7 +13,8 @@ package main
 // changed): it sees the areas you look at, never your points.
 //
 // Kept in /config/timeline: days/YYYY-MM-DD.json (one file of points per day, by UTC date),
-// places.json and status.json.
+// places.json, suggestions.json (names the phone's map app sent, timeline_names.go) and
+// status.json.
 
 import (
 	"bytes"
@@ -56,6 +57,8 @@ type TimelineState struct {
 	KeepDays    int    `json:"keepDays,omitempty"`    // 0: forever
 	StayRadius  int    `json:"stayRadius,omitempty"`  // metres, 100 unless set
 	StayMinutes int    `json:"stayMinutes,omitempty"` // 10 unless set
+	// Names: the countries whose place names are kept here (timeline_names.go).
+	Names []string `json:"names,omitempty"`
 }
 
 var tlKeepChoices = []int{0, 30, 90, 180, 365, 730, 1825}
@@ -137,12 +140,18 @@ type Timeline struct {
 	places []*tlPlace
 	status tlStatus
 	cache  map[string]*tlDay // date|tz
+	hints  []tlHint
+	names  *placeNames
+
+	stays    map[string]*tlFileStays // by UTC date, for the visits (timeline_visits.go)
+	staysFor [2]float64              // the size and length of a stay they were found with
 }
 
 func newTimeline(h *Hub) *Timeline {
 	t := &Timeline{h: h, dir: filepath.Join(h.cfg.ConfigDir, "timeline"), cache: map[string]*tlDay{}}
 	_ = os.MkdirAll(filepath.Join(t.dir, "days"), 0o700) // so backups find the folder
 	t.reload()
+	t.names = newPlaceNames(t)
 	return t
 }
 
@@ -164,8 +173,14 @@ func (t *Timeline) reload() {
 	if b, err := os.ReadFile(filepath.Join(t.dir, "status.json")); err == nil {
 		_ = json.Unmarshal(b, &st)
 	}
+	var sg struct {
+		Places []tlHint `json:"places"`
+	}
+	if b, err := os.ReadFile(t.hintsFile()); err == nil {
+		_ = json.Unmarshal(b, &sg)
+	}
 	t.mu.Lock()
-	t.places, t.status, t.cache = pl.Places, st, map[string]*tlDay{}
+	t.places, t.status, t.hints, t.cache, t.stays = pl.Places, st, sg.Places, map[string]*tlDay{}, nil
 	t.mu.Unlock()
 }
 
@@ -214,6 +229,7 @@ func (t *Timeline) writeDayLocked(date string, pts []tlPoint) error {
 }
 
 func (t *Timeline) dropCacheLocked(date string) {
+	delete(t.stays, date)
 	for k, d := range t.cache {
 		if slices.Contains(d.dates, date) {
 			delete(t.cache, k)
@@ -402,6 +418,8 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 		s := &stays[i]
 		if p := matchPlace(s.Lat, s.Lon, t.places); p != nil {
 			s.Place = &tlRef{ID: p.ID, Name: p.Name}
+		} else {
+			s.Guess = t.guessesLocked(s.Lat, s.Lon, 1)
 		}
 		s.Lat, s.Lon = round6(s.Lat), round6(s.Lon)
 		// a stay at the very start or end of the day likely goes on past it
@@ -483,8 +501,11 @@ func (t *Timeline) deleteAll() error {
 	}
 	_ = os.MkdirAll(filepath.Join(t.dir, "days"), 0o700)
 	t.places = nil
+	t.hints = nil
+	t.stays = nil
 	t.status = tlStatus{}
 	_ = os.Remove(filepath.Join(t.dir, "status.json"))
+	_ = os.Remove(t.hintsFile())
 	return t.savePlacesLocked()
 }
 
@@ -506,13 +527,17 @@ func (t *Timeline) prune(now time.Time) int {
 	return n
 }
 
-// Run drops old days every few hours, when a time to keep them is set.
+// Run drops old days every few hours, when a time to keep them is set, and looks for newer place
+// names.
 func (t *Timeline) Run(ctx context.Context) {
 	tk := time.NewTicker(6 * time.Hour)
 	defer tk.Stop()
 	for {
 		if n := t.prune(time.Now()); n > 0 {
 			L.Infof("timeline", "dropped %d old days", n)
+		}
+		if t.Enabled() {
+			t.names.update(ctx)
 		}
 		select {
 		case <-ctx.Done():
@@ -763,12 +788,12 @@ func checkTiles(u string) error {
 func (t *Timeline) settingsView() map[string]any {
 	st := t.settings()
 	t.mu.Lock()
-	status := t.status
+	status, hints := t.status, len(t.hints)
 	t.mu.Unlock()
 	dates := t.dates()
 	out := map[string]any{"tileUrl": cmp.Or(st.TileURL, tlDefaultTiles), "attribution": cmp.Or(st.Attribution, tlDefaultAttr),
 		"customTiles": st.TileURL != "", "keepDays": st.KeepDays, "keepChoices": tlKeepChoices,
-		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates)}
+		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates), "suggestions": hints, "names": len(st.Names)}
 	if len(dates) > 0 {
 		out["first"], out["last"] = dates[0], dates[len(dates)-1]
 	}
@@ -784,10 +809,11 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 				jsonErr(w, 404, errors.New("Timeline is switched off"))
 				return
 			}
-			// Apps (the phone, the browser extension) only send points: where you've been is shown
-			// and deleted on the web page alone, so a lost app token doesn't give it away.
-			if s.App && !(r.Method == http.MethodPost && r.URL.Path == "/api/timeline/points") {
-				jsonErr(w, 403, errors.New("apps can only send points to the timeline"))
+			// Apps (the phone, the browser extension) only send points and names of places: where
+			// you've been is shown and deleted on the web page alone, so a lost app token doesn't
+			// give it away.
+			if s.App && !(r.Method == http.MethodPost && (r.URL.Path == "/api/timeline/points" || r.URL.Path == "/api/timeline/suggestions")) {
+				jsonErr(w, 403, errors.New("apps can only send points and names of places to the timeline"))
 				return
 			}
 			fn(w, r, s)
@@ -924,7 +950,11 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 		if in.StayMinutes == 10 {
 			in.StayMinutes = 0
 		}
-		if err := t.h.store.Update(func(st *State) error { st.Timeline = in; return nil }); err != nil {
+		if err := t.h.store.Update(func(st *State) error {
+			in.Names = st.Timeline.Names // chosen apart from the rest (timeline_names.go)
+			st.Timeline = in
+			return nil
+		}); err != nil {
 			jsonErr(w, 500, err)
 			return
 		}
@@ -933,6 +963,8 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, t.settingsView())
 	}))
+
+	t.namesRoutes(mux, api, download)
 
 	mux.HandleFunc("POST /api/timeline/places", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		var p tlPlace

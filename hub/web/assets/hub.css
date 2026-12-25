@@ -552,6 +552,7 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); border: 2px solid var(--accent-ink); flex: none; margin: 0 4px; }
 .tl-line { width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--accent); flex: none; margin: 0 8px; opacity: .7; }
 .tl-trip .tl-txt { color: var(--muted); }
+.tl-names, .tl-times { max-height: 260px; overflow-y: auto; margin-bottom: 10px; border: 1px solid var(--line, #ffffff14); border-radius: 6px; padding: 4px; }
 .tl-pgrid .lk-list { max-height: min(62vh, 560px); overflow-y: auto; }
 .tl-place { flex-wrap: wrap; }
 .tl-place .lk-acts { width: 100%; justify-content: flex-start; }

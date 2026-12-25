@@ -1,0 +1,73 @@
+name: place names
+
+# Makes the files of place names RaidPilot's Timeline uses (placenames/build.py), one per country,
+# from the newest release of Overture Maps, which comes once a month. The job that reads the
+# collection can't write anything; what it made is read with the hub's own code before it's
+# published. The index goes up last, so a hub never sees a file that isn't there yet.
+on:
+  schedule:
+    - cron: "23 4 3,17,26 * *"
+  workflow_dispatch:
+  push:
+    branches: [main, "claude/timeline-maps"]
+    paths: ["placenames/**", ".github/workflows/placenames.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: placenames-${{ github.ref }}
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install --only-binary :all: -r placenames/requirements.txt
+      - name: Make the files
+        run: |
+          set -o pipefail
+          python placenames/build.py out | tee made.txt
+          while read -r l; do echo "::notice title=Place names::$l"; done < made.txt
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hub/go.mod
+          cache-dependency-path: hub/go.sum
+      - name: Read them the way the hub does
+        run: go test -count=1 -v -run TestPlaceNamesMade . | tee read.txt && grep -q '^--- PASS: TestPlaceNamesMade' read.txt
+        working-directory: hub
+        env:
+          PLACE_NAMES: ${{ github.workspace }}/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: placenames
+          path: out
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: make
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: placenames
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view places >/dev/null 2>&1 || gh release create places --latest=false --title "Place names" --notes "Names of shops, offices and other places, one file per country, for RaidPilot's Timeline. From Overture Maps (overturemaps.org), CDLA Permissive 2.0, with parts under Apache 2.0 and CC0. Made by .github/workflows/placenames.yml."
+          find out -name '*.names' -print0 | xargs -0 -n 20 gh release upload places --clobber
+          gh release upload places out/index.json --clobber

@@ -345,7 +345,7 @@ var appCalls = func() *http.ServeMux {
 		"GET /api/share/targets", "GET /api/share/shelf/folders", "POST /api/share/shelf", "POST /api/share/flowchat",
 		"GET /api/approvals", "POST /api/approvals/{id}", // the phone's own key signs the answer
 		"GET /api/login/requests", "POST /api/login/requests/{id}", // to decline only
-		"POST /api/timeline/points",
+		"POST /api/timeline/points", "POST /api/timeline/suggestions",
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

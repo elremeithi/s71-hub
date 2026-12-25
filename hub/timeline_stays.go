@@ -25,6 +25,8 @@ type tlStay struct {
 	Lon    float64 `json:"lon"`
 	Points int     `json:"points"`
 	Place  *tlRef  `json:"place,omitempty"`
+	// Guess: what may be there, while it has no name (timeline_names.go).
+	Guess []tlName `json:"guess,omitempty"`
 	// Before and After: the stay goes on past the start or the end of the day.
 	Before bool `json:"before,omitempty"`
 	After  bool `json:"after,omitempty"`
