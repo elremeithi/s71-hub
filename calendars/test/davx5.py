@@ -181,7 +181,10 @@ def login(link, name):
     """Opens the hub's link, as scanning it does, and goes through DAVx5's screens."""
     sh(f"am start -W -a android.intent.action.VIEW -d {shlex.quote(link)} -p {APP}", timeout=90)
     time.sleep(2)
-    n = wait("Login", 60)
+    n = wait("Login|Continue", 60)
+    if match(n, "Continue"):  # a caldav:// link has one more page than davx5://, with "Login with URL" picked
+        tap(n, 2)
+        n = wait("Login", 20)
     fields = [x.text for x in screen() if x.cls == "EditText"]
     assert fields[:2] == [f"http://{HOST}/cal/", name], f"the link should fill in the address and the name: {fields}"
     shot(f"login-{name}")
