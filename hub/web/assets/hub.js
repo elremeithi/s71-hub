@@ -931,6 +931,7 @@ async function pageFirewall(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings
+const MAIL_APPS = ['s71mail', 'thunderbird']; // Mail is one of these, or not in the hub at all
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
@@ -948,7 +949,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -956,7 +957,7 @@ async function pageSettings(el, pg) {
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
           ${a.id === 'shelf' ? getApp('shelf-android', 'Android app') : a.id === 'dialdeck' ? getApp('dialdeck-android', 'Android app') : ''}
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">${a.locked ? 'ENABLE_' + esc(a.id.toUpperCase()) + '=false' : 'Switched off above'}</span>`}</div>`).join('')}
-        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync and one-time codes from your phone, in a pop-up by the tray.</span></div>
+        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync, one-time codes from your phone and sign-in requests, in a pop-up by the tray.</span></div>
           ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
         <div class="setting"><span style="color:var(--muted)">${icon('ai', 22)}</span><div class="txt"><b>Assistant</b><span>A chat that runs a small AI model on this server to check and manage the hub and Unraid. It shows in the menu while it's on.</span></div>
           <span class="pill ${me.assistant?.on ? 'ok' : ''}">${me.assistant?.on ? 'On' : 'Off'}</span><a class="btn sm" href="#/settings/assistant">Assistant settings</a></div>
@@ -981,7 +982,8 @@ async function pageSettings(el, pg) {
       c.disabled = true;
       try {
         const res = await api('PUT', '/api/services/' + id, { on: c.checked });
-        if (!c.checked && S.frames[id]) { S.frames[id].remove(); delete S.frames[id]; }
+        const fr = MAIL_APPS.includes(id) ? 'mail' : id; // either mail app shows in the same frame
+        if ((!c.checked || fr === 'mail') && S.frames[fr]) { S.frames[fr].remove(); delete S.frames[fr]; }
         toast(res.note || (c.checked ? 'Starting' : 'Switched off'), res.note && /wasn't changed/.test(res.note) ? 'bad' : '');
         setTimeout(async () => { await draw(); renderNav(); }, 1200);
       } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }

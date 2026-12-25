@@ -333,6 +333,26 @@ func clipText(s string, n int) string {
 	return s
 }
 
+// follow makes the containers follow Mail's switches (they run apart from the hub) and says what
+// happened, for the person who flipped one.
+func (m *Mail) follow(ctx context.Context) string {
+	st, on := m.h.store.Get().Mail, m.Enabled()
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	note, err := m.setContainers(ctx, on)
+	if err != nil {
+		note = ""
+		if st.URL != "" || st.TbURL != "" { // Mail that was never set up may have no containers at all
+			L.Warnf("mail", "%v", err)
+			return "Mail is " + map[bool]string{true: "on", false: "off"}[on] + " in the hub, but its container wasn't changed: " + err.Error()
+		}
+	}
+	if on && st.addr() == "" {
+		return strings.TrimPrefix(note+". Now set it up: Mail, in the menu.", ". ")
+	}
+	return note
+}
+
 var errNoMailContainer = errors.New("Unraid has no container")
 
 // setContainers makes the containers follow the hub: with Mail on, the chosen app's runs and
@@ -355,6 +375,9 @@ func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 	note2, err2 := m.setContainer(ctx, mailApps[other], false)
 	if err2 != nil && otherURL == "" && errors.Is(err2, errNoMailContainer) {
 		note2, err2 = "", nil
+	}
+	if err != nil && err2 != nil && err.Error() == err2.Error() { // e.g. the hub can't reach Unraid: say it once
+		err2 = nil
 	}
 	if err = errors.Join(err, err2); err != nil {
 		return "", errors.New(strings.ReplaceAll(err.Error(), "\n", "; "))

@@ -21,4 +21,5 @@ pref("mailnews.message_display.disable_remote_image", true);
 // Attachments go to the Files folder. The others in the container aren't on the server's shares.
 pref("browser.download.folderList", 2);
 pref("browser.download.dir", "/files");
+pref("messenger.save.dir", "/files");
 pref("mail.compose.attach.dir", "/files");

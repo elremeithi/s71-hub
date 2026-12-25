@@ -361,7 +361,13 @@ func appMay(r *http.Request) bool {
 // Session returns the signed-in session for the request, or nil. Browsers use the cookie;
 // apps send "Authorization: Bearer <token>", accepted only for what apps do (appCalls), never
 // passed on to the apps behind the hub. Each kind of token works only its own way.
-func (a *Auth) Session(r *http.Request) *Session {
+func (a *Auth) Session(r *http.Request) *Session { return a.session(r, true) }
+
+// Quiet is Session for what a device asks by itself, such as a widget on the phone's home
+// screen: it doesn't count as use, so it keeps no sign-in alive that nobody uses any more.
+func (a *Auth) Quiet(r *http.Request) *Session { return a.session(r, false) }
+
+func (a *Auth) session(r *http.Request, use bool) *Session {
 	tok, app := "", false
 	if c, err := r.Cookie(cookieName); err == nil {
 		tok = c.Value
@@ -383,7 +389,7 @@ func (a *Auth) Session(r *http.Request) *Session {
 		a.dirty = true
 		return nil
 	}
-	if time.Since(s.Seen) > 10*time.Minute {
+	if use && time.Since(s.Seen) > 10*time.Minute {
 		s.Seen = time.Now()
 		a.dirty = true
 	}

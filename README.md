@@ -107,12 +107,16 @@ The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In t
 
 ## Mail
 
-Mail is one of two apps, each in a container of its own. Pick one under **Mail → Settings → Mail app**:
+Mail is one of two apps, each in a container of its own. Each has a switch under **Settings → Services**. One runs at a time, so switching one on switches the other off:
 
 - **S71 Mail** (`S71-Mail`, the default). It also sends one-time codes to every device's clipboard and shows new-mail notices in the hub.
 - **Thunderbird** (`S71-Thunderbird`): the real Mozilla Thunderbird with its add-ons, shown in the browser. See [thunderbird/README.md](thunderbird/README.md).
 
-Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
+Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app, there or under **Mail → Settings → Mail app**, starts its container and stops the other.
+
+**No mail in the hub:** switch both off. Both containers stop and stay off after a restart of the server, and Mail leaves the menu, the home page and the pop-ups. Accounts and settings are kept for when you switch one on again.
+
+Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
 ## Isolated browser
 
@@ -313,6 +317,7 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 - **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "S71 Hub app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
 - **Passkeys** don't work inside the app; approve with your fingerprint instead.
+- **Widgets and shortcuts.** Menu → **Widgets and shortcuts** puts widgets on the home screen (the hub's apps, Server, Pi-hole with a pause button, Clipboard, Sync folders), and a shortcut with its own icon for any app or page of the hub. The Server and Pi-hole widgets read a few figures from `/api/glance`; that doesn't count as using the hub, so it keeps no sign-in alive. By themselves they ask only over https.
 
 ### Shelf in the app, sync folders and casting
 
@@ -669,8 +674,10 @@ What it can't take care of:
 
 **Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
 
-**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
+**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, seeing and turning down sign-in requests, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
 **Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (S71 Hub app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
+
+**Sign-in requests on the PC:** when a new browser asks to sign in to the hub, the Windows app's pop-up opens too, with **Turn down**. Approving stays on the phone or on a hub page, with the number on the new screen.
 
 The Windows app's source is in `desktop/`.

@@ -7,6 +7,8 @@ webcam = no
 submit = no
 remote_logging = no
 clipboard = yes
+# Plain "text/plain" is ASCII here: Arabic and accented letters would be copied out as \u0645 codes.
+clipboard_preferred_format = UTF8_STRING
 steal = yes
 reconnect = yes
 border = no
