@@ -3219,7 +3219,7 @@ const boxSteps = (b, found) => `<div class="card"><b>Add ${esc(b.box)}</b>
   <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
     <li>Paste this in Unraid's terminal (<span class="mono">&gt;_</span> at the top right of its page). It puts the template there, filled in except for the password.
       <div class="row" style="margin:6px 0;align-items:flex-start"><code class="mono small" style="flex:1;min-width:0;max-height:5.2em;overflow:auto;word-break:break-all;line-height:1.5">${esc(boxCommand(b.dir, b.box, b.frame, b.hub))}</code><button class="btn sm" type="button" data-boxcopy>Copy</button></div></li>
-    <li>In Unraid: <b>Docker → Add Container</b>, pick <b>${esc(b.box)}</b> at <b>Template</b>, type a <b>Password</b>${b.pick ? ` (${b.pick})` : ''}, and press <b>Apply</b>.</li>
+    <li>In Unraid: <b>Docker → Add Container</b>, pick <b>${esc(b.box)}</b> at <b>Template</b>, type a <b>Password</b> of at least 8 characters${b.pick ? ` (${b.pick})` : ''}, and press <b>Apply</b>.</li>
     <li>${found?.problem ? 'Come back here, type its address below and save.' : 'Come back here. This page finds it by itself.'}</li>${b.then ? `
     <li>${b.then}</li>` : ''}</ol></div>`;
 const wireBox = (b, el) => { const c = $('[data-boxcopy]', el); if (c) c.onclick = () => ptCopy(boxCommand(b.dir, b.box, b.frame, b.hub)); }; // pctools.js

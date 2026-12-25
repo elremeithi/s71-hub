@@ -118,14 +118,16 @@ Each has its own addresses, accounts and settings. Both follow **When I pick Mai
 
 **No mail in the hub:** switch both off. The containers stop and stay off after a restart of the server, and Mail leaves the menu and the home page. Accounts and settings are kept for when you switch one on again.
 
-Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `FASTMAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
+**Setting one up:** switch it on and open **Mail**. The page has one command for Unraid's terminal, which puts the template on the server with everything filled in but the password. Add the container from it, and the page finds it and takes its address by itself.
+
+Finding, starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `FASTMAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
 ## Isolated browser
 
 Opens links you don't trust in a browser that runs on the server, not on your PC. Each session starts clean, can't reach your home network, and is wiped when you close it. It's off until you switch it on.
 
-1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside the hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
-2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
+1. Switch it on: Settings → Services → **Isolated browser**, and open it in the menu.
+2. Follow the steps there: a command for Unraid's terminal puts the template on the server, and you add the `S71-Browser` container from it with a password. The page then fills in its address; type the same password and save. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
 3. From now on **Isolated browser** in the menu opens the browser itself, beside the menu: the one that's still open, or a clean one. The button with three lines, at the right of its bar, leads to a box for a link, the open browsers and the settings.
 
 **On a phone**, also in the RaidPilot app, it shows mobile pages, as wide as the phone, with a small bar. Tablets and computers get the full browser.
@@ -455,8 +457,8 @@ Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so 
 
 **Notes on the phone without a connection.** In the RaidPilot app, add the notes folder as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
 
-- **Sync never passes on a deletion.** Delete or rename a note in both places, or the old one stays on the other side.
-- Pictures aren't synced, because their folders are hidden.
+- **Deletions** stay on their side, unless you tick **Also pass on deletions** for the folder (app 2.6 or newer). A note deleted on the phone then goes to Shelf's [trash](#trash), and one deleted on the server goes from the phone for good. When many are gone at once, it asks first. In an older app, delete or rename a note in both places.
+- **Pictures of notes** come along from app 2.6 on.
 
 `ENABLE_NOTES=false` takes the choice away. The files stay.
 

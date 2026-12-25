@@ -8,6 +8,12 @@ This isn't made by Fastmail or connected with it. You need an account there.
 
 ## Install on Unraid
 
+1. In RaidPilot, open **Mail**. The page gives one command for Unraid's terminal, which puts the template on the server with RaidPilot's address filled in.
+2. In Unraid: **Docker → Add Container**, pick **S71-Fastmail** at **Template**, and set a **Password** (at least 8 characters). Pick a new one, not your Fastmail password. Apply.
+3. Back in RaidPilot, the page has found the container: press **Use it**. Open it, sign in with that password, then sign in to Fastmail with **Keep me logged in** ticked.
+
+By hand, or without RaidPilot:
+
 1. Add the container from the template `s71-fastmail.xml`. Set a **Password** for the page (at least 8 characters). Pick a new one, not your Fastmail password. Without one it doesn't start.
 2. To show it inside RaidPilot, set **Shown inside the hub** to RaidPilot's address as you open it, e.g. `http://192.168.1.10:8080`. For more than one address, put a space between them.
 3. Open `http://<server>:8193/`, sign in with that password, then sign in to Fastmail with **Keep me logged in** ticked.

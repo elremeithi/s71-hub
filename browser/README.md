@@ -4,6 +4,12 @@ Opens links you don't trust, and sign-in pages you're not sure about, in a brows
 
 ## Install on Unraid
 
+1. In RaidPilot, switch on **Isolated browser** under Settings → Services, and open it in the menu. The page gives one command for Unraid's terminal, which puts the template on the server with RaidPilot's address filled in.
+2. In Unraid: **Docker → Add Container**, pick **S71-Browser** at **Template**, and set a **Password** (at least 8 characters). Apply.
+3. Back in RaidPilot, the page has filled in the container's address. Type the same password and save.
+
+If you forward ports on your router, see **Also block** below. By hand, or without RaidPilot:
+
 1. Add the container from the template `s71-browser.xml`. Set a **Password** (at least 8 characters). Leave **Network Type** on `bridge` and **Extra Parameters** as they are: they are part of the protection, and it doesn't start without them.
 2. To show it inside the hub, set **Shown inside the hub** to the hub's address as you open it, e.g. `http://192.168.1.10:8080`.
 3. If you forward ports on your router, put your home's own name or address on the internet in **Also block**, e.g. `home.example.com`. Many routers answer on it from the inside too.
