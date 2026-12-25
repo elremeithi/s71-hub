@@ -1,11 +1,11 @@
 #!/usr/bin/php
 <?php
 // Moves your old Shelf, FastDAV, FlowChat, RaidPilot, Syncking and DialDeck containers into
-// S71 Hub, in the Unraid terminal. It uses the hub's own "Move in" (Backup & restore), which
+// the hub, in the Unraid terminal. It uses the hub's own "Move in" (Backup & restore), which
 // copies each app's data AND carries over its sign-ins and passwords, so your devices stay
 // signed in. Nothing is copied until you say yes.
 //
-// Run it on the Unraid server, with S71 Hub started:
+// Run it on the Unraid server, with RaidPilot started:
 //   php move-in.php                 (the hub at http://127.0.0.1:8080)
 //   php move-in.php http://127.0.0.1:8090   (if you gave the hub another port)
 //
@@ -53,13 +53,13 @@ function size($n) {
 // 1. Is the hub up?
 [$code] = call('GET', '/healthz');
 if ($code !== 200) {
-    say(RED . "S71 Hub doesn't answer at $hub." . OFF);
+    say(RED . "RaidPilot doesn't answer at $hub." . OFF);
     say('Start it in the Docker tab. If it won\'t start because a port is in use, these containers hold the hub\'s ports:');
     say(shell_exec("docker ps --format '  {{.Names}}  {{.Ports}}' 2>/dev/null | grep -E ':(8080|8443|38400)->'") ?: '  (none found)');
-    say('Stop them (docker stop <name>), start S71 Hub, and run this again.');
+    say('Stop them (docker stop <name>), start RaidPilot, and run this again.');
     exit(1);
 }
-say(BOLD . "S71 Hub: move in from the old containers" . OFF);
+say(BOLD . "RaidPilot: move in from the old containers" . OFF);
 say(DIM . "Nothing is copied until you say yes." . OFF);
 say();
 

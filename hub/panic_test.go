@@ -332,3 +332,25 @@ func TestPanicNeedsSignIn(t *testing.T) {
 }
 
 var panicExpr = `not http.request.uri.path in {"/api/panic/challenge" "/api/panic/remote-unlock"}`
+
+// The hub knows its own container by its Docker id, so it can be renamed; another container that
+// is called RaidPilot (the old, separate one) is not the hub.
+func TestOwnContainer(t *testing.T) {
+	const id = "4f1d2c3b4a5968778695a4b3c2d1e0f0"
+	p := &Panic{selfID: id}
+	for _, c := range []struct {
+		c    PanicContainer
+		want bool
+	}{
+		{PanicContainer{ID: "server:" + id, Name: "RaidPilot"}, true},
+		{PanicContainer{ID: "server:0011223344556677", Name: "RaidPilot"}, false},
+		{PanicContainer{ID: "server:0011223344556677", Name: "S71-Hub"}, true},
+	} {
+		if got := p.isSelf(c.c); got != c.want {
+			t.Errorf("%+v: own container %v, want %v", c.c, got, c.want)
+		}
+	}
+	if (*Panic)(nil).isSelf(PanicContainer{Name: "plex"}) {
+		t.Error("plex is not the hub")
+	}
+}

@@ -825,7 +825,7 @@ func vmsWidget(raw json.RawMessage) map[string]any {
 	return map[string]any{"running": running, "total": len(list), "list": list}
 }
 
-// happening is the public version of Home's "What's happening": functions, not processes.
+// happening is the public version of Dashboard's "What's happening": functions, not processes.
 func (p *StatusPage) happening(w PubWidget, ps uParity, movR, dockR json.RawMessage, act *Activity) map[string]any {
 	var rows []map[string]any
 	if ps.Running != nil && *ps.Running {

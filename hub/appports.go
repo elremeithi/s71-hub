@@ -16,7 +16,7 @@ import (
 // An app's own port: the hub also serves each app on a port of its own, set in the container
 // settings, so a reverse proxy, a tunnel or a bookmark can point straight at it, as at the app's
 // old container. Every path there is the app's. Apps with their own sign-in (Shelf, Flowchat,
-// FastDAV) check it themselves, as at an old address (see appAtHost). RaidPilot and Syncking never
+// FastDAV) check it themselves, as at an old address (see appAtHost). Dashboard and Syncking never
 // had one: there the hub's sign-in comes first, served under /.s71/ so it can't clash with the app.
 
 // ownPorts are each app's setting (the container port) and its default.
@@ -88,7 +88,7 @@ func (h *Hub) ownPortHandler(id string) http.Handler {
 }
 
 // pagePortHandler serves the whole hub on an app's own port (ArrDeck's): everything is the hub
-// as usual, its sign-in included, but it opens at that page instead of Home. So an address
+// as usual, its sign-in included, but it opens at that page instead of Dashboard. So an address
 // pointed at this port works for the hub too, as it did when ArrDeck was a page of the hub.
 func (h *Hub) pagePortHandler(page string) http.Handler {
 	hub := securityHeaders(h.mux)
@@ -117,7 +117,7 @@ func (h *Hub) pagePortHandler(page string) http.Handler {
 	})
 }
 
-// appBehindHubLogin serves an app without a sign-in of its own (RaidPilot, Syncking) on its own
+// appBehindHubLogin serves an app without a sign-in of its own (Dashboard, Syncking) on its own
 // port: signed in to the hub, the whole site is the app; otherwise the hub's sign-in page.
 func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id string) {
 	if rest, ok := strings.CutPrefix(r.URL.Path, hubLoginPrefix+"/"); ok {
@@ -148,7 +148,7 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	if !p.def.On() {
-		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
+		http.Error(w, p.def.Name+" is switched off. Turn it on in RaidPilot: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	s := h.auth.Session(r)
@@ -157,7 +157,7 @@ func (h *Hub) appBehindHubLogin(w http.ResponseWriter, r *http.Request, id strin
 			http.Redirect(w, r, hubLoginPrefix+"/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return
 		}
-		http.Error(w, "Sign in to S71 Hub first.", http.StatusUnauthorized)
+		http.Error(w, "Sign in to RaidPilot first.", http.StatusUnauthorized)
 		return
 	}
 	h.approvals.MarkActive(time.Now())

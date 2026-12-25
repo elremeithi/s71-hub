@@ -51,11 +51,11 @@ brightness and stays on while a code is shown.
 
 ## Notes as files
 
-Inside S71 Hub, notes can be Markdown files in a folder of Shelf instead of one
+Inside RaidPilot, notes can be Markdown files in a folder of Shelf instead of one
 encrypted store. It is off until you switch it on under **Settings** → **Notes as
 files…**, and the encrypted notes stay as they are. The files are **not** encrypted
 on the server's disk. The steps are in
-[S71 Hub's README](../../README.md#notes-as-files).
+[RaidPilot's README](../../README.md#notes-as-files).
 
 Outside the hub the choice isn't shown, unless you set `NOTES_ROOT` to a folder the
 container can write to.
@@ -106,7 +106,7 @@ With the Compose Manager plugin you can use `docker-compose.yml` instead: copy
 | `WEBHOOK_SECRET` | off | Signs outgoing webhooks. |
 | `WEBHOOK_INCLUDE_TEXT` | `1` | `0` announces only that a message arrived, without text or file name. |
 | `MAX_UPLOAD_MB` | `2048` | Largest file that can be uploaded. |
-| `NOTES_ROOT` | off | Folder that may hold notes as files. S71 Hub sets it to Shelf's files. |
+| `NOTES_ROOT` | off | Folder that may hold notes as files. RaidPilot sets it to Shelf's files. |
 | `SESSION_DAYS` | `90` | How long an unused device stays signed in. |
 | `TRUST_PROXY` | `0` | Set to `1` behind a reverse proxy so login throttling sees real client addresses. |
 | `PUID` / `PGID` | `99` / `100` | Owner of the files in `/data` (Unraid's nobody:users). |

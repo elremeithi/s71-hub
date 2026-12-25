@@ -163,7 +163,7 @@ func (h *Hub) writeBundle(ctx context.Context, w io.Writer) {
 		}
 	}
 	add("README.txt", func(f io.Writer) {
-		fmt.Fprintf(f, "S71 Hub %s troubleshooting bundle, made %s.\n\n", version, time.Now().Format(time.RFC1123))
+		fmt.Fprintf(f, "RaidPilot %s troubleshooting bundle, made %s.\n\n", version, time.Now().Format(time.RFC1123))
 		fmt.Fprint(f, "hub/hub*.log     the hub's own log: every service and every app, oldest file first (hub.4.log … hub.log)\n")
 		fmt.Fprint(f, "hub/apps/*.log   each app's most recent output\n")
 		fmt.Fprint(f, "hub/state.json   versions, app states, which settings are set (never their values), disk space\n")

@@ -252,7 +252,7 @@ func readInfo(file string) (*BackupInfo, error) {
 			return &bi, nil
 		}
 	}
-	return nil, errors.New("not an S71 Hub backup")
+	return nil, errors.New("not a RaidPilot backup")
 }
 
 func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
@@ -436,7 +436,7 @@ func (b *Backups) apiUpload(w http.ResponseWriter, r *http.Request, _ *Session) 
 	}
 	if _, err := readInfo(tmp); err != nil {
 		os.Remove(tmp)
-		jsonErr(w, 400, errors.New("this is not an S71 Hub backup"))
+		jsonErr(w, 400, errors.New("this is not a RaidPilot backup"))
 		return
 	}
 	b.ownBackup(tmp)
@@ -955,7 +955,7 @@ func readmeText(bi BackupInfo) string {
 	if bi.Encrypted {
 		enc = "Yes, AES-256. Open it with the backup password (BACKUP_PASSWORD in the container settings) in 7-Zip, WinZip, Keka or `7z x`. The built-in zip support of Windows and macOS cannot open AES-encrypted zips."
 	}
-	return fmt.Sprintf(`S71 Hub backup
+	return fmt.Sprintf(`RaidPilot backup
 ==============
 
 Made:        %s (UTC)
@@ -1080,7 +1080,7 @@ func readManifest(file, pw string) (*Manifest, error) {
 		}
 		return &m, nil
 	}
-	return nil, errors.New("this is not an S71 Hub backup")
+	return nil, errors.New("this is not a RaidPilot backup")
 }
 
 func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, shares bool) error {

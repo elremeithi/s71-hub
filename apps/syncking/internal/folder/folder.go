@@ -37,7 +37,7 @@ const (
 	blockTimeout   = 60 * time.Second
 	retryInterval  = 15 * time.Second
 
-	// hubTrash is where S71 Hub's Shelf and FastDAV keep what was deleted from a share. If the
+	// hubTrash is where RaidPilot's Shelf and FastDAV keep what was deleted from a share. If the
 	// synced folder is a whole share, it is inside, and must not be sent to the other devices.
 	hubTrash = ".s71-trash"
 )

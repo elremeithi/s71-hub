@@ -1099,7 +1099,7 @@ function createNoteFiles(opts) {
   async function handle(req, res, url, who, { json, readJson, headers }) {
     const p = url.pathname, q = url.searchParams, m = req.method;
     const body = (kb) => readJson(req, kb * 1024);
-    const ownerOnly = () => { if (!who.maySet) throw fail(403, 'Open Flowchat inside S71 Hub to change this'); };
+    const ownerOnly = () => { if (!who.maySet) throw fail(403, 'Open Flowchat inside RaidPilot to change this'); };
     try {
       switch (`${m} ${p.slice('/api/notefiles'.length)}`) {
         case 'GET ': json(res, 200, await state(who)); return true;

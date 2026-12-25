@@ -463,7 +463,7 @@ func fileWord(s string) string {
 
 // top is the comment every script starts with.
 func (j *pcJob) top(b *strings.Builder, s *pcScript) {
-	fmt.Fprintf(b, "# S71 Hub, PC tools: %s\n# Made on %s. It asks before it starts. It will:\n", cleanLine(cmp.Or(j.title, "set up this PC")), j.now.Format("2 January 2006, 15:04"))
+	fmt.Fprintf(b, "# RaidPilot, PC tools: %s\n# Made on %s. It asks before it starts. It will:\n", cleanLine(cmp.Or(j.title, "set up this PC")), j.now.Format("2 January 2006, 15:04"))
 	for _, p := range s.Plan {
 		b.WriteString("#   - " + cleanLine(p) + "\n")
 	}

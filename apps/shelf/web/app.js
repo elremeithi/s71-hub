@@ -1162,7 +1162,7 @@ function castLink(p) {
   if (!castLinks.has(p)) castLinks.set(p, api('GET', 'api/cast/link?p=' + encodeURIComponent(p)).catch(err => { castLinks.delete(p); throw err; }));
   return castLinks.get(p);
 }
-// Server links are root-relative; resolve them against the page so they also work under a path prefix (S71 Hub).
+// Server links are root-relative; resolve them against the page so they also work under a path prefix (RaidPilot).
 const absolute = u => new URL(u.replace(/^\//, ''), location.href).href;
 
 if (window.ShelfApp) {

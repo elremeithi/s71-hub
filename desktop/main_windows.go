@@ -1,4 +1,4 @@
-// S71 Hub for Windows: a tray app that signs in to your S71 Hub. It starts with clipboard sync
+// RaidPilot for Windows: a tray app that signs in to your RaidPilot. It starts with clipboard sync
 // (copy here, paste on your phone, and the other way; one-time codes are copied at once and
 // shown in its pop-up by the tray); more hub services join it later.
 package main
@@ -81,7 +81,7 @@ func main() {
 	core.Protect, core.Unprotect = dpapiProtect, dpapiUnprotect
 	cfg, err := core.LoadConfig(data)
 	if err != nil {
-		messageBox("S71 Hub", "Cannot read the settings in "+data+":\n"+err.Error())
+		messageBox("RaidPilot", "Cannot read the settings in "+data+":\n"+err.Error())
 		return
 	}
 	local, _ := os.UserCacheDir() // %LOCALAPPDATA%
@@ -101,10 +101,10 @@ func main() {
 		OpenURL:           openURL,
 	}
 	if err := watchClipboard(s.app.OnLocalCopy, s.app.OnLocalImage); err != nil {
-		messageBox("S71 Hub", "Cannot watch the clipboard: "+err.Error())
+		messageBox("RaidPilot", "Cannot watch the clipboard: "+err.Error())
 	}
 	if s.ui, err = core.StartUI(s.app); err != nil {
-		messageBox("S71 Hub", "Cannot start: "+err.Error())
+		messageBox("RaidPilot", "Cannot start: "+err.Error())
 		return
 	}
 	s.ui.Show = func() { s.popup(nil, true) }
@@ -169,7 +169,7 @@ func (s *shell) window() {
 		AutoFocus: true,
 		DataPath:  filepath.Join(local, "S71Hub", "WebView2"),
 		WindowOptions: webview2.WindowOptions{
-			Title: "S71 Hub", Width: popupW, Height: popupH, IconId: 1,
+			Title: "RaidPilot", Width: popupW, Height: popupH, IconId: 1,
 		},
 	})
 	if w == nil {
@@ -198,16 +198,16 @@ func (s *shell) runTray() {
 	runtime.LockOSThread()
 	systray.Run(func() {
 		systray.SetIcon(trayIcon)
-		systray.SetTitle("S71 Hub")
-		systray.SetTooltip("S71 Hub")
+		systray.SetTitle("RaidPilot")
+		systray.SetTooltip("RaidPilot")
 		// A click opens or closes the pop-up; the right button shows this menu.
 		systray.SetOnTapped(s.trayClicked)
-		open := systray.AddMenuItem("Open S71 Hub", "Codes, everything synced, and the settings")
+		open := systray.AddMenuItem("Open RaidPilot", "Codes, everything synced, and the settings")
 		hub := systray.AddMenuItem("Open the hub in the browser", "Your hub's web page")
 		systray.AddSeparator()
 		pause := systray.AddMenuItemCheckbox("Pause sending copies", "Don't send what you copy on this PC", false)
 		systray.AddSeparator()
-		quit := systray.AddMenuItem("Quit", "Stop clipboard sync and close S71 Hub")
+		quit := systray.AddMenuItem("Quit", "Stop clipboard sync and close RaidPilot")
 		go func() {
 			for {
 				select {

@@ -53,7 +53,7 @@ type AppDef struct {
 	LogLine func(string) (lvl, msg string) `json:"-"`
 }
 
-// demo runs RaidPilot with made-up data (RAIDPILOT_DEMO=true), for trying the hub without a server.
+// demo runs Dashboard with made-up data (RAIDPILOT_DEMO=true), for trying the hub without a server.
 func demo() []string {
 	if envBool("RAIDPILOT_DEMO", false) {
 		return []string{"MOCK=1"}
@@ -101,7 +101,7 @@ func appDefs(cfg *Config) []*AppDef {
 	syncPort := env("SYNCKING_PORT", "38400")
 	defs := []*AppDef{
 		{
-			ID: "raidpilot", Name: "RaidPilot", Desc: "Docker, VMs, array, parity, disks, notifications and logs.",
+			ID: "raidpilot", Name: "Dashboard", Desc: "Docker, VMs, array, parity, disks, notifications and logs.",
 			Port: 47801, Entry: "", Config: cd("raidpilot"),
 			Cmd: []string{"node", ad("raidpilot/src/server.js")}, Dir: ad("raidpilot"),
 			Env: append([]string{"PORT=47801", "HOST=127.0.0.1", "DATA_DIR=" + cd("raidpilot"), "NODE_ENV=production"},

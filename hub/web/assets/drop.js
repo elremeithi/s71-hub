@@ -30,7 +30,7 @@ async function pageDrop(el, pg) {
   const address = () => {
     const x = form('Address for guests', `
       <p class="muted">Guests get an address of their own, which leads to port ${esc(d.port)} of this container and to nothing else. The hub's own address never opens a guest link.</p>
-      <ol class="drop-steps"><li>In Unraid, edit the S71 Hub container and check that <b>Drop port</b> is set.</li>
+      <ol class="drop-steps"><li>In Unraid, edit the S71-Hub container and check that <b>Drop port</b> is set.</li>
         <li>In your reverse proxy or Cloudflare Tunnel, send a name like <span class="mono">share.example.com</span> to that port, with https.</li>
         <li>Enter that address here.</li></ol>
       <label class="f"><span>Address</span><input class="inp" id="drAddr" value="${esc(d.address)}" placeholder="https://share.example.com" autocomplete="off" spellcheck="false" inputmode="url"></label>

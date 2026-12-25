@@ -1,13 +1,13 @@
 # S71 Thunderbird
 
-Mozilla Thunderbird, with its add-ons, running on your server and shown in a browser page. In S71 Hub it can take the place of S71 Mail: **Mail → Settings → Mail app**. It works on its own too.
+Mozilla Thunderbird, with its add-ons, running on your server and shown in a browser page. In RaidPilot it can take the place of S71 Mail: **Mail → Settings → Mail app**. It works on its own too.
 
 It is the real desktop program, so everything it does is there: add-ons, calendar, address books, filters, OpenPGP. [Xpra](https://github.com/Xpra-org/xpra) sends its windows to the page.
 
 ## Install on Unraid
 
 1. Add the container from the template `s71-thunderbird.xml`. Set a **Password** (at least 8 characters). Without one it doesn't start.
-2. To show it inside the hub, set **Shown inside S71 Hub** to the hub's address as you open it, e.g. `http://192.168.1.10:8080`. For more than one address, put a space between them.
+2. To show it inside the hub, set **Shown inside the hub** to the hub's address as you open it, e.g. `http://192.168.1.10:8080`. For more than one address, put a space between them.
 3. Open `http://<server>:8191/`, sign in, and add your mail accounts in Thunderbird.
 4. In the hub, open **Mail → Settings**, pick Thunderbird, and enter that address.
 

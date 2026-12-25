@@ -3,7 +3,7 @@ package main
 // Unraid API keys. One key (UNRAID_API_KEY) can do everything, or the work is split over two, so a
 // leaked one does less harm:
 //
-//   - UNRAID_API_KEY reads: the Home page, the public page, logs, the assistant's questions.
+//   - UNRAID_API_KEY reads: Dashboard, the public page, logs, the assistant's questions.
 //   - UNRAID_ACTION_API_KEY, if set, makes the changes: starting and stopping, alerts, plugins.
 //
 // The keys stay on the server. The card in Settings says what each may do, asking Unraid with the
@@ -30,7 +30,7 @@ func (g *Guard) unraidKeyFor(query string) string {
 // unraidArea is a part of Unraid as its keys see it, and what the hub does there.
 type unraidArea struct {
 	Res, Name string
-	Read      bool   // the hub and RaidPilot show it
+	Read      bool   // the hub and Dashboard show it
 	Change    string // the changes they make ("" = none), as the letters of unraidRights
 	What      string // what those are for
 	Optional  bool   // only for a part you may not use

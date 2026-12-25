@@ -31,14 +31,14 @@ var nodeVersion = sync.OnceValue(func() string {
 // versionList is what the Settings page shows besides each app: the hub's own parts and what they run on.
 func (h *Hub) versionList() []map[string]string {
 	out := []map[string]string{
-		{"name": "S71 Hub", "version": hubVersion(), "note": "Sign-in, Home, Clipboard, Backup & restore, Firewall, Public page, Logs, panic button"},
-		{"name": "S71 Hub for Windows", "version": version, "note": "The tray app on the Clipboard page"},
+		{"name": "RaidPilot", "version": hubVersion(), "note": "Sign-in, Dashboard, Clipboard, Backup & restore, Firewall, Public page, Logs, panic button"},
+		{"name": "RaidPilot for Windows", "version": version, "note": "The tray app on the Clipboard page"},
 		{"name": "DialDeck", "version": appVersions["dialdeck"], "note": "Sync and the screenshot worker"},
 		{"name": "Assistant engine (llama.cpp)", "version": appVersions["llama.cpp"]},
 		{"name": "Go", "version": strings.TrimPrefix(runtime.Version(), "go")},
 	}
 	if v := nodeVersion(); v != "" {
-		out = append(out, map[string]string{"name": "Node.js", "version": v, "note": "Runs RaidPilot, Flowchat and the screenshot worker"})
+		out = append(out, map[string]string{"name": "Node.js", "version": v, "note": "Runs Dashboard, Flowchat and the screenshot worker"})
 	}
 	return out
 }

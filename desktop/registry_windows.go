@@ -9,7 +9,7 @@ import (
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-// setAutostart starts S71 Hub in the tray when the user signs in to Windows.
+// setAutostart starts RaidPilot in the tray when the user signs in to Windows.
 func setAutostart(on bool) error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
@@ -43,7 +43,7 @@ func setupRegistry(iconPath string) error {
 	if err != nil {
 		return err
 	}
-	k.SetStringValue("DisplayName", "S71 Hub")
+	k.SetStringValue("DisplayName", "RaidPilot")
 	k.SetStringValue("IconUri", iconPath)
 	k.SetStringValue("IconBackgroundColor", "FF202020")
 	k.Close()
@@ -52,7 +52,7 @@ func setupRegistry(iconPath string) error {
 	if err != nil {
 		return err
 	}
-	k.SetStringValue("", "URL:S71 Hub")
+	k.SetStringValue("", "URL:RaidPilot")
 	k.SetStringValue("URL Protocol", "")
 	k.Close()
 	k, _, err = registry.CreateKey(registry.CURRENT_USER, `Software\Classes\s71hub\shell\open\command`, registry.SET_VALUE)

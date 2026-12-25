@@ -94,7 +94,7 @@ func TestOwnPortServesTheApp(t *testing.T) {
 	}
 }
 
-// RaidPilot and Syncking have no sign-in of their own: on their own port the hub's comes first.
+// Dashboard and Syncking have no sign-in of their own: on their own port the hub's comes first.
 func TestOwnPortHubLogin(t *testing.T) {
 	h, mux, _, _, _ := approvalEnv(t)
 	if h.apps == nil {

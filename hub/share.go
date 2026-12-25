@@ -1,6 +1,6 @@
 package main
 
-// Sharing from the phone (Android's Share sheet → S71 Hub): besides the clipboard, an item can
+// Sharing from the phone (Android's Share sheet → RaidPilot): besides the clipboard, an item can
 // be saved into a Shelf folder or sent to Flowchat. App tokens only work on the hub's own /api/,
 // so the hub does it for the app: it writes into Shelf's share and hands the item to Flowchat
 // as that device's session.

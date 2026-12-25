@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/elremeithi/s71-hub/issues</Support>
   <Project>https://github.com/elremeithi/s71-hub/tree/main/backrest</Project>
-  <Overview>Backrest keeps an encrypted copy of your folders outside your home, on a schedule. S71 Hub connects to it, shows how each copy is doing and tells you when one fails: Backup &amp; restore, Off-site copy. This is Backrest's own image, set up so that it can read your files but not change them.</Overview>
+  <Overview>Backrest keeps an encrypted copy of your folders outside your home, on a schedule. RaidPilot connects to it, shows how each copy is doing and tells you when one fails: Backup &amp; restore, Off-site copy. This is Backrest's own image, set up so that it can read your files but not change them.</Overview>
   <Category>Backup: Security:</Category>
   <WebUI>http://[IP]:[PORT:9898]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/backrest/s71-backrest.xml</TemplateURL>
@@ -20,7 +20,7 @@
   <DateInstalled/>
   <DonateText/>
   <DonateLink/>
-  <Requires>A new Backrest has no sign-in: connect it in S71 Hub right after it starts, which gives it one.</Requires>
+  <Requires>A new Backrest has no sign-in: connect it in RaidPilot right after it starts, which gives it one.</Requires>
 
   <Config Name="Web page port" Target="9898" Default="9898" Mode="tcp" Description="Where you open Backrest. Don't forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">9898</Config>
   <Config Name="Your shares" Target="/shares" Default="/mnt/user" Mode="ro" Description="What can be copied. Read-only, so Backrest can't change or delete it. You pick the folders in Backrest." Type="Path" Display="always" Required="true" Mask="false">/mnt/user</Config>

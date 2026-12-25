@@ -25,8 +25,8 @@ function unraidKeysSection(d) {
       ${k.level ? `<span class="pill ${k.use === 'read' && k.level !== 'read' ? 'bad' : UK_LEVEL[k.level][0]}">${UK_LEVEL[k.level][1]}</span>` : ''}</div>${lines(k)}</div>`).join('')}
       ${d.split && !d.same ? '' : `<div class="note" style="margin:0">${d.same ? '<b>Both settings hold the same key</b>, so nothing is split.' : '<b>One key does everything.</b> It keeps working, but if it leaks, whoever has it can do all of this. With two keys, the one used all day can only look.'}
         <details><summary>Use two keys</summary><ol class="small sv-steps">
-          <li>In Unraid: <b>Settings → Management Access → API Keys → Create</b>. Call it <code>S71 Hub display</code>, with the role <b>Viewer</b> and nothing else.</li>
-          <li>Create a second one, <code>S71 Hub changes</code>, with no role and these permissions: <b>Docker</b> read, update, delete. <b>VMs</b> read, update. <b>Array</b> read, update. <b>Notifications</b> read, create, update, delete. <b>Me</b> read.</li>
+          <li>In Unraid: <b>Settings → Management Access → API Keys → Create</b>. Call it <code>RaidPilot display</code>, with the role <b>Viewer</b> and nothing else.</li>
+          <li>Create a second one, <code>RaidPilot changes</code>, with no role and these permissions: <b>Docker</b> read, update, delete. <b>VMs</b> read, update. <b>Array</b> read, update. <b>Notifications</b> read, create, update, delete. <b>Me</b> read.</li>
           <li>Only if you want to do these from the hub, add: <b>Vars</b> read, update (SSH settings). <b>Config</b> read, update (plugins and UPS; a plugin runs as root, so this makes the key as strong as Admin). <b>API key</b> read (list the keys).</li>
           <li>In the hub's container settings, put the first in <code>UNRAID_API_KEY</code> and the second in <code>UNRAID_ACTION_API_KEY</code>, and press <b>Apply</b>.</li>
           <li>Check this page, then delete the old key in Unraid.</li></ol></details></div>`}

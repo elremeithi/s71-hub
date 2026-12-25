@@ -3,7 +3,7 @@ package main
 // File shares (SMB) in the phone prompts: "New computer on your file shares" with That was me,
 // Block and Panic.
 //
-// The hub can't see Samba from its container, so the S71 Hub helper (web/host-smb.sh) passes on
+// The hub can't see Samba from its container, so the RaidPilot helper (web/host-smb.sh) passes on
 // what Samba itself says every 10 seconds or so: smbstatus (who is connected, as whom, to which
 // shares), the neighbour table (the network card behind an address) and, when wrong passwords are
 // watched, Samba's own sign-in log. The hub remembers the computers it has seen and asks about
@@ -893,7 +893,7 @@ func (w *SMBWatch) Block(addr, by string) (string, error) {
 	}
 	L.Warnf("shares", "%s is blocked from the file shares by %s", a, by)
 	if hs, ok := w.h.helper(); !ok || hs.Version < smbHelperVersion {
-		return "Not blocked yet: the S71 Hub helper isn't running on the server, or is too old. It's blocked once that runs", nil
+		return "Not blocked yet: the RaidPilot helper isn't running on the server, or is too old. It's blocked once that runs", nil
 	}
 	return "Blocked: " + a.String() + " is cut off within seconds, until you undo it", nil
 }
@@ -1055,7 +1055,7 @@ func (h *Hub) shareAnswer(s *Session, promptID, keyID, answer string) error {
 		}
 	}
 	// Shelf takes "signed out" as a reason to try the relay, where the phone's own key counts.
-	return errors.New("this phone was signed out since it was set up to unlock the server: set that up again in the S71 Hub app, or answer on the hub's Server page")
+	return errors.New("this phone was signed out since it was set up to unlock the server: set that up again in the RaidPilot app, or answer on the hub's Server page")
 }
 
 // ---------- routes ----------

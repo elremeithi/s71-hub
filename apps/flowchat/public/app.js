@@ -1983,7 +1983,7 @@ async function start() {
   $('login').hidden = true;
   $('app').hidden = false;
   if (nativeCodes) forgetCodeCache();
-  $('logoutBtn').hidden = !!me.hub; // inside S71 Hub, signing out is done in the hub
+  $('logoutBtn').hidden = !!me.hub; // inside RaidPilot, signing out is done in the hub
   setCodesLock(me.codesLock);
   text.value = stored('flow_draft') || '';
   autosize();

@@ -71,7 +71,7 @@ test('in the hub the risky changes need its word that the code was right', async
   assert.deepEqual(changes(u), ['PluginInstall', 'SshSet', 'UpsSet', 'ArrayStop', 'ArrayStart']);
 });
 
-test('on its own, RaidPilot asks for its password', async (t) => {
+test('on its own, Dashboard asks for its password', async (t) => {
   const { u, rp, base } = await setup(t, {}, { ADMIN_PASSWORD: 'correct horse' });
   const own = async (path, body, cookie, more) => {
     const res = await fetch(rp.base + path, { method: 'POST', headers: { 'X-Requested-With': 'raidpilot', 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }), ...more }, body: JSON.stringify(body) });

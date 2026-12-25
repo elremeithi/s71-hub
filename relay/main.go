@@ -1,4 +1,4 @@
-// S71 Relay: lets your phone reach the S71 Hub when nothing else can (away from home, no VPN,
+// S71 Relay: lets your phone reach the hub when nothing else can (away from home, no VPN,
 // or during a panic lock with nginx stopped). The hub keeps an outgoing connection to the relay
 // and picks up what phones send it; the relay passes the answers back.
 //

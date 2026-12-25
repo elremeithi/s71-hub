@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of a private server, as S71 Hub runs it. Home B is the hub: a Syncking and
+# End-to-end test of a private server, as RaidPilot runs it. Home B is the hub: a Syncking and
 # "syncking-server private" next to it, behind a router that forwards only the server's port.
 # Home A is a phone on mobile data. The two can't reach each other directly, so they only meet
 # through the server. Then strangers try the port, everything restarts, and an app from before

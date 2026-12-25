@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/elremeithi/s71-hub/issues</Support>
   <Project>https://github.com/elremeithi/s71-hub/tree/main/thunderbird</Project>
-  <Overview>Mozilla Thunderbird with its add-ons, running on your server and shown in a browser page. In S71 Hub it can take the place of S71 Mail (Mail, Settings, Mail app).[br][br]The page shows all your mail. Keep it on your home network, or put it behind HTTPS and a sign-in.</Overview>
+  <Overview>Mozilla Thunderbird with its add-ons, running on your server and shown in a browser page. In RaidPilot it can take the place of S71 Mail (Mail, Settings, Mail app).[br][br]The page shows all your mail. Keep it on your home network, or put it behind HTTPS and a sign-in.</Overview>
   <Category>Productivity: Network:Web</Category>
   <WebUI>http://[IP]:[PORT:8191]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/thunderbird/s71-thunderbird.xml</TemplateURL>
@@ -24,7 +24,7 @@
 
   <Config Name="Web page port" Target="8191" Default="8191" Mode="tcp" Description="Where you open Thunderbird. Don't forward this port on your router." Type="Port" Display="always" Required="true" Mask="false">8191</Config>
   <Config Name="Password" Target="TB_PASSWORD" Default="" Description="At least 8 characters. It opens the page, and so all your mail." Type="Variable" Display="always" Required="true" Mask="true"></Config>
-  <Config Name="Shown inside S71 Hub" Target="TB_FRAME_ANCESTORS" Default="" Description="The hub's address as you open it, e.g. http://192.168.1.10:8080. Needed for Open here in the hub. For more than one, put a space between them. Empty: no other page may show it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Shown inside the hub" Target="TB_FRAME_ANCESTORS" Default="" Description="The hub's address as you open it, e.g. http://192.168.1.10:8080. Needed for Open here in the hub. For more than one, put a space between them. Empty: no other page may show it." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Thunderbird profile" Target="/config" Default="/mnt/user/appdata/s71-thunderbird" Mode="rw" Description="Accounts, saved mail passwords, add-ons and mail. Keep it private and back it up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-thunderbird</Config>
   <Config Name="Files" Target="/files" Default="/mnt/user/appdata/s71-thunderbird-files" Mode="rw" Description="Where attachments are saved and picked from. Use a folder on a share to reach it from your PC." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-thunderbird-files</Config>
   <Config Name="Drop files on the page" Target="TB_FILE_TRANSFER" Default="no|yes" Description="yes: a file dropped on the page is saved in Files, ready to attach." Type="Variable" Display="always" Required="false" Mask="false">no</Config>

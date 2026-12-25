@@ -217,4 +217,4 @@ jobs:
             echo
             echo "**Android:** the phone side is the Shelf app: [Shelf releases](https://github.com/$o/shelf/releases)."
           } > notes.md
-          gh release create "v$V" S71Hub.exe s71-hub.xml SHA256SUMS --target "$GITHUB_SHA" --title "S71 Hub $V" --notes-file notes.md
+          gh release create "v$V" S71Hub.exe s71-hub.xml SHA256SUMS --target "$GITHUB_SHA" --title "RaidPilot $V" --notes-file notes.md

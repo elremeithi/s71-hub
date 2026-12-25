@@ -143,7 +143,7 @@ func TestDeviceLoginApprove(t *testing.T) {
 	}
 }
 
-// The S71 Hub app's web view is a browser like any other: its name shows in the lists, and that's all.
+// The RaidPilot app's web view is a browser like any other: its name shows in the lists, and that's all.
 func TestHubAppNameGivesNothing(t *testing.T) {
 	_, mux, _, _ := loginEnv(t)
 	const ua = "Mozilla/5.0 (Linux; Android 15; Phone; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 S71HubApp/2.0"
@@ -159,7 +159,7 @@ func TestHubAppNameGivesNothing(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("User-Agent", ua)
-	if got := deviceName(r); got != "S71 Hub app on Android" {
+	if got := deviceName(r); got != "RaidPilot app on Android" {
 		t.Errorf("name %q", got)
 	}
 	r.Header.Set("User-Agent", strings.TrimSuffix(ua, " S71HubApp/2.0"))

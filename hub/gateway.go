@@ -445,12 +445,12 @@ func (g *Gateway) signin(w http.ResponseWriter, r *http.Request, s GateSite) {
 			linkPage(w, http.StatusUnauthorized, title, msg+"<br><br>"+home)
 			return
 		}
-		jsonErr(w, http.StatusUnauthorized, errors.New("not signed in: "+s.Host+" is behind the S71 Hub sign-in. Open "+s.url()+"/ in a browser and sign in"))
+		jsonErr(w, http.StatusUnauthorized, errors.New("not signed in: "+s.Host+" is behind the RaidPilot sign-in. Open "+s.url()+"/ in a browser and sign in"))
 	}
 	if g.signedIn(r, s) {
 		// The refusal came from something else in nginx, such as an access list with a password.
 		// Signing in again wouldn't change that, and would go round in circles.
-		refuse("Signed in, but nginx says no", "S71 Hub lets you in to "+html.EscapeString(s.Label)+", but nginx has another check on this site, such as an access list. Turn that off there, or don't put this site behind the gateway.")
+		refuse("Signed in, but nginx says no", "RaidPilot lets you in to "+html.EscapeString(s.Label)+", but nginx has another check on this site, such as an access list. Turn that off there, or don't put this site behind the gateway.")
 		return
 	}
 	top := (method == "GET" || method == "HEAD") && (mode == "navigate" && (dest == "document" || dest == "") || mode == "" && wantsPage)

@@ -86,7 +86,7 @@ func (s *Server) hasSession(r *http.Request) bool {
 	return ok && time.Now().Before(v.(time.Time))
 }
 
-// fromHub reports whether the request came through S71 Hub, which has already signed the user
+// fromHub reports whether the request came through RaidPilot, which has already signed the user
 // in (even when this config keeps a web UI password from an old container). The hub gives this
 // process a per-boot secret in S71_HUB_SECRET and sends it in X-S71-Hub on loopback.
 func fromHub(r *http.Request) bool {

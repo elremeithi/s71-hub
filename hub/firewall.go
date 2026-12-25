@@ -857,7 +857,7 @@ func (f *Firewall) syncEdge(ctx context.Context, expr string) (string, error) {
 			break
 		}
 	}
-	nr := rule{Description: cfRuleName + " (managed by S71 Hub; change it in the hub)", Expression: expr, Action: "block", Enabled: true}
+	nr := rule{Description: cfRuleName + " (managed by RaidPilot; change it in the hub)", Expression: expr, Action: "block", Enabled: true}
 	where := "zone " + zoneName
 	switch {
 	case expr == "" && mine == nil:

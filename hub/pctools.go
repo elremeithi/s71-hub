@@ -190,7 +190,7 @@ func pcFirstSteps() []*pcStep {
 		s("bitlocker", "windows", "Turn on disk encryption and save the recovery key", "Keep the key somewhere that isn't this PC.", "", "start ms-settings:deviceencryption"),
 		s("signin", "both", "Sign in to the browser and the password manager", "", "", ""),
 		s("sync", "both", "Set up syncing and backups", "Syncking for folders, and a backup of everything else.", "#/app/syncking", ""),
-		s("hub", "windows", "Install the S71 Hub app", "Clipboard and codes on this PC. Download it on the Clipboard page.", "#/clipboard", ""),
+		s("hub", "windows", "Install the RaidPilot app", "Clipboard and codes on this PC. Download it on the Clipboard page.", "#/clipboard", ""),
 		s("printer", "both", "Add printers and test them", "", "", ""),
 	}
 }

@@ -197,7 +197,7 @@ func TestUnraidNginxText(t *testing.T) {
 			t.Errorf("NPM text lacks %s", want)
 		}
 	}
-	if !strings.HasSuffix(npm, "\n# end of the S71 Hub gateway\n") || strings.Count(npm, "# end of the") != 1 {
+	if !strings.HasSuffix(npm, "\n# end of the RaidPilot gateway\n") || strings.Count(npm, "# end of the") != 1 {
 		t.Error("the part to copy must end at its last line")
 	}
 	full := gateServer(s, "http://192.168.1.10:8080")
@@ -403,7 +403,7 @@ func TestUnraidBehindNginx(t *testing.T) {
 			defer n.h.panic.locked.Store(false)
 			before = n.hits.Load()
 			for _, p := range []string{"/Main", "/webterminal/ttyd/", "/logterminal/x/", "/sub/session", "/graphql"} {
-				if code, body, _ := n.do(c, "GET", base+p, nil); code != 503 || !strings.Contains(body, "is closed: S71 Hub") {
+				if code, body, _ := n.do(c, "GET", base+p, nil); code != 503 || !strings.Contains(body, "is closed: RaidPilot") {
 					t.Fatalf("locked, %s: %d %s", p, code, body)
 				}
 			}

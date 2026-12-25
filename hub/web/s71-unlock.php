@@ -1,7 +1,7 @@
 #!/usr/bin/php
 <?php
-// s71-unlock: undo S71 Hub's panic lock from the server itself, with no Docker and no hub needed.
-// The S71 Hub helper installs it every minute. Run it in the Unraid terminal (at home, or over
+// s71-unlock: undo RaidPilot's panic lock from the server itself, with no Docker and no hub needed.
+// The RaidPilot helper installs it every minute. Run it in the Unraid terminal (at home, or over
 // your VPN): it takes the Cloudflare block rule down, calls the router's unlock address, lets file
 // sharing back on and puts the containers' autostart back, then tells the hub, which starts
 // unlocked. --restore also starts again the containers and VMs that were running.
@@ -18,7 +18,7 @@ const RULE = 'S71 Hub panic';
 
 $args = array_slice($argv, 1);
 if (array_intersect($args, ['-h', '--help'])) {
-    echo "s71-unlock [--restore] [-y]\n  Undo S71 Hub's panic lock from the server itself.\n  --restore  also start again the containers and VMs that were running\n  -y         don't ask first\n";
+    echo "s71-unlock [--restore] [-y]\n  Undo RaidPilot's panic lock from the server itself.\n  --restore  also start again the containers and VMs that were running\n  -y         don't ask first\n";
     exit(0);
 }
 $restore = in_array('--restore', $args, true);
@@ -50,7 +50,7 @@ foreach (glob("$TPL/my-*.xml") ?: [] as $f) {
 $token = $conf['CLOUDFLARE_API_TOKEN'] ?? '';
 $router = $conf['PANIC_ROUTER_UNLOCK_URL'] ?? '';
 
-echo "\033[1mS71 Hub: unlock the server\033[0m\n";
+echo "\033[1mRaidPilot: unlock the server\033[0m\n";
 if ($st && !empty($st['active'])) {
     echo '  Locked since ' . date('M j H:i', intdiv((int)$st['since'], 1000)) . ' by ' . ($st['by'] ?? '?') . ".\n";
 } elseif ($st) {

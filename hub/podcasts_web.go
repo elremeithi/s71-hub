@@ -411,10 +411,10 @@ func importPodcasts(kind, base, user, pass string) ([]string, []podAction, error
 }
 
 const podConnectPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Allow a podcast app · S71 Hub</title><link rel="stylesheet" href="/assets/hub.css">
+<title>Allow a podcast app · RaidPilot</title><link rel="stylesheet" href="/assets/hub.css">
 <style>body{display:grid;place-items:center;min-height:100vh;margin:0}.box{max-width:420px;margin:20px}</style></head>
 <body><div class="card box"><h2 style="margin-top:0">Allow a podcast app?</h2>
-<p class="muted" id="m">AntennaPod (or another podcast app) asks to sync your podcasts with S71 Hub: your subscriptions and what you played. It gets its own password, listed on the hub's Podcasts page, where you can remove it.</p>
+<p class="muted" id="m">AntennaPod (or another podcast app) asks to sync your podcasts with RaidPilot: your subscriptions and what you played. It gets its own password, listed on the hub's Podcasts page, where you can remove it.</p>
 <div class="row" id="b"><button class="btn primary" id="ok">Allow</button><a class="btn" href="/">Cancel</a></div></div>
 <script>
 const f=new URLSearchParams(location.search).get('f')||'';
