@@ -182,12 +182,12 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 		t.Fatalf("only %d addresses tried", tried)
 	}
 	// with everything opened that can be, the rest of the hub stays shut
-	code, out := c.do(owner, "PUT", "/api/people/"+o.person, map[string]any{"may": []string{"clip", "shelf", "flowchat", "office", "links", "podcasts", "timeline", "dialdeck", "calendars"}, "code": "testpass123"})
+	code, out := c.do(owner, "PUT", "/api/people/"+o.person, map[string]any{"may": []string{"clip", "shelf", "flowchat", "office", "arrdeck", "torrents", "links", "podcasts", "timeline", "dialdeck", "calendars"}, "code": "testpass123"})
 	if code != 200 {
 		t.Fatalf("opening: %d %v", code, out)
 	}
-	for _, p := range []string{"/api/people", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/torrents", "/api/pctools", "/api/drop",
-		"/api/arrdeck", "/api/activity", "/api/public", "/api/gateway", "/api/services", "/app/raidpilot/", "/app/arrdeck/", "/app/syncking/", "/app/fastdav/", "/app/calendars/"} {
+	for _, p := range []string{"/api/people", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/torrents/settings", "/api/pctools", "/api/drop",
+		"/api/arrdeck", "/api/activity", "/api/public", "/api/gateway", "/api/services", "/app/raidpilot/", "/app/arrdeck/api/arrdeck/backup-files", "/app/syncking/", "/app/fastdav/", "/app/calendars/"} {
 		if code, out := c.do(sara, "GET", p, nil); code != 403 {
 			t.Errorf("%s with everything open: %d %v", p, code, out)
 		}
@@ -216,7 +216,7 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 		t.Error("a person set the short domain")
 	}
 	// a page says it in words, with a way back
-	r := httptest.NewRequest("GET", "/app/arrdeck/", nil)
+	r := httptest.NewRequest("GET", "/app/syncking/", nil)
 	r.Header.Set("Accept", "text/html")
 	r.AddCookie(sara)
 	w := httptest.NewRecorder()
@@ -309,7 +309,7 @@ func TestPeopleInvitation(t *testing.T) {
 		{map[string]any{"user": "a b", "code": "testpass123"}, 400},
 		{map[string]any{"user": "../x", "code": "testpass123"}, 400},
 		{map[string]any{"user": "sara", "may": []string{"backups"}, "code": "testpass123"}, 400},
-		{map[string]any{"user": "sara", "may": []string{"arrdeck"}, "code": "testpass123"}, 400},
+		{map[string]any{"user": "sara", "may": []string{"pihole"}, "code": "testpass123"}, 400},
 	} {
 		if code, out := c.do(owner, "POST", "/api/people", x.body); code != x.want {
 			t.Errorf("%v: %d %v", x.body, code, out)

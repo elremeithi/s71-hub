@@ -481,9 +481,67 @@ func (t *Torrents) qbitForm(ctx context.Context, path string, form url.Values) e
 	return t.qbit(ctx, "POST", path, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", nil)
 }
 
+var (
+	errPickGone    = errors.New("that result is too old: search again")
+	errNoMagnet    = errors.New("paste a magnet link (it starts with magnet:?)")
+	errQbitRefused = errors.New("qBittorrent didn't take it (it may be in the list already)")
+)
+
+// torrentFor is who a download is for when it isn't the owner: the tag it gets in qBittorrent, and
+// the folder of their own it's saved in. With that, deleting someone's download with its files can
+// never take a file of anybody else's that has the same name.
+type torrentFor struct{ Tag, Folder string }
+
+// addPick sends a search result (by its id) or a magnet link to qBittorrent.
+func (t *Torrents) addPick(ctx context.Context, id, magnet string, who torrentFor) (title string, err error) {
+	var pick torrentPick
+	switch magnet = strings.TrimSpace(magnet); {
+	case id != "":
+		t.mu.Lock()
+		p, ok := t.results[id]
+		t.mu.Unlock()
+		if !ok {
+			return "", errPickGone
+		}
+		pick = p
+	case strings.HasPrefix(strings.ToLower(magnet), "magnet:?"):
+		pick = torrentPick{Magnet: magnet, Title: "a magnet link"}
+	default:
+		return "", errNoMagnet
+	}
+	if t.h.store.Get().Torrents.QbitURL == "" {
+		return "", errQbitNotSet
+	}
+	link, file := pick.Magnet, []byte(nil)
+	if link == "" {
+		if link, file, err = t.fetchTorrent(ctx, pick.Download); err != nil {
+			return "", err
+		}
+	}
+	return pick.Title, t.add(ctx, link, file, pick.Title, who)
+}
+
+func (t *Torrents) remove(ctx context.Context, hash string, files bool, by string) error {
+	if err := t.qbitForm(ctx, "/torrents/delete", url.Values{"hashes": {strings.ToLower(hash)}, "deleteFiles": {strconv.FormatBool(files)}}); err != nil {
+		return err
+	}
+	L.Infof("torrents", "%s removed a torrent from qBittorrent%s", by, map[bool]string{true: ", with its files", false: ""}[files])
+	return nil
+}
+
 // add sends a magnet link or a .torrent file to qBittorrent.
-func (t *Torrents) add(ctx context.Context, magnet string, file []byte, name string) error {
+func (t *Torrents) add(ctx context.Context, magnet string, file []byte, name string, who torrentFor) error {
 	st := t.h.store.Get().Torrents
+	if who.Folder != "" {
+		if st.SavePath == "" {
+			if err := t.qbit(ctx, "GET", "/app/defaultSavePath", nil, "", &st.SavePath); err != nil {
+				return err
+			}
+		}
+		if st.SavePath = torrentFolder(st.SavePath, who.Folder); st.SavePath == "" {
+			return errors.New("qBittorrent didn't say where it saves downloads")
+		}
+	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	if file != nil {
@@ -498,15 +556,33 @@ func (t *Torrents) add(ctx context.Context, magnet string, file []byte, name str
 	if st.SavePath != "" {
 		_ = mw.WriteField("savepath", st.SavePath)
 	}
+	if who.Tag != "" {
+		_ = mw.WriteField("tags", who.Tag)
+		_ = mw.WriteField("autoTMM", "false") // or a category's own folder would win over theirs
+		_ = mw.WriteField("useDownloadPath", "false")
+	}
 	_ = mw.Close()
 	var answer string
 	if err := t.qbit(ctx, "POST", "/torrents/add", &buf, mw.FormDataContentType(), &answer); err != nil {
 		return err
 	}
 	if strings.TrimSpace(answer) == "Fails." {
-		return errors.New("qBittorrent didn't take it (it may be in the list already)")
+		return errQbitRefused
 	}
 	return nil
+}
+
+// torrentFolder is a folder inside where qBittorrent saves, which can be a Windows path.
+func torrentFolder(in, name string) string {
+	in = strings.TrimSpace(in)
+	sep := "/"
+	if !strings.Contains(in, "/") && strings.Contains(in, `\`) {
+		sep = `\`
+	}
+	if in == "" {
+		return ""
+	}
+	return strings.TrimRight(in, sep) + sep + name
 }
 
 func torrentFileName(name string) string {
@@ -533,6 +609,8 @@ type TorrentDownload struct {
 	Seeds    int     `json:"num_seeds"`
 	Peers    int     `json:"num_leechs"`
 	Category string  `json:"category"`
+	Tags     string  `json:"tags,omitempty"`
+	By       string  `json:"by,omitempty"` // who added it, when it wasn't the owner (people_shared.go)
 	Added    int64   `json:"added_on"`
 	Ratio    float64 `json:"ratio"`
 }
@@ -544,6 +622,9 @@ func (t *Torrents) list(ctx context.Context) ([]TorrentDownload, error) {
 	}
 	if out == nil {
 		out = []TorrentDownload{}
+	}
+	for i := range out {
+		out[i].By = torrentTagUser(out[i].Tags)
 	}
 	return out, nil
 }
@@ -677,30 +758,7 @@ func (t *Torrents) routes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"indexers": list})
 	}))
-	mux.HandleFunc("GET /api/torrents/search", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		q := strings.TrimSpace(r.URL.Query().Get("q"))
-		if q == "" || len(q) > 300 {
-			jsonErr(w, 400, errors.New("type what to search for"))
-			return
-		}
-		nums := func(key string) []int {
-			var out []int
-			for _, v := range strings.Split(r.URL.Query().Get(key), ",") {
-				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 && len(out) < 50 {
-					out = append(out, n)
-				}
-			}
-			return out
-		}
-		started := time.Now()
-		res, err := t.search(r.Context(), q, nums("cat"), nums("indexer"))
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		L.Debugf("torrents", "search %q: %d results in %s", q, len(res), time.Since(started).Round(time.Millisecond))
-		writeJSON(w, 200, map[string]any{"results": res})
-	}))
+	mux.HandleFunc("GET /api/torrents/search", on(func(w http.ResponseWriter, r *http.Request, s *Session) { t.apiSearch(w, r, fail) }))
 	// Download a search result (by its id), or a magnet link typed in.
 	mux.HandleFunc("POST /api/torrents/add", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
@@ -711,40 +769,19 @@ func (t *Torrents) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
 		}
-		var pick torrentPick
+		title, err := t.addPick(r.Context(), in.ID, in.Magnet, torrentFor{})
 		switch {
-		case in.ID != "":
-			t.mu.Lock()
-			p, ok := t.results[in.ID]
-			t.mu.Unlock()
-			if !ok {
-				jsonErr(w, 410, errors.New("that result is too old: search again"))
-				return
-			}
-			pick = p
-		case strings.HasPrefix(strings.ToLower(strings.TrimSpace(in.Magnet)), "magnet:?"):
-			pick = torrentPick{Magnet: strings.TrimSpace(in.Magnet), Title: "a magnet link"}
-		default:
-			jsonErr(w, 400, errors.New("paste a magnet link (it starts with magnet:?)"))
+		case errors.Is(err, errPickGone):
+			jsonErr(w, http.StatusGone, err)
 			return
-		}
-		if h.store.Get().Torrents.QbitURL == "" {
-			fail(w, errQbitNotSet)
+		case errors.Is(err, errNoMagnet):
+			jsonErr(w, 400, err)
 			return
-		}
-		magnet, file := pick.Magnet, []byte(nil)
-		if magnet == "" {
-			var err error
-			if magnet, file, err = t.fetchTorrent(r.Context(), pick.Download); err != nil {
-				fail(w, err)
-				return
-			}
-		}
-		if err := t.add(r.Context(), magnet, file, pick.Title); err != nil {
+		case err != nil:
 			fail(w, err)
 			return
 		}
-		L.Infof("torrents", "%s sent %q to qBittorrent", who(s), pick.Title)
+		L.Infof("torrents", "%s sent %q to qBittorrent", who(s), title)
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/torrents/downloads", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -773,12 +810,35 @@ func (t *Torrents) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
 		}
-		files := r.URL.Query().Get("files") == "1"
-		if err := t.qbitForm(r.Context(), "/torrents/delete", url.Values{"hashes": {strings.ToLower(hash)}, "deleteFiles": {strconv.FormatBool(files)}}); err != nil {
+		if err := t.remove(r.Context(), hash, r.URL.Query().Get("files") == "1", who(s)); err != nil {
 			fail(w, err)
 			return
 		}
-		L.Infof("torrents", "%s removed a torrent from qBittorrent%s", who(s), map[bool]string{true: ", with its files", false: ""}[files])
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
+}
+
+func (t *Torrents) apiSearch(w http.ResponseWriter, r *http.Request, fail func(http.ResponseWriter, error)) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || len(q) > 300 {
+		jsonErr(w, 400, errors.New("type what to search for"))
+		return
+	}
+	nums := func(key string) []int {
+		var out []int
+		for _, v := range strings.Split(r.URL.Query().Get(key), ",") {
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 && len(out) < 50 {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	started := time.Now()
+	res, err := t.search(r.Context(), q, nums("cat"), nums("indexer"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	L.Debugf("torrents", "search %q: %d results in %s", q, len(res), time.Since(started).Round(time.Millisecond))
+	writeJSON(w, 200, map[string]any{"results": res})
 }

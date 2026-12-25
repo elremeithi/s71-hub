@@ -2989,12 +2989,13 @@ const trEta = (s) => { if (!s || s >= 8640000) return ''; if (s < 60) return s +
 
 async function pageTorrents(el, pg, sub) {
   let cfg = await api('GET', '/api/torrents');
-  let tab = sub === 'settings' || (!cfg.prowlarr && !cfg.qbit) ? 'settings' : 'search';
+  const mine = !!cfg.person; // somebody the owner opened Torrents to: no settings, and only their own downloads
+  let tab = !mine && (sub === 'settings' || (!cfg.prowlarr && !cfg.qbit)) ? 'settings' : 'search';
   const q = { text: '', cat: '', indexer: '' };
   let indexers = null, results = null, searchErr = '', searching = false, sortKey = 'seeders', sortDir = -1;
   let downloads = null, dlErr = '';
-  const head = `<h1>Torrents</h1><p class="sub">Search all your indexers in Prowlarr and send what you pick to qBittorrent.</p>`;
-  const tabs = () => `<div class="lg-tabs">${[['search', 'Search'], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const head = `<h1>Torrents</h1><p class="sub">${mine ? "Search and download with the server's qBittorrent. You see the downloads you added; they're saved in a folder with your username." : 'Search all your indexers in Prowlarr and send what you pick to qBittorrent.'}</p>`;
+  const tabs = () => mine ? '' : `<div class="lg-tabs">${[['search', 'Search'], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
 
   const sorted = () => {
     const r = [...(results || [])];
@@ -3024,13 +3025,13 @@ async function pageTorrents(el, pg, sub) {
   };
   const drawDownloads = () => {
     const box = $('#trDl', el); if (!box) return;
-    if (!cfg.qbit) { box.innerHTML = '<div class="card muted">Connect qBittorrent in Settings to see downloads here.</div>'; return; }
+    if (!cfg.qbit) { box.innerHTML = `<div class="card muted">${mine ? "Downloading isn't set up yet. Ask the owner of this RaidPilot." : 'Connect qBittorrent in Settings to see downloads here.'}</div>`; return; }
     if (dlErr) { box.innerHTML = `<div class="err">${esc(dlErr)}</div>`; return; }
     if (!downloads) { box.innerHTML = '<div class="card muted"><span class="spin"></span> Loading…</div>'; return; }
-    if (!downloads.length) { box.innerHTML = '<div class="card empty">Nothing in qBittorrent yet.</div>'; return; }
+    if (!downloads.length) { box.innerHTML = `<div class="card empty">${mine ? "You haven't downloaded anything yet." : 'Nothing in qBittorrent yet.'}</div>`; return; }
     box.innerHTML = `<div class="card" style="padding:4px 8px"><table class="t tr-dl"><tr><th>Name</th><th>Progress</th><th>Speed</th><th>State</th><th></th></tr>
       ${downloads.map((d) => { const [st, cls] = trState(d.state), paused = /^(paused|stopped)/.test(d.state), pct = Math.floor(d.progress * 1000) / 10; return `<tr>
-        <td data-l="Name"><div><div class="tr-name">${esc(d.name)}</div><div class="dim small">${bytes(d.size)}${d.category ? ' · ' + esc(d.category) : ''}</div></div></td>
+        <td data-l="Name"><div><div class="tr-name">${esc(d.name)}</div><div class="dim small">${bytes(d.size)}${d.category ? ' · ' + esc(d.category) : ''}${d.by ? ' · added by ' + esc(d.by) : ''}</div></div></td>
         <td data-l="Progress" class="tr-prog"><div style="flex:1;min-width:0"><div class="bar"><i style="width:${pct}%"></i></div><div class="dim small">${pct}%${d.progress < 1 && trEta(d.eta) ? ' · ' + trEta(d.eta) + ' left' : ''}</div></div></td>
         <td data-l="Speed" class="small tr-nw">↓ ${bytes(d.dlspeed)}/s<br><span class="dim">↑ ${bytes(d.upspeed)}/s</span></td>
         <td data-l="State"><div><span class="pill ${cls}" style="white-space:nowrap">${st}</span><div class="dim small">${fmtNum(d.num_seeds)} seeds · ${fmtNum(d.num_leechs)} peers</div></div></td>
@@ -3087,7 +3088,7 @@ async function pageTorrents(el, pg, sub) {
         <select class="inp" id="trCat" aria-label="Category" style="flex:1 1 150px;width:auto">${TR_CATS.map(([v, t]) => `<option value="${v}" ${q.cat === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <select class="inp" id="trIdx" aria-label="Indexer" style="flex:1 1 150px;width:auto"><option value="">All indexers</option>${(indexers || []).map((x) => `<option value="${x.id}" ${q.indexer === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <button class="btn primary" id="trGo" ${searching ? 'disabled' : ''}>${icon('search', 15)} Search</button></form></div>
-        <div id="trRes" style="margin-top:12px"></div>` : '<div class="card muted">Connect Prowlarr in Settings to search.</div>') + `
+        <div id="trRes" style="margin-top:12px"></div>` : `<div class="card muted">${mine ? "Searching isn't set up yet. Ask the owner of this RaidPilot." : 'Connect Prowlarr in Settings to search.'}</div>`) + `
       <div class="row" style="margin-top:28px;margin-bottom:10px"><h2 style="margin:0;flex:1">Downloads</h2>${cfg.qbit ? '<button class="btn sm" id="trMagnet">Add a magnet link</button>' : ''}</div>
       <div id="trDl"></div>`;
     wireTabs();

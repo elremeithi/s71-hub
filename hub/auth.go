@@ -514,9 +514,6 @@ func (a *signIns) whose(r *http.Request) string {
 }
 
 func (a *Auth) session(r *http.Request, use bool) *Session {
-	if s := lentSession(r, a); s != nil {
-		return s
-	}
 	tok, app := sessionToken(r)
 	if len(tok) != 64 || app && !appMay(r) {
 		return nil

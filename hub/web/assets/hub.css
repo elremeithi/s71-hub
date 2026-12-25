@@ -140,6 +140,8 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .invite-qr svg, .invite-qr img { display: block; width: 100%; height: auto; }
 .may { display: grid; gap: 2px; margin-top: 4px; }
 .chk { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.may .chk { flex-wrap: wrap; }
+.may-note { flex: 0 0 calc(100% - 52px); margin: -6px 0 8px 52px; line-height: 1.4; }
 .match { font: 600 44px/1.1 var(--mono, ui-monospace, monospace); letter-spacing: 6px; text-align: center; color: #fff; margin: 6px 0 10px; }
 .login .qr { background: #fff; border-radius: 8px; padding: 10px; width: min(220px, 100%); margin: 0 auto 12px; }
 .login .qr svg { display: block; width: 100%; height: auto; }

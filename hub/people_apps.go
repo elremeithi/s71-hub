@@ -182,6 +182,9 @@ func (o *personHub) appList() []map[string]any {
 			out = append(out, map[string]any{"id": d.ID, "name": d.Name, "enabled": true, "state": "running"})
 		}
 	}
+	if o.open("arrdeck") {
+		out = append(out, map[string]any{"id": "arrdeck", "name": "ArrDeck", "enabled": true, "state": "running"})
+	}
 	return out
 }
 

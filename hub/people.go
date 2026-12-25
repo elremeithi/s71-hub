@@ -66,21 +66,26 @@ const (
 	peoplePart    = "people"
 )
 
-// personServices are the services a person can have, each with data of their own.
-var personServices = []struct{ id, name string }{
-	{clipApp, "Clipboard"},
-	{"shelf", "Shelf"},
-	{"flowchat", "Flowchat"},
-	{"office", "Office"},
-	{calendarsApp, "Calendar & contacts"},
-	{"podcasts", "Podcasts"},
-	{"links", "Reader & Links"},
-	{"timeline", "Timeline"},
-	{"dialdeck", "DialDeck"},
+// personServices are the services a person can have, each with data of their own. The ones with a
+// note are the owner's, shared (people_shared.go).
+var personServices = []personService{
+	{clipApp, "Clipboard", ""},
+	{"shelf", "Shelf", ""},
+	{"flowchat", "Flowchat", ""},
+	{"office", "Office", ""},
+	{"arrdeck", "ArrDeck", "Your movies and shows. They can look, add titles and have them searched for. They can't delete anything, or see manga, indexers and settings."},
+	{"torrents", "Torrents", "They search with your indexers and download with your qBittorrent, into a folder of their own. They see and remove only what they added."},
+	{calendarsApp, "Calendar & contacts", ""},
+	{"podcasts", "Podcasts", ""},
+	{"links", "Reader & Links", ""},
+	{"timeline", "Timeline", ""},
+	{"dialdeck", "DialDeck", ""},
 }
 
-func personService(id string) bool {
-	return slices.ContainsFunc(personServices, func(s struct{ id, name string }) bool { return s.id == id })
+type personService struct{ id, name, note string }
+
+func isPersonService(id string) bool {
+	return slices.ContainsFunc(personServices, func(s personService) bool { return s.id == id })
 }
 
 var (
@@ -161,8 +166,9 @@ type personHub struct {
 
 // personPart is one service's routes, for whoever it's open to.
 type personPart struct {
-	id  string
-	mux *http.ServeMux
+	id     string
+	mux    *http.ServeMux
+	shared bool // the owner's: it's shut as soon as the owner's is off (their own say so themselves)
 }
 
 func newPeople(h *Hub) *People { return &People{h: h, hubs: map[string]*personHub{}} }
@@ -400,12 +406,14 @@ func (p *People) open(x Person) (*personHub, error) {
 	part := func(id string, routes func(*http.ServeMux)) {
 		mux := http.NewServeMux()
 		routes(mux)
-		o.parts = append(o.parts, personPart{id, mux})
+		o.parts = append(o.parts, personPart{id, mux, id == "arrdeck" || id == "torrents"})
 	}
 	part(clipApp, h.clipRoutes)
 	part("shelf", func(mux *http.ServeMux) { h.personApp(mux, "shelf"); h.shareShelfRoutes(mux) })
 	part("flowchat", func(mux *http.ServeMux) { h.personApp(mux, "flowchat"); h.shareFlowchatRoutes(mux) })
 	part("office", h.office.routes)
+	part("arrdeck", o.arrRoutes)
+	part("torrents", o.torrentRoutes)
 	part(calendarsApp, h.calendars.routes)
 	part("podcasts", h.podcasts.routes)
 	part("links", h.links.routes)
@@ -442,7 +450,7 @@ func (o *personHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, x := range o.parts {
 		if _, pat := x.mux.Handler(r); pat != "" {
-			if !o.may(x.id) {
+			if !o.may(x.id) || x.shared && !o.open(x.id) {
 				notYours(w, r)
 				return
 			}
@@ -548,23 +556,6 @@ func (p *People) device(r *http.Request) (o *personHub, ok bool) {
 	return nil, true
 }
 
-// lent is a sign-in passed on inside the hub: a person's request to a service of the owner's that
-// was opened to them. It counts for that one request.
-type lent struct {
-	to *Auth
-	s  *Session
-}
-
-type lentKey struct{}
-
-func lentSession(r *http.Request, a *Auth) *Session {
-	if l, ok := r.Context().Value(lentKey{}).(lent); ok && l.to == a {
-		cp := *l.s
-		return &cp
-	}
-	return nil
-}
-
 // ---------- a person's own pages ----------
 
 func (o *personHub) routes(mux *http.ServeMux) {
@@ -578,7 +569,7 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		x, _ := h.main.people.person(h.person)
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
-			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"),
+			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
 			"clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), "dialdeck": on("dialdeck"),
 		})
 	}))
@@ -615,9 +606,9 @@ func (h *Hub) personMenu() []MenuItem {
 			on = h.calendars.Enabled()
 		}
 		if on {
-			i := slices.IndexFunc(personServices, func(s struct{ id, name string }) bool { return s.id == id })
+			i := slices.IndexFunc(personServices, func(s personService) bool { return s.id == id })
 			m := MenuItem{ID: id, Name: personServices[i].name}
-			if h.apps.Get(id) != nil {
+			if h.apps.Get(id) != nil || id == "arrdeck" {
 				m.Path = "/app/" + id + "/"
 			}
 			out = append(out, m)

@@ -798,42 +798,67 @@ func arrAvailability(ctx context.Context, c *ArrConn) string {
 
 // arrAdd adds one title the way ArrDeck's own Add does: the lookup's answer with the choices filled in.
 func arrAdd(ctx context.Context, svc string, c *ArrConn, id, quality, folder, minAvail string) (string, error) {
+	q, _ := strconv.Atoi(quality)
+	name, _, err := arrAddAs(ctx, svc, c, id, arrAddOpts{Quality: q, Folder: folder, MinAvail: minAvail, Monitor: "all", SeasonFolder: true, Search: true})
+	return name, err
+}
+
+var errArrGone = errors.New("it wasn't found any more")
+
+// arrAddOpts are the choices for a new title. MinAvail is for a movie; Monitor (which episodes),
+// Type and SeasonFolder are for a show.
+type arrAddOpts struct {
+	Quality, Language    int
+	Folder, MinAvail     string
+	Monitor, Type        string
+	SeasonFolder, Search bool
+}
+
+// arrAddAs also gives what Radarr or Sonarr made of it.
+func arrAddAs(ctx context.Context, svc string, c *ArrConn, id string, opt arrAddOpts) (string, map[string]any, error) {
 	var o map[string]any
 	if svc == "radarr" {
 		if err := arrCall(ctx, svc, c, http.MethodGet, "/movie/lookup/tmdb?tmdbId="+url.QueryEscape(id), nil, &o); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	} else {
 		var os []map[string]any
 		if err := arrCall(ctx, svc, c, http.MethodGet, "/series/lookup?term="+url.QueryEscape("tvdb:"+id), nil, &os); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if len(os) > 0 {
 			o = os[0]
 		}
 	}
 	if o == nil || o["title"] == nil {
-		return "", errors.New("it wasn't found any more")
+		return "", nil, errArrGone
 	}
 	b, _ := json.Marshal(o)
 	t := &arrTitle{svc: svc}
 	_ = json.Unmarshal(b, t)
-	q, _ := strconv.Atoi(quality)
-	o["qualityProfileId"], o["rootFolderPath"], o["monitored"] = q, folder, true
+	o["qualityProfileId"], o["rootFolderPath"], o["monitored"] = opt.Quality, opt.Folder, svc == "radarr" || opt.Monitor != "none"
 	delete(o, "id")
 	delete(o, "path")
 	if svc == "radarr" {
-		o["minimumAvailability"] = minAvail
-		o["addOptions"] = map[string]any{"searchForMovie": true, "monitor": "movieOnly"}
+		o["minimumAvailability"] = opt.MinAvail
+		o["addOptions"] = map[string]any{"searchForMovie": opt.Search, "monitor": "movieOnly"}
 	} else {
-		o["seasonFolder"] = true
+		o["seasonFolder"] = opt.SeasonFolder
+		if opt.Type != "" {
+			o["seriesType"] = opt.Type
+		}
 		var lps []struct{ ID int }
 		if arrCall(ctx, svc, c, http.MethodGet, "/languageprofile", nil, &lps) == nil && len(lps) > 0 { // Sonarr 3
 			o["languageProfileId"] = lps[0].ID
+			if slices.ContainsFunc(lps, func(x struct{ ID int }) bool { return x.ID == opt.Language }) {
+				o["languageProfileId"] = opt.Language
+			}
 		}
-		o["addOptions"] = map[string]any{"monitor": "all", "searchForMissingEpisodes": true, "searchForCutoffUnmetEpisodes": false}
+		o["addOptions"] = map[string]any{"monitor": opt.Monitor, "searchForMissingEpisodes": opt.Search, "searchForCutoffUnmetEpisodes": false}
 	}
-	return t.name(), arrCall(ctx, svc, c, http.MethodPost, arrPath(svc), o, nil)
+	var added map[string]any
+	err := arrCall(ctx, svc, c, http.MethodPost, arrPath(svc), o, &added)
+	return t.name(), added, err
 }
 
 func arrNames(names []string) string {

@@ -74,29 +74,37 @@ func arrDeckMux(a *ArrDeck, secret string) *http.ServeMux {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
-	assets, _ := fs.Sub(webFS, "web/assets")
-	files := http.FileServer(http.FS(assets))
-	mux.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
-		switch r.PathValue("file") {
-		case "hub.css", "arrdeck.css", "arrdeck.js", "arrdeck-import.js", "arrdeck-app.js", "icon.svg", "icon.png":
-		default:
-			http.NotFound(w, r)
-			return
-		}
-		assetCache(assets, http.StripPrefix("/assets", files)).ServeHTTP(w, r)
-	})
+	mux.HandleFunc("GET /assets/{file}", serveArrDeckAsset)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		if !fromHub(r) {
 			http.Error(w, "Open ArrDeck from the hub.", http.StatusUnauthorized)
 			return
 		}
-		prefix := r.Header.Get("X-S71-Prefix")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		page := strings.ReplaceAll(arrDeckPage, "__BASE__", jsString(prefix))
-		_, _ = w.Write([]byte(strings.ReplaceAll(page, "__V__", arrDeckAssetsVersion(assets))))
+		serveArrDeckPage(w, r.Header.Get("X-S71-Prefix"))
 	})
 	return mux
+}
+
+var arrDeckAssets = func() fs.FS { sub, _ := fs.Sub(webFS, "web/assets"); return sub }()
+
+func serveArrDeckPage(w http.ResponseWriter, prefix string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	page := strings.ReplaceAll(arrDeckPage, "__BASE__", jsString(prefix))
+	_, _ = w.Write([]byte(strings.ReplaceAll(page, "__V__", arrDeckAssetsVersion(arrDeckAssets))))
+}
+
+func serveArrDeckAsset(w http.ResponseWriter, r *http.Request) {
+	file := r.PathValue("file")
+	switch file {
+	case "hub.css", "arrdeck.css", "arrdeck.js", "arrdeck-import.js", "arrdeck-app.js", "icon.svg", "icon.png":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	r2 := r.Clone(r.Context())
+	r2.URL.Path, r2.URL.RawPath = "/assets/"+file, ""
+	assetCache(arrDeckAssets, http.StripPrefix("/assets", http.FileServer(http.FS(arrDeckAssets)))).ServeHTTP(w, r2)
 }
 
 // arrDeckLog logs each request's failures, so problems show in ArrDeck's own log.

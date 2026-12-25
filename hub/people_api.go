@@ -314,7 +314,7 @@ func servicesOf(may []string) string {
 func someServices(in []string) ([]string, error) {
 	out := []string{}
 	for _, id := range in {
-		if !personService(id) {
+		if !isPersonService(id) {
 			return nil, fmt.Errorf("%q can't be opened to others", id)
 		}
 		if !slices.Contains(out, id) {
@@ -363,7 +363,7 @@ func (p *People) view() map[string]any {
 		if s.id == calendarsApp {
 			on = p.h.calendars.Enabled()
 		}
-		svc = append(svc, map[string]any{"id": s.id, "name": s.name, "on": on})
+		svc = append(svc, map[string]any{"id": s.id, "name": s.name, "note": s.note, "on": on})
 	}
 	return map[string]any{"people": list, "services": svc, "owner": p.h.cfg.User, "codeKind": p.h.codeKind()}
 }

@@ -18,7 +18,7 @@ function showInvite(r) {
   $('#ivLink', d.el).onfocus = (e) => e.target.select();
 }
 
-const peopleBoxes = (d, may) => `<div class="may">${d.services.map((v) => `<label class="chk"><input type="checkbox" value="${esc(v.id)}" ${may.includes(v.id) ? 'checked' : ''}> ${icon(v.id, 16)} ${esc(v.name)}${v.on ? '' : ' <span class="dim small">(switched off in RaidPilot)</span>'}</label>`).join('')}</div>`;
+const peopleBoxes = (d, may) => `<div class="may">${d.services.map((v) => `<label class="chk"><input type="checkbox" value="${esc(v.id)}" ${may.includes(v.id) ? 'checked' : ''}> ${icon(v.id, 16)} ${esc(v.name)}${v.on ? '' : ' <span class="dim small">(switched off in RaidPilot)</span>'}${v.note ? `<span class="dim small may-note">${esc(v.note)}</span>` : ''}</label>`).join('')}</div>`;
 // Their files: a folder in the owner's Shelf, asked for only when something open to them shows files.
 const peopleFolder = (value) => `<label class="f hidden" id="ppFolderBox"><span>Their folder in your Shelf</span><input class="inp" id="ppFolder" maxlength="400" spellcheck="false" autocapitalize="none" value="${esc(value)}"><span class="dim small" style="margin-top:4px">Shelf and Office show them this folder and nothing outside it. It's made if it isn't there, and you see it in your own Shelf.</span></label>`;
 function peopleFolderShows(el) {
@@ -34,7 +34,7 @@ async function pagePeople(el, pg) {
   const state = (p) => (p.trouble ? ['bad', p.trouble] : p.off ? ['', 'Switched off'] : p.waiting ? (p.inviteUntil ? ['warn', 'Invited, not in yet'] : ['warn', 'Needs a new link']) : ['ok', 'Can sign in']);
   const draw = () => {
     if (pg.dead) return;
-    el.innerHTML = `<h1>People</h1><p class="sub">Give family or friends a sign-in of their own. Everyone gets their own files, chat, calendars, podcasts, links, timeline and clipboard, and never sees yours. Their files are in a folder of your Shelf, so you can see those; the rest isn't shown to you. You choose what's open to them; everything else in RaidPilot stays yours alone.</p>
+    el.innerHTML = `<h1>People</h1><p class="sub">Give family or friends a sign-in of their own. Everyone gets their own files, chat, calendars, podcasts, links, timeline and clipboard, and never sees yours. Their files are in a folder of your Shelf, so you can see those; the rest isn't shown to you. You choose what's open to them; everything else in RaidPilot stays yours alone. ArrDeck and Torrents are the same ones you use, and they can do less there than you.</p>
       <div class="row" style="margin-bottom:14px"><button class="btn primary" id="ppNew">Add someone…</button><a class="btn" href="#/settings">Back to Settings</a></div>
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(d.owner)}</b><span>You, the owner. Your password is set in the container settings.</span></div><span class="pill accent">Everything</span></div>
       ${d.people.map((p) => { const [k, t] = state(p); return `<div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span>

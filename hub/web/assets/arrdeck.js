@@ -17,7 +17,8 @@
   const SVC = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', mangarr: 'Mangarr', mangaharbor: 'MangaHarbor' };
   const VER = (svc) => (svc === 'prowlarr' || svc === 'mangarr' ? 'v1' : 'v3');
 
-  const A = { servers: [], sid: pref('sid', null), tab: pref('tab', 'search'), el: null, cache: {} };
+  // person: somebody the owner opened ArrDeck to. They look, add and search; the hub refuses the rest (people_shared.go).
+  const A = { servers: [], person: false, sid: pref('sid', null), tab: pref('tab', 'search'), el: null, cache: {} };
   const srv = () => A.servers.find((s) => s.id === A.sid) || A.servers[0];
   const has = (svc) => !!srv()?.[svc];
   const B = window.ArrDeckBase || '';
@@ -73,14 +74,16 @@
   // ---------------------------------------------------------------- shell
   async function mount(el) {
     A.el = el;
-    try { A.servers = (await api('GET', '/api/arrdeck/servers')).servers; } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    try { const r = await api('GET', '/api/arrdeck/servers'); A.servers = r.servers; A.person = !!r.person; } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    if (A.person && !srv()) { el.innerHTML = '<div class="empty">There are no movies or shows here yet. Ask the owner of this RaidPilot to set up Radarr or Sonarr in ArrDeck.</div>'; return; }
+    if (A.person && !['search', 'movies', 'shows'].includes(A.tab)) A.tab = 'search';
     if (!srv()) A.tab = 'settings';
     else A.sid = srv().id;
     draw();
   }
   function draw() {
     const s = srv();
-    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['settings', 'Settings']];
+    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['settings', 'Settings']].slice(0, A.person ? 3 : 6);
     A.el.innerHTML = `
       <div class="arr-top"><h1>ArrDeck</h1>
         <div class="arr-tabs">${tabs.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
@@ -93,7 +96,7 @@
     const body = $('#arrBody', A.el);
     ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), manga: tabManga, indexers: tabIndexers, settings: tabSettings })[A.tab](body);
   }
-  const needs = (body, svc) => { if (has(svc)) return false; body.innerHTML = `<div class="empty">${SVC[svc]} is not set up for this server. <a href="#" data-go-settings>Open settings</a></div>`; $('[data-go-settings]', body).onclick = (e) => { e.preventDefault(); A.tab = 'settings'; draw(); }; return true; };
+  const needs = (body, svc) => { if (has(svc)) return false; if (A.person) { body.innerHTML = `<div class="empty">${SVC[svc]} isn't set up here. Ask the owner of this RaidPilot.</div>`; return true; } body.innerHTML = `<div class="empty">${SVC[svc]} is not set up for this server. <a href="#" data-go-settings>Open settings</a></div>`; $('[data-go-settings]', body).onclick = (e) => { e.preventDefault(); A.tab = 'settings'; draw(); }; return true; };
 
   // ---------------------------------------------------------------- Search (Radarr + Sonarr lookup)
   function tabSearch(body) {
@@ -207,7 +210,7 @@
         return `<tr><td><div>${esc(name || o.title)}</div><div class="dim small">${esc(o.title)}</div>${(o.statusMessages || []).map((m) => `<div class="small" style="color:var(--warn)">${esc((m.messages || []).join(' ') || m.title)}</div>`).join('')}</td>
           <td><span class="pill ${o.trackedDownloadStatus === 'warning' ? 'warn' : o.trackedDownloadStatus === 'error' ? 'bad' : ''}">${esc(o.status)}</span></td>
           <td style="min-width:120px"><div class="bar"><i style="width:${pct}%"></i></div><div class="small dim">${pct}% · ${bytes(o.size)}</div></td><td class="small">${esc(o.timeleft || '')}</td>
-          <td class="num"><button class="btn sm" data-rm="${i}">Remove</button> <button class="btn sm danger" data-bl="${i}">Blocklist</button></td></tr>`;
+          <td class="num">${A.person ? '' : `<button class="btn sm" data-rm="${i}">Remove</button> <button class="btn sm danger" data-bl="${i}">Blocklist</button>`}</td></tr>`;
       }).join('')}</table></div>` : '<div class="empty">Queue is empty.</div>';
       const rm = async (i, block) => {
         if (!(await confirmBox(block ? 'Remove and blocklist?' : 'Remove from queue?', esc(a[i].title) + '<br><br>The download is also removed from the download client.' + (block ? ' This release will not be grabbed again.' : ''), block ? 'Blocklist' : 'Remove', true))) return;
@@ -252,7 +255,7 @@
       const pq = pref(k + 'qp', qp[0]?.id), prf = pref(k + 'rf', rf[0]?.path);
       $('#af', d.el).innerHTML = `<div class="row">
         <label class="f grow"><span>Quality profile</span><select class="inp" id="qp">${opts(qp.map((p) => [p.id, p.name]), pq)}</select></label>
-        <label class="f grow"><span>Root folder</span><select class="inp" id="rf">${opts(rf.map((r) => [r.path, `${r.path} (${bytes(r.freeSpace)} free)`]), prf)}</select></label></div>
+        <label class="f grow"><span>Root folder</span><select class="inp" id="rf">${opts(rf.map((r) => [r.path, r.freeSpace == null ? r.path : `${r.path} (${bytes(r.freeSpace)} free)`]), prf)}</select></label></div>
         <div class="row">${movies
           ? `<label class="f grow"><span>Minimum availability</span><select class="inp" id="av">${opts(MOVIE_AVAIL, pref('mavail', 'released'))}</select></label>`
           : `<label class="f grow"><span>Monitor</span><select class="inp" id="mon">${opts(MONITOR, pref('smon', 'all'))}</select></label>
@@ -323,12 +326,13 @@
           <div class="arr-facts">
             <span>Status</span><span><span class="pill ${movieState(m) === 'ok' ? 'ok' : movieState(m) === 'miss' ? 'bad' : movieState(m) === 'soon' ? 'accent' : ''}">${m.hasFile ? 'Downloaded' : m.isAvailable === false ? 'Not released yet' : 'Missing'}</span> ${m.monitored ? 'Monitored' : 'Unmonitored'}</span>
             ${m.inCinemas ? `<span>In cinemas</span><span>${day(m.inCinemas)}</span>` : ''}${m.digitalRelease ? `<span>Digital</span><span>${day(m.digitalRelease)}</span>` : ''}${m.physicalRelease ? `<span>Physical</span><span>${day(m.physicalRelease)}</span>` : ''}
-            <span>Path</span><span class="mono small">${esc(m.path || '')}</span>
+            ${m.path ? `<span>Path</span><span class="mono small">${esc(m.path)}</span>` : ''}
             ${f ? `<span>File</span><span>${[esc(f.quality?.quality?.name || ''), bytes(f.size), f.relativePath ? `<span class="mono small">${esc(f.relativePath)}</span>` : ''].filter(Boolean).join(' · ')}</span>` : ''}
             <span>Minimum availability</span><span>${esc(m.minimumAvailability || '')}</span>
           </div>${links(svc, m)}</div></div></div>
-        <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="ms">Search</button><button class="btn" id="mi">Interactive search</button><button class="btn" id="mm">${m.monitored ? 'Unmonitor' : 'Monitor'}</button><button class="btn danger" id="md">Delete…</button><div style="flex:1"></div><button class="btn" data-close>Close</button></div>`;
+        <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="ms">Search</button>${A.person ? '' : `<button class="btn" id="mi">Interactive search</button><button class="btn" id="mm">${m.monitored ? 'Unmonitor' : 'Monitor'}</button><button class="btn danger" id="md">Delete…</button>`}<div style="flex:1"></div><button class="btn" data-close>Close</button></div>`;
       $('#ms', d.el).onclick = async () => { try { await command(svc, { name: 'MoviesSearch', movieIds: [m.id] }); toast('Search started'); } catch (e) { toast(e.message, 'bad'); } };
+      if (A.person) return;
       $('#mi', d.el).onclick = () => releases(svc, '/release?movieId=' + m.id, m.title);
       $('#mm', d.el).onclick = async () => { try { const cur = await arr(svc, 'GET', '/movie/' + m.id); cur.monitored = !cur.monitored; m = await arr(svc, 'PUT', '/movie/' + m.id, cur); delete A.cache[svc + ':' + srv().id]; draw(); } catch (e) { toast(e.message, 'bad'); } };
       $('#md', d.el).onclick = () => {
@@ -359,19 +363,19 @@
           <div class="small" style="margin-top:6px">${esc(ratings(s))}</div>
           <p style="margin:12px 0">${esc(s.overview || '')}</p>
           <div class="arr-facts"><span>Episodes</span><span>${s.statistics?.episodeFileCount || 0} of ${s.statistics?.episodeCount || 0} · ${bytes(s.statistics?.sizeOnDisk)}</span>
-            <span>Monitored</span><span>${s.monitored ? 'Yes' : 'No'}</span><span>Path</span><span class="mono small">${esc(s.path || '')}</span>
+            <span>Monitored</span><span>${s.monitored ? 'Yes' : 'No'}</span>${s.path ? `<span>Path</span><span class="mono small">${esc(s.path)}</span>` : ''}
             ${s.nextAiring ? `<span>Next airing</span><span>${day(s.nextAiring)}</span>` : ''}</div>${links(svc, s)}</div></div>
         <h2 style="margin:20px 0 8px">Seasons</h2>
         <div class="arr-seasons">${seasons.map((se) => {
           const list = eps.filter((e) => e.seasonNumber === se.seasonNumber).sort((a, b) => b.episodeNumber - a.episodeNumber);
           const st = se.statistics || {};
           return `<details data-sn="${se.seasonNumber}" ${open.has(se.seasonNumber) ? 'open' : ''}><summary><b style="flex:1">${se.seasonNumber === 0 ? 'Specials' : 'Season ' + se.seasonNumber}</b><span class="small dim">${st.episodeFileCount || 0}/${st.episodeCount || st.totalEpisodeCount || 0}</span>
-              <button class="btn sm" data-smon="${se.seasonNumber}">${se.monitored ? 'Monitored' : 'Unmonitored'}</button><button class="btn sm" data-ssearch="${se.seasonNumber}">Search</button><button class="btn sm" data-sint="${se.seasonNumber}">Interactive</button></summary>
+              ${A.person ? '' : `<button class="btn sm" data-smon="${se.seasonNumber}">${se.monitored ? 'Monitored' : 'Unmonitored'}</button>`}<button class="btn sm" data-ssearch="${se.seasonNumber}">Search</button>${A.person ? '' : `<button class="btn sm" data-sint="${se.seasonNumber}">Interactive</button>`}</summary>
             ${list.map((e) => `<div class="arr-ep"><span class="mono small dim">${ep(e)}</span><div class="grow"><div>${esc(e.title || '')}</div><div class="small dim">${e.airDateUtc ? day(e.airDateUtc) : 'TBA'}${e.hasFile ? ' · ' + esc(e.episodeFile?.quality?.quality?.name || 'Downloaded') : ''}</div></div>
               ${e.hasFile ? '<span class="pill ok">✓</span>' : e.airDateUtc && new Date(e.airDateUtc) < Date.now() && e.monitored ? '<span class="pill bad">Missing</span>' : ''}
-              <button class="btn sm" data-emon="${e.id}">${e.monitored ? 'Monitored' : 'Unmonitored'}</button><button class="btn sm" data-esearch="${e.id}">Search</button><button class="btn sm" data-eint="${e.id}">Interactive</button></div>`).join('')}</details>`;
+              ${A.person ? '' : `<button class="btn sm" data-emon="${e.id}">${e.monitored ? 'Monitored' : 'Unmonitored'}</button>`}<button class="btn sm" data-esearch="${e.id}">Search</button>${A.person ? '' : `<button class="btn sm" data-eint="${e.id}">Interactive</button>`}</div>`).join('')}</details>`;
         }).join('')}</div></div>
-        <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="ss">Search all missing</button><button class="btn" id="sm">${s.monitored ? 'Unmonitor' : 'Monitor'}</button><button class="btn danger" id="sd">Delete…</button><div style="flex:1"></div><button class="btn" data-close>Close</button></div>`;
+        <div class="foot" style="flex-wrap:wrap"><button class="btn primary" id="ss">Search all missing</button>${A.person ? '' : `<button class="btn" id="sm">${s.monitored ? 'Unmonitor' : 'Monitor'}</button><button class="btn danger" id="sd">Delete…</button>`}<div style="flex:1"></div><button class="btn" data-close>Close</button></div>`;
       $$('details', d.el).forEach((x) => { x.ontoggle = () => { const n = Number(x.dataset.sn); x.open ? open.add(n) : open.delete(n); }; });
       const act = (sel, fn) => $$(sel, d.el).forEach((b) => { b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); try { await fn(b); } catch (x) { toast(x.message, 'bad'); } }; });
       act('[data-smon]', async (b) => { const se = s.seasons.find((x) => x.seasonNumber === Number(b.dataset.smon)); se.monitored = !se.monitored; await save(); draw(); });

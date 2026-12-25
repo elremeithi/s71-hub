@@ -72,6 +72,7 @@ type fakeQbit struct {
 	added   []map[string]string // form fields, and "file" for an uploaded .torrent
 	calls   []string
 	torrent []map[string]any
+	saves   string // its default folder
 }
 
 func (f *fakeQbit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +119,8 @@ func (f *fakeQbit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.added = append(f.added, got)
 		io.WriteString(w, "Ok.")
+	case "/api/v2/app/defaultSavePath":
+		_, _ = io.WriteString(w, f.saves)
 	case "/api/v2/torrents/info":
 		_ = json.NewEncoder(w).Encode(f.torrent)
 	case "/api/v2/torrents/pause", "/api/v2/torrents/resume", "/api/v2/torrents/delete":
