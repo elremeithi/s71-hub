@@ -156,6 +156,23 @@ func (u *UI) handler() http.Handler {
 		}
 		return nil, nil
 	})
+	// A new browser asking to sign in to the hub: turn it down here, or go to the hub's page,
+	// which asks for the number on the new screen.
+	api("POST /api/signin-decline", func(r *http.Request) (any, error) {
+		var in struct{ ID string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		res, err := u.App.DeclineSignin(in.ID)
+		return map[string]string{"result": res}, err
+	})
+	api("POST /api/signin-open", func(r *http.Request) (any, error) {
+		server, _, _, _ := u.App.Cfg.Get()
+		if server != "" && u.App.P.OpenURL != nil {
+			u.App.P.OpenURL(server + "/")
+		}
+		return nil, nil
+	})
 	api("POST /api/show", func(r *http.Request) (any, error) {
 		if u.Show != nil {
 			go u.Show()

@@ -11,6 +11,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
+| Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
 
@@ -106,12 +107,16 @@ The API key is in Mangarr's settings (or set with `MANGARR_API_KEY` there). In t
 
 ## Mail
 
-Mail is one of two apps, each in a container of its own. Pick one under **Mail → Settings → Mail app**:
+Mail is one of two apps, each in a container of its own. Each has a switch under **Settings → Services**. One runs at a time, so switching one on switches the other off:
 
 - **S71 Mail** (`S71-Mail`, the default). It also sends one-time codes to every device's clipboard and shows new-mail notices in the hub.
 - **Thunderbird** (`S71-Thunderbird`): the real Mozilla Thunderbird with its add-ons, shown in the browser. See [thunderbird/README.md](thunderbird/README.md).
 
-Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app starts its container and stops the other; switching Mail off stops both. This needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
+Each has its own addresses, accounts and settings. Both follow **When I pick Mail in the menu**: this page, inside the hub, or full page. Changing the app, there or under **Mail → Settings → Mail app**, starts its container and stops the other.
+
+**No mail in the hub:** switch both off. Both containers stop and stay off after a restart of the server, and Mail leaves the menu, the home page and the pop-ups. Accounts and settings are kept for when you switch one on again.
+
+Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If your containers have other names, set `MAIL_CONTAINER` and `THUNDERBIRD_CONTAINER`.
 
 ## Isolated browser
 
@@ -296,6 +301,36 @@ Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so 
 
 `ENABLE_NOTES=false` takes the choice away. The files stay.
 
+## Drop (links for guests)
+
+A link opens one folder of Shelf's files to people without an account: to look, to add their own files, or both. They need only a browser, on a phone or a computer. It's off until you switch it on.
+
+1. **Check the port.** In Unraid, **Docker → S71-Hub → Edit**, there must be a **Drop port** (8186). Installed before Drop existed? Use **Add another Path, Port, Variable**, choose *Port*, and set **Container Port** to `8186` and **Host Port** to a free one.
+2. **Give it an address of its own**, such as `share.example.com`:
+   - *Cloudflare Tunnel:* add a public hostname `share.example.com` with the service `http://192.168.1.10:8186`. Don't put Cloudflare Access in front of it, because guests have no account.
+   - *Reverse proxy (NPM, SWAG):* add a proxy host `share.example.com` to `http://192.168.1.10:8186`, with a certificate. Let it pass at least 8 MB in one request (`client_max_body_size 10m;` in nginx).
+   - With either one, set `HUB_TRUST_PROXY=true` in the container settings. Otherwise the hub sees all guests at the proxy's address, and wrong passwords from one slow down the others.
+3. **Switch it on:** Settings → Services → **Drop**.
+4. **Enter the address:** **Drop** in the menu, **Set up**. Then press **Try it**: the page that opens should say *Open your link*. If it doesn't, the address doesn't reach the Drop port yet.
+5. **Make a link:** **New link**. Pick a folder or make a new one, and choose the last day. Then send the link, or let guests scan its QR code.
+
+A new link lets guests look and add, and ends after 30 days, unless you change that. A password is optional; send it another way than the link. 20 GB in all and 4 GB for one file is the starting limit.
+
+**What guests can do.** They give a name, see pictures and videos, and download single files or everything as one zip (10,000 files at most, 5,000 in one folder). They can't delete, rename or replace anything: a file whose name is taken becomes `beach (2).jpg`. They never see hidden files, Shelf's trash or anything outside the folder. Folders inside it do show. Uploads go in pieces of 8 MB, so they pass Cloudflare's free plan, and go on by themselves after a break. If the page was closed, picking the same file again within a day goes on where it stopped.
+
+**What you see.** For each link: who added what and when, how much of the limit is used, and buttons to copy, change, end and delete it. The names are what guests typed themselves. Deleting a link leaves its folder and files alone.
+
+- **Why its own address?** Strangers can reach it, and their files are shown there. On that port only the guests' page answers: no sign-in, no app, nothing of the hub. The hub's own address never opens a guest link. If a file from a guest ever did something it shouldn't, it would be on an address where you aren't signed in.
+- **The link is a secret.** Its key stands after the `#`, which browsers don't send along when they open a page, so it isn't in the logs of your proxy, Cloudflare or the hub. The hub keeps the key in `/config/drop/links.json`, so that the page can show the link again. Only the hub's own user can read that file.
+- **Folders you can't share.** All of Shelf at once, hidden folders, symbolic links, `appdata`, and folders with the hub's own settings or backups.
+- **Rights.** The hub works in the folder as the user in `PUID` and `PGID`, so guests see only what that user may read, and their files belong to it.
+- **When the disk is nearly full**, uploads stop: 5% of it stays free, but at least 1 GB and at most 10 GB.
+- **Country firewall.** It counts here too. If you allow only some countries, add your guests' ones under **Firewall**.
+- **Backups** have the links and the lists of who added what, not the shared files. After restoring an old backup, look at the list: a link you ended or deleted since is open again until its last day.
+- **Panic button.** Guest links stop while the server is locked.
+
+`ENABLE_DROP=false` keeps it off for good. `DROP_LISTEN` changes the port inside the container.
+
 ## S71 Hub app for Android
 
 One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
@@ -307,6 +342,7 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 - **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "S71 Hub app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
 - **Passkeys** don't work inside the app; approve with your fingerprint instead.
+- **Widgets and shortcuts.** Menu → **Widgets and shortcuts** puts widgets on the home screen (the hub's apps, Server, Pi-hole with a pause button, Clipboard, Sync folders), and a shortcut with its own icon for any app or page of the hub. The Server and Pi-hole widgets read a few figures from `/api/glance`; that doesn't count as using the hub, so it keeps no sign-in alive. By themselves they ask only over https.
 
 ### Shelf in the app, sync folders and casting
 
@@ -558,6 +594,7 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 - **Where the country comes from:** the free [DB-IP](https://db-ip.com) "IP to Country Lite" database (CC BY 4.0), about 5 MB, downloaded to `/config/hub/geoip` when you turn the firewall on and refreshed monthly. Nothing is downloaded while the firewall is off. Visitors that come through Cloudflare use Cloudflare's own country (`CF-IPCountry`), which is trusted only when the request really came from a Cloudflare address.
 - **Behind a reverse proxy or Cloudflare:** the real visitor address is taken from `X-Forwarded-For`, trusting only hops that are local proxies or Cloudflare, so a visitor can't fake their address. (Sign-in limits use the same rule when `HUB_TRUST_PROXY=true`.)
 - **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
+- **Guests of [Drop](#drop-links-for-guests)** are checked too. If you allow only some countries, add the ones your guests are in while their link is open. The rule at Cloudflare covers only the hub's own name, not the guests'.
 - **Not covered:** FastDAV (port 8443), Syncking's sync port and the Syncking server's port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
 
@@ -662,8 +699,10 @@ What it can't take care of:
 
 **Pictures** are kept in `/config/hub/clip-images`, which backups leave out, for 1 hour, 6 hours, 24 hours (the default), 3 days or 7 days (your choice under Rules). Then they are deleted from the hub, and from each device's history. Up to 25 MB each and 1 GB in all; the oldest go first. Image sync can be turned off under Rules. "Never sync" rules (words, or `/patterns/`) are applied by every device before sending. Text copied from password managers on Windows is never sent.
 
-**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
+**Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, seeing and turning down sign-in requests, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
 **Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (S71 Hub app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
+
+**Sign-in requests on the PC:** when a new browser asks to sign in to the hub, the Windows app's pop-up opens too, with **Turn down**. Approving stays on the phone or on a hub page, with the number on the new screen.
 
 The Windows app's source is in `desktop/`.

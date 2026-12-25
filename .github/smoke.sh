@@ -5,7 +5,7 @@
 set -euo pipefail
 IMG="$1"; B=http://127.0.0.1:8080; PASS=smoke-test-password
 mkdir -p "$RUNNER_TEMP/cfg" "$RUNNER_TEMP/bk" "$RUNNER_TEMP/data"
-docker run -d --name hub -p 8080:8080 -e HUB_PASSWORD=$PASS -e TZ=UTC \
+docker run -d --name hub -p 8080:8080 -p 8186:8186 -e HUB_PASSWORD=$PASS -e TZ=UTC \
   -v "$RUNNER_TEMP/cfg:/config" -v "$RUNNER_TEMP/bk:/backups" -v "$RUNNER_TEMP/data:/data/shelf" "$IMG"
 trap 'echo "--- container log"; docker logs hub 2>&1 | tail -80' EXIT
 for i in $(seq 60); do curl -fs $B/healthz >/dev/null && break; sleep 1; done
@@ -34,6 +34,21 @@ pw=$(api POST /api/calendars/devices '{"name":"phone"}' | jq -r .password)
 code=$(curl -s -o dav.xml -w '%{http_code}' -u "phone:$pw" -X PROPFIND -H 'Depth: 1' $B/cal/s71/)
 [ "$code" = 207 ] && grep -q Smoke dav.xml || { echo "::error::a device can't reach its calendars ($code)"; exit 1; }
 echo "Calendars ok"
+# Drop: its port is closed until it's on. Then a guest adds a file, which belongs to PUID:PGID.
+G=http://127.0.0.1:8186
+! curl -s -m 5 -o /dev/null $G/ || { echo "::error::the guests' port answers while Drop is off"; exit 1; }
+mkdir -m 777 "$RUNNER_TEMP/data/Guests"
+api PUT /api/services/drop '{"on":true}' >/dev/null
+api PUT /api/drop/address '{"address":"https://share.example.com"}' >/dev/null
+key=$(api POST /api/drop/links "{\"folder\":\"Guests\",\"look\":true,\"add\":true,\"ends\":\"$(date -u -d '+3 days' +%F)\",\"maxBytes\":1073741824,\"maxFile\":1073741824}" | jq -r '.links[0].url' | sed 's/.*#//')
+L=$G/g/${key:0:8}
+guest() { curl -fs -b guest.jar -c guest.jar -H 'X-Drop: 1' -X "$1" "$L$2" -d "$3"; }
+guest POST /open "{\"key\":\"${key:8}\",\"name\":\"Sam\"}" >/dev/null
+up=$(guest POST /add '{"name":"hello.txt","size":5}' | jq -r .id)
+guest PUT "/add/$up?at=0" hello >/dev/null
+[ "$(stat -c %u:%g "$RUNNER_TEMP/data/Guests/hello.txt")" = 99:100 ] || { echo "::error::a guest's file belongs to $(stat -c %u:%g "$RUNNER_TEMP/data/Guests/hello.txt")"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b jar $G/api/me)" = 404 ] || { echo "::error::the hub answers on the guests' port"; exit 1; }
+echo "Drop ok"
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
 echo "Windows app download ok ($(stat -c %s win.exe) bytes)"

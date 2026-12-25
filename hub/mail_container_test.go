@@ -61,6 +61,9 @@ func mailSettings(t *testing.T) (*Hub, *panicServer, func(body string) (int, str
 		if strings.Contains(body, `"on"`) {
 			path = "/api/services/mail"
 		}
+		if id, rest, ok := strings.Cut(body, " "); ok && strings.HasPrefix(rest, `{"on"`) { // one mail app's own switch
+			path, body = "/api/services/"+id, rest
+		}
 		r := httptest.NewRequest("PUT", path, strings.NewReader(body))
 		r.Header.Set("Cookie", rec.Header().Get("Set-Cookie"))
 		r.Header.Set("X-S71", "1")
@@ -145,6 +148,77 @@ func TestMailAppMissingContainer(t *testing.T) {
 	}
 	if code, note = put(`{"on":false}`); code != 200 || !strings.Contains(note, "Stopped S71-Mail") || strings.Contains(note, "wasn't") {
 		t.Fatalf("off: %d %q", code, note)
+	}
+}
+
+// Each mail app has a switch: one runs at a time, and with both off Mail isn't in the hub at all.
+func TestMailAppsHaveSwitches(t *testing.T) {
+	h, s, put := mailSettings(t)
+	if code, _ := put(`{"app":"","url":"192.168.1.10:8190","tbUrl":"192.168.1.10:8191","openAs":"frame"}`); code != 200 {
+		t.Fatal("settings")
+	}
+	// on: which switch shows on; the containers must agree, and Mail is in the hub with either.
+	want := func(when, on string) {
+		t.Helper()
+		for _, v := range h.services() {
+			if v.ID == "mail" {
+				t.Fatalf("%s: Mail still has a row of its own", when)
+			}
+			if _, ok := mailService(v.ID); ok && (v.On != (v.ID == on) || v.Locked) {
+				t.Fatalf("%s: row %+v", when, v)
+			}
+		}
+		for c, id := range map[string]string{"c:mail": "s71mail", "c:tb": "thunderbird"} {
+			if s.running[c] != (id == on) || s.auto[c] != (id == on) {
+				t.Fatalf("%s: running %v autostart %v", when, s.running, s.auto)
+			}
+		}
+		if h.mail.Enabled() != (on != "") {
+			t.Fatalf("%s: Mail in the hub: %v", when, h.mail.Enabled())
+		}
+	}
+	want("before", "s71mail")
+	for _, x := range []struct{ do, on, note string }{
+		{`thunderbird {"on":true}`, "thunderbird", "Started S71-Thunderbird"},
+		{`s71mail {"on":false}`, "thunderbird", "already running"}, // off already: Thunderbird stays
+		{`thunderbird {"on":false}`, "", "Stopped S71-Thunderbird"},
+		{`thunderbird {"on":false}`, "", "already stopped"},
+		{`s71mail {"on":true}`, "s71mail", "Started S71-Mail"},
+		{`s71mail {"on":false}`, "", "Stopped S71-Mail"},
+	} {
+		if code, note := put(x.do); code != 200 || !strings.Contains(note, x.note) {
+			t.Fatalf("%s: %d %q", x.do, code, note)
+		}
+		want(x.do, x.on)
+	}
+	if st := h.store.Get().Mail; st.URL == "" || st.TbURL == "" || st.OpenAs != "frame" {
+		t.Fatalf("switching off lost the settings: %+v", st)
+	}
+	if code, _ := put(`{"app":"thunderbird"}`); code != 404 {
+		t.Fatalf("Mail's settings answer %d while it's off", code)
+	}
+
+	t.Setenv("ENABLE_MAIL", "false")
+	if code, msg := put(`thunderbird {"on":true}`); code != 409 || !strings.Contains(msg, "ENABLE_MAIL") || h.store.Get().Mail.App != "" {
+		t.Fatalf("locked: %d %q", code, msg)
+	}
+	for _, v := range h.services() {
+		if _, ok := mailService(v.ID); ok && (!v.Locked || v.On || v.Env != "ENABLE_MAIL") {
+			t.Fatalf("locked row: %+v", v)
+		}
+	}
+}
+
+// Mail that was never set up can be switched off without a word about containers, and switched
+// on with a hint where to set it up.
+func TestMailSwitchBeforeSetup(t *testing.T) {
+	_, s, put := mailSettings(t)
+	s.extra = nil
+	if code, note := put(`s71mail {"on":false}`); code != 200 || note != "" {
+		t.Fatalf("off: %d %q", code, note)
+	}
+	if code, note := put(`thunderbird {"on":true}`); code != 200 || !strings.HasPrefix(note, "Now set it up") {
+		t.Fatalf("on: %d %q", code, note)
 	}
 }
 

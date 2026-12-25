@@ -94,6 +94,7 @@ const IC = {
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
   offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
+  drop: '<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 13h3.5l1.5 2.5h6l1.5-2.5H20"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
   users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 5.2a3 3 0 0 1 0 5.6M17.5 14.4A6 6 0 0 1 21 20"/>',
   calendars: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
@@ -105,7 +106,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, drop: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -136,6 +137,7 @@ function route() {
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
+  if (kind === 'drop' && S.me.drop?.enabled) return showPage('drop', pageDrop); // drop.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -182,7 +184,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
+  setTitle({ dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -930,6 +932,7 @@ async function pageFirewall(el, pg) {
 }
 
 // ---------------------------------------------------------------- Settings
+const MAIL_APPS = ['s71mail', 'thunderbird']; // Mail is one of these, or not in the hub at all
 async function pageSettings(el, pg) {
   let dl = null; // installers for your devices: asked once, GitHub is checked at most hourly
   api('GET', '/api/downloads').then((x) => { dl = x; if (!$('.backdrop')) draw(); }).catch(() => {});
@@ -947,7 +950,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (ENABLE_${esc(v.id.toUpperCase())}=false)</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
@@ -955,7 +958,7 @@ async function pageSettings(el, pg) {
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
           ${a.id === 'shelf' ? getApp('shelf-android', 'Android app') : a.id === 'dialdeck' ? getApp('dialdeck-android', 'Android app') : ''}
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">${a.locked ? 'ENABLE_' + esc(a.id.toUpperCase()) + '=false' : 'Switched off above'}</span>`}</div>`).join('')}
-        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync and one-time codes from your phone, in a pop-up by the tray.</span></div>
+        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync, one-time codes from your phone and sign-in requests, in a pop-up by the tray.</span></div>
           ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
         <div class="setting"><span style="color:var(--muted)">${icon('ai', 22)}</span><div class="txt"><b>Assistant</b><span>A chat that runs a small AI model on this server to check and manage the hub and Unraid. It shows in the menu while it's on.</span></div>
           <span class="pill ${me.assistant?.on ? 'ok' : ''}">${me.assistant?.on ? 'On' : 'Off'}</span><a class="btn sm" href="#/settings/assistant">Assistant settings</a></div>
@@ -980,7 +983,8 @@ async function pageSettings(el, pg) {
       c.disabled = true;
       try {
         const res = await api('PUT', '/api/services/' + id, { on: c.checked });
-        if (!c.checked && S.frames[id]) { S.frames[id].remove(); delete S.frames[id]; }
+        const fr = MAIL_APPS.includes(id) ? 'mail' : id; // either mail app shows in the same frame
+        if ((!c.checked || fr === 'mail') && S.frames[fr]) { S.frames[fr].remove(); delete S.frames[fr]; }
         toast(res.note || (c.checked ? 'Starting' : 'Switched off'), res.note && /wasn't changed/.test(res.note) ? 'bad' : '');
         setTimeout(async () => { await draw(); renderNav(); }, 1200);
       } catch (e) { c.checked = !c.checked; c.disabled = false; toast(e.message, 'bad'); }
@@ -1754,7 +1758,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools' };
+const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools', drop: 'Drop' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {

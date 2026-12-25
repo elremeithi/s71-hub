@@ -85,7 +85,7 @@ func calendarsDef(dir string) *AppDef {
 		args = append(args, "--"+kv[0], kv[1])
 	}
 	return &AppDef{
-		ID: calendarsApp, Name: "Calendars & contacts", Desc: "Your calendars, tasks and contacts, for your phone, Thunderbird and S71 Mail.",
+		ID: calendarsApp, Name: "Calendars & contacts", Desc: "Your calendars, tasks and contacts, for your phone and other apps.",
 		Port: calPort, OptIn: true, NoPage: true, Config: dir, Cmd: args, LogLine: calLogLine,
 	}
 }
