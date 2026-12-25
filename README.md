@@ -728,6 +728,17 @@ What it can't take care of:
 - **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as Dashboard. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
 - **Firewall:** the country firewall also applies to this page.
 
+## People
+
+Give family or friends a sign-in of their own: **Settings → People → Add someone**. You pick what's open to them and get a link (and a QR code) to send. They choose their own password with it; it works once, for 7 days.
+
+- **Their own data.** Everyone has their own clipboard, calendars and contacts, podcasts, reader and short links, timeline and DialDeck. They never see yours, and your pages don't show theirs. The files are on your server, in `/config/people`, and in your backups (part **People**), so whoever has the server can read them there.
+- **Only what you open.** Someone new has nothing open until you tick it. Shelf, Flowchat, Office, ArrDeck, Torrents, Pi-hole, Dashboard, backups, logs, the gateway's sites and every setting of the server stay yours alone. What a page fetches for them (feeds, pictures) can come from the internet only, never from your home network.
+- **Signing in.** They sign in on the same page, with their username and password, a passkey, or by approving on one of their own signed-in devices. They can add an authenticator app of their own under Settings. The phone prompts and away hours are for the owner's sign-ins. The RaidPilot apps for Android and Windows work with their username too, for what's open to them.
+- **You stay in charge.** Under **Change** you can open or close a service, sign them out everywhere, switch them off, make a link for a new password, or remove them. Opening something or removing someone asks for your authenticator code (or password). Every sign-in is under Recent sign-ins with their name, and Panic signs everybody out.
+- **Removed people:** what they had is kept for 30 days in `/config/people-removed`, then deleted.
+- **One for all:** place names in the Timeline, how often holidays are checked, and the short links' domain are set by you. A short link's name can be used once.
+
 ## Clipboard sync
 
 **Clipboard** in the menu passes copied text and pictures (screenshots, PrintScreen, Snipping Tool, "Copy image") between your devices the moment they're copied. Copied files are not synced.

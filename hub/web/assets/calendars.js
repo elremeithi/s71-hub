@@ -87,7 +87,7 @@ async function pageCalendars(el, pg) {
     el.innerHTML = `
       <h1>Calendars &amp; contacts</h1><p class="sub">Your calendars, tasks and contacts on this server, for your phone, Thunderbird and other apps, and on the hub's own page. They are kept as plain .ics and .vcf files, and are part of the hub's backups.</p>
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('calendars', 22)}</span><div class="txt"><b>Calendar and contacts server</b><span>${d.locked ? 'Off in the container settings (ENABLE_CALENDARS=false)' : on ? `At <span class="mono">${esc(d.url)}</span>` : 'Off: devices can\'t reach it'}</span></div>
-        ${state}${on ? '<a class="btn sm primary" href="#/calendars">Open</a><a class="btn sm" href="#/logs/calendars">Logs</a>' : ''}<label class="switch"><input type="checkbox" id="caOn" ${on ? 'checked' : ''} ${d.locked ? 'disabled' : ''} aria-label="Calendars and contacts on"></label></div></div>
+        ${state}${on ? '<a class="btn sm primary" href="#/calendars">Open</a>' + (S.me.person ? '' : '<a class="btn sm" href="#/logs/calendars">Logs</a>') : ''}${S.me.person ? '' : `<label class="switch"><input type="checkbox" id="caOn" ${on ? 'checked' : ''} ${d.locked ? 'disabled' : ''} aria-label="Calendars and contacts on"></label>`}</div></div>
       ${d.error ? `<div class="err">${esc(d.error)}</div>` : ''}
       ${on && d.open ? `<div class="note"><b>Open the hub at its https address to set up devices,</b> if it has one. ${plain}</div>` : ''}
       ${on && up && !d.error ? `
@@ -99,7 +99,7 @@ async function pageCalendars(el, pg) {
       ${on && d.deleted.length ? `<h2>Deleted</h2><p class="sub">Kept for 30 days, whether deleted here or on a device.</p><div class="cards">${d.deleted.map((x) => `<div class="setting"><div class="txt"><b>${esc(x.name)}</b><span>${x.kind === 'calendar' ? 'Calendar' : 'Address book'}, deleted ${when(x.at)}</span></div><button class="btn sm" data-back="${esc(x.file)}" ${up ? '' : 'disabled'}>Bring back</button></div>`).join('')}</div>` : ''}`;
 
     const by = (list, id) => list.find((x) => x.id === id);
-    $('#caOn', el).onchange = async (e) => {
+    if ($('#caOn', el)) $('#caOn', el).onchange = async (e) => {
       const want = e.target.checked;
       try { await api('PUT', '/api/services/calendars', { on: want }); toast(want ? 'Starting' : 'Switched off'); loadMe().then(renderNav).catch(() => {}); } catch (er) { say(er); }
       setTimeout(refresh, 700);

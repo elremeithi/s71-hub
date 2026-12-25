@@ -73,7 +73,7 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 		o.signOut("")
 		o.auth.NewSession(w, r)
 		L.Warnf("auth", "%s set a password with their link and signed in: %s from %s", x.User, deviceName(r), clientIP(r))
-		o.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "with their invitation"})
+		o.record(SignInRecord{Method: "password", OK: true, Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: "with the invitation link"})
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 

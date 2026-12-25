@@ -135,6 +135,11 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 .login .brand { padding: 0 0 18px; }
 .login .way p { margin: 0 0 14px; }
 .btn.wide { width: 100%; height: 36px; }
+.invite-qr { width: 200px; max-width: 100%; margin: 4px auto 12px; background: #fff; border-radius: 8px; padding: 10px; }
+.invite-qr:empty { display: none; }
+.invite-qr svg, .invite-qr img { display: block; width: 100%; height: auto; }
+.may { display: grid; gap: 2px; margin-top: 4px; }
+.chk { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .match { font: 600 44px/1.1 var(--mono, ui-monospace, monospace); letter-spacing: 6px; text-align: center; color: #fff; margin: 6px 0 10px; }
 .login .qr { background: #fff; border-radius: 8px; padding: 10px; width: min(220px, 100%); margin: 0 auto 12px; }
 .login .qr svg { display: block; width: 100%; height: auto; }

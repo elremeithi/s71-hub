@@ -558,6 +558,9 @@ func (o *personHub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/approvals", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{"pending": []any{}, "recent": []any{}, "phones": 0})
 	}))
+	// The apps to install are the same ones for everybody.
+	mux.HandleFunc("GET /api/downloads", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.main.downloads.apiList(w, r, s) }))
+	mux.HandleFunc("GET /api/downloads/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { h.main.downloads.apiGet(w, r, s) }))
 	o.accountRoutes(mux)
 }
 

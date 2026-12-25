@@ -126,7 +126,7 @@ async function pageCalendar(el, pg, tab) {
   let ui = null, busy = null;
   const problem = (e) => {
     const bad = [...Cv.events.values(), ...Cv.tasks.values(), ...Cv.contacts.values()].find((l) => l.error);
-    say.innerHTML = !Cv.on ? '<div class="note">The calendar server is switched off. <a href="#/settings">Switch it on in Settings</a> to use this page.</div>'
+    say.innerHTML = !Cv.on ? '<div class="note">The calendar server is switched off. ' + (S.me.person ? 'Ask the owner of this RaidPilot.' : '<a href="#/settings">Switch it on in Settings</a> to use this page.') + '</div>'
       : e ? `<div class="err">${esc(e)} <span class="small">Trying again by itself.</span></div>` : bad ? `<div class="err">${esc(bad.error)}</div>` : '';
   };
   const load = async () => {

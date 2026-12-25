@@ -120,6 +120,11 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [kind, id] = h.split('/');
   document.body.classList.remove('menu-open');
+  if (S.me.person) { // everyone but the owner: what's open to them, and their own account (people.js)
+    if (kind === 'settings' && id !== 'calendars') return showPage('settings', pageAccount);
+    if (kind === 'clipboard' && S.me.clip.enabled) return showPage('clipboard', pageClipboard);
+    if (!S.me.menu.some((m) => m.id === (kind === 'settings' ? id : kind))) return showPage('home', pagePersonHome);
+  }
   // The RaidPilot app sees #/app/… and opens that app in a section of its own.
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return document.documentElement.classList.contains('in-app') ? undefined : showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
@@ -151,6 +156,7 @@ function route() {
   if (kind === 'settings' && id === 'gateway') return showPage('settings', pageGateway); // gateway.js
   if (kind === 'settings' && id === 'syncserver') return showPage('settings', pageSyncServer); // syncserver.js
   if (kind === 'settings' && id === 'calendars') return showPage('settings', pageCalendars); // calendars.js
+  if (kind === 'settings' && id === 'people') return showPage('settings', pagePeople); // people.js
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') { if (id === 'setup' || !S.me.assistant?.on) { location.replace('#/settings/assistant'); return; } return showPage('assistant', (el, pg) => pageAssistant(el, pg, 'chat')); }
@@ -253,16 +259,16 @@ Nav.apply();
 function renderNav() {
   const cur = currentKey();
   Nav.apply();
-  const mini = Nav.mini();
-  panicButtons();
+  const mini = Nav.mini(), mine = !S.me.person; // mine: the owner's menu
+  if (mine) panicButtons();
   document.body.classList.toggle('on-home', cur === 'home' || cur === 'raidpilot');
   const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
-  const st = (id) => (NATIVE[id] && id !== 'calendars' ? 'running' : appStatus(id)?.state || ''); // the calendars have a server of their own, which can be down
+  const st = (id) => (NATIVE[id] && (id !== 'calendars' || !mine) ? 'running' : appStatus(id)?.state || ''); // the calendars have a server of their own, which can be down
   $('#side').innerHTML = `
     <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="var(--accent-ink)"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>RaidPilot</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
     <label class="search" aria-label="Search apps">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}${homeApp() ? 'Dashboard' : 'Home'}</button>
-    <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
+    ${mine || S.me.clip.enabled ? `<button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>` : ''}
     ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
@@ -271,15 +277,15 @@ function renderNav() {
           ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span class="nm">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
         </button>
         ${S.editing ? `<button class="btn icon" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button class="btn icon" data-move="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} down">${icon('down')}</button>` : ''}
-      </div>`).join('') || '<p class="dim small" style="padding:8px 12px">No apps match.</p>'}
+      </div>`).join('') || `<p class="dim small" style="padding:8px 12px">${S.filter || mine ? 'No apps match.' : 'Nothing is open to you yet.'}</p>`}
     </div>
-    ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device. Apps turned off in the Unraid container settings are not listed.</p>' : ''}
+    ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device.' + (mine ? ' Apps turned off in the Unraid container settings are not listed.' : '') + '</p>' : ''}
     <div class="spacer"></div>
-    <button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
+    ${mine ? `<button class="nv ${cur === 'backup' ? 'active' : ''}" data-go="backup">${icon('backup')}Backup &amp; restore</button>
     <button class="nv ${cur === 'public' ? 'active' : ''}" data-go="public">${icon('globe')}Public page</button>
     <button class="nv ${cur === 'server' ? 'active' : ''}" data-go="server">${icon('power')}Server</button>
     <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
-    <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>
+    <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>` : ''}
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   const search = $('#navSearch');
@@ -346,7 +352,7 @@ async function pageDialDeck(el, pg) {
       <div class="grid" style="margin-bottom:8px">
         <div class="card"><div class="muted small">Storage</div><div style="font-size:18px;margin-top:4px">${d.storage === 'webdav' ? 'External WebDAV' : 'This hub'}</div><div class="small dim">${d.storage === 'webdav' ? esc(d.davUrl) : d.stats.hasData ? bytes(d.stats.size) + ' · ' + d.stats.packs + ' image packs' : 'No data yet'}</div></div>
         <div class="card"><div class="muted small">Sync data</div><div style="font-size:18px;margin-top:4px">${d.storage === 'webdav' ? 'On your WebDAV server' : d.stats.hasData ? (d.stats.encrypted ? '🔒 Encrypted' : 'Not encrypted') : '—'}</div><div class="small dim">${d.storage === 'hub' && d.stats.hasData ? 'Last change ' + ago(d.stats.updated) : ''}</div></div>
-        <div class="card"><div class="muted small">Background screenshots</div><div style="font-size:18px;margin-top:4px">${!shotsOn ? 'Off' : d.worker.running ? (ws?.lastError ? '<span class="pill warn">Problem</span>' : '<span class="pill ok">Running</span>') : '<span class="pill bad">Stopped</span>'}</div><div class="small dim">${shotsOn && ws ? `${ws.done} taken · ${ws.queue} waiting${ws.failed ? ' · ' + ws.failed + ' failed' : ''}` : ''}</div></div>
+        ${d.person ? '' : `<div class="card"><div class="muted small">Background screenshots</div><div style="font-size:18px;margin-top:4px">${!shotsOn ? 'Off' : d.worker.running ? (ws?.lastError ? '<span class="pill warn">Problem</span>' : '<span class="pill ok">Running</span>') : '<span class="pill bad">Stopped</span>'}</div><div class="small dim">${shotsOn && ws ? `${ws.done} taken · ${ws.queue} waiting${ws.failed ? ' · ' + ws.failed + ' failed' : ''}` : ''}</div></div>`}
         <div class="card"><div class="muted small">Devices</div><div style="font-size:18px;margin-top:4px">${d.devices.length}</div><div class="small dim">${d.storage === 'hub' ? 'signed in to this hub' : 'device passwords are only used with hub storage'}</div></div>
       </div>
 
@@ -357,7 +363,7 @@ async function pageDialDeck(el, pg) {
         <div class="setting"><div class="txt"><b>Or set it up by hand</b><span>Create a device password and enter the WebDAV address, username and password in DialDeck's WebDAV fields (also works for other WebDAV clients).</span></div><button class="btn" id="newDev">Create device password</button></div>
       </div>
 
-      <h2>Storage</h2>
+      ${d.person ? `<p class="muted small">Address for WebDAV clients: <code class="mono">${esc(d.hubDavUrl)}</code>, username <code class="mono">${esc(d.user)}</code>, password: a device password.</p>` : `<h2>Storage</h2>
       <div class="card">
         <div class="row" style="gap:24px;margin-bottom:12px">
           <label class="radio"><input type="radio" name="sto" value="hub" ${d.storage !== 'webdav' ? 'checked' : ''}> Keep the data on this hub (built-in WebDAV)</label>
@@ -392,38 +398,13 @@ async function pageDialDeck(el, pg) {
         ${shotsOn && d.worker.log?.length ? `<details style="margin-top:14px"><summary class="muted small" style="cursor:pointer">Worker log</summary><pre class="log">${esc(d.worker.log.join('\n'))}</pre></details>` : ''}
         ${shotsOn && ws?.lastError ? `<div class="err">${esc(ws.lastError)}</div>` : ''}
       </div>
-      <div class="row" style="margin-top:14px"><button class="btn primary" id="save">Save</button></div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="save">Save</button></div>`}
 
       <h2>Devices</h2>
       <div class="card" style="padding:4px 8px">${d.devices.length ? `<table class="t"><tr><th>Name</th><th>Password ends</th><th>Created</th><th>Last used</th><th></th></tr>${d.devices.map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">…${esc(v.hint)}</td><td>${when(v.created)}</td><td>${ago(v.lastUsed)}</td><td style="text-align:right"><button class="btn sm danger" data-rm="${esc(v.id)}">Revoke</button></td></tr>`).join('')}</table>` : '<div class="empty">No devices yet.</div>'}</div>`;
 
-    const shHelp = () => {
-      const m = $('#shMode').value;
-      $('#shBox').classList.toggle('hidden', m === 'off');
-      $('#shUrlLbl').textContent = m === 'cdp' ? 'DevTools endpoint' : 'Browserless address';
-      $('#shUrl').placeholder = m === 'cdp' ? 'http://192.168.1.71:9222' : 'http://192.168.1.71:3000';
-      $('#shHelp').innerHTML = m === 'cdp'
-        ? 'Works with any Chrome that exposes the DevTools protocol, for example the <b>chromedp/headless-shell</b> container (port 9222), a browserless WebSocket address (<code>ws://host:3000?token=…</code>), or Chrome started with <code>--remote-debugging-port</code>.'
-        : 'Install <b>Browserless</b> (ghcr.io/browserless/chromium) from Community Applications, then enter its address and token. Ads and cookie banners are hidden in screenshots.';
-    };
-    shHelp();
-    $('#shMode').onchange = shHelp;
-    $$('input[name=sto]', el).forEach((r) => { r.onchange = () => { const w = $('input[name=sto]:checked', el).value === 'webdav'; $('#davBox').classList.toggle('hidden', !w); $('#hubBox').classList.toggle('hidden', w); }; });
+    if (!d.person) dialDeckSettings();
     $$('[data-copy]', el).forEach((b) => { b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied')); });
-    $('#save').onclick = async () => {
-      const body = { storage: $('input[name=sto]:checked', el).value, davUrl: $('#davUrl').value.trim(), davUser: $('#davUser').value.trim(), folder: $('#davFolder').value.trim(), shotsMode: $('#shMode').value, shotsUrl: $('#shUrl').value.trim() };
-      if ($('#davPass').value) body.davPass = $('#davPass').value;
-      if ($('#shTok').value) body.shotsToken = $('#shTok').value;
-      if ($('#pass').value) body.passphrase = $('#pass').value;
-      try { d = await api('PUT', '/api/dialdeck', body); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
-    };
-    $('#shTest').onclick = async (e) => {
-      e.target.disabled = true; $('#shRes').innerHTML = '<span class="spin"></span> Taking a test screenshot…';
-      try {
-        const r = await api('POST', '/api/dialdeck/test-shots', { mode: $('#shMode').value, url: $('#shUrl').value.trim(), token: $('#shTok').value });
-        $('#shRes').innerHTML = r.ok ? `<span class="pill ok">Works</span> ${bytes(r.bytes)} image in ${(r.ms / 1000).toFixed(1)} s` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
-      } catch (x) { $('#shRes').innerHTML = `<span class="pill bad">Failed</span> ${esc(x.message)}`; } finally { e.target.disabled = false; }
-    };
     $('#newDev').onclick = async () => {
       const dl = dialog(`<div class="body"><h3>New device password</h3><label class="f"><span>Device name</span><input class="inp" id="dn" placeholder="Laptop – Firefox"></label><div id="dres"></div></div><div class="foot"><button class="btn primary" id="dgo">Create</button><button class="btn" data-close>Close</button></div>`);
       $('#dn', dl.el).focus();
@@ -438,6 +419,35 @@ async function pageDialDeck(el, pg) {
       };
     };
     $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Revoke this device?', 'It stops syncing until it signs in again.', 'Revoke', true))) return; await api('DELETE', '/api/dialdeck/devices/' + b.dataset.rm); d = await api('GET', '/api/dialdeck'); draw(); }; });
+  };
+  // where the data is kept, and the screenshots: the owner's
+  const dialDeckSettings = () => {
+    const shHelp = () => {
+      const m = $('#shMode').value;
+      $('#shBox').classList.toggle('hidden', m === 'off');
+      $('#shUrlLbl').textContent = m === 'cdp' ? 'DevTools endpoint' : 'Browserless address';
+      $('#shUrl').placeholder = m === 'cdp' ? 'http://192.168.1.71:9222' : 'http://192.168.1.71:3000';
+      $('#shHelp').innerHTML = m === 'cdp'
+        ? 'Works with any Chrome that exposes the DevTools protocol, for example the <b>chromedp/headless-shell</b> container (port 9222), a browserless WebSocket address (<code>ws://host:3000?token=…</code>), or Chrome started with <code>--remote-debugging-port</code>.'
+        : 'Install <b>Browserless</b> (ghcr.io/browserless/chromium) from Community Applications, then enter its address and token. Ads and cookie banners are hidden in screenshots.';
+    };
+    shHelp();
+    $('#shMode').onchange = shHelp;
+    $$('input[name=sto]', el).forEach((r) => { r.onchange = () => { const w = $('input[name=sto]:checked', el).value === 'webdav'; $('#davBox').classList.toggle('hidden', !w); $('#hubBox').classList.toggle('hidden', w); }; });
+    $('#save').onclick = async () => {
+      const body = { storage: $('input[name=sto]:checked', el).value, davUrl: $('#davUrl').value.trim(), davUser: $('#davUser').value.trim(), folder: $('#davFolder').value.trim(), shotsMode: $('#shMode').value, shotsUrl: $('#shUrl').value.trim() };
+      if ($('#davPass').value) body.davPass = $('#davPass').value;
+      if ($('#shTok').value) body.shotsToken = $('#shTok').value;
+      if ($('#pass').value) body.passphrase = $('#pass').value;
+      try { d = await api('PUT', '/api/dialdeck', body); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    };
+    $('#shTest').onclick = async (e) => {
+      e.target.disabled = true; $('#shRes').innerHTML = '<span class="spin"></span> Taking a test screenshot…';
+      try {
+        const r = await api('POST', '/api/dialdeck/test-shots', { mode: $('#shMode').value, url: $('#shUrl').value.trim(), token: $('#shTok').value });
+        $('#shRes').innerHTML = r.ok ? `<span class="pill ok">Works</span> ${bytes(r.bytes)} image in ${(r.ms / 1000).toFixed(1)} s` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
+      } catch (x) { $('#shRes').innerHTML = `<span class="pill bad">Failed</span> ${esc(x.message)}`; } finally { e.target.disabled = false; }
+    };
   };
   draw();
   every(pg, 15000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; d = await api('GET', '/api/dialdeck'); draw(); });
@@ -1021,7 +1031,7 @@ const pkB64 = {
 function signInSection(lg) {
   const keys = lg.passkeys.map((p) => `<tr><td>${esc(p.name)}</td><td class="mono small">${esc(p.rpId)}</td><td>${when(p.created)}</td><td>${p.lastUsed ? ago(p.lastUsed) : 'never'}</td>
     <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-pkren="${esc(p.id)}">Rename</button> <button class="btn sm danger" data-pkdel="${esc(p.id)}">Remove</button></td></tr>`).join('');
-  const rec = (lg.recent || []).slice(0, 12).map((r) => `<tr><td>${ago(r.at)}</td><td>${esc(SIGNIN_HOW[r.method] || r.method)}</td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? 'Signed in' : 'Refused'}</span></td>
+  const rec = (lg.recent || []).slice(0, 12).map((r) => `<tr><td>${ago(r.at)}</td><td>${r.user ? `<b>${esc(r.user)}</b> · ` : ''}${esc(SIGNIN_HOW[r.method] || r.method)}</td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? 'Signed in' : 'Refused'}</span></td>
     <td>${esc(r.device)}</td><td class="mono small">${esc(r.ip)}${r.where ? ' · ' + esc(r.where) : ''}</td><td class="small muted">${esc(r.note || '')}${r.tries > 1 ? ` (${r.tries} tries)` : ''}</td></tr>`).join('');
   return `<h2>Sign-in</h2><p class="sub">One sign-in for every app in the hub. The sign-in page offers the first way that's set up, in this order; your password (and authenticator code) always works too, so you can't lock yourself out.</p>
     <div class="cards">${SIGNIN_WAYS.map(([k, t, d]) => `<div class="setting"><span style="color:var(--muted)">${icon(k === 'passkey' ? 'key' : k === 'qr' ? 'image' : 'shield', 22)}</span><div class="txt"><b>${t}</b><span>${d}</span></div>
@@ -1029,7 +1039,9 @@ function signInSection(lg) {
       <div class="setting"><span style="color:var(--muted)">${icon('settings', 22)}</span><div class="txt"><b>Password</b><span>Always on: it's how the hub is first set up, and your way back in.</span></div>
       <label class="switch"><input type="checkbox" checked disabled aria-label="Password always allowed"></label></div>
       <div class="setting"><span style="color:var(--muted)">${icon('globe', 22)}</span><div class="txt"><b>Gateway</b><span>Put this sign-in in front of other sites on your server: Unraid's own page, Nginx Proxy Manager, your router.</span></div>
-      <a class="btn sm" href="#/settings/gateway">Set up sites</a></div></div>
+      <a class="btn sm" href="#/settings/gateway">Set up sites</a></div>
+      <div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>People</b><span>Give family or friends a sign-in of their own, and choose what's open to them.</span></div>
+      <a class="btn sm" href="#/settings/people">People</a></div></div>
     <h3 style="margin:18px 0 8px">Passkeys</h3>
     ${lg.rpError ? `<div class="note">${esc(lg.rpError)}. Open the hub at its name over https (for example https://hub.example.com) to add one.</div>` : ''}
     <div class="card" style="padding:4px 8px">${keys ? `<table class="t"><tr><th>Name</th><th>For</th><th>Added</th><th>Last used</th><th></th></tr>${keys}</table>` : '<p class="muted small" style="margin:8px">No passkeys yet.</p>'}
@@ -1042,7 +1054,7 @@ function signInSection(lg) {
 function askSignInCode(lg, title, extra = '') {
   return new Promise((res) => {
     const totp = lg.codeKind === 'totp';
-    const d = dialog(`<div class="body"><h3>${esc(title)}</h3>${extra}<label class="f"><span>${totp ? 'Code from your authenticator app' : 'Your hub password'}</span>
+    const d = dialog(`<div class="body"><h3>${esc(title)}</h3>${extra}<label class="f"><span>${totp ? 'Code from your authenticator app' : 'Your password'}</span>
       <input class="inp" id="acCode" ${totp ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="8"' : 'type="password" autocomplete="current-password"'}></label></div>
       <div class="foot"><button class="btn primary" id="acOk">Continue</button><button class="btn" data-close>Cancel</button></div>`);
     const inp = $('#acCode', d.el); inp.focus();
@@ -1478,9 +1490,9 @@ async function pageLinks(el, pg, sub) {
         <div class="row"><button class="btn primary" id="lnAdd">Make short link</button><span class="small muted">Names: letters, digits and -, 3 to 48 characters.</span></div></div>
       <h2>Your links (${lk.links.length})</h2>
       <div class="card lk-list">${rows || '<div class="empty">No short links yet.</div>'}</div>
-      <h2>Short domain</h2>
+      ${lk.hostFixed ? '' : `<h2>Short domain</h2>
       <div class="setting"><div class="txt"><b>Domain for short links</b><span>A short domain of its own, such as go.example.com, pointed at this hub (for example through your Cloudflare tunnel). Only short links answer there. Without one, links start with ${esc(location.origin)}/s/.</span></div>
-        <input class="inp" id="lnHost" placeholder="go.example.com" value="${esc(lk.host)}" style="flex:0 1 260px"></div>
+        <input class="inp" id="lnHost" placeholder="go.example.com" value="${esc(lk.host)}" style="flex:0 1 260px"></div>`}
       <div class="setting"><label class="switch txt" style="flex:1"><span style="flex:1"><b style="display:block;font-weight:400">Anyone can open short links</b><span>Off: only you, signed in to the hub, can open them.</span></span><input type="checkbox" id="lnPub" ${lk.public ? 'checked' : ''}></label></div>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="lnSaveSet">Save</button></div>`;
     wireTabs(); wireCopy();
@@ -1491,7 +1503,7 @@ async function pageLinks(el, pg, sub) {
         toast('Made ' + r.url + ' (copied)'); await loadLinks(); drawLinks();
       } catch (e) { toast(e.message, 'bad'); }
     };
-    $('#lnSaveSet').onclick = async () => { try { await api('PUT', '/api/links/settings', { host: $('#lnHost').value.trim(), public: $('#lnPub').checked }); toast('Saved'); await loadLinks(); drawLinks(); } catch (e) { toast(e.message, 'bad'); } };
+    $('#lnSaveSet').onclick = async () => { try { await api('PUT', '/api/links/settings', { host: $('#lnHost')?.value.trim() ?? lk.host, public: $('#lnPub').checked }); toast('Saved'); await loadLinks(); drawLinks(); } catch (e) { toast(e.message, 'bad'); } };
     const find = (s) => lk.links.find((x) => x.slug === s);
     $$('[data-qr]', el).forEach((b) => { b.onclick = () => showLinkQR(find(b.dataset.qr)); });
     $$('[data-edit]', el).forEach((b) => { b.onclick = () => editLink(find(b.dataset.edit)); });
@@ -1788,6 +1800,11 @@ async function pageTimeline(el, pg, sub) {
   const drawNames = async () => {
     const box = $('#tsNames', el);
     if (!box) return;
+    if (S.me.person) {
+      const on = (await api('GET', '/api/timeline/names/countries').catch(() => ({ countries: [] }))).countries.filter((c) => c.on);
+      if (box.isConnected) box.innerHTML = `<div class="setting"><div class="txt"><b>${on.length ? on.map((c) => esc(tlCountry(c.id))).join(', ') : 'None yet'}</b><span>The owner of this RaidPilot picks the countries. Nobody sees which places you look up.</span></div></div>`;
+      return;
+    }
     const r = await api('GET', '/api/timeline/names/countries').catch((e) => ({ countries: [], problem: e.message }));
     if (!box.isConnected) return;
     const mb = (n) => (n >= 1e6 ? Math.round(n / 1e6) + ' MB' : 'under 1 MB');
@@ -1835,7 +1852,7 @@ async function pageTimeline(el, pg, sub) {
         <input class="inp" type="number" id="tsR" min="30" max="500" value="${cfg.stayRadius}" style="width:90px" aria-label="Metres"> <span class="muted">metres for</span>
         <input class="inp" type="number" id="tsM" min="3" max="120" value="${cfg.stayMinutes}" style="width:80px" aria-label="Minutes"> <span class="muted">minutes</span></div>
       <h2>Names of shops, offices and other places</h2>
-      <p class="muted" style="margin-top:0">Pick the countries you go to. RaidPilot keeps the whole list for each here and looks a stay up in it, so nobody is asked about where you've been.</p>
+      <p class="muted" style="margin-top:0">${S.me.person ? '' : 'Pick the countries you go to. '}RaidPilot keeps the whole list for each here and looks a stay up in it, so nobody is asked about where you've been.</p>
       <div id="tsNames"><p class="muted">Loading…</p></div>
       ${cfg.suggestions ? `<div class="setting"><div class="txt"><b>From the map app on your phone</b><span>${cfg.suggestions.toLocaleString()} place${cfg.suggestions === 1 ? '' : 's'} sent, offered as names for stays nearby.</span></div><button class="btn" id="tsForget">Forget them</button></div>` : ''}
       <p class="small muted">Place names © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a> and its contributors. They can be out of date or a few doors off, so they're only offered.</p>
@@ -2046,7 +2063,7 @@ const Codes = {
     return true;
   },
   start() {
-    if (this.es) return;
+    if (this.es || (S.me.person && !S.me.clip.enabled)) return;
     const es = (this.es = new EventSource('/api/clip/stream'));
     es.addEventListener('hello', (e) => { Object.assign(this.d, JSON.parse(e.data)); Signins.load(); });
     es.addEventListener('signin-request', (e) => Signins.show(JSON.parse(e.data)));
@@ -2211,7 +2228,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   Codes.start();
   Signins.start();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); } catch {} }, 20000);
+  setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); if (S.me.person) Codes.start(); } catch {} }, 20000); // their clipboard may have been opened since
 })();
 
 // ---------------------------------------------------------------- assistant

@@ -32,8 +32,7 @@ async function pagePeople(el, pg) {
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(d.owner)}</b><span>You, the owner. Your password is set in the container settings.</span></div><span class="pill accent">Everything</span></div>
       ${d.people.map((p) => { const [k, t] = state(p); return `<div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span>
         <div class="txt"><b>${esc(p.name || p.user)}${p.name && p.name.toLowerCase() !== p.user ? ` <span class="dim small">${esc(p.user)}</span>` : ''}</b>
-          <span>${p.may.length ? p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)).join(', ') : 'Nothing is open to them yet'}</span>
-          <span>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
+          <span>${p.may.length ? p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)).join(', ') : 'Nothing is open to them yet'}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
         <span class="pill ${k}">${esc(t)}</span><button class="btn sm" data-edit="${esc(p.id)}">Change</button></div>`; }).join('')}</div>
       ${d.people.length ? '' : '<p class="muted">Nobody else yet.</p>'}`;
     $('#ppNew', el).onclick = add;
@@ -108,6 +107,9 @@ async function pageAccount(el, pg) {
         <div class="setting"><span style="color:var(--muted)">${icon('shield', 22)}</span><div class="txt"><b>Authenticator app</b><span>${a.codes ? 'On: a new sign-in needs your password and a code from the app.' : 'Off. With it, somebody who learns your password still can\'t sign in.'}</span></div>
           <button class="btn sm" id="acCodes">${a.codes ? 'Take off' : 'Set up'}</button></div></div>
       ${accountPasskeys(lg)}
+      ${S.me.clip.enabled || S.me.timeline.enabled ? `<h2>Apps for your devices</h2><div class="cards">
+        <div class="setting"><span style="color:var(--muted)">${icon('phone', 22)}</span><div class="txt"><b>RaidPilot for Android</b><span>Open this page on your phone to install it, then sign in there with your username.</span></div><a class="btn sm" href="/api/downloads/shelf-android" download>Download</a></div>
+        ${S.me.clip.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>RaidPilot for Windows</b><span>Shares your clipboard and one-time codes between your phone and your PC.</span></div><a class="btn sm" href="/api/downloads/windows" download>Download</a></div>` : ''}</div>` : ''}
       <h2>Your signed-in devices</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>`;

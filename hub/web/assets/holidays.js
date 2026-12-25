@@ -36,12 +36,12 @@ function holChecks(el, all, again) {
   const short = (iso) => holDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }), how = (h) => `(${(HJ_PILL[h] || HOL_PILL[h] || ['', h])[1].toLowerCase()})`;
   const what = (c) => (c.place.startsWith('hijri:') ? `Hijri dates of ${esc(hjCountry(c.place.slice(6)))}, <bdi>${esc(hjMonth(c.name))}</bdi>` : `${esc(all.places.find((p) => p.id === c.place)?.country || c.place)}, <bdi>${esc(c.name)}</bdi>`);
   const one = (c) => `<li>${what(c)}: ${c.from ? `${esc(short(c.from))} ${esc(how(c.was))}` : 'new'} → ${c.to ? `${esc(short(c.to))} ${esc(how(c.how))}` : 'no longer in the list'} <span class="dim small">${esc(when(c.at))}</span></li>`;
-  el.innerHTML = `<div class="hol-set"><label class="hol-col">Look for changes ${cvSelect('holEvery', all.choices.map((n) => [n, HOL_EVERY[n] || n + ' hours']), k.every)}</label><button class="btn sm" data-look>Check now</button>
+  el.innerHTML = `<div class="hol-set">${S.me.person ? '' : `<label class="hol-col">Look for changes ${cvSelect('holEvery', all.choices.map((n) => [n, HOL_EVERY[n] || n + ' hours']), k.every)}</label>`}<button class="btn sm" data-look>Check now</button>
       <span class="small muted" role="status">${k.last ? `Last checked ${esc(when(k.last))}${k.error ? '' : ', all up to date'}` : 'Not checked yet'}</span></div>
     <p class="small muted">When an announcement is due within two days, it looks every hour.</p>
     ${k.error ? `<div class="err">${esc(k.error)}. It's tried again within the hour.</div>` : ''}
     ${k.changes?.length ? `<details><summary>What changed</summary><ul class="hol-news">${k.changes.map(one).join('')}</ul></details>` : ''}`;
-  q('#holEvery').onchange = async (e) => { try { await api('PUT', '/api/calendars/holidays-check', { every: +e.target.value }); k.every = +e.target.value; toast('Saved'); } catch (er) { toast(er.message, 'bad'); holChecks(el, all, again); } };
+  if (q('#holEvery')) q('#holEvery').onchange = async (e) => { try { await api('PUT', '/api/calendars/holidays-check', { every: +e.target.value }); k.every = +e.target.value; toast('Saved'); } catch (er) { toast(er.message, 'bad'); holChecks(el, all, again); } };
   q('[data-look]').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
     let bad = null;

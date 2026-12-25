@@ -16,6 +16,7 @@ const APP = !GATE && / S71HubApp\/\S+ \(approve\)/.test(navigator.userAgent);
 const askApp = (what, id) => { if (APP) location.href = `s71hub:approve?${what}=${encodeURIComponent(id)}`; };
 let ways = ['password'];
 let strong = ''; // the site's name, when the password isn't enough for it
+let people = false; // more people than the owner sign in here
 let active = null; // the sign-in request waiting now: { id, ticket, expires, stop }
 
 function post(path, body) {
@@ -38,6 +39,12 @@ function showErr(msg) {
   div.textContent = msg;
   err.appendChild(div);
 }
+
+function needCode() {
+  $('#codeRow').classList.remove('hidden');
+  if (people) $('#codeText').textContent = 'Code from your authenticator app, if you use one';
+}
+const keepName = (n) => { if (people && n) try { localStorage.setItem('s71.user', n); } catch { /* no storage here */ } };
 
 function stopRequest() {
   if (!active) return;
@@ -67,7 +74,13 @@ function show(way) {
 }
 
 fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).then((r) => r.json()).then((c) => {
-  if (c.totp) $('#codeRow').classList.remove('hidden');
+  people = !!c.people;
+  if (c.totp) needCode();
+  if (people) { // whose devices to ask
+    $('#devWho').classList.remove('hidden');
+    try { $('#devUser').value = localStorage.getItem('s71.user') || ''; } catch { /* no storage here */ }
+    $('#devUser').onkeydown = (e) => { if (e.key === 'Enter') $('#devGo').click(); };
+  }
   $('#ver').textContent = 'Version ' + c.version;
   if (c.person) { // a site that asks again: only the phone's own prompt will do, not another hub page
     NAMES.device = 'Approve on your phone';
@@ -92,8 +105,11 @@ fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).the
 // ---------- a request to a signed-in device (or by QR code) ----------
 async function request(qr) {
   showErr('');
-  const { r, j } = await post('/api/login/request', { qr, gate: GATE });
+  const user = people && !qr ? $('#devUser').value.trim() : '';
+  if (people && !qr && !user) { $('#devUser').focus(); showErr('Type your username first.'); return; }
+  const { r, j } = await post('/api/login/request', { qr, gate: GATE, user });
   if (!r.ok) { showErr(j.error || 'That didn\'t work'); return; }
+  keepName(user);
   active = { id: j.id, ticket: j.ticket, expires: j.expires };
   const me = active;
   const wait = qr ? '#qrWait' : '#devWait';
@@ -197,7 +213,12 @@ f.onsubmit = async (e) => {
   try {
     const { r, j } = await post('/api/login', d);
     if (r.status === 403 && j.approval) return waitForPhone(j.approval, j.ticket, j.expires);
+    if (j.needCode && $('#codeRow').classList.contains('hidden')) {
+      needCode();
+      f.elements.code.focus();
+    }
     if (!r.ok) throw new Error(j.error || 'Sign-in failed');
+    keepName(d.user);
     go();
   } catch (x) {
     showErr(x.message);

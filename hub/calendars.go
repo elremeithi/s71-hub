@@ -132,7 +132,7 @@ type Calendars struct {
 func newCalendars(h *Hub) *Calendars {
 	c := &Calendars{h: h, owner: calOwner, base: "http://127.0.0.1:" + strconv.Itoa(calPort)}
 	if h.main != nil {
-		c.owner = "u-" + h.person
+		c.owner, c.base = "u-"+h.person, h.main.calendars.base
 	}
 	c.hol = newHolidays(c)
 	tr := &http.Transport{MaxConnsPerHost: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 5 * time.Second}

@@ -18,6 +18,7 @@
     <div class="way hidden" data-way="device">
       <div class="step" id="devStart">
         <p class="muted" id="devAsk">Approve this sign-in on a device that's already signed in: the hub page on your computer or phone, or the phone app.</p>
+        <label class="f hidden" id="devWho"><span>Your username</span><input class="inp" id="devUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64"></label>
         <button class="btn primary wide" id="devGo">Ask my signed-in devices</button>
       </div>
       <div class="step hidden" id="devWait">
@@ -52,7 +53,7 @@
     <form class="way hidden" data-way="password" id="f" autocomplete="on">
       <label class="f"><span>Username</span><input class="inp" name="user" autocomplete="username" required></label>
       <label class="f"><span>Password</span><input class="inp" name="password" type="password" autocomplete="current-password" required></label>
-      <label class="f hidden" id="codeRow"><span>Code from your authenticator app</span><input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+      <label class="f hidden" id="codeRow"><span id="codeText">Code from your authenticator app</span><input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
       <button class="btn primary wide" style="margin-top:6px">Sign in</button>
     </form>
 
