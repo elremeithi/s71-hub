@@ -135,11 +135,17 @@ def look(uri, name):
     """A picture of an event or a contact in the phone's own app, if it has one."""
     if "Error" not in sh(f"am start -W -a android.intent.action.VIEW -d {shlex.quote(uri)} 2>&1", check=False, timeout=90):
         time.sleep(3)
-        for _ in range(3):  # what the app asks at its first start
-            n = next((n for n in screen() if match(n, "(?i)skip|not now|no thanks|got it|don.t allow|cancel")), None)
+        welcome = 0
+        for _ in range(8):  # what the app shows and asks at its first start
+            n = next((n for n in screen() if match(n, "(?i)skip|not now|no thanks|got it|don.t allow|cancel|dismiss|next( page)?|right arrow|arrow.*")), None)
             if not n:
                 break
+            welcome += 1
             tap(n, 2)
+        if welcome:  # it may have ended at its own first page
+            sh(f"am start -W -a android.intent.action.VIEW -d {shlex.quote(uri)} 2>&1", check=False, timeout=90)
+            time.sleep(3)
+        print(f"     the phone's app shows: {texts(screen())[:300]}")
         shot(name)
 
 
@@ -636,6 +642,7 @@ def one_of_many():
     sync()
     _, t = until("one more", lambda: query(CAL + "/events", ["title"], "title='One more'"), 90)
     notes.append(f"one new event among 1000 took {t:.0f} s")
+    assert t < 40, "as long as fetching all of them again"
 
 
 # ---------- running them ----------

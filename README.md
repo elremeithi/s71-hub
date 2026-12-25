@@ -273,6 +273,11 @@ The hub can keep your calendars, tasks and contacts, for your phone, Thunderbird
 2. **Bring in what you have.** Export each calendar as `.ics` and your contacts as `.vcf` from Nextcloud, Google or an iPhone, then pick **Bring in a file**. Each file becomes a new calendar or address book. The page says how many events and contacts are in, and names any it couldn't read.
 3. **Add your phone.** Open the hub at its HTTPS address and pick **Add a device**. On Android, install [DAVx⁵](https://www.davx5.com/) and scan the code: it opens with everything filled in. The page has the steps for iPhone and Thunderbird too.
 
+- **On Android.** Tested with DAVx⁵ 4.5.24 on Android 15: calendars, birthdays, shared calendars, contacts with photos, and tasks in [jtx Board](https://jtx.techbee.at/).
+  - What you change on the phone reaches the hub by itself, usually within two minutes. What changes on the hub reaches the phone at the next sync: every 4 hours, or when you press **Synchronize now**. DAVx⁵'s account settings have the interval.
+  - If the same event changes in both places before a sync, the hub's version stays and DAVx⁵ drops the phone's without telling you.
+  - Events from more than 90 days ago stay on the hub only, unless you change that in DAVx⁵'s account settings.
+- **On iPhone.** Nothing to install, but calendars and contacts are two separate accounts. In Settings → Apps, open **Calendar → Calendar Accounts** and add a CalDAV account, then **Contacts → Contacts Accounts** and add a CardDAV account. Use the hub's HTTPS address. Not tested on an iPhone yet.
 - **Passwords.** Each device gets its own, shown once. It opens your calendars and contacts and nothing else of the hub, so it needs no two-step code. If you lose a device, remove its password on the same page.
 - **Sharing.** **Share with someone** makes a password for another person. They see only the calendars you pick, and can change only those you allow.
 - **Birthdays.** Switch on **Birthdays calendar** next to an address book, and your devices get a calendar of the birthdays in it.
