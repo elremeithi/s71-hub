@@ -48,9 +48,9 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. PC tools' installer files are left out too, until you turn them on there.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. [Notes kept as files](#notes-as-files) are the exception: they are in every full backup. PC tools' installer files are left out too, until you turn them on there.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
-- **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`.
+- **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`. Notes kept as files stay in their folder: one that has changed since the backup is kept beside the restored one, as `<name> (before restore <time>)`.
 - **Nightly backups** are optional. They keep the newest N copies.
 
 **Off-site copy.** These zips stay on the server. For an encrypted copy outside your home, of your shares and these zips, press **Set it up** under **Off-site copy** on the same page. It uses [Backrest](https://github.com/garethgeorge/backrest) in a container of its own. [backrest/README.md](backrest/README.md) has the steps.
@@ -252,7 +252,7 @@ Deleting in Shelf (the page or the phone app) or through FastDAV moves the file 
 - **Free the space sooner.** Files in the trash still use disk space. Delete single ones or empty the trash in the same two places. In Shelf, **Delete forever** skips the trash.
 - **Where it is.** Each share has its own hidden folder, `.s71-trash`, so deleting is instant however large the folder is. Shelf and FastDAV show the same trash for the same share. Syncking doesn't sync it, and backups leave it out.
 - **Not in the trash:** files replaced by a newer copy, files deleted over SMB or by Syncking (which has its own archive), and files deleted on the server itself. A whole share can't go to the trash: delete what is inside it, or delete the share on Unraid's **Shares** page.
-- **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final.
+- **How long.** Set **Shelf and FastDAV: days in the trash** (`TRASH_DAYS`) in the container settings. With `0` there is no trash, and deleting is final. Notes deleted in Flowchat still go there for 30 days.
 
 ## Calendars and contacts
 
@@ -270,6 +270,31 @@ The hub can keep your calendars, tasks and contacts, for your phone, Thunderbird
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
 
 `ENABLE_CALENDARS=false` keeps it off for good.
+
+## Notes as files
+
+Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so Shelf, phone sync and other editors open the same notes. It's off until you switch it on.
+
+**The files are not encrypted on the server's disk.** Whoever can read that folder can read the notes. The notes Flowchat has now are encrypted, and they stay as they are.
+
+1. **Switch it on.** Open Flowchat inside the hub, then **Settings** → **Notes as files…**. Type a folder and press **Switch on**. With Shelf showing all of Unraid's shares, start with a share you have, such as `documents/Notes`.
+2. **Copy the notes you have.** In the same window, press **Copy to files**. The encrypted ones stay until you press **Remove the encrypted ones…**, which removes only those whose copy is still there and the same.
+3. **Bring in Nextcloud Notes.** Copy the *contents* of its `Notes` folder into the new one, with dates: `cp -a "<nextcloud data>/<user>/files/Notes/." /mnt/user/documents/Notes/`, then `chown -R 99:100 /mnt/user/documents/Notes`. File names become titles, subfolders become folders, and the `.attachments.…` folders are the pictures. Favourites aren't carried over.
+
+- **Changes from outside** show up within about 20 seconds for new, renamed and deleted notes, 5 seconds for the note you have open, and 3 minutes for the text of the others. Nothing is read while no page shows Notes, so the disks can sleep. File-change events aren't used, because they don't always arrive on Unraid's user shares.
+- **Changed in two places.** If the two changes are clearly apart, they are put together. If not, both versions are kept, the other one beside yours as `<name> (other version, <time>).md`, and the page says so.
+- **Deleting** moves the note to Shelf's [trash](#trash), and you can restore it in Shelf. Its pictures stay.
+- **Limits:** 10,000 notes, 2 MB for a note, 25 MB for a picture. Pictures on other websites are shown as a name, not loaded.
+- **Stop using files** goes back to the encrypted notes. The files stay.
+- **Backup.** A full backup holds both: **Flowchat** has the encrypted notes, and **Flowchat: notes as files** has the files and their pictures. The off-site copy covers the files only if their share is one it copies.
+- **On Flowchat's own port** you can read and edit these notes, but not switch this on or off or change the folder.
+
+**Notes on the phone without a connection.** In the S71 Hub app, add the notes folder as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
+
+- **Sync never passes on a deletion.** Delete or rename a note in both places, or the old one stays on the other side.
+- Pictures aren't synced, because their folders are hidden.
+
+`ENABLE_NOTES=false` takes the choice away. The files stay.
 
 ## S71 Hub app for Android
 
