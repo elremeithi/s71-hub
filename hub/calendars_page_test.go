@@ -234,6 +234,26 @@ func TestCalendarsPage(t *testing.T) {
 	if l := fmt.Sprint(entries("/api/calendars/contacts", people)); !strings.Contains(l, "Ann Li") {
 		t.Fatalf("a change must show: %s", l)
 	}
+	// Once a book is known, only what changed is asked for: one added, one changed elsewhere, one deleted.
+	other := strings.NewReplacer("UID:c", "UID:d", "Ann Lee", "Bob Roe").Replace(card)
+	if code, x := api("PUT", at(people, "d.vcf"), map[string]string{"data": other}); code != 200 {
+		t.Fatalf("%d %v", code, x)
+	}
+	if l := entries("/api/calendars/contacts", people); len(l) != 2 || !strings.Contains(fmt.Sprint(l), "Bob Roe") || !strings.Contains(fmt.Sprint(l), "Ann Li") || strings.Contains(fmt.Sprint(l), "PHOTO") {
+		t.Fatal(l)
+	}
+	if w := calDav(srv, pw, "PUT", "/cal/s71/"+people+"/d.vcf", strings.Replace(other, "Bob Roe", "Bob Rowe", 1)); w.Code >= 300 {
+		t.Fatal(w.Code)
+	}
+	if l := fmt.Sprint(entries("/api/calendars/contacts", people)); !strings.Contains(l, "Bob Rowe") {
+		t.Fatal(l)
+	}
+	if w := calDav(srv, pw, "DELETE", "/cal/s71/"+people+"/d.vcf", ""); w.Code >= 300 {
+		t.Fatal(w.Code)
+	}
+	if l := entries("/api/calendars/contacts", people); len(l) != 1 {
+		t.Fatal(l)
+	}
 
 	// ---- birthdays: to look at only
 	if code, _ := api("PUT", "/api/calendars/items/"+people+"/birthdays", map[string]bool{"on": true}); code != 200 {

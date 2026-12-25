@@ -1,6 +1,7 @@
 'use strict';
-// Settings → Calendars & contacts (calendars.go): your own calendars, tasks and contacts, the
-// devices that use them, and who else sees them. Shown by hub.js, whose helpers it uses.
+// Settings → Calendars & contacts (calendars.go): the calendars and address books themselves, the
+// devices that use them, and who else sees them. What's in them is on a page of its own
+// (calendar.js). Shown by hub.js, whose helpers it uses.
 async function pageCalendars(el, pg) {
   let d = await api('GET', '/api/calendars');
   const kinds = { calendar: ['Calendars', 'calendar', 'event or task', 'events and tasks'], contacts: ['Address books', 'address book', 'contact', 'contacts'] };
@@ -84,9 +85,9 @@ async function pageCalendars(el, pg) {
         <a class="btn sm" href="/api/calendars/items/${esc(x.id)}/file" download>Download</a><button class="btn sm" data-ed="${esc(x.id)}">Edit</button><button class="btn sm danger" data-rm="${esc(x.id)}">Delete</button></div>`;
     const list = (k) => { const l = d.items.filter((x) => x.kind === k); return `<h2>${kinds[k][0]}</h2><div class="cards">${l.map(item).join('') || `<div class="setting"><div class="txt"><span>None yet.</span></div></div>`}</div>`; };
     el.innerHTML = `
-      <h1>Calendars &amp; contacts</h1><p class="sub">Your calendars, tasks and contacts on this server, for your phone, Thunderbird and other apps. They are kept as plain .ics and .vcf files, and are part of the hub's backups.</p>
+      <h1>Calendars &amp; contacts</h1><p class="sub">Your calendars, tasks and contacts on this server, for your phone, Thunderbird and other apps, and on the hub's own page. They are kept as plain .ics and .vcf files, and are part of the hub's backups.</p>
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('calendars', 22)}</span><div class="txt"><b>Calendar and contacts server</b><span>${d.locked ? 'Off in the container settings (ENABLE_CALENDARS=false)' : on ? `At <span class="mono">${esc(d.url)}</span>` : 'Off: devices can\'t reach it'}</span></div>
-        ${state}${on ? '<a class="btn sm" href="#/logs/calendars">Logs</a>' : ''}<label class="switch"><input type="checkbox" id="caOn" ${on ? 'checked' : ''} ${d.locked ? 'disabled' : ''} aria-label="Calendars and contacts on"></label></div></div>
+        ${state}${on ? '<a class="btn sm primary" href="#/calendars">Open</a><a class="btn sm" href="#/logs/calendars">Logs</a>' : ''}<label class="switch"><input type="checkbox" id="caOn" ${on ? 'checked' : ''} ${d.locked ? 'disabled' : ''} aria-label="Calendars and contacts on"></label></div></div>
       ${d.error ? `<div class="err">${esc(d.error)}</div>` : ''}
       ${on && d.open ? `<div class="note"><b>Open the hub at its https address to set up devices,</b> if it has one. ${plain}</div>` : ''}
       ${on && up && !d.error ? `
@@ -100,7 +101,7 @@ async function pageCalendars(el, pg) {
     const by = (list, id) => list.find((x) => x.id === id);
     $('#caOn', el).onchange = async (e) => {
       const want = e.target.checked;
-      try { await api('PUT', '/api/services/calendars', { on: want }); toast(want ? 'Starting' : 'Switched off'); loadMe().catch(() => {}); } catch (er) { say(er); }
+      try { await api('PUT', '/api/services/calendars', { on: want }); toast(want ? 'Starting' : 'Switched off'); loadMe().then(renderNav).catch(() => {}); } catch (er) { say(er); }
       setTimeout(refresh, 700);
     };
     $$('[data-new]', el).forEach((b) => { b.onclick = () => edit(null, b.dataset.new); });

@@ -143,9 +143,12 @@ func calAskEvents(from, to time.Time) string {
 
 const calAskBook = `<C:addressbook-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/><C:address-data/></D:prop></C:addressbook-query>`
 
-// report asks for a calendar's entries.
-func (c *Calendars) report(ctx context.Context, it calPageItem, question string) ([]calPageEntry, error) {
-	b, err := c.must(ctx, calOwner, "REPORT", it.path(), "application/xml", []byte(question), "Depth", "1")
+const calAskEtags = `<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>`
+
+// report asks for a calendar's entries: with REPORT for the entries themselves, with PROPFIND for
+// their names and etags only.
+func (c *Calendars) report(ctx context.Context, it calPageItem, method, question string) ([]calPageEntry, error) {
+	b, err := c.must(ctx, calOwner, method, it.path(), "application/xml", []byte(question), "Depth", "1")
 	if err != nil {
 		return nil, err
 	}
@@ -156,11 +159,11 @@ func (c *Calendars) report(ctx context.Context, it calPageItem, question string)
 	out := []calPageEntry{}
 	for _, r := range ms.Responses {
 		href, err := url.PathUnescape(r.Href)
-		if err != nil {
+		if err != nil || strings.HasSuffix(href, "/") { // the calendar itself
 			continue
 		}
 		for _, st := range r.Stats {
-			if data := st.Prop.Cal + st.Prop.Card; strings.Contains(st.Status, " 200") && data != "" {
+			if data := st.Prop.Cal + st.Prop.Card; strings.Contains(st.Status, " 200") && (data != "" || method == "PROPFIND") {
 				out = append(out, calPageEntry{Name: path.Base(href), Etag: st.Prop.Etag, Data: data})
 			}
 		}
@@ -199,17 +202,61 @@ func (c *Calendars) lists(ctx context.Context, items []calPageItem, ask func(cal
 // contacts gives an address book without its pictures, which may be most of it. It's kept until
 // something in the book changes.
 func (c *Calendars) contacts(ctx context.Context, it calPageItem) ([]calPageEntry, error) {
-	if b, ok := c.books.Load(it.ID); ok && b.(calBook).tag == it.Tag {
-		return b.(calBook).list, nil
+	kept, _ := c.books.Load(it.ID)
+	old, _ := kept.(calBook)
+	if old.list != nil && old.tag == it.Tag {
+		return old.list, nil
 	}
-	list, err := c.report(ctx, it, calAskBook)
+	list, err := c.bookChanges(ctx, it, old.list)
+	if list == nil && err == nil {
+		if list, err = c.report(ctx, it, "REPORT", calAskBook); err == nil {
+			for i := range list {
+				list[i].Data, list[i].Photo = calLite(list[i].Data)
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		list[i].Data, list[i].Photo = calLite(list[i].Data)
-	}
 	c.books.Store(it.ID, calBook{it.Tag, list})
+	return list, nil
+}
+
+// bookChanges brings a list of contacts up to date by asking only for those that changed: with
+// pictures, a whole book can be many megabytes. It gives nil when the whole book is the better way.
+func (c *Calendars) bookChanges(ctx context.Context, it calPageItem, old []calPageEntry) ([]calPageEntry, error) {
+	if len(old) == 0 {
+		return nil, nil
+	}
+	now, err := c.report(ctx, it, "PROPFIND", calAskEtags)
+	if err != nil {
+		return nil, err
+	}
+	have := make(map[string]calPageEntry, len(old))
+	for _, e := range old {
+		have[e.Name] = e
+	}
+	list, ask := make([]calPageEntry, 0, len(now)), []string{}
+	for _, e := range now {
+		if h, ok := have[e.Name]; ok && h.Etag == e.Etag {
+			list = append(list, h)
+		} else {
+			ask = append(ask, e.Name)
+		}
+	}
+	if len(ask) > 100 {
+		return nil, nil
+	}
+	if len(ask) > 0 {
+		changed, err := c.report(ctx, it, "REPORT", it.askFor(ask...))
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range changed {
+			e.Data, e.Photo = calLite(e.Data)
+			list = append(list, e)
+		}
+	}
 	return list, nil
 }
 
@@ -268,14 +315,21 @@ func calEntryName(s string) bool {
 	return s != "" && len(s) <= 250 && !strings.HasPrefix(s, ".") && !strings.ContainsAny(s, "/\\\x00\r\n")
 }
 
-func (c *Calendars) entry(ctx context.Context, it calPageItem, name string) (calPageEntry, error) {
-	// Asked for by name, so that the text and its etag come from the same moment.
+// askFor is the question for entries by name, so that the text and its etag come from the same moment.
+func (i calPageItem) askFor(names ...string) string {
 	what, ns, data := "calendar", "caldav", "calendar-data"
-	if it.Kind == "contacts" {
+	if i.Kind == "contacts" {
 		what, ns, data = "addressbook", "carddav", "address-data"
 	}
-	href := (&url.URL{Path: it.path() + name}).EscapedPath()
-	list, err := c.report(ctx, it, `<C:`+what+`-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:`+ns+`"><D:prop><D:getetag/><C:`+data+`/></D:prop><D:href>`+xmlText(href)+`</D:href></C:`+what+`-multiget>`)
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString("<D:href>" + xmlText((&url.URL{Path: i.path() + n}).EscapedPath()) + "</D:href>")
+	}
+	return `<C:` + what + `-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:` + ns + `"><D:prop><D:getetag/><C:` + data + `/></D:prop>` + b.String() + `</C:` + what + `-multiget>`
+}
+
+func (c *Calendars) entry(ctx context.Context, it calPageItem, name string) (calPageEntry, error) {
+	list, err := c.report(ctx, it, "REPORT", it.askFor(name))
 	if err != nil {
 		return calPageEntry{}, err
 	}
@@ -359,8 +413,27 @@ func (c *Calendars) moveEntry(ctx context.Context, from, to calPageItem, name, e
 	return calPageEntry{}, errCalSame
 }
 
+// firstRead has the calendar server read what was just brought in. It remembers what it found, so
+// neither the page nor a phone waits for that later: 5000 events take it about 15 seconds, once.
+func (c *Calendars) firstRead(id string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		it, err := c.pageItem(ctx, id)
+		if err != nil {
+			return
+		}
+		if it.Kind == "contacts" {
+			_, _ = c.contacts(ctx, it)
+			return
+		}
+		now := time.Now()
+		_, _ = c.report(ctx, it, "REPORT", calAskEvents(now, now.AddDate(0, 0, 1)))
+	}()
+}
+
 func (c *Calendars) pageRoutes(mux *http.ServeMux) {
-	const quick = 30 * time.Second
+	const quick, slow = 30 * time.Second, 3 * time.Minute
 	type call = func(ctx context.Context, r *http.Request, s *Session) (any, error)
 
 	mux.HandleFunc("GET /api/calendars/page", c.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -404,7 +477,7 @@ func (c *Calendars) pageRoutes(mux *http.ServeMux) {
 			return map[string]any{"lists": c.lists(ctx, items, fn)}, nil
 		}
 	}
-	mux.HandleFunc("GET /api/calendars/events", c.browser(time.Minute, list("calendar", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
+	mux.HandleFunc("GET /api/calendars/events", c.browser(slow, list("calendar", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
 		from, err1 := time.Parse("2006-01-02", r.URL.Query().Get("from"))
 		to, err2 := time.Parse("2006-01-02", r.URL.Query().Get("to"))
 		if err1 != nil || err2 != nil || !to.After(from) || to.Sub(from) > calPageSpan {
@@ -412,17 +485,17 @@ func (c *Calendars) pageRoutes(mux *http.ServeMux) {
 		}
 		// A day more on both sides, for the time zones.
 		q := calAskEvents(from.AddDate(0, 0, -1), to.AddDate(0, 0, 1))
-		return func(it calPageItem) ([]calPageEntry, error) { return c.report(ctx, it, q) }, nil
+		return func(it calPageItem) ([]calPageEntry, error) { return c.report(ctx, it, "REPORT", q) }, nil
 	})))
-	mux.HandleFunc("GET /api/calendars/tasks", c.browser(time.Minute, list("calendar", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
+	mux.HandleFunc("GET /api/calendars/tasks", c.browser(slow, list("calendar", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
 		return func(it calPageItem) ([]calPageEntry, error) {
 			if it.ReadOnly {
 				return nil, nil
 			}
-			return c.report(ctx, it, fmt.Sprintf(calAsk, "VTODO", ""))
+			return c.report(ctx, it, "REPORT", fmt.Sprintf(calAsk, "VTODO", ""))
 		}, nil
 	})))
-	mux.HandleFunc("GET /api/calendars/contacts", c.browser(2*time.Minute, list("contacts", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
+	mux.HandleFunc("GET /api/calendars/contacts", c.browser(slow, list("contacts", func(ctx context.Context, r *http.Request) (func(calPageItem) ([]calPageEntry, error), error) {
 		return func(it calPageItem) ([]calPageEntry, error) { return c.contacts(ctx, it) }, nil
 	})))
 

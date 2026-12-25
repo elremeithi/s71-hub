@@ -861,6 +861,7 @@ func (c *Calendars) routes(mux *http.ServeMux) {
 		}
 		res, err := c.bringIn(ctx, b, r.URL.Query().Get("name"))
 		if err == nil {
+			c.firstRead(res.ID)
 			L.Infof(calendarsApp, "%s brought in a file: %d of %d entries", who(s), res.Done, res.Total)
 		}
 		return res, err
@@ -875,6 +876,9 @@ func (c *Calendars) routes(mux *http.ServeMux) {
 				return nil, err
 			}
 			res, err := c.bringIn(ctx, b, d.Name)
+			if err == nil {
+				c.firstRead(res.ID)
+			}
 			if err == nil && res.Done == res.Total {
 				_ = os.Remove(filepath.Join(c.keptDir(), d.File))
 			}

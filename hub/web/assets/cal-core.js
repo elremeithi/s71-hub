@@ -351,6 +351,63 @@ export function repeat(rule, start, date, from, to, untilWall = (u) => u.wall) {
   return { list: out, cut, n };
 }
 
+const dayText = (day, o = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(day * DAY).toLocaleDateString(undefined, { ...o, timeZone: 'UTC' });
+export const weekday = (wd, style = 'long') => dayText(3 + wd, { weekday: style }); // 4 January 1970 was a Sunday
+const wordList = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l.at(-1));
+
+/**
+ * ruleForm says a rule as the page's form does: { freq: '' | DAILY | WEEKLY | MONTHLY | YEARLY, every,
+ * days (of the week), on: 'day' | 'nth' | 'last', end: 'never' | 'until' | 'count', until (day), count }.
+ * One the form can't show gives { freq: 'KEEP' }.
+ */
+export function ruleForm(text, day) {
+  const out = { freq: '', every: 1, days: [ymd(day).wd], on: 'day', end: 'never', until: null, count: 10 };
+  if (!text) return out;
+  const r = readRule(text), t = nthOf(day), keep = { ...out, freq: 'KEEP' };
+  const has = Object.keys(r?.by || {});
+  if (!r || !['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(r.freq)) return keep;
+  Object.assign(out, { freq: r.freq, every: r.interval });
+  if (r.count) Object.assign(out, { end: 'count', count: r.count }); else if (r.until) Object.assign(out, { end: 'until', until: r.until.utc ? localDay(r.until.wall) : Math.floor(r.until.wall / DAY) });
+  const only = (...names) => has.every((k) => names.includes(k)), one = (k, v) => !r.by[k] || (r.by[k].length === 1 && v.includes(r.by[k][0]));
+  if (r.freq === 'DAILY') return only() ? out : keep;
+  if (r.freq === 'WEEKLY') {
+    if (!only('BYDAY') || r.by.BYDAY?.some((x) => x.n)) return keep;
+    if (r.by.BYDAY?.length) out.days = [...new Set(r.by.BYDAY.map((x) => x.wd))].sort();
+    return out;
+  }
+  if (r.freq === 'YEARLY') return only('BYMONTH', 'BYMONTHDAY') && one('BYMONTH', [t.m]) && one('BYMONTHDAY', [t.d]) ? out : keep;
+  if (!r.by.BYDAY) return only('BYMONTHDAY') && one('BYMONTHDAY', [t.d]) ? out : keep;
+  const d = r.by.BYDAY, n = d[0]?.n || r.by.BYSETPOS?.[0];
+  if (!only('BYDAY', 'BYSETPOS') || d.length !== 1 || d[0].wd !== t.wd || (r.by.BYSETPOS && (d[0].n || r.by.BYSETPOS.length > 1)) || !(n === t.n || (n === -1 && t.last))) return keep;
+  return { ...out, on: n === -1 ? 'last' : 'nth' };
+}
+
+/** ruleFrom writes the form's rule for one that starts on that day. wkst: the first day of the week here. */
+export function ruleFrom(f, day, allDay, zone, wkst = 1) {
+  if (!f.freq || f.freq === 'KEEP') return '';
+  const t = nthOf(day), out = ['FREQ=' + f.freq];
+  if (f.every > 1) out.push('INTERVAL=' + f.every);
+  if (f.freq === 'WEEKLY') { out.push('BYDAY=' + [...new Set([...f.days, ...(f.days.length ? [] : [t.wd])])].sort().map((d) => WD[d]).join(',')); if (f.every > 1 && wkst !== 1) out.push('WKST=' + WD[wkst]); }
+  if (f.freq === 'MONTHLY') out.push(f.on === 'day' ? 'BYMONTHDAY=' + t.d : 'BYDAY=' + (f.on === 'last' ? -1 : t.n) + WD[t.wd]);
+  if (f.end === 'count') out.push('COUNT=' + Math.max(1, f.count));
+  if (f.end === 'until' && f.until !== null) out.push('UNTIL=' + (allDay ? writeWall(f.until * DAY, true) : stamp(toMs((f.until + 1) * DAY - 1000, zone))));
+  return out.join(';');
+}
+export const nthText = (day) => { const t = nthOf(day); return { ...t, words: ['first', 'second', 'third', 'fourth', 'fifth'][t.n - 1] }; };
+
+/** ruleText says it in words. */
+export function ruleText(text, day) {
+  const f = ruleForm(text, day), t = nthText(day);
+  if (!f.freq) return '';
+  if (f.freq === 'KEEP') return 'Repeats in a way of its own';
+  const unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[f.freq];
+  let s = f.every === 1 ? `Every ${unit}` : `Every ${f.every} ${unit}s`;
+  if (f.freq === 'WEEKLY') s = f.days.length === 7 && f.every === 1 ? 'Every day' : s + ' on ' + wordList([...f.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => weekday(d)));
+  if (f.freq === 'MONTHLY') s += f.on === 'day' ? ' on day ' + t.d : ` on the ${f.on === 'last' ? 'last' : t.words} ${weekday(t.wd)}`;
+  if (f.freq === 'YEARLY') s += ' on ' + dayText(day, { day: 'numeric', month: 'long' });
+  return s + (f.end === 'count' ? `, ${f.count} times` : f.end === 'until' ? ', until ' + dayText(f.until) : '');
+}
+
 // ---------------------------------------------------------------- events
 
 // wallIn says a time as a date of the series t: its wall time in the series' own zone.
@@ -618,7 +675,7 @@ function series(cal, t, first, id, was, f, here, now) {
   const target = f.allDay ? f.day * DAY : toWall(f.start, z), from = was.allDay ? was.day * DAY : toWall(was.start, z);
   const days = Math.floor(target / DAY) - Math.floor(from / DAY), day = Math.floor(id / DAY);
   const old = line(ev, 'RRULE')?.value.trim() || '';
-  const rule = f.rule === was.rule ? shiftRule(old, day, day + days) : f.rule;
+  let rule = f.rule === was.rule ? shiftRule(old, day, day + days) : f.rule;
   const start = details(ev, cal, found(ev, t, first, cal, first));
   const want = { ...f, allDay: start.allDay, start: start.start, end: start.end, day: start.day, lastDay: start.lastDay, rule };
   if (f.allDay !== was.allDay || target !== from || f.end - f.start !== was.end - was.start || f.lastDay - f.day !== was.lastDay - was.day) {
@@ -627,10 +684,15 @@ function series(cal, t, first, id, was, f, here, now) {
     want.start = f.allDay ? dayMs(want.day) : toMs(w, z); want.end = f.allDay ? dayMs(want.lastDay + 1) : want.start + f.end - f.start;
   }
   fieldsInto(ev, cal, { ...start, rule: old, title: was.title, place: was.place, notes: was.notes, alarms: was.alarms }, want, here);
+  const nt = times(ev, cal), until = f.rule === was.rule && readRule(rule)?.until;
+  if (until && (nt.start.wall !== first || nt.start.date !== t.start.date)) { // its last date moves too
+    const last = Math.floor((until.utc && !t.start.date ? toWall(until.wall, t.start.zone) : until.wall) / DAY) + Math.floor(nt.start.wall / DAY) - Math.floor(first / DAY);
+    rule = ruleWith(rule, ['UNTIL=' + (nt.start.date ? writeWall(last * DAY, true) : nt.start.zone === FLOAT ? writeWall((last + 1) * DAY - 1000) : stamp(toMs((last + 1) * DAY - 1000, nt.start.zone)))]);
+  }
   if (rule !== old) { if (rule) put(ev, makeLine('RRULE', rule)); else drop(ev, 'RRULE'); }
   if (!rule) { drop(ev, 'EXDATE', 'RDATE'); cal.root.items = cal.root.items.filter((x) => !cal.changed.includes(x)); } else {
     // What says which dates were left out or changed has to move along.
-    const nt = times(ev, cal), timed = !nt.start.date && !t.start.date;
+    const timed = !nt.start.date && !t.start.date;
     const now0 = timed ? toWall(toMs(first, t.start.zone), nt.start.zone) : 0, step = Math.floor(nt.start.wall / DAY) - Math.floor(first / DAY);
     const to = (w) => (timed ? toWall(toMs(w, t.start.zone), nt.start.zone) + nt.start.wall - now0 : (Math.floor(w / DAY) + step) * DAY + (nt.start.date ? 0 : tod(nt.start.wall)));
     if (nt.start.wall !== first || nt.start.date !== t.start.date || nt.start.zone !== t.start.zone) {

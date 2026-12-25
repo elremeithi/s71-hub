@@ -222,7 +222,7 @@ item4.X-ABRELATEDNAMES:Tom
 item4.X-ABLabel:_$!<Brother>!$_
 BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12
 X-SOCIALPROFILE;type=twitter:https://example.com/ann
-PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ
+PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ==
 REV:2026-12-01T08:00:00Z
 UID:ann-1
 END:VCARD
@@ -250,7 +250,7 @@ ADR;TYPE=HOME:;;Street 1;London;;N1;UK
 EMAIL;TYPE=HOME;PREF=1:bob@example.com
 TEL;TYPE="cell,voice";VALUE=uri:tel:+44 20 7946 0000
 BDAY;VALUE=DATE:19900305
-PHOTO:data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ
+PHOTO:data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==
 RELATED;TYPE=friend:Ann
 REV:20261201T080000Z
 END:VCARD
@@ -537,6 +537,28 @@ test('a rule follows its first day', () => {
   eq(s('FREQ=MONTHLY;BYDAY=-1FR', '20261225', '20261231'), 'FREQ=MONTHLY;BYDAY=-1TH');
   eq(s('FREQ=MONTHLY;BYMONTHDAY=15', '20261215', '20261216'), 'FREQ=MONTHLY;BYMONTHDAY=16');
   eq(s('FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=31', '20261231', '20270101'), 'FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1');
+});
+
+test('the end of a series moves along with it', () => {
+  const t = ev('DTSTART;TZID=Europe/London:20261203T090000', 'DTEND;TZID=Europe/London:20261203T100000', 'RRULE:FREQ=WEEKLY;UNTIL=20261217T090000Z');
+  eq(starts(change(t, '20261210', (w) => ({ start: w.start + 36e5, end: w.end + 36e5 }), 'all').text, ...span), ['2026-12-03T10:00', '2026-12-10T10:00', '2026-12-17T10:00']);
+  eq(starts(change(t, '20261210', (w) => ({ start: w.start - 864e5, end: w.end - 864e5 }), 'all').text, ...span), ['2026-12-02T09:00', '2026-12-09T09:00', '2026-12-16T09:00']);
+  const d = change(t, '20261210', () => ({ allDay: true, day: day('20261210'), lastDay: day('20261210') }), 'all').text;
+  assert.match(d, /RRULE:FREQ=WEEKLY;UNTIL=20261217\r\n/);
+  eq(occ(d, ...span).length, 3);
+});
+
+test('the form and its rules', () => {
+  const d = day('20261224'), z = C.localZone(); // the fourth and not the last Thursday
+  for (const r of ['FREQ=DAILY', 'FREQ=DAILY;INTERVAL=3;COUNT=5', 'FREQ=WEEKLY;BYDAY=TH', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;UNTIL=20270301', 'FREQ=MONTHLY;BYMONTHDAY=24', 'FREQ=MONTHLY;BYDAY=4TH', 'FREQ=YEARLY']) assert.equal(C.ruleFrom(C.ruleForm(r, d), d, true, z), r);
+  assert.equal(C.ruleFrom(C.ruleForm('FREQ=MONTHLY;BYDAY=TH;BYSETPOS=4', d), d, true, z), 'FREQ=MONTHLY;BYDAY=4TH');
+  assert.equal(C.ruleFrom({ ...C.ruleForm('', day('20261231')), freq: 'MONTHLY', on: 'last' }, day('20261231'), true, z), 'FREQ=MONTHLY;BYDAY=-1TH');
+  for (const r of ['FREQ=MONTHLY;BYDAY=2TU', 'FREQ=HOURLY', 'FREQ=YEARLY;BYDAY=20MO', 'FREQ=WEEKLY;BYMONTH=3', 'FREQ=MONTHLY;BYMONTHDAY=1,15', 'nonsense']) assert.equal(C.ruleForm(r, d).freq, 'KEEP', r);
+  // Until a day here means the whole of that day.
+  const u = C.ruleFrom({ ...C.ruleForm('', d), freq: 'DAILY', end: 'until', until: d + 2 }, d, false, z);
+  assert.equal(occ(C.newEvent({ ...F, day: d, lastDay: d, start: new Date(2026, 11, 24, 23, 0).getTime(), end: new Date(2026, 11, 24, 23, 30).getTime(), rule: u }, opt), '20261201', '20270201').length, 3);
+  assert.equal(C.ruleForm(u, d).until, d + 2);
+  assert.match(C.ruleText('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;COUNT=4', d), /^Every 2 weeks on .+ and .+, 4 times$/);
 });
 
 // ---------------------------------------------------------------- tasks

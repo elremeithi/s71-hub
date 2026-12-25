@@ -353,7 +353,7 @@ func (h *Hub) menu() []MenuItem {
 		}
 		if id == calendarsApp {
 			if h.calendars.Enabled() {
-				out = append(out, MenuItem{ID: id, Name: "Calendars & contacts"})
+				out = append(out, MenuItem{ID: id, Name: "Calendar & contacts"})
 			}
 			continue
 		}
