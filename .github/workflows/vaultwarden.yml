@@ -1,7 +1,8 @@
 # The vault with the real Vaultwarden, its web vault in Chrome and Bitwarden's own command line app
 # (vaultwarden/test/real.js): a backup, a restore on a clean install and a move from an old container,
 # with everybody staying signed in. Publishes nothing.
-# Bitwarden's apps change often, so it also runs once a month.
+# Bitwarden's apps change often, so it also runs once a month. vaultwarden-update.yml has it try a new
+# version: then the vault is made with the old one, and updated.
 name: vaultwarden
 on:
   push:
@@ -10,10 +11,14 @@ on:
   schedule:
     - cron: "41 5 17 * *"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      image: { type: string, description: "The Vaultwarden to try, instead of the one in the Dockerfile" }
+      before: { type: string, description: "An older one, which the vault is made with" }
 permissions:
   contents: read
 concurrency:
-  group: vaultwarden-${{ github.ref }}
+  group: vaultwarden-${{ github.ref }}-${{ inputs.image }}
   cancel-in-progress: true
 jobs:
   vault:
@@ -27,18 +32,21 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - name: Get the hub, Vaultwarden as in the image, and Bitwarden's app
+        env: { IMAGE: "${{ inputs.image }}", BEFORE: "${{ inputs.before }}" }
         run: |
           set -euo pipefail
-          t="$RUNNER_TEMP"; mkdir -p "$t/apps/vaultwarden" "$t/node"
-          image=$(sed -n 's/^FROM \(vaultwarden\/server:[^ ]*\) AS vaultwarden$/\1/p' Dockerfile)
-          echo "$image"
+          t="$RUNNER_TEMP"; mkdir -p "$t/node"
+          [ -n "$IMAGE" ] || IMAGE=$(sed -n 's/^FROM \(vaultwarden\/server:[^ ]*\) AS vaultwarden$/\1/p' Dockerfile)
           (cd "$t/node" && npm init -y >/dev/null && npm i --no-fund --no-audit @bitwarden/cli playwright-core@1.63.0) &
-          c=$(docker create "$image")
-          docker cp "$c:/vaultwarden" "$t/apps/vaultwarden/" && docker cp "$c:/web-vault" "$t/apps/vaultwarden/"
-          docker rm "$c" >/dev/null
+          unpack() { # <image> <folder>
+            mkdir -p "$2/vaultwarden"; c=$(docker create "$1")
+            docker cp "$c:/vaultwarden" "$2/vaultwarden/" && docker cp "$c:/web-vault" "$2/vaultwarden/"
+            docker rm "$c" >/dev/null; echo "$1: $("$2/vaultwarden/vaultwarden" --version | head -1)"
+          }
+          unpack "$IMAGE" "$t/apps"
+          if [ -n "$BEFORE" ]; then unpack "$BEFORE" "$t/before"; echo "APPS_BEFORE=$t/before" >> "$GITHUB_ENV"; fi
           (cd hub && go build -o "$t/s71hub" .)
           wait %1
-          "$t/apps/vaultwarden/vaultwarden" --version
       - name: Use them
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
@@ -46,4 +54,4 @@ jobs:
             node vaultwarden/test/real.js "$RUNNER_TEMP/s71hub" "$RUNNER_TEMP/apps" "$RUNNER_TEMP/node/node_modules/.bin/bw"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pictures, path: "${{ runner.temp }}/shots", retention-days: 7 }
+        with: { name: vault-pictures, path: "${{ runner.temp }}/shots", retention-days: 7 }

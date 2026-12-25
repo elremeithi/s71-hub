@@ -845,6 +845,10 @@ func (b *Backups) prune(label string) {
 		}
 	}
 	if label == vaultApp { // it has a schedule of its own
+		b.h.vault.mu.Lock()
+		before := b.h.vault.last.Before
+		b.h.vault.mu.Unlock()
+		mine = slices.DeleteFunc(mine, func(l listed) bool { return l.Name == before })
 		for _, l := range vaultSpare(mine, b.h.vault.conf().Backup, time.Now()) {
 			_ = os.Remove(filepath.Join(b.h.cfg.BackupDir, l.Name))
 			log.Printf("removed old backup %s", l.Name)

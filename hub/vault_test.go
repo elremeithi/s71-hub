@@ -659,6 +659,51 @@ func TestVaultPrune(t *testing.T) {
 	}
 }
 
+// Before another version of Vaultwarden starts on the vault, it's kept as it was.
+func TestVaultBeforeAnUpdate(t *testing.T) {
+	e := newVaultEnv(t)
+	e.on()
+	v := e.h.vault
+	last := func() vaultLast { v.mu.Lock(); defer v.mu.Unlock(); return v.last }
+	for range 400 { // it started, and nothing was there before
+		if last().Version != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if l := last(); l.Version != appVersions[vaultApp] || l.Before != "" || len(e.zips()) != 0 {
+		t.Fatalf("after the first start: %+v, %v", l, e.zips())
+	}
+	v.beforeNew(appVersions[vaultApp])
+	if len(e.zips()) != 0 {
+		t.Fatal("the same version makes no backup")
+	}
+	v.beforeNew("9.1.0")
+	l := last()
+	if l.Version != "9.1.0" || len(e.zips()) != 1 || l.Before != filepath.Base(e.zips()[0]) || zipFiles(t, e.zips()[0])["vaultwarden/db.sqlite3"] != "one" {
+		t.Fatalf("after an update: %+v, %v", l, e.zips())
+	}
+	// It stays while the others go.
+	old := time.Now().AddDate(-1, 0, 0)
+	_ = os.Chtimes(e.zips()[0], old, old)
+	if err := v.change(func(c *VaultConf) { c.Backup.Keep, c.Backup.Days = 1, 0 }); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"20261201", "20261202"} {
+		writeT(t, filepath.Join(e.h.cfg.BackupDir, "s71-hub-vaultwarden-"+d+"-000000.zip"), "zip")
+	}
+	e.h.backups.prune(vaultApp)
+	if z := e.zips(); len(z) != 2 || !slices.ContainsFunc(z, func(s string) bool { return filepath.Base(s) == l.Before }) {
+		t.Fatalf("kept: %v", z)
+	}
+	// A backup that can't be made doesn't keep the vault shut, and isn't tried again at every start.
+	e.put("broken", "")
+	v.beforeNew("9.2.0")
+	if l := last(); l.Version != "9.2.0" || l.Before != "" || !strings.Contains(l.Error, "the disk is full") {
+		t.Fatalf("with a full disk: %+v", l)
+	}
+}
+
 func TestVaultMovesIn(t *testing.T) {
 	h, u, dir := importEnv(t)
 	h.backups = newBackups(h)

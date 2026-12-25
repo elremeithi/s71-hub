@@ -4,6 +4,9 @@
 //
 //   node real.js <the hub's program> <folder with the apps> <bw>      CHROME=<browser> SHOTS=<folder>
 //
+// With APPS_BEFORE=<folder with the apps> the first hub runs the Vaultwarden in there, an older one. Then
+// it's updated, and everything after that is with the new one.
+//
 // An account is made, filled, and backed up on the vault's own schedule's terms. Then the server is lost:
 // a new hub with nothing in it gets that one backup, at the same address. Nobody signs in again. Last, the
 // same vault runs in a container of its own, as many people have it, and moves into RaidPilot from there.
@@ -13,6 +16,7 @@ const fs = require('fs'), http = require('http'), https = require('https'), net 
 const { chromium } = (() => { try { return require('playwright-core'); } catch { return require('playwright'); } })();
 
 const [HUB, APPS, BW] = process.argv.slice(2).map((p) => path.resolve(p));
+const BEFORE = process.env.APPS_BEFORE && path.resolve(process.env.APPS_BEFORE);
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-')), SHOTS = process.env.SHOTS;
 const PORT = 18090, TLS = 18443, PW = 'vault-test-password', MASTER = 'correct horse battery staple 7';
 const VAULT = `https://localhost:${TLS}`, HOME = `https://127.0.0.1:${TLS}`, WHO = 'nora@example.com';
@@ -57,11 +61,11 @@ const passwords = () => seen.filter((s) => /grant_type=password/.test(s.body)).l
 
 // ---------------------------------------------------------------- the hub
 class Hub {
-  constructor(name, env = {}) { this.env = env; this.dir = path.join(T, name); this.bk = path.join(this.dir, 'backups'); this.cfg = path.join(this.dir, 'config'); fs.mkdirSync(this.bk, { recursive: true }); fs.mkdirSync(this.cfg); }
+  constructor(name, env = {}, apps = APPS) { this.env = env; this.apps = apps; this.dir = path.join(T, name); this.bk = path.join(this.dir, 'backups'); this.cfg = path.join(this.dir, 'config'); fs.mkdirSync(this.bk, { recursive: true }); fs.mkdirSync(this.cfg); }
   async start() {
     const off = Object.fromEntries('raidpilot shelf syncking fastdav flowchat arrdeck dialdeck podcasts office pihole mail torrents links pctools browser drop timeline immich nginx'.split(' ').map((a) => [`ENABLE_${a.toUpperCase()}`, 'false']));
     const log = fs.openSync(path.join(this.dir, 'log'), 'a');
-    this.p = spawn(HUB, [], { stdio: ['ignore', log, log], env: { PATH: process.env.PATH, ...off, HUB_LISTEN: `127.0.0.1:${PORT}`, HUB_CONFIG_DIR: this.cfg, HUB_BACKUP_DIR: this.bk, HUB_APPS_DIR: APPS,
+    this.p = spawn(HUB, [], { stdio: ['ignore', log, log], env: { PATH: process.env.PATH, ...off, HUB_LISTEN: `127.0.0.1:${PORT}`, HUB_CONFIG_DIR: this.cfg, HUB_BACKUP_DIR: this.bk, HUB_APPS_DIR: this.apps,
       SHELF_ROOT: path.join(this.dir, 'files'), HUB_PASSWORD: PW, HUB_TRUST_PROXY: 'true', PUID: String(process.getuid()), PGID: String(process.getgid()), SSL_CERT_FILE: roots, TZ: 'Asia/Dubai', ...this.env } });
     await until('the hub', () => fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.ok));
     const r = await fetch(`http://127.0.0.1:${PORT}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-S71': '1' }, body: JSON.stringify({ user: 'admin', password: PW }) });
@@ -138,7 +142,7 @@ async function main() {
   fs.writeFileSync(file, text);
 
   console.log('\n# A new hub, and a vault in it');
-  const a = new Hub('first');
+  const a = new Hub('first', {}, BEFORE || APPS);
   hub = a;
   await a.start();
   ok('it starts switched off', !(await a.api('GET', '/api/me')).vaultwarden.enabled);
@@ -249,8 +253,24 @@ async function main() {
   ok('the phone renewed its sign-in after the backup', renewed.status === 200, old === phone.renew ? 'and got the same key again' : 'and got a new key');
   await one.run(['create', 'item', login('Too late', 'nora', 'x')]);
 
-  console.log('\n# The server is lost. A new one, with nothing in it, gets the backup');
   const count = passwords();
+  if (BEFORE) {
+    console.log('\n# Another version of Vaultwarden, on the same vault');
+    await a.stop();
+    const note = path.join(a.cfg, 'hub', 'vault-backup.json'), kept = JSON.parse(fs.readFileSync(note)); // the hub under test knows one version: the new one
+    fs.writeFileSync(note, JSON.stringify({ ...kept, version: '0.0.1' }));
+    a.apps = APPS;
+    await a.start();
+    await until('Vaultwarden', alive);
+    const l = (await a.api('GET', '/api/vaultwarden')).last;
+    ok('RaidPilot kept the vault as it was before that', !!l.before && l.before !== v.last.file && fs.existsSync(path.join(a.bk, l.before)), l.before);
+    ok('the phone is still signed in after the update', (await phone.renewIt()).status === 200 && (await phone.sync()).ciphers?.length === 2);
+    await one.run(['sync', '--force']);
+    ok('so is the app, with the password and the file', (await one.json(['get', 'item', bread.id])).login.password === 'first-secret' && (await one.json(['get', 'item', bread.id])).attachments?.length === 1);
+    ok('and an entry can be added', !!(await one.json(['create', 'item', login('After the update', 'nora', 'x')])).id);
+  }
+
+  console.log('\n# The server is lost. A new one, with nothing in it, gets the backup');
   await a.stop();
   const b = new Hub('second');
   hub = b;

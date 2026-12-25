@@ -1,0 +1,77 @@
+# Brings a new version of Vaultwarden into RaidPilot, without anybody having to do it: a password vault
+# shouldn't wait for its security fixes. Every night it looks for a release that has been out for a day.
+# A vault made and filled with the version before is updated to it, with the real apps (vaultwarden.yml).
+# Only if they all carry on, the Dockerfile gets the new version and RaidPilot is built and published.
+# If something fails, nothing changes, and GitHub sends the owner a mail.
+#
+# On a work branch it rehearses that with the version RaidPilot has now, and publishes nothing.
+name: vaultwarden update
+on:
+  schedule:
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/vaultwarden-update.yml", "scripts/vaultwarden-newest.sh"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # with pipefail
+concurrency:
+  group: vaultwarden-update-${{ github.ref }}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      image: ${{ steps.look.outputs.image }}
+      before: ${{ steps.look.outputs.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: look
+        env: { GH_TOKEN: "${{ github.token }}", HOW: "${{ github.ref != 'refs/heads/main' && 'rehearse' || '' }}" }
+        run: scripts/vaultwarden-newest.sh $HOW | tee -a "$GITHUB_OUTPUT"
+      - name: Did Vaultwarden's own project build it?
+        if: steps.look.outputs.image != ''
+        env: { GH_TOKEN: "${{ github.token }}", IMAGE: "${{ steps.look.outputs.image }}" }
+        run: gh attestation verify "oci://docker.io/$IMAGE" --repo dani-garcia/vaultwarden
+
+  try:
+    needs: look
+    if: needs.look.outputs.image != ''
+    uses: ./.github/workflows/vaultwarden.yml
+    with:
+      image: ${{ needs.look.outputs.image }}
+      before: ${{ needs.look.outputs.before }}
+
+  publish:
+    needs: [look, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write # to start the build: a push from here doesn't start one by itself
+    env: { VERSION: "${{ needs.look.outputs.version }}", IMAGE: "${{ needs.look.outputs.image }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put it in the Dockerfile
+        run: |
+          set -euo pipefail
+          sed -i "s|^FROM vaultwarden/server:[^ ]* AS vaultwarden$|FROM $IMAGE AS vaultwarden|" Dockerfile
+          sh scripts/versions.sh > versions.new && mv versions.new hub/versions.json
+          grep -qF "FROM $IMAGE AS vaultwarden" Dockerfile && grep -qF "\"vaultwarden\": \"$VERSION\"" hub/versions.json
+          git diff
+      - name: Publish it
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Vaultwarden $VERSION" -m "Tried by vaultwarden-update.yml: a vault from the version before was updated, and every app stayed signed in."
+          for i in 1 2 3; do git push origin HEAD:main && break; [ $i != 3 ]; git pull -q --rebase origin main; done
+          gh workflow run build.yml --ref main
+          echo "::notice title=Vaultwarden::$VERSION works, and a new RaidPilot is being built with it."

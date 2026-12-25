@@ -92,6 +92,8 @@ type vaultLast struct {
 	File    string    `json:"file,omitempty"`
 	Sum     string    `json:"sum,omitempty"` // of what's in File
 	Error   string    `json:"error,omitempty"`
+	Version string    `json:"version,omitempty"` // of Vaultwarden, the last time it started
+	Before  string    `json:"before,omitempty"`  // the backup from just before it became that version: it stays until the next
 }
 
 type Vault struct {
@@ -366,6 +368,7 @@ func vaultShown(m map[string]string) string {
 func (v *Vault) env() map[string]string {
 	c := v.conf()
 	v.tidyConfig()
+	v.beforeNew(appVersions[vaultApp])
 	out := map[string]string{"SHOW_PASSWORD_HINT": "false"}
 	maps.Copy(out, c.Extra)
 	maps.Copy(out, map[string]string{
@@ -375,6 +378,40 @@ func (v *Vault) env() map[string]string {
 		"ADMIN_TOKEN": v.token, "ADMIN_SESSION_LIFETIME": strconv.Itoa(int(vaultAdminOn / time.Minute)),
 	})
 	return out
+}
+
+// beforeNew keeps the vault as it was, before another version of Vaultwarden starts on it for the
+// first time: that one may change the database, and the older one can't read it any more then.
+// Vaultwarden waits for it, a second or so. A backup that fails doesn't keep the vault shut.
+func (v *Vault) beforeNew(now string) {
+	v.mu.Lock()
+	last := v.last
+	v.mu.Unlock()
+	if v.h.backups == nil || now == "" || last.Version == now {
+		return
+	}
+	file := ""
+	if _, err := os.Stat(filepath.Join(v.dir, "db.sqlite3")); err == nil && last.Version != "" {
+		if _, err := v.h.backups.start(vaultApp); err != nil {
+			L.Warnf(vaultApp, "no backup before the update to %s: %v", now, err)
+		} else {
+			for v.h.backups.busy() {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if j := v.h.backups.lastJob(); j.Error != "" {
+				L.Errorf(vaultApp, "the backup before the update to %s failed: %s", now, j.Error)
+			} else {
+				file = j.Result
+				L.Infof(vaultApp, "updated from %s to %s. The vault as it was is in %s", last.Version, now, file)
+			}
+		}
+	}
+	v.note(func(l *vaultLast) {
+		l.Version = now
+		if last.Version != "" {
+			l.Before = file
+		}
+	})
 }
 
 // tidyConfig takes the settings that the hub decides on out of config.json, where Vaultwarden's

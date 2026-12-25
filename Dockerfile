@@ -52,7 +52,7 @@ RUN python3 -m venv --without-pip /opt/s71/radicale \
 # Vaultwarden, the server for the Bitwarden apps (hub/vault.go): the official program and web page,
 # as its makers publish them. Its licence is AGPL-3.0, and its source is at
 # https://github.com/dani-garcia/vaultwarden and https://github.com/vaultwarden/vw_web_builds.
-# A new version: change the number and the checksum, then run vaultwarden/test (the workflow does).
+# New versions come by themselves, once they've been tried: .github/workflows/vaultwarden-update.yml.
 FROM vaultwarden/server:1.38.0-alpine@sha256:2a74f1a9c84a5c51a516e506628b0ceadc4b86d59612857a724f4a0f91aa9707 AS vaultwarden
 # maps from the scripts back to their source, for debugging: half of its size
 RUN find /web-vault -name '*.map' -delete

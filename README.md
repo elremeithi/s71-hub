@@ -388,6 +388,12 @@ A password vault for the Bitwarden apps and browser extensions, on your own serv
 - **Behind a reverse proxy,** set **Behind a reverse proxy** (`HUB_TRUST_PROXY`) to `true` in RaidPilot's container settings. Otherwise Vaultwarden sees all visitors as one, and somebody who guesses passwords can hold up your own sign-in.
 - **The panic button and the country firewall** cover the vault's address too.
 
+### New versions of Vaultwarden
+
+They come with RaidPilot's own updates, so there's nothing to do but update S71-Hub. Every night a job on GitHub looks for a new version. Once it has been out for a day, the job makes a vault with the version before, fills it, updates it, and checks that the web vault, Bitwarden's command line app and a phone's sign-in carry on. It also checks that Vaultwarden's makers really built the image. Only then is a new RaidPilot published with it. If something fails, nothing is published, and GitHub sends a mail.
+
+Before a new version starts on your vault for the first time, RaidPilot makes a backup of the vault as it was. That one stays until the next update, whatever **Backups to keep** says.
+
 ### Backups of the vault
 
 It's in every full backup, and has its own, much smaller ones: every hour, whenever something has changed. RaidPilot keeps the newest 48, and one a day for 30 days. Change that under **Backups** on its page. Vaultwarden keeps running meanwhile: its own backup command makes a clean copy of the database, and the keys, attachments and settings go with it.
