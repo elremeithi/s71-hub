@@ -246,7 +246,7 @@ func (s *server) sign(exp string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// fromHub reports whether S71 Hub signed this request: inside the hub, the hub signs the user in
+// fromHub reports whether RaidPilot signed this request: inside the hub, the hub signs the user in
 // and marks its requests with a per-boot secret.
 func fromHub(r *http.Request) bool {
 	hub := os.Getenv("S71_HUB_SECRET")

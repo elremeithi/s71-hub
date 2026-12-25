@@ -1,11 +1,11 @@
 # S71 Browser
 
-Opens links you don't trust, and sign-in pages you're not sure about, in a browser that runs on your server instead of on your PC. You see its picture and type into it; the page itself never runs on your device. Each session starts clean, reaches the internet but not your home network, and is wiped when you close it. It's made for S71 Hub (**Settings → Services → Isolated browser**) and works on its own too.
+Opens links you don't trust, and sign-in pages you're not sure about, in a browser that runs on your server instead of on your PC. You see its picture and type into it; the page itself never runs on your device. Each session starts clean, reaches the internet but not your home network, and is wiped when you close it. It's made for RaidPilot (**Settings → Services → Isolated browser**) and works on its own too.
 
 ## Install on Unraid
 
 1. Add the container from the template `s71-browser.xml`. Set a **Password** (at least 8 characters). Leave **Network Type** on `bridge` and **Extra Parameters** as they are: they are part of the protection, and it doesn't start without them.
-2. To show it inside the hub, set **Shown inside S71 Hub** to the hub's address as you open it, e.g. `http://192.168.1.10:8080`.
+2. To show it inside the hub, set **Shown inside the hub** to the hub's address as you open it, e.g. `http://192.168.1.10:8080`.
 3. If you forward ports on your router, put your home's own name or address on the internet in **Also block**, e.g. `home.example.com`. Many routers answer on it from the inside too.
 4. In the hub, switch on **Isolated browser** under Settings → Services, open it in the menu, and enter `http://<server>:8192` and the same password.
 

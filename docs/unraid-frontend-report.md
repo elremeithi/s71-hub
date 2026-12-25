@@ -8,14 +8,14 @@ plus userscripts, and a passkey / device / QR login.
 
 ## The short answer
 
-Most of this already exists. S71 Hub has its own sign-in, and RaidPilot is its Home screen: an
+Most of this already exists. RaidPilot has its own sign-in, and Dashboard is its first page: an
 Unraid dashboard (Docker, VMs, array, parity, disks, shares, notifications, logs, plugins) that
 talks only to the official Unraid API. What's missing is (1) the planned "one login" (device
 approval, then passkey, then QR), (2) a few things the API can't do, and (3) a safe way to reach
 the Unraid pages the API will never cover.
 
-Recommendation: **build it into S71 Hub (option A), not as a separate Rust container**. Fill the
-gaps in RaidPilot and the hub. Put the stock webGui behind the hub's sign-in on its own port
+Recommendation: **build it into RaidPilot (option A), not as a separate Rust container**. Fill the
+gaps in Dashboard and the hub. Put the stock webGui behind the hub's sign-in on its own port
 for the rest. Use injected scripts only to tidy those pages.
 
 ## 1. What the official Unraid API can do today
@@ -35,7 +35,7 @@ on the API too, but it must send the webGui's CSRF token with it. An API key doe
 
 **Live updates.** The API has subscriptions over WebSocket (`graphql-ws`): CPU, memory, network
 and temperature, the array, parity history, Docker container stats, new notifications, log file
-tail, UPS, and plugin install progress. The hub and RaidPilot poll today. Subscriptions would
+tail, UPS, and plugin install progress. The hub and Dashboard poll today. Subscriptions would
 make the dashboard live and lighten the load on Unraid.
 
 | Area | Read | Change |
@@ -87,7 +87,7 @@ What that means:
   authentication bypass came before them (CVE-2025-29266, fixed in 7.0.1). Anything that reaches
   it from outside has to pass through the hub's own sign-in first.
 
-## 3. What S71 Hub already does with Unraid
+## 3. What RaidPilot already does with Unraid
 
 The hub builds on this, so a new tool would duplicate it:
 
@@ -109,7 +109,7 @@ The hub builds on this, so a new tool would duplicate it:
   VMs, UPS and network, cached for all visitors.
 - **Assistant tools** (`hub/ai_tools.go`): server status, containers, VMs, logs. Container, VM,
   parity and array actions wait for approval.
-- **RaidPilot** (`apps/raidpilot`, Node, MIT, the hub's Home screen, own port 8181): the full
+- **Dashboard** (`apps/raidpilot`, Node, MIT, the hub's first page, own port 8181): the full
   mobile dashboard from the table in section 1. It covers Docker (with live stats, updates,
   force update), VMs, storage, parity, disks with SMART, shares, notifications, logs with follow,
   plugins, and more than one server. API keys never reach the browser.
@@ -120,7 +120,7 @@ The hub builds on this, so a new tool would duplicate it:
 
 ## 4. The options
 
-**A. Extend S71 Hub (Go) and RaidPilot.** Add the missing parts to what's there. For pages the
+**A. Extend RaidPilot (Go) and Dashboard.** Add the missing parts to what's there. For pages the
 API can't do, the hub serves the stock webGui on its own port, only after its own sign-in (like
 the app ports). Unraid's own login still shows behind it. Optionally the hub injects a small script
 into those pages (a "back to hub" bar, hiding clutter). That gives you userscripts without a
@@ -128,7 +128,7 @@ browser extension, on every device.
 
 **B. A separate Rust frontend container** (axum + leptos, or axum + a small JS front end). It
 would need its own login, sessions, device approval, passkeys and QR, rate limits and audit log,
-plus its own GraphQL client and every page RaidPilot already has. It would reach the same API
+plus its own GraphQL client and every page Dashboard already has. It would reach the same API
 and the same limits. The upside is a small, fast binary. The Rust `runraid` crate (MIT) has a
 typed client to borrow from.
 
@@ -138,12 +138,12 @@ pages change, and it means exposing the webGui, which is exactly what must not h
 
 | | A. In the hub | B. Separate Rust app | C. Userscripts only |
 |---|---|---|---|
-| Effort to "everything" | Small to medium: gaps only | Large: redo RaidPilot plus a full login | Small, but can't add a login |
+| Effort to "everything" | Small to medium: gaps only | Large: redo Dashboard plus a full login | Small, but can't add a login |
 | Login (device approval, passkey, QR) | Built once, used by every app | Built a second time | None of its own |
 | Safe from anywhere | Yes: webGui and API stay behind the hub | Yes, if the login is right | No: needs the webGui exposed |
 | Survives Unraid updates | API: good (typed, versioned). webGui pass-through: good. Injected tweaks: may break, only cosmetic | Same as A for the API | Poor: tied to page markup |
 | LAN / offline (no internet) | Works: all local | Works | Works |
-| Phones | RaidPilot is a PWA already | Has to be built | Mostly no |
+| Phones | Dashboard is a PWA already | Has to be built | Mostly no |
 | New containers / attack surface | None | One more container and login | None, but webGui exposed |
 | "Everything" covered | API areas natively, the rest through the webGui behind the hub | API areas only, unless it also proxies the webGui | Everything the webGui has |
 
@@ -158,7 +158,7 @@ pages change, and it means exposing the webGui, which is exactly what must not h
 | `ruaan-deysel/unraid-api` and `ha-unraid` | Python client and Home Assistant integration | Apache-2.0 | Daily | A good map of which fields work on which API version |
 | `unshade/unraidctl` | Go CLI with an API key | GPL-3.0 | Dec 2025 | Go reference only; GPL-3.0, don't copy into the hub |
 
-None of them is a better base than RaidPilot plus the hub. Borrow ideas, not code.
+None of them is a better base than Dashboard plus the hub. Borrow ideas, not code.
 
 ## 6. Risks
 
@@ -167,7 +167,7 @@ None of them is a better base than RaidPilot plus the hub. Borrow ideas, not cod
   isn't there.
 - **The permissions system is being rewritten** (on Unraid's roadmap). Keys made today may need
   new permissions later. The hub should say clearly which permission a failed action needed.
-- **One admin key for everything.** Today the hub, RaidPilot, the public page and the Guard share
+- **One admin key for everything.** Today the hub, Dashboard, the public page and the Guard share
   `UNRAID_API_KEY`. A read-only key for the public page and the dashboard, with a separate key
   for actions, limits the damage if the hub leaks a key.
 - **The webGui pass-through.** It's root-level access to the server. It must only open after the
@@ -182,8 +182,8 @@ None of them is a better base than RaidPilot plus the hub. Borrow ideas, not cod
 |---|---|---|
 | 0 | Owner answers the questions below | — |
 | 1 | The hub's "one login": device approval pop-up, then passkey (WebAuthn), then QR sign-in from a signed-in phone. Needed before anything root-level goes on the internet | M (already planned separately) |
-| 2 | RaidPilot and the hub use subscriptions for live stats, notifications and log tail instead of polling | S–M |
-| 3 | Fill API gaps in RaidPilot: plugin install with progress, flash backup, SSH and UPS settings, API key list with permissions, container folders and order | M |
+| 2 | Dashboard and the hub use subscriptions for live stats, notifications and log tail instead of polling | S–M |
+| 3 | Fill API gaps in Dashboard: plugin install with progress, flash backup, SSH and UPS settings, API key list with permissions, container folders and order | M |
 | 4 | Split keys: read-only for the public page and dashboard, an action key for changes. A Settings card that shows what each key may do | S |
 | 5 | The webGui behind the hub: its own port, off by default, passkey or approved device required, nchan WebSockets proxied, Unraid's login kept | M |
 | 6 | Optional injected script on those pages: a bar back to the hub, a few hidden or reordered bits. Cosmetic only, so a break is harmless | S |
@@ -198,7 +198,7 @@ Rough sizes: S is a day or two, M is about a week of focused work.
    means scraping the webGui, which breaks with updates.
 2. Is Rust a must, or was it only a suggestion? If it's a must, would you accept a Rust part
    *inside* the hub's container behind the hub's login, rather than a second login?
-3. Should RaidPilot stay a Node app inside the hub, or slowly move to Go pages in the hub?
+3. Should Dashboard stay a Node app inside the hub, or slowly move to Go pages in the hub?
 4. Should the webGui pass-through exist at all from outside, or only at home and over the VPN?
 5. May the hub use two API keys (read-only and actions)?
 6. Which phone approves sign-ins (the Shelf app as today), and is QR sign-in only for a

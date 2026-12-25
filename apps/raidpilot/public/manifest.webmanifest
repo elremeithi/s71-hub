@@ -1,6 +1,6 @@
 {
-  "name": "RaidPilot",
-  "short_name": "RaidPilot",
+  "name": "Dashboard",
+  "short_name": "Dashboard",
   "description": "Manage your Unraid servers",
   "start_url": "./",
   "display": "standalone",

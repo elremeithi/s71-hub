@@ -1,6 +1,6 @@
 #!/bin/bash
-#name=S71 Hub helper
-#description=Lets S71 Hub reboot or shut down the server, turn file sharing (SMB, NFS) off and on and watch who uses it, and installs s71-unlock. Schedule it Custom: * * * * *
+#name=RaidPilot helper
+#description=Lets RaidPilot reboot or shut down the server, turn file sharing (SMB, NFS) off and on and watch who uses it, and installs s71-unlock. Schedule it Custom: * * * * *
 #
 # Unraid's API can't do these, so the hub leaves a request in its own appdata folder and this
 # script, run by the User Scripts plugin every minute, carries it out. The hub never needs the

@@ -202,7 +202,7 @@ func (s *Server) safeNext(next string) string {
 	return next
 }
 
-// fromHub reports whether the request came through S71 Hub, which has already signed the
+// fromHub reports whether the request came through RaidPilot, which has already signed the
 // user in. The hub passes a per-boot secret it gives this process in S71_HUB_SECRET.
 func fromHub(r *http.Request) bool {
 	sec := os.Getenv("S71_HUB_SECRET")

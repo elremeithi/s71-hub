@@ -1,4 +1,4 @@
-// S71 Hub: one container that runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat and DialDeck
+// RaidPilot: one container that runs Dashboard, Shelf, Syncking, FastDAV, Flowchat and DialDeck
 // behind a single sign-in, with one menu, per-app and full backups.
 //
 // The hub is the only process that listens on the network for the web UI. Each app runs as a child
@@ -317,7 +317,7 @@ func main() {
 	if err := L.Open(filepath.Join(hubDir, "logs")); err != nil {
 		log.Printf("logs: cannot keep them on disk: %v", err)
 	}
-	L.Infof("hub", "S71 Hub %s starting (Go %s, PUID %d, PGID %d, time zone %s)", hubVersion(), runtime.Version(), cfg.PUID, cfg.PGID, time.Now().Format("MST -07:00"))
+	L.Infof("hub", "RaidPilot %s starting (Go %s, PUID %d, PGID %d, time zone %s)", hubVersion(), runtime.Version(), cfg.PUID, cfg.PGID, time.Now().Format("MST -07:00"))
 	store, err := openStore(filepath.Join(hubDir, "state.json"))
 	if err != nil {
 		log.Fatalf("reading hub state: %v", err)
@@ -393,7 +393,7 @@ func main() {
 		ConnState: h.panic.ConnState,
 		ErrorLog:  log.New(L, "[http] ", 0)}
 	go func() {
-		log.Printf("S71 Hub %s listening on %s", version, cfg.Listen)
+		log.Printf("RaidPilot %s listening on %s", version, cfg.Listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}

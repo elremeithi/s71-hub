@@ -1,6 +1,6 @@
 'use strict';
 // Client for the official Unraid API (GraphQL), reached by URL + API key.
-// Every operation RaidPilot sends is defined here, by name.
+// Every operation Dashboard sends is defined here, by name.
 
 const OPS = {
   // ---------- dashboard (split so one failing section does not blank the rest) ----------

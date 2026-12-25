@@ -390,7 +390,7 @@ func (p *Podcasts) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /index.php/login/v2", p.ncLoginStart)
 	mux.HandleFunc("POST /index.php/login/v2/poll", p.ncLoginPoll)
 	mux.HandleFunc("GET /status.php", func(w http.ResponseWriter, r *http.Request) {
-		podJSON(w, 200, map[string]any{"installed": true, "maintenance": false, "needsDbUpgrade": false, "productname": "S71 Hub"})
+		podJSON(w, 200, map[string]any{"installed": true, "maintenance": false, "needsDbUpgrade": false, "productname": "RaidPilot"})
 	})
 	mux.HandleFunc("GET /index.php/apps/gpoddersync/subscriptions", p.need(func(w http.ResponseWriter, r *http.Request, _ *podDevice) {
 		add, rm, ts := p.subChanges(sinceParam(r))

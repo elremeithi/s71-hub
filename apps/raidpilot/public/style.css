@@ -218,7 +218,7 @@ body:has(#dock .dock-item) main { padding-bottom: calc(160px + var(--safe-b)); }
 /* Keep update buttons in their own column on wide screens so other actions line up. */
 @media (min-width: 760px) { .crow .qa { min-width: 268px; justify-content: flex-end; } }
 
-/* ---- S71 Hub: one-page Home ---- */
+/* ---- RaidPilot: everything on one page ---- */
 main.hub { max-width: 1500px; padding-bottom: calc(40px + var(--safe-b)); }
 .home-grid { display: grid; gap: 22px; margin-top: 22px; }
 @media (min-width: 1100px) { .home-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; } }

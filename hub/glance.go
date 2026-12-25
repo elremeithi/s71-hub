@@ -1,6 +1,6 @@
 package main
 
-// A few figures for the widgets of the S71 Hub app on the phone's home screen: GET /api/glance.
+// A few figures for the widgets of the RaidPilot app on the phone's home screen: GET /api/glance.
 // Widgets ask by themselves every now and then, so this differs from the hub's other calls:
 //
 //   - it only reads, and answers with a handful of numbers: no names, addresses or settings;

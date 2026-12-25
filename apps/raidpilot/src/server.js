@@ -34,7 +34,7 @@ if (ENV.url && ENV.apiKey) {
   let s = config.servers.find(isEnvServer);
   if (!s) config.servers.push(s = { id: crypto.randomBytes(4).toString('hex'), name: process.env.UNRAID_NAME || 'Unraid', url: ENV.url, apiKey: ENV.apiKey, env: true });
   // Two keys there: they replace the one saved here, so an old key with every right doesn't stay in
-  // use. A key that came from the settings follows them; one typed into RaidPilot is left alone.
+  // use. A key that came from the settings follows them; one typed into Dashboard is left alone.
   if (ENV.actionKey) { delete s.actionKey; s.env = true; }
   if (s.env || s.apiKey === ENV.apiKey) { s.env = true; s.apiKey = ENV.apiKey; }
   saveConfig();
@@ -68,7 +68,7 @@ function newSession() {
   return t;
 }
 function sessionToken(req) { return (/(?:^|;\s*)rp_session=([a-f0-9]{64})/.exec(req.headers.cookie || '') || [])[1]; }
-// Running inside S71 Hub: the hub has already signed the user in and passes a per-boot secret.
+// Running inside RaidPilot: the hub has already signed the user in and passes a per-boot secret.
 const HUB_SECRET = process.env.S71_HUB_SECRET || '';
 function fromHub(req) {
   const h = req.headers['x-s71-hub'];
@@ -91,8 +91,8 @@ function checkPassword(req, pw) {
   loginAttempts.delete(ip);
 }
 // Changes that could lock you out, run code as root or take the server down need more than being
-// signed in: in S71 Hub its code, which the hub checks (its Server page has the same rule), and on
-// its own RaidPilot's password.
+// signed in: in RaidPilot its code, which the hub checks (its Server page has the same rule), and on
+// its own Dashboard's password.
 function needsCode(req, b) {
   if (fromHub(req)) {
     if (req.headers['x-s71-confirmed'] !== '1') throw httpErr(403, 'This needs your code');
@@ -318,7 +318,7 @@ route('GET', '/api/s/:sid/overview', async (req, res, p, b, url) => {
 
 // ---------------- activity ----------------
 // From the Unraid API: parity check, mover, network and per-disk request rates. The per-process
-// view comes from S71 Hub (it reads the process table of the server it runs on).
+// view comes from RaidPilot (it reads the process table of the server it runs on).
 const diskPrev = new Map(); // sid -> { at, disks: { name: [reads, writes] } }
 route('GET', '/api/s/:sid/activity', async (req, res, p) => {
   const [a, v] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true })]);
@@ -439,7 +439,7 @@ route('POST', '/api/s/:sid/notifications/delete', async (req, res, p, b) => {
   return { ok: true };
 });
 route('POST', '/api/s/:sid/notifications/test', async (req, res, p) => {
-  await gql(p.sid, 'NotifyCreate', { input: { title: 'RaidPilot', subject: 'Test notification', description: 'Sent from RaidPilot to check notifications work.', importance: 'INFO' } });
+  await gql(p.sid, 'NotifyCreate', { input: { title: 'Dashboard', subject: 'Test notification', description: 'Sent from Dashboard to check notifications work.', importance: 'INFO' } });
   return { ok: true };
 });
 
@@ -617,4 +617,4 @@ const srv = http.createServer(async (req, res) => {
   send(res, 404, { error: 'Not found' });
 });
 
-srv.listen(PORT, process.env.HOST || undefined, () => console.log(`RaidPilot listening on :${PORT}${MOCK ? ' (demo mode)' : ''}`));
+srv.listen(PORT, process.env.HOST || undefined, () => console.log(`Dashboard listening on :${PORT}${MOCK ? ' (demo mode)' : ''}`));

@@ -44,8 +44,8 @@ async function pageBrowser(el, pg) {
       <p class="muted small" style="margin:8px 0 0"><span id="ibState">${state()}</span> ${d.up ? esc(d.version ? 'Firefox ' + d.version : '') : d.canManage && !d.always ? 'It starts when you open a link, which then takes up to a minute.' : esc(d.problem || '')}</p>
       <div id="ibList"></div>` : `<div class="card"><b>Set it up</b>
         <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
-          <li>In Unraid, add the <b>${esc(d.container)}</b> container from its template (S71 Hub repository, <span class="mono">browser/s71-browser.xml</span>), and set a password.</li>
-          <li>In the same template, set <b>Shown inside S71 Hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
+          <li>In Unraid, add the <b>${esc(d.container)}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">browser/s71-browser.xml</span>), and set a password.</li>
+          <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
           <li>Type its address and that password below, and save.</li></ol></div>`}
       <h2>Settings</h2>
       <div class="cards">

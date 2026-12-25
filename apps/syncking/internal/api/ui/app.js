@@ -372,7 +372,7 @@ async function viewSettings(v) {
   </div>
   <div data-tab="conn" class="hidden">
     <div class="card section"><h3>Syncking server</h3>
-      <p class="muted small">Lets your devices find and reach each other over the internet, for example phones on mobile data. In S71 Hub, switch on <b>Syncking server</b> under Settings → Services, then paste the address it shows here. Or run <b>Syncking-Server</b> (on Unraid: Apps → Private Apps) and forward TCP ports 38380 and 38390 to it. It never sees your files. ${S.status.identity ? 'Your linked devices get this setting automatically.' : ''}</p>
+      <p class="muted small">Lets your devices find and reach each other over the internet, for example phones on mobile data. In RaidPilot, switch on <b>Syncking server</b> under Settings → Services, then paste the address it shows here. Or run <b>Syncking-Server</b> (on Unraid: Apps → Private Apps) and forward TCP ports 38380 and 38390 to it. It never sees your files. ${S.status.identity ? 'Your linked devices get this setting automatically.' : ''}</p>
       <label>Server address<div class="keybox"><input id="srvHost" placeholder="http://sync.example.com:38401/key-…, or sync.example.com"><button id="srvTest">Test</button><button class="primary" id="srvUse">Use this server</button></div></label>
       <div id="srvRes" class="small"></div></div>
     <label>Listening port (restart required)<input id="listenPort" type="number" value="${s.listenPort}"></label>

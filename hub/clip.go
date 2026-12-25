@@ -1,6 +1,6 @@
 package main
 
-// Clipboard sync: the hub passes copied text between your devices (the S71 Hub app for Windows,
+// Clipboard sync: the hub passes copied text between your devices (the RaidPilot app for Windows,
 // the Shelf phone app and the hub's Clipboard page) the moment it is copied, and spots one-time
 // codes (OTPs) so the other devices can show them with a Copy button.
 //
@@ -121,7 +121,7 @@ type clipClient struct {
 	app    bool
 	since  time.Time
 	kind   string // windows | android, for apps
-	addr   string // the device's address, so a browser can tell the S71 Hub app runs on the same PC
+	addr   string // the device's address, so a browser can tell the RaidPilot app runs on the same PC
 	ch     chan clipEvent
 	kick   chan struct{} // closed when the device is signed out
 }
@@ -627,7 +627,7 @@ func (c *Clipboard) snapshot(s *Session, r *http.Request) map[string]any {
 
 // ---------- routes ----------
 
-// desktopDir holds the S71 Hub app for Windows, built into the container image.
+// desktopDir holds the RaidPilot app for Windows, built into the container image.
 func desktopDir() string { return env("HUB_DESKTOP_DIR", "/opt/s71/desktop") }
 
 func (h *Hub) clipRoutes(mux *http.ServeMux) {

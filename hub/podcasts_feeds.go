@@ -342,7 +342,7 @@ func parseOPML(r io.Reader) ([]string, error) {
 
 func (p *Podcasts) writeOPML(w http.ResponseWriter) {
 	d := opmlDoc{Version: "2.0"}
-	d.Head.Title = "S71 Hub podcasts"
+	d.Head.Title = "RaidPilot podcasts"
 	for _, u := range p.subscribed() {
 		title := u
 		if f := p.feeds.cached(u); f != nil && f.Title != "" {

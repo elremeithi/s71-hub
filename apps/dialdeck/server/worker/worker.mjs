@@ -18,7 +18,7 @@
 //   SHOTS_MODE         browserless (REST API) or cdp (any Chrome DevTools endpoint)
 //   BROWSERLESS_URL    http://192.168.1.71:3012
 //   CDP_URL            http://headless-chrome:9222  or  ws://host:3000?token=...   (SHOTS_MODE=cdp)
-//   STATUS_FILE        local JSON file the worker keeps its counters in (S71 Hub shows it)
+//   STATUS_FILE        local JSON file the worker keeps its counters in (RaidPilot shows it)
 //   BROWSERLESS_TOKEN  Browserless token, if it has one
 //   POLL_SECONDS       30      how often to check for requests
 //   BATCH              8       screenshots per round
@@ -186,7 +186,7 @@ async function tick() {
 }
 
 // worker.json: encrypted, counts only, so the app can show whether the worker is running.
-// Local status for S71 Hub (counts only, never addresses).
+// Local status for RaidPilot (counts only, never addresses).
 function writeLocalStatus() {
   if (!CFG.statusFile) return;
   const body = JSON.stringify({ seen: Date.now(), mode: CFG.mode, done: stats.done, failed: stats.failed, queue: stats.queue, lastError: stats.lastError, lastShotAt: stats.lastShotAt || 0, since: stats.started });

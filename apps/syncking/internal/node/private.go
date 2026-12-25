@@ -72,7 +72,7 @@ func (n *Node) privateAddresses() []string {
 	return out
 }
 
-// dialServer connects to a tracker or relay. The one S71 Hub runs next to this Syncking is
+// dialServer connects to a tracker or relay. The one RaidPilot runs next to this Syncking is
 // dialled inside the container (SYNCKING_SERVER_LOCAL): its public address may not work from here.
 func (n *Node) dialServer(ctx context.Context, network, addr string) (net.Conn, error) {
 	if local := os.Getenv("SYNCKING_SERVER_LOCAL"); local != "" {
@@ -146,7 +146,7 @@ func (n *Node) addServers(addrs []string) {
 	}
 }
 
-// ---------- the server S71 Hub runs ----------
+// ---------- the server RaidPilot runs ----------
 
 // withHubServers puts the hub's servers first in the lists, in place of those it gave before.
 func withHubServers(trackers, relays, before, now []string) (t, r []string) {
@@ -160,7 +160,7 @@ func withHubServers(trackers, relays, before, now []string) (t, r []string) {
 	return NormalizeServers(t, slices.DeleteFunc(slices.Clone(relays), gone))
 }
 
-// useHubServers applies SYNCKING_SERVER, the addresses of the private server that S71 Hub runs
+// useHubServers applies SYNCKING_SERVER, the addresses of the private server that RaidPilot runs
 // next to this Syncking, and shares them with the linked devices when they are new. Without it
 // (the server is off, or this isn't in the hub) the addresses it gave before go.
 func (n *Node) useHubServers() {

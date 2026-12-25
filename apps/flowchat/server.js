@@ -427,7 +427,7 @@ function saveSessions() {
     });
   }, 500);
 }
-// Running inside S71 Hub: the hub has signed the user in and passes a per-boot secret,
+// Running inside RaidPilot: the hub has signed the user in and passes a per-boot secret,
 // plus its own session id, which becomes a Flowchat session for that device.
 const HUB_SECRET = process.env.S71_HUB_SECRET || '';
 function fromHub(req) {
@@ -440,7 +440,7 @@ function hubSession(req) {
   const key = sha('hub:' + hid).toString('hex');
   const now = Date.now();
   let s = sessions.get(key);
-  if (!s) { s = { id: newId().slice(0, 12), device: cleanDevice(String(req.headers['x-s71-device'] || 'S71 Hub')), created: now, seen: now }; sessions.set(key, s); saveSessions(); }
+  if (!s) { s = { id: newId().slice(0, 12), device: cleanDevice(String(req.headers['x-s71-device'] || 'RaidPilot')), created: now, seen: now }; sessions.set(key, s); saveSessions(); }
   else if (now - s.seen > 600e3) { s.seen = now; saveSessions(); }
   return { key, ...s };
 }

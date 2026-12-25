@@ -115,7 +115,7 @@ func (h *Hub) aiTools() []*aiTool {
 	}
 	return []*aiTool{
 		{Name: "hub_status", Group: "Hub", Title: "Check the hub and its apps", Level: "auto",
-			Desc:   "State of S71 Hub and its apps (running, crashed, restarts), the time, and any ransomware alert.",
+			Desc:   "State of RaidPilot and its apps (running, crashed, restarts), the time, and any ransomware alert.",
 			Params: obj(map[string]any{}), Run: aiHubStatus},
 		{Name: "server_status", Group: "Unraid", Title: "Check the server", Level: "auto", Need: "unraid",
 			Desc:   "Unraid server: array state, space, parity check, each disk (status, temperature, errors, how full), CPU and memory use.",
@@ -143,7 +143,7 @@ func (h *Hub) aiTools() []*aiTool {
 				"search": strP("Only lines with these words"),
 			}), Run: aiUnraidLog},
 		{Name: "restart_app", Group: "Hub", Title: "Restart a hub app", Level: "approve",
-			Desc:   "Restart one of S71 Hub's own built-in apps (" + strings.Join(appIDs, ", ") + "). Not for Docker containers: use the container tool for those.",
+			Desc:   "Restart one of RaidPilot's own built-in apps (" + strings.Join(appIDs, ", ") + "). Not for Docker containers: use the container tool for those.",
 			Params: obj(map[string]any{"app": strP("Hub app id", appIDs...)}, "app"), Target: "app",
 			Prepare: func(ctx context.Context, h *Hub, a aiArgs) (string, string, error) {
 				id := strings.ToLower(a.str("app"))
@@ -589,7 +589,7 @@ func aiPrepContainer(ctx context.Context, h *Hub, a aiArgs) (string, string, err
 		return "", "", err
 	}
 	a["action"], a["_id"], a["name"] = act, c.ID, c.name()
-	if c.name() == "S71-Hub" || strings.EqualFold(c.name(), "s71-hub") {
+	if h.panic.isSelf(PanicContainer{ID: c.ID, Name: c.name()}) {
 		return "", "", errors.New("the hub cannot stop or restart its own container; do it in Unraid's Docker page")
 	}
 	return containerVerbs[act] + " the Docker container " + c.name(), "", nil

@@ -107,7 +107,7 @@ changed key and, given an old Syncking, an app from before private servers.
   Anyone who finds this server can use it, and there are few limits: run a private one instead if it's just for you.
 - **A private server:** run `SYNCKING_SERVER_KEY=$(syncking-server key) syncking-server private`. Lookup and relay share
   one TCP port, 38401, and only devices that know the key get in. Its address is `http://<host>:38401/key-<key>`; enter
-  it in the same field. S71 Hub runs this one for you.
+  it in the same field. RaidPilot runs this one for you.
 
 ### How a private server lets devices in
 

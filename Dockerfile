@@ -1,4 +1,4 @@
-# S71 Hub: one container with every S71 app behind one sign-in.
+# RaidPilot: one container with every S71 app behind one sign-in.
 # Build:  docker build -t s71-hub .
 FROM golang:1.26-alpine AS go
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
@@ -58,7 +58,7 @@ COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
 COPY --from=go /out/fastdav /opt/s71/apps/fastdav/fastdav
 COPY --from=go /out/syncking /out/syncking-server /opt/s71/apps/syncking/
-# The S71 Hub app for Windows, offered for download on the Clipboard page.
+# The RaidPilot app for Windows, offered for download on the Clipboard page.
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
 COPY --from=radicale /opt/s71/radicale /opt/s71/radicale

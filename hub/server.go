@@ -203,7 +203,7 @@ func (h *Hub) serverRoutes(mux *http.ServeMux) {
 				return
 			}
 			if _, ok := h.helper(); !ok && (in.Action == "reboot" || in.Action == "shutdown") {
-				jsonErr(w, 409, errors.New("the S71 Hub helper isn't running on the server yet: set it up below first"))
+				jsonErr(w, 409, errors.New("the RaidPilot helper isn't running on the server yet: set it up below first"))
 				return
 			}
 			if err := h.hostRequest(in.Action); err != nil {

@@ -1,5 +1,5 @@
 'use strict';
-// Starts RaidPilot itself (its own process and folder, a free port) the way S71 Hub does.
+// Starts Dashboard itself (its own process and folder, a free port) the way RaidPilot does.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -16,7 +16,7 @@ async function startRaidPilot({ env = {}, config, dir = fs.mkdtempSync(path.join
   const port = await freePort();
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^UNRAID_|^MOCK$|^ADMIN_PASSWORD$/.test(k)));
   const p = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...clean, NO_PROXY: '127.0.0.1', PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir, S71_HUB_SECRET: SECRET, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((resolve, reject) => { p.stdout.once('data', resolve); p.once('exit', (c) => reject(new Error('RaidPilot stopped: ' + c))); });
+  await new Promise((resolve, reject) => { p.stdout.once('data', resolve); p.once('exit', (c) => reject(new Error('Dashboard stopped: ' + c))); });
   const base = `http://127.0.0.1:${port}`;
   const rp = {
     base, dir,

@@ -1,5 +1,5 @@
 'use strict';
-/* RaidPilot web client: plain JS, no build step. */
+/* Dashboard web client: plain JS, no build step. */
 
 // ---------------------------------------------------------------- utilities
 const $ = (s, el = document) => el.querySelector(s);
@@ -86,14 +86,14 @@ async function api(path, { method = 'GET', body, code } = {}) {
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data;
 }
-// Render target of a view: its own section on the Home page, else the page's #v.
+// Render target of a view: its own section on the one-page view, else the page's #v.
 const V = (k) => $('#v-' + k) || $('#v');
 const HUB = () => !!S.session?.hub;
 const sapi = (p, o) => api(`api/s/${enc(S.sid)}${p}`, o);
 
 // ---------------------------------------------------------------- live updates
 // Unraid's API can send CPU, memory, network, container load, notifications and new log lines as
-// they come. RaidPilot passes them on, and says every few seconds what is live. What isn't, or no
+// they come. Dashboard passes them on, and says every few seconds what is live. What isn't, or no
 // longer, is asked for on a timer as before: isLive() then turns false by itself.
 const Live = {
   es: null, url: '', at: 0, is: {}, again: 0,
@@ -178,11 +178,11 @@ function confirmSheet({ title, text = '', ok = 'Confirm', danger = false, input 
     if (field) { field.focus(); field.onkeydown = (e) => { if (e.key === 'Enter') $('[data-x=yes]', s).click(); }; }
   });
 }
-// A change that needs your code. In S71 Hub the hub checks it on the way, by the rule of its Server
-// page; on its own, RaidPilot asks for its password. Gives null when you change your mind.
+// A change that needs your code. In RaidPilot the hub checks it on the way, by the rule of its Server
+// page; on its own, Dashboard asks for its password. Gives null when you change your mind.
 async function withCode(ask, path, body = {}) {
   const totp = HUB() && S.session.code === 'totp';
-  const r = await confirmSheet({ ...ask, input: { label: totp ? 'Code from your authenticator app' : HUB() ? 'Your hub password' : 'Your RaidPilot password', type: totp ? 'text' : 'password', digits: totp } });
+  const r = await confirmSheet({ ...ask, input: { label: totp ? 'Code from your authenticator app' : HUB() ? 'Your hub password' : 'Your Dashboard password', type: totp ? 'text' : 'password', digits: totp } });
   if (!r) return null;
   return sapi(path, HUB() ? { method: 'POST', body, code: r.value } : { method: 'POST', body: { ...body, code: r.value } });
 }
@@ -199,9 +199,9 @@ function renderAuth() {
   const setup = S.session?.setup;
   $('#app').innerHTML = `
     <div class="auth">
-      <div class="logo"><img src="icon.svg" alt=""><div><h1>RaidPilot</h1><div class="muted">Unraid, in your pocket</div></div></div>
+      <div class="logo"><img src="icon.svg" alt=""><div><h1>Dashboard</h1><div class="muted">Unraid, in your pocket</div></div></div>
       <form class="card" id="auth-form">
-        <p style="margin-top:0">${setup ? 'Create the password that protects this RaidPilot instance.' : 'Sign in to continue.'}</p>
+        <p style="margin-top:0">${setup ? 'Create the password that protects this Dashboard.' : 'Sign in to continue.'}</p>
         <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="${setup ? 8 : 1}" autofocus></label>
         ${setup ? '<label class="field"><span>Repeat password</span><input type="password" name="password2" autocomplete="new-password" required></label>' : ''}
         <div id="auth-err"></div>
@@ -275,7 +275,7 @@ function renderShell() {
   const ups = S.data.overview?.Counts?.docker?.containers?.filter((c) => c.isUpdateAvailable).length || 0;
   $('#app').innerHTML = `
     <header class="top">
-      ${HUB() && S.route[0] !== 'home' ? `<button class="icon-btn" data-act="nav" data-to="home" title="Back to Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></button>` : ''}
+      ${HUB() && S.route[0] !== 'home' ? `<button class="icon-btn" data-act="nav" data-to="home" title="Back to the start"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></button>` : ''}
       <div class="server-pick" data-act="pick-server" title="Switch server">
         <span class="dot ${S.errors.conn ? 'bad' : S.data.overview ? 'ok' : ''}" id="conn-dot"></span>
         <b class="ellipsis">${esc(srv?.name || 'No server')}</b>
@@ -824,7 +824,7 @@ async function jobsList() {
 // ---------------------------------------------------------------- what's happening
 // Names what keeps the server busy: parity check, mover, file transfers (which computer), containers,
 // VMs, anything else. Parity, mover, network and disks come from the Unraid API; who is doing the
-// reading and writing comes from S71 Hub, which reads the process list of the server it runs on.
+// reading and writing comes from RaidPilot, which reads the process list of the server it runs on.
 const AI = {
   parity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
   mover: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>',
@@ -905,7 +905,7 @@ function activityRows({ api, hub }) {
     const n = api.metrics.network.filter((i) => /^(eth|bond|br)\d/.test(i.name)).sort((a, b) => b.rxSec + b.txSec - a.rxSec - a.txSec)[0];
     if (n && n.rxSec + n.txSec > 5 * MB) out.push({ icon: AI.net, level: 'info', title: 'Network transfer', sub: `${rate(n.rxSec)} in · ${rate(n.txSec)} out on ${n.name}` });
   }
-  // Ransomware-like activity, watched by S71 Hub in the background (it also sends the Unraid
+  // Ransomware-like activity, watched by RaidPilot in the background (it also sends the Unraid
   // notification), so the warning does not depend on this page being open.
   const al = hub?.alert;
   if (al) {
@@ -971,7 +971,7 @@ function activityDisks({ api, hub }) {
   return `<div class="act-disks"><span class="muted small">Busy disks</span>${list.map((d) => `<span class="pill">${esc(d.name)} <b>${esc(d.txt)}</b></span>`).join('')}</div>`;
 }
 
-// ---------------------------------------------------------------- home (S71 Hub: everything on one page)
+// ---------------------------------------------------------------- home (RaidPilot: everything on one page)
 const HOME_PARTS = [
   ['dashboard', 0], ['activity', 0], ['docker', 15000], ['vms', 10000], ['storage', 10000], ['notifications', 30000],
 ];
@@ -1023,7 +1023,7 @@ VIEWS.home = {
   },
 };
 
-// Unraid's own pages: S71 Hub knows whether you're at home, and the address behind its sign-in.
+// Unraid's own pages: RaidPilot knows whether you're at home, and the address behind its sign-in.
 async function unraidWeb() {
   let w;
   try { const r = await fetch('/api/unraid/web', { credentials: 'same-origin' }); if (!r.ok) return; w = await r.json(); } catch (_) { return; }
@@ -1147,7 +1147,7 @@ VIEWS.more = {
       ${row('more/plugins', 'Plugins', 'See and install Unraid plugins')}
       ${row('more/settings', 'Unraid settings', 'SSH, UPS and API keys')}
       </div>
-      <div class="section-title">RaidPilot</div>
+      <div class="section-title">Dashboard</div>
       <div class="list">
       ${row('more/servers', 'Servers', 'Add servers by URL and API key')}
       <div class="item" data-act="jobs"><div class="grow"><div class="title">Jobs</div><div class="muted small">Recent update jobs and their output</div></div>${I.chev}</div>
@@ -1155,7 +1155,7 @@ VIEWS.more = {
       <div class="item" data-act="change-password"><div class="grow"><div class="title">Change password</div></div>${I.chev}</div>
       <div class="item" data-act="logout"><div class="grow"><div class="title" style="color:var(--bad)">Sign out</div></div></div>
     </div>
-    <p class="muted small" style="text-align:center;margin-top:24px">RaidPilot 1.0 · talks to the official Unraid API</p>`;
+    <p class="muted small" style="text-align:center;margin-top:24px">Dashboard 1.0 · talks to the official Unraid API</p>`;
   },
   paint() {},
 };
@@ -1290,7 +1290,7 @@ VIEWS['more/servers'] = {
   needsServer: false,
   async load() { await loadServers(); },
   paint() {
-    V('servers').innerHTML = `${S.servers.length ? '' : `<div class="card" style="margin-bottom:12px"><b>Welcome to RaidPilot.</b><p class="muted" style="margin-bottom:0">Add your Unraid server to get started. You need its URL and an API key (Unraid: <i>Settings → Management Access → API Keys</i>).</p></div>`}
+    V('servers').innerHTML = `${S.servers.length ? '' : `<div class="card" style="margin-bottom:12px"><b>Welcome to Dashboard.</b><p class="muted" style="margin-bottom:0">Add your Unraid server to get started. You need its URL and an API key (Unraid: <i>Settings → Management Access → API Keys</i>).</p></div>`}
       <div class="list">${S.servers.map((s) => `<div class="item" data-act="server-edit" data-id="${esc(s.id)}"><span class="dot ${s.id === S.sid ? 'ok' : ''}"></span><div class="grow"><div class="title">${esc(s.name)}</div><div class="muted small mono ellipsis">${esc(s.demo ? 'demo data' : s.url)}</div></div>${s.id === S.sid ? '<span class="pill ok">active</span>' : ''}${I.chev}</div>`).join('')}</div>
       <button class="btn primary block" style="margin-top:12px" data-act="server-edit">Add server</button>`;
   },
@@ -1305,7 +1305,7 @@ function serverSheet(id) {
       <label class="field"><span>API key${id ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
       <label class="field"><span>Key for changes, optional${s.hasActionKey ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="actionKey" type="password" placeholder="Empty: the key above does everything"></label>
       ${s.hasActionKey ? '<label class="row" style="margin:0 0 12px"><input name="oneKey" type="checkbox" value="1"> <span>Remove the key for changes</span></label>' : ''}
-      <p class="muted small">With one key, give it read access plus update rights on Docker, VMs, Array and Notifications. With two, the first only needs the role <b>Viewer</b>, and the second those update rights. They are stored on the RaidPilot server and never sent to your browser.</p>`}
+      <p class="muted small">With one key, give it read access plus update rights on Docker, VMs, Array and Notifications. With two, the first only needs the role <b>Viewer</b>, and the second those update rights. They are stored on the Dashboard server and never sent to your browser.</p>`}
       <div id="sf-msg"></div>
       <div class="btns"><button type="button" class="btn grow" data-x="test">Test connection</button><button class="btn primary grow">Save</button></div>
       ${id ? '<div class="btns" style="margin-top:10px"><button type="button" class="btn grow" data-x="use">Use this server</button><button type="button" class="btn danger grow" data-x="del">Delete</button></div>' : ''}
@@ -1337,7 +1337,7 @@ function serverSheet(id) {
       } catch (err) { msg(`<div class="err-box">${esc(err.message)}</div>`); }
     } else if (x === 'use') { switchServer(id); sh.close(); }
     else if (x === 'del') {
-      if (!(await confirmSheet({ title: `Delete ${s.name}?`, text: 'RaidPilot forgets this server and its API key. Nothing changes on the server.', ok: 'Delete', danger: true }))) return;
+      if (!(await confirmSheet({ title: `Delete ${s.name}?`, text: 'Dashboard forgets this server and its API key. Nothing changes on the server.', ok: 'Delete', danger: true }))) return;
       await api(`api/servers/${enc(id)}`, { method: 'DELETE' });
       await loadServers();
       sh.close();
@@ -1356,7 +1356,7 @@ async function containerAction(id, op) {
   const r = await sapi(`/docker/${enc(id)}/action/${op}`, { method: 'POST' });
   patchContainer(id, r && r.state ? { state: r.state, status: r.status } : null);
 }
-// Panic buttons for the ransomware alert. S71 Hub runs them through the Unraid API.
+// Panic buttons for the ransomware alert. RaidPilot runs them through the Unraid API.
 async function guardPost(what, body = {}) {
   const r = await fetch('/api/guard/' + what, { method: 'POST', credentials: 'same-origin', headers: { 'X-S71': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));

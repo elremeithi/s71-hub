@@ -69,7 +69,7 @@ type PanicOptions struct {
 	Containers bool   `json:"containers"`
 	Array      bool   `json:"array"`
 	Router     bool   `json:"router"`
-	Shares     bool   `json:"shares"` // turn SMB and NFS off, through the S71 Hub helper
+	Shares     bool   `json:"shares"` // turn SMB and NFS off, through the RaidPilot helper
 }
 
 type PanicState struct {
@@ -136,7 +136,7 @@ func selfContainerID() string {
 }
 
 func (p *Panic) isSelf(c PanicContainer) bool {
-	if p.selfID != "" && len(p.selfID) >= 12 && strings.Contains(strings.ToLower(c.ID), strings.ToLower(p.selfID[:12])) {
+	if p != nil && len(p.selfID) >= 12 && strings.Contains(strings.ToLower(c.ID), strings.ToLower(p.selfID[:12])) {
 		return true
 	}
 	n := strings.ToLower(strings.ReplaceAll(c.Name, "_", "-"))
@@ -420,7 +420,7 @@ func (p *Panic) runLock(st *PanicState) {
 		case err != nil:
 			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "failed", err.Error())
 		case !alive:
-			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "failed", "the S71 Hub helper isn't running on the server, so SMB stays on (set it up on the Server page)")
+			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "failed", "the RaidPilot helper isn't running on the server, so SMB stays on (set it up on the Server page)")
 		default:
 			p.step(st, "shares", "Lock up file sharing (SMB, NFS)", "ok", "off within seconds, and kept off until you unlock")
 		}
@@ -733,7 +733,7 @@ func (p *Panic) zoneRule(ctx context.Context, zoneID string, on bool) error {
 			mine = r.ID
 		}
 	}
-	rule := map[string]any{"description": panicRuleName + " (managed by S71 Hub; unlock the server in the hub to remove it)",
+	rule := map[string]any{"description": panicRuleName + " (managed by RaidPilot; unlock the server in the hub to remove it)",
 		"expression": panicExpression(p.h.relay.Host()), "action": "block", "enabled": true}
 	switch {
 	case !on && mine == "":

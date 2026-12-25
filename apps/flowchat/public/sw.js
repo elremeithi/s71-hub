@@ -3,7 +3,7 @@
 // connection to the server. Only these static files are cached: never messages, notes,
 // codes or uploads (those come from /api/ and are left alone).
 const CACHE = 'flowchat-shell-v1';
-// Paths are relative to the worker's folder, so the app also works under a path prefix (S71 Hub).
+// Paths are relative to the worker's folder, so the app also works under a path prefix (RaidPilot).
 const BASE = new URL('./', self.location.href).pathname;
 const SHELL = ['', 'app.js', 'notefiles.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'vendor/qrcode.js'].map((p) => BASE + p);
 const EXTRA = ['vendor/jsQR.js'].map((p) => BASE + p);

@@ -32,7 +32,7 @@ const (
 	guardReminder = 30 * time.Minute // still going: remind
 )
 
-// GuardAlert is the current or most recent episode, as shown on Home.
+// GuardAlert is the current or most recent episode, as shown on Dashboard.
 type GuardAlert struct {
 	Since    int64    `json:"since"` // ms
 	Last     int64    `json:"last"`  // ms, last sample that matched
@@ -73,7 +73,7 @@ func newGuard(s *Sampler) *Guard {
 	return g
 }
 
-// unraidEndpoint turns the Unraid address into its GraphQL URL, like RaidPilot does.
+// unraidEndpoint turns the Unraid address into its GraphQL URL, like Dashboard does.
 func unraidEndpoint(u string) string {
 	u = strings.TrimRight(strings.TrimSpace(u), "/")
 	if u == "" {
@@ -186,7 +186,7 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 		}
 		g.mu.Unlock()
 		if err == nil {
-			_ = g.sendFn("Array stopped: files were still being rewritten", "Nobody reacted to the ransomware alert, so S71 Hub stopped the array. File sharing is off until you start the array again. Check the computers on your network first.")
+			_ = g.sendFn("Array stopped: files were still being rewritten", "Nobody reacted to the ransomware alert, so RaidPilot stopped the array. File sharing is off until you start the array again. Check the computers on your network first.")
 		}
 		return
 	}
@@ -206,7 +206,7 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 		who = strings.Join(snap.Clients, ", ")
 	}
 	subject := "Possible ransomware: files being rewritten from " + who
-	desc := fmt.Sprintf("For %s, files on the user shares have been read and written back at the same time (%.0f MB/s read, %.0f MB/s write) by %s over file sharing, with no mover running. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now. Seen by S71 Hub.",
+	desc := fmt.Sprintf("For %s, files on the user shares have been read and written back at the same time (%.0f MB/s read, %.0f MB/s write) by %s over file sharing, with no mover running. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now. Seen by RaidPilot.",
 		lasted.Round(time.Second), snap.Read/1e6, snap.Write/1e6, who)
 	err := g.sendFn(subject, desc)
 	g.mu.Lock()
@@ -242,10 +242,10 @@ func mergeClients(a, b []string) []string {
 	return out
 }
 
-// notify creates an Unraid notification with importance ALERT, linking to Home when the hub's
+// notify creates an Unraid notification with importance ALERT, linking to Dashboard when the hub's
 // public address is known.
 func (g *Guard) notify(subject, description string) error {
-	in := map[string]any{"title": "S71 Hub", "subject": subject, "description": description, "importance": "ALERT"}
+	in := map[string]any{"title": "RaidPilot", "subject": subject, "description": description, "importance": "ALERT"}
 	if pub := strings.TrimRight(env("HUB_PUBLIC_URL", ""), "/"); pub != "" {
 		in["link"] = pub + "/#/home"
 	}

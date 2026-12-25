@@ -1,10 +1,12 @@
-# S71 Hub
+# RaidPilot
 
 One Unraid container for all the S71 apps, with one sign-in and a Windows 11-style menu on the left.
 
+RaidPilot was called S71 Hub until December 2026, and its Dashboard was called RaidPilot. The container (`S71-Hub`), the image (`s71-hub`), the settings and the backup files keep their names, so updates and old backups keep working.
+
 | App | What it does | In the hub |
 |---|---|---|
-| RaidPilot | Docker, VMs, array, disks, notifications | The Home screen (not in the menu); own port 8181 |
+| Dashboard | Docker, VMs, array, disks, notifications | The first page you see; own port 8181 |
 | Shelf | File manager and gallery | Menu (also on its own port 8180) |
 | Syncking | Peer-to-peer file sync | Menu (sync port 38400); own port 8182; optional server for use away from home on port 38401 |
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
@@ -18,8 +20,8 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
 ## Install on Unraid
 
 1. GitHub builds the image on every push: `ghcr.io/elremeithi/s71-hub:latest`. The first time, make the package public or sign Unraid in to ghcr.io (see [RELEASING.md](RELEASING.md)).
-2. Add the template under **Apps → Private Apps** (two commands, in [RELEASING.md](RELEASING.md#2-unraid-the-app-under-private-apps)), then **Install**. Or copy `hub/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-S71-Hub.xml`, go to **Docker → Add container** and choose **S71 Hub**.
-3. Set at least **Password**. Every app has its own settings in the template: an on/off switch, plus its addresses, keys, users and ports. To change any of them later, go to **Docker → S71 Hub → Edit**.
+2. Add the template under **Apps → Private Apps** (two commands, in [RELEASING.md](RELEASING.md#2-unraid-the-app-under-private-apps)), then **Install**. Or copy `hub/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-S71-Hub.xml`, go to **Docker → Add container** and choose **S71-Hub**.
+3. Set at least **Password**. Every app has its own settings in the template: an on/off switch, plus its addresses, keys, users and ports. To change any of them later, go to **Docker → S71-Hub → Edit**.
 4. Open `http://<server>:8080`.
 
 ### Settings to know about
@@ -30,8 +32,8 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
   > If you lose the password, nobody can open the encrypted backups.
 - **Two-step sign-in (`HUB_TOTP_SECRET`).** A base32 secret for an authenticator app.
 - **Behind a reverse proxy (`HUB_TRUST_PROXY`).** Set to `true` only if a proxy such as SWAG or NPM sits in front of the hub. Also set `HUB_PUBLIC_URL` and `HUB_COOKIE_SECURE=true` when you use HTTPS.
-- **Each app's own port.** The hub also serves each app by itself on a port of its own, as its old container did: Shelf 8180, RaidPilot 8181, Syncking's web page 8182, FastDAV's web page 8183, Flowchat 8184 and ArrDeck 8185. Set each one to the port its old container used, and bookmarks, the apps on your devices, a reverse proxy or a Cloudflare Tunnel keep working at the same address (like `shelf.example.com`).
-  - Shelf, Flowchat and FastDAV check their own sign-in there, as before. RaidPilot, Syncking and ArrDeck have none, so their own ports ask for the hub's sign-in first. ArrDeck's port serves the whole hub, opening at ArrDeck.
+- **Each app's own port.** The hub also serves each app by itself on a port of its own, as its old container did: Shelf 8180, Dashboard 8181, Syncking's web page 8182, FastDAV's web page 8183, Flowchat 8184 and ArrDeck 8185. Set each one to the port its old container used, and bookmarks, the apps on your devices, a reverse proxy or a Cloudflare Tunnel keep working at the same address (like `shelf.example.com`).
+  - Shelf, Flowchat and FastDAV check their own sign-in there, as before. Dashboard, Syncking and ArrDeck have none, so their own ports ask for the hub's sign-in first. ArrDeck's port serves the whole hub, opening at ArrDeck.
   - To move one, change only its port (for example **Shelf port**) in the template. Change the matching variable (`SHELF_PORT`, `RAIDPILOT_PORT`, `SYNCKING_WEB_PORT`, `FASTDAV_WEB_PORT`, `FLOWCHAT_PORT`, `ARRDECK_PORT`: the container side) only if you also change the container port. Set the variable to `off` to turn one off.
   - Installed before these ports existed? In **Docker → S71-Hub → Edit**, use **Add another Path, Port, Variable**: choose *Port*, set **Container Port** to the app's number above and **Host Port** to the one you want.
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
@@ -74,7 +76,7 @@ What carries on:
 - **FastDAV:** every user and device app password, and the HTTPS certificate devices already trust. If the hub's files folder is a different one, each user's folder is adjusted to stay on the same files.
 - **FlowChat:** messages, notes, files and codes, and signed-in devices. Its data is locked with its password, which comes along. If the hub's container settings set another password, FlowChat moves the data over to it.
 - **Syncking:** the device identity, so your PCs and phones reconnect by themselves, with no pairing again. Each synced folder is pointed at the same server folder through the hub's mappings; a folder the hub can't reach is named on the page.
-- **RaidPilot:** its servers and settings.
+- **Dashboard:** its servers and settings.
 - **DialDeck:** the worker's Nextcloud folder, passphrase and screenshot service, so the browser extension carries on unchanged.
 - **ArrDeck:** Sonarr, Radarr and Prowlarr connect with their API keys, read from their own settings.
 
@@ -122,7 +124,7 @@ Starting and stopping the containers needs `UNRAID_URL` and `UNRAID_API_KEY`. If
 
 Opens links you don't trust in a browser that runs on the server, not on your PC. Each session starts clean, can't reach your home network, and is wiped when you close it. It's off until you switch it on.
 
-1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside S71 Hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
+1. Add the `S71-Browser` container from its template, `browser/s71-browser.xml`, and set a password. Set **Shown inside the hub** to the hub's address. [browser/README.md](browser/README.md) has the details, and what it does and doesn't protect you from.
 2. Switch it on: Settings → Services → **Isolated browser**. Open it in the menu, and enter its address, e.g. `http://192.168.1.10:8192`, and that password.
 3. Paste a link and press **Open isolated**.
 
@@ -171,7 +173,7 @@ Android's Private DNS to Off or Automatic, since a Private DNS name overrides th
 
 **Logs** in the menu puts everything needed for troubleshooting in one place:
 
-- **Hub & apps:** a live view of the hub and every service in it: sign-in, requests, firewall, backups, clipboard, ransomware alert, public page, the Unraid API, DialDeck, ArrDeck, and the output of each app (RaidPilot, Shelf, Syncking, FastDAV, Flowchat, ArrDeck). Each line has a time, a source and a level. You can filter by source and level, and search. Each source shows its error and warning counts for the last day. An app's **Logs** button under Settings opens it here.
+- **Hub & apps:** a live view of the hub and every service in it: sign-in, requests, firewall, backups, clipboard, ransomware alert, public page, the Unraid API, DialDeck, ArrDeck, and the output of each app (Dashboard, Shelf, Syncking, FastDAV, Flowchat, ArrDeck). Each line has a time, a source and a level. You can filter by source and level, and search. Each source shows its error and warning counts for the last day. An app's **Logs** button under Settings opens it here.
   - Apps starting, answering, crashing (with their last words, which usually say why), restarting and stopping are all logged.
   - Sign-ins (and failed ones), sign-outs and settings changes are logged too.
   - Server errors and slow requests are always logged. **Detailed logging** adds every request, plus each clipboard item's kind and size (never its text or code). Turn it on while chasing a problem.
@@ -195,11 +197,11 @@ A chat (**Assistant** in the menu) that answers questions about the server and d
 
 ## Unraid keys
 
-The hub and RaidPilot (Home) reach Unraid with an API key. One key in `UNRAID_API_KEY` can do everything, as before. Two are safer, because the one in use all day can then only look:
+The hub and Dashboard reach Unraid with an API key. One key in `UNRAID_API_KEY` can do everything, as before. Two are safer, because the one in use all day can then only look:
 
 | Setting | Used for | Rights to give it in Unraid |
 |---|---|---|
-| `UNRAID_API_KEY` | Showing things: Home, the public page, logs, load history | Role **Viewer** |
+| `UNRAID_API_KEY` | Showing things: Dashboard, the public page, logs, load history | Role **Viewer** |
 | `UNRAID_ACTION_API_KEY` | Changes: start, stop, update, alerts, the array | No role. Docker: read, update, delete. VMs: read, update. Array: read, update. Notifications: read, create, update, delete. Me: read |
 
 1. In Unraid: *Settings → Management Access → API Keys → Create*, once for each key.
@@ -208,29 +210,29 @@ The hub and RaidPilot (Home) reach Unraid with an API key. One key in `UNRAID_AP
 
 The key for changes needs three more rights only if you do these things from the hub: Vars read and update (SSH), Config read and update (plugins and UPS), API key read (the list of keys). A plugin runs as root, so a key that may install one is as strong as Admin.
 
-The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in RaidPilot's folder either, so it isn't in backups. With two keys set, they also replace the one RaidPilot saved for this server before. A key saved in RaidPilot is only ever sent to the address it was entered for.
+The keys stay on the server: no page, app or answer contains one, or a piece of one. The key for changes isn't saved in Dashboard's folder either, so it isn't in backups. With two keys set, they also replace the one Dashboard saved for this server before. A key saved in Dashboard is only ever sent to the address it was entered for.
 
-**What Home can change on Unraid itself,** under **Tools**: install a plugin and follow it line by line, turn SSH on or off and set its port, change the UPS settings, and see which API keys there are with what rights. It asks Unraid's API what it can do and leaves out what it can't, so an older Unraid shows less. With Unraid's API 4.30 or newer you can also group containers in folders and order them (Docker → ••• → **New folder**). Unraid's API keeps them; going by its source, Unraid's own Docker page doesn't show them yet.
+**What Dashboard can change on Unraid itself,** under **Tools**: install a plugin and follow it line by line, turn SSH on or off and set its port, change the UPS settings, and see which API keys there are with what rights. It asks Unraid's API what it can do and leaves out what it can't, so an older Unraid shows less. With Unraid's API 4.30 or newer you can also group containers in folders and order them (Docker → ••• → **New folder**). Unraid's API keeps them; going by its source, Unraid's own Docker page doesn't show them yet.
 
 - Installing a plugin, SSH, the UPS and starting or stopping the array ask for your authenticator code, or your password without one, as the **Server** page does. Stopping or removing a container still takes two taps.
 - A plugin only installs from an `https://` address, because it runs as root.
-- App tokens (phone, Windows, browser extension) can't reach Home, so none of this works with one.
+- App tokens (phone, Windows, browser extension) can't reach Dashboard, so none of this works with one.
 - **Backup of the boot device:** the API has a name for it, but answers "Not implemented". Use Unraid's own pages.
 
 **Live numbers:** CPU, memory, network, container load, notifications and new log lines come in as Unraid sends them, instead of being asked for every few seconds. That needs a WebSocket to `UNRAID_URL`; the address at home has it. Without one, or with an older Unraid, Home asks on a timer as before. Unraid only sends while a page that shows them is open and in view. A page that's open when you sign its browser out can get them for up to 5 minutes more.
 
-## What's happening (Home)
+## What's happening (Dashboard)
 
-The top of Home names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
+The top of Dashboard names what keeps the server busy: a parity check, the mover, file transfers (with the computer's address), containers, VMs and anything else.
 
 **Ransomware alert:** the hub watches in the background, whether or not a page is open. It reacts when a computer keeps reading files on the user shares and writing them back at a similar rate for over a minute, with no mover running. Ransomware that is encrypting files looks like that; so can a big sync or backup.
 
 When that happens, the hub:
 - creates an Unraid notification with importance **Alert**, which Unraid's notification agents (email, Discord, …) deliver;
-- shows a red warning on Home;
+- shows a red warning on Dashboard;
 - sends a reminder every 30 minutes while it continues.
 
-It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones RaidPilot uses. The API key must be allowed to create notifications. In Unraid's notification settings, make sure your agents are turned on for **Alert** notices. Turn this off with `RANSOMWARE_ALERT=false`.
+It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones Dashboard uses. The API key must be allowed to create notifications. In Unraid's notification settings, make sure your agents are turned on for **Alert** notices. Turn this off with `RANSOMWARE_ALERT=false`.
 
 **Panic buttons on the alert:**
 - **Stop the array now.** All disks are unmounted, so file sharing stops and nothing more can be changed. Containers and VMs that use the array stop too. Start the array again from Storage. This is the strongest action Unraid's API allows: it has no way to turn off only SMB, block one computer or shut the server down.
@@ -298,7 +300,7 @@ Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so 
 - **Backup.** A full backup holds both: **Flowchat** has the encrypted notes, and **Flowchat: notes as files** has the files and their pictures. The off-site copy covers the files only if their share is one it copies.
 - **On Flowchat's own port** you can read and edit these notes, but not switch this on or off or change the folder.
 
-**Notes on the phone without a connection.** In the S71 Hub app, add the notes folder as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
+**Notes on the phone without a connection.** In the RaidPilot app, add the notes folder as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
 
 - **Sync never passes on a deletion.** Delete or rename a note in both places, or the old one stays on the other side.
 - Pictures aren't synced, because their folders are hidden.
@@ -335,7 +337,7 @@ A new link lets guests look and add, and ends after 30 days, unless you change t
 
 `ENABLE_DROP=false` keeps it off for good. `DROP_LISTEN` changes the port inside the container.
 
-## S71 Hub app for Android
+## RaidPilot app for Android
 
 One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
 
@@ -343,7 +345,7 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.
 3. Sign in once on the hub's own page. A phone set up under **Unlock the server** can approve that sign-in right there with your fingerprint.
 
-- **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "S71 Hub app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
+- **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "RaidPilot app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
 - **Passkeys** don't work inside the app; approve with your fingerprint instead.
 - **Widgets and shortcuts.** Menu → **Widgets and shortcuts** puts widgets on the home screen (the hub's apps, Server, Pi-hole with a pause button, Clipboard, Sync folders), and a shortcut with its own icon for any app or page of the hub. The Server and Pi-hole widgets read a few figures from `/api/glance`; that doesn't count as using the hub, so it keeps no sign-in alive. By themselves they ask only over https.
@@ -409,7 +411,7 @@ Each app runs as a child process on 127.0.0.1 and is served at `/app/<id>/`. The
 
 ## Panic button
 
-The red **Panic** button at the top of Home locks the server down when something looks wrong: ransomware, a break-in, a stolen password. Hold it for a moment (a tap does nothing), then choose:
+The red **Panic** button at the top of Dashboard locks the server down when something looks wrong: ransomware, a break-in, a stolen password. Hold it for a moment (a tap does nothing), then choose:
 
 - **For 10 minutes:** everything comes back by itself afterwards.
 - **Until I unlock it at home:** it stays locked until you unlock it from your home network.
@@ -419,14 +421,14 @@ What it does, all at once:
 - **Tells you.** It sends an Unraid notification, so your email and Discord hear about it.
 - **Saves a report** of what was going on: activity, a ransomware alert, sign-ins, visitors and the logs. It's kept in `/config/hub/panic/`.
 - **Cuts the internet off** with a block-everything rule at Cloudflare, using the firewall's `CLOUDFLARE_API_TOKEN`. By default it covers the hub's own domain; set **Panic: Cloudflare domains** for more.
-- **Locks up file sharing.** SMB and NFS go off at once and stay off, even if the array starts again, until you unlock. This needs the S71 Hub helper (see Server controls).
+- **Locks up file sharing.** SMB and NFS go off at once and stay off, even if the array starts again, until you unlock. This needs the RaidPilot helper (see Server controls).
 - **Stops every container and VM**, nginx and tunnels included, and turns their autostart off, so a restart doesn't bring them back. The hub's own container is never stopped.
 - **Stops the array**, if you tick it (only with "until I unlock it"). File sharing ends, so no PC can change a file. The hub stops with it. At home, start the array in Unraid's page; the hub comes back still locked.
 - **Calls your router**, if you set **Panic: router lock address**.
 
 **To unlock,** open the hub at home by its local address, for example `http://192.168.1.10:8080`. It shows the report and asks for your password and code. Leave **Start again what was running** off to look around first: everything stays stopped, and you start what you trust yourself. Unlocking always removes the Cloudflare rule and puts autostart back as it was.
 
-**If the hub can't unlock it** (Docker or the hub won't start), unlock from Unraid itself. The S71 Hub helper (Server page) installs an `s71-unlock` command, which needs neither Docker nor the hub. In the Unraid terminal, at home or over your VPN:
+**If the hub can't unlock it** (Docker or the hub won't start), unlock from Unraid itself. The RaidPilot helper (Server page) installs an `s71-unlock` command, which needs neither Docker nor the hub. In the Unraid terminal, at home or over your VPN:
 
 ```bash
 s71-unlock
@@ -444,7 +446,7 @@ The unlock page only opens from a home address: no VPN, and nothing through Clou
 
 ### Unlocking from your phone
 
-Without it, the server unlocks only from your home network. To unlock from anywhere, set up a phone first, while the server is unlocked: in the S71 Hub app, **menu → Unlock the server**. The phone makes a key in Android's key store, which signs only after your fingerprint, face or the phone's PIN, and hands the hub its public half (with your hub code).
+Without it, the server unlocks only from your home network. To unlock from anywhere, set up a phone first, while the server is unlocked: in the RaidPilot app, **menu → Unlock the server**. The phone makes a key in Android's key store, which signs only after your fingerprint, face or the phone's PIN, and hands the hub its public half (with your hub code).
 
 During a lock, the app tells you the server is locked; tap **Unlock**, enter the hub code, and confirm with your fingerprint. It takes all three: the phone, you, and the code. Each try uses a one-time challenge that's good for two minutes. The lock's Cloudflare rule lets only these two calls through, so the usual address works if it still reaches the hub (nginx stopped means it won't). For that case, give the phone the hub's local address, which works at home or over a VPN that runs on Unraid itself (Tailscale or WireGuard plugins keep running during a lock; the router cut-off would stop them). The phones that can unlock are listed on the **Server** page, where you can remove one.
 
@@ -463,7 +465,7 @@ With no answer in time (10 minutes unless you change it), the hub does what you 
 
 The phone can also ask about your Unraid shares: **New computer on your file shares**, with the computer's name and address, the user, and the shares. It's off until you turn it on.
 
-1. Set up the S71 Hub helper (see Server controls). Already have it? Paste the script again: this needs version 3.
+1. Set up the RaidPilot helper (see Server controls). Already have it? Paste the script again: this needs version 3.
 2. On the **Server** page, under **File share prompts**, choose **Set up**, turn it on and enter your password or code.
 
 You choose what it asks about:
@@ -530,7 +532,7 @@ It's new: its firewall rules are tested with real iptables, but it hasn't run on
 **Set it up:**
 1. In Unraid: **Plugins → Install Plugin**, and paste `https://github.com/elremeithi/s71-hub/releases/download/s71-panic/s71-panic.plg`
 2. Open **Settings → S71 Panic** and copy the key.
-3. **Docker → S71 Hub → Edit**, Advanced View: paste it in **Panic plugin key** and press Apply. The hub's Server page then says **connected**.
+3. **Docker → S71-Hub → Edit**, Advanced View: paste it in **Panic plugin key** and press Apply. The hub's Server page then says **connected**.
 4. If you reach home over a VPN on this server, add its UDP port under **VPN ports** on the plugin's page. That goes for Unraid's own WireGuard and for one in a container, such as the hub's phone tunnel (51820). For Tailscale, turn **Tailscale** on there. Otherwise a lock cuts the VPN off too.
 5. On each phone, in Shelf: **Clipboard sync → Set up unlocking from this phone**, with `http://192.168.1.10:5371` (your server's address) as the hub's address at home.
 6. If you use `s71-unlock`, paste the helper script again (Server page), so it lifts this firewall too.
@@ -647,7 +649,7 @@ The hub can put Unraid's own pages (the webGui) behind its sign-in, so they open
 3. In Nginx Proxy Manager, make a proxy host for Unraid's name, such as `unraid.example.com`: the scheme and port Unraid uses at home, **Websockets Support** on, **Cache Assets** and **Block Common Exploits** off, a certificate, **Force SSL** on.
 4. **Settings → Gateway → Add Unraid's own pages.** Fill in that name, and Unraid's address at home. Paste the text into the proxy host, then press **Check it**: it also looks at Unraid's SSL setting.
 
-**Open Unraid's own pages** is then on the **Server** page, and under **Tools** on Home. At home it opens Unraid's own address, which works when the hub or nginx is down. From outside it opens the address behind the sign-in. If the hub is down, that one stays closed.
+**Open Unraid's own pages** is then on the **Server** page, and under **Tools** on Dashboard. At home it opens Unraid's own address, which works when the hub or nginx is down. From outside it opens the address behind the sign-in. If the hub is down, that one stays closed.
 
 What the text takes care of, going by [Unraid's own nginx setup](https://github.com/unraid/webgui/blob/master/etc/rc.d/rc.nginx):
 
@@ -663,7 +665,7 @@ What the text takes care of, going by [Unraid's own nginx setup](https://github.
 What it can't take care of:
 
 - **Use SSL/TLS on Strict** (Unraid: Settings → Management Access): Unraid then answers only to its `myunraid.net` name. Choose No, or Yes with https and its port in nginx.
-- **`/graphql`, Unraid's API, stays closed** to anything that isn't signed in. The switch in the site's settings opens it to the whole internet, for an app outside your home that talks to that API itself. The hub and Home don't need it: they use `UNRAID_URL`, which must be the address at home.
+- **`/graphql`, Unraid's API, stays closed** to anything that isn't signed in. The switch in the site's settings opens it to the whole internet, for an app outside your home that talks to that API itself. The hub and Dashboard don't need it: they use `UNRAID_URL`, which must be the address at home.
 - **Unraid's login locks after 3 wrong passwords, for 15 minutes.** It counts by address, and everyone who comes through nginx has the same one, so they're all locked out together. At home, use Unraid's own address.
 - **The WebUI links of your containers** point to addresses at home, so they don't open from outside.
 - **A terminal or VNC window that's open stays open** until you close it, also after the sign-in has ended.
@@ -682,20 +684,20 @@ What it can't take care of:
   - Services can show just a count, or only the containers you pick.
 - **Its own domain (optional):** point a domain such as `status.example.com` at the hub and enter it on the Public page screen. That domain then serves only the status page. The sign-in, the API and the apps answer "Not found" there.
 - **Load history:** the hub records processor and memory use the whole time it runs, whether the public page is on or off (it needs `UNRAID_URL` and `UNRAID_API_KEY`). It records every 15 seconds by default; you can change this under Public page (15 s, 30 s, 1 min or 5 min). Points are kept for 30 days in `/config/hub/status-history.csv` (about 3.5 MB at 15 seconds), so they survive restarts and are included in the hub's backup. After 30 days, the oldest points are dropped. New points are added to the end of the file, which is tidied once an hour, rather than rewriting the whole file each time. The public chart shows the last 24 hours as 5-minute averages, and times when nothing was recorded show as a break in the line. Signed-in pages can read up to 30 days from `GET /api/history?hours=1..720`.
-- **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as RaidPilot. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
+- **Load on the server:** it uses the same `UNRAID_URL` and `UNRAID_API_KEY` as Dashboard. The hub reads Unraid at most once per refresh period, for all visitors together. If Unraid can't be reached, the page says so instead of showing old numbers.
 - **Firewall:** the country firewall also applies to this page.
 
 ## Clipboard sync
 
 **Clipboard** in the menu passes copied text and pictures (screenshots, PrintScreen, Snipping Tool, "Copy image") between your devices the moment they're copied. Copied files are not synced.
 
-- **Windows:** the S71 Hub app, downloaded from the Clipboard page.
-- **Phone:** the S71 Hub app for Android (called Shelf before version 2.0).
+- **Windows:** the RaidPilot app, downloaded from the Clipboard page.
+- **Phone:** the RaidPilot app for Android (called Shelf before version 2.0).
 - **Any browser:** the Clipboard page itself.
 
 **One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
 
-**Pop-ups:** a code from another device pops up at once on every hub page (bottom right; across the bottom on a phone) as "One-time code delivered", with **Copy code**. It stays until copied or closed. Once the browser's notifications are allowed (Clipboard page), a code also shows as a desktop notification when the hub is in the background or installed as an app. On a PC where the S71 Hub app for Windows is running, the browser skips its own notification, since the app already shows one. Text and pictures don't pop up: they stay in the list on the Clipboard page. Each browser chooses for itself, under "Pop-ups in this browser": a switch each for codes, text and pictures, with Show all and Hide all. The Windows app has the same switches.
+**Pop-ups:** a code from another device pops up at once on every hub page (bottom right; across the bottom on a phone) as "One-time code delivered", with **Copy code**. It stays until copied or closed. Once the browser's notifications are allowed (Clipboard page), a code also shows as a desktop notification when the hub is in the background or installed as an app. On a PC where the RaidPilot app for Windows is running, the browser skips its own notification, since the app already shows one. Text and pictures don't pop up: they stay in the list on the Clipboard page. Each browser chooses for itself, under "Pop-ups in this browser": a switch each for codes, text and pictures, with Show all and Hide all. The Windows app has the same switches.
 
 **One item at a time:** a copy of two or more files or pictures (Ctrl+C on several pictures in File Explorer) is ignored as a whole. One picture file is sent as a picture.
 
@@ -705,7 +707,7 @@ What it can't take care of:
 
 **Sign-in for apps:** each app signs in with `POST /api/app/login` and gets its own token, listed under Settings → Signed-in devices. Signing it out there ends its connection at once. The token only does what the apps need: clipboard, sharing to Shelf and Flowchat, answering phone prompts, seeing and turning down sign-in requests, sending timeline points and setting up the phone's unlock key. Everything else, such as backups and settings, needs a signed-in browser.
 
-**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (S71 Hub app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
+**Android limit:** apps can't read the clipboard in the background. To send something copied on the phone, use Share → Send to my PC, or the Send clipboard tile in Quick Settings (RaidPilot app, menu → Clipboard sync). Receiving, and codes from notifications, work in the background.
 
 **Sign-in requests on the PC:** when a new browser asks to sign in to the hub, the Windows app's pop-up opens too, with **Turn down**. Approving stays on the phone or on a hub page, with the number on the new screen.
 

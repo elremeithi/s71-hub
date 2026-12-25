@@ -491,7 +491,7 @@ func TestGatewayBehindNginxHubGone(t *testing.T) {
 		before := n.hits.Load()
 		for _, u := range []string{"https://unraid.example.com/", "https://unraid.example.com/app.js", "https://unraid.example.com/graphql", "https://unraid.example.com/custom", "https://npm.example.net/"} {
 			code, body, res := n.do(c, "GET", u, nil, "Accept", asPage)
-			if code != 503 || !strings.Contains(body, "is closed: S71 Hub") || res.Header.Get("Cache-Control") != "no-store" {
+			if code != 503 || !strings.Contains(body, "is closed: RaidPilot") || res.Header.Get("Cache-Control") != "no-store" {
 				t.Fatalf("%s, %s: %d %s", why, u, code, body)
 			}
 		}

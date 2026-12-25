@@ -100,13 +100,13 @@ func SignIn(server, user, password, code, device string) (string, error) {
 			return "", errors.New(e.Error)
 		}
 		if res.StatusCode == 404 {
-			return "", errors.New("this address is not an S71 Hub, or the hub is too old for the app")
+			return "", errors.New("this address is not a RaidPilot, or the hub is too old for the app")
 		}
 		return "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
 	}
 	var out struct{ Token string }
 	if err := json.Unmarshal(b, &out); err != nil || len(out.Token) != 64 {
-		return "", errors.New("this address is not an S71 Hub")
+		return "", errors.New("this address is not a RaidPilot")
 	}
 	return out.Token, nil
 }
