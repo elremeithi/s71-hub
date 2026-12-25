@@ -262,6 +262,7 @@ func (h *Hub) routes() http.Handler {
 
 	h.firewallRoutes(mux)
 	h.clipRoutes(mux)
+	h.glanceRoutes(mux)
 	h.statusRoutes(mux, func(w http.ResponseWriter) { serveFile(w, static, "status.html") })
 	mux.HandleFunc("/app/{id}/", h.appProxy)
 	mux.HandleFunc("/app/{id}", h.appProxy)

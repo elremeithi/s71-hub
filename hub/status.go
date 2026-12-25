@@ -243,6 +243,43 @@ type uParity struct {
 	Duration   *float64 `json:"duration"`
 }
 
+// uArray is what qArray answers.
+type uArray struct {
+	Array struct {
+		State    string
+		Capacity struct {
+			Kilobytes struct{ Free, Used, Total any }
+		}
+		ParityCheckStatus uParity
+		Parities, Disks   []uDisk
+		Caches            []uDisk
+	}
+}
+
+// health is the server's state in a word (ok, warn or bad) and in a few.
+func (ar *uArray) health() (level, text string) {
+	level, text = "ok", "All systems normal"
+	warnf := func(l, t string) {
+		if level == "ok" || (level == "warn" && l == "bad") {
+			level, text = l, t
+		}
+	}
+	if ar.Array.State != "" && ar.Array.State != "STARTED" {
+		warnf("bad", "Array stopped")
+	}
+	for _, d := range append(append([]uDisk{}, ar.Array.Parities...), ar.Array.Disks...) {
+		if strings.Contains(d.Status, "DSBL") || strings.Contains(d.Status, "INVALID") || strings.Contains(d.Status, "WRONG") {
+			warnf("bad", "A disk needs attention")
+		} else if d.NumErrors > 0 || (d.Temp != nil && d.Critical != nil && *d.Temp >= *d.Critical) {
+			warnf("warn", "A disk needs attention")
+		}
+	}
+	if ps := ar.Array.ParityCheckStatus; ps.Running != nil && *ps.Running {
+		warnf("warn", "Parity check running")
+	}
+	return level, text
+}
+
 const (
 	qInfo    = `query { info { os { uptime } cpu { brand cores threads } versions { core { unraid } } } vars { name } }`
 	qMetrics = `query { metrics { cpu { percentTotal } memory { total used percentTotal } network { name rxSec txSec } } }`
@@ -380,39 +417,12 @@ func (p *StatusPage) build(ctx context.Context, st PublicState) map[string]any {
 		}
 	}
 	_ = json.Unmarshal(metR, &met)
-	var ar struct {
-		Array struct {
-			State    string
-			Capacity struct {
-				Kilobytes struct{ Free, Used, Total any }
-			}
-			ParityCheckStatus uParity
-			Parities, Disks   []uDisk
-			Caches            []uDisk
-		}
-	}
+	var ar uArray
 	_ = json.Unmarshal(arrR, &ar)
 
 	level, text := "ok", "All systems normal"
-	warnf := func(l, t string) {
-		if level == "ok" || (level == "warn" && l == "bad") {
-			level, text = l, t
-		}
-	}
 	if eArr == nil && arrR != nil {
-		if ar.Array.State != "" && ar.Array.State != "STARTED" {
-			warnf("bad", "Array stopped")
-		}
-		for _, d := range append(append([]uDisk{}, ar.Array.Parities...), ar.Array.Disks...) {
-			if strings.Contains(d.Status, "DSBL") || strings.Contains(d.Status, "INVALID") || strings.Contains(d.Status, "WRONG") {
-				warnf("bad", "A disk needs attention")
-			} else if d.NumErrors > 0 || (d.Temp != nil && d.Critical != nil && *d.Temp >= *d.Critical) {
-				warnf("warn", "A disk needs attention")
-			}
-		}
-		if ps := ar.Array.ParityCheckStatus; ps.Running != nil && *ps.Running {
-			warnf("warn", "Parity check running")
-		}
+		level, text = ar.health()
 	}
 
 	var widgets []map[string]any
