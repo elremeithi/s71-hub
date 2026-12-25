@@ -813,7 +813,7 @@ func TestPeopleCalendars(t *testing.T) {
 	if w := calDav(mux, "wrong", "PROPFIND", calPrefix+"/", "", "Depth", "1"); w.Code != 401 {
 		t.Errorf("a wrong password: %d", w.Code)
 	}
-	if a, out := c.do(sara, "PUT", "/api/calendars/holidays-check", map[string]any{"every": 3}); a != 403 {
+	if a, out := c.do(sara, "PUT", "/api/calendars/holidays-check", map[string]any{"every": 3}); a == 200 || !strings.Contains(fmt.Sprint(out), "only the owner") {
 		t.Errorf("a person set how often it looks: %d %v", a, out)
 	}
 	// closed: her phone is out, the owner's go on
