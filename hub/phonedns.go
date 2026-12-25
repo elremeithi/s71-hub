@@ -108,10 +108,10 @@ func (d *PhoneDNS) On() bool {
 
 // Apply opens or closes the port to match the settings.
 func (d *PhoneDNS) Apply() {
-	st, on := d.h.store.Get().DNS, d.On()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !on {
+	st := d.h.store.Get().DNS
+	if !d.On() { // asked with the lock held, so that the panic button can't come in between
 		d.stopLocked()
 		return
 	}
@@ -161,13 +161,11 @@ func (d *PhoneDNS) Stop() {
 func (d *PhoneDNS) Run(ctx context.Context) {
 	var next time.Time
 	for {
-		if d.On() {
-			d.Apply()
-			if now := time.Now(); now.After(next) {
-				next = now.Add(12 * time.Hour)
-				if err := d.refresh(ctx); err != nil && !d.certFits() {
-					next = now.Add(5 * time.Minute)
-				}
+		d.Apply()
+		if now := time.Now(); d.On() && now.After(next) {
+			next = now.Add(12 * time.Hour)
+			if err := d.refresh(ctx); err != nil && !d.certFits() {
+				next = now.Add(5 * time.Minute)
 			}
 		}
 		select {
