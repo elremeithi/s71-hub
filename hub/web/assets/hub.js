@@ -2325,7 +2325,7 @@ async function pageAssistant(el, pg, tab) {
         ${dl && dl.id === m.id && dl.error ? `<div class="bad small">${esc(dl.error)}</div>` : ''}</div>
         <div class="row">${going ? '<button class="btn" id="aiCancel">Cancel</button>' : have ? `${using ? '' : `<button class="btn primary" data-use="${esc(m.file)}">Use</button>`}<button class="btn" data-rm="${esc(m.file)}">Delete</button>` : `<button class="btn ${m.id === v.d.catalog[0].id ? 'primary' : ''}" data-dl="${esc(m.id)}">Download</button>`}</div></div>`;
     }).join('');
-    const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · your own model file</div></div>
+    const own = files.filter((f) => !f.catalog).map((f) => `<div class="ai-model ${s.model === f.file ? 'on' : ''}"><div class="grow"><b>${esc(f.file)}</b> ${s.model === f.file ? '<span class="pill ok">In use</span>' : ''}<div class="dim small">${bytes(f.size)} · a model file in your models folder</div></div>
       <div class="row">${s.model === f.file ? '' : `<button class="btn" data-use="${esc(f.file)}">Use</button>`}<button class="btn" data-rm="${esc(f.file)}">Delete</button></div></div>`).join('');
     const groups = [...new Set(v.d.tools.map((t) => t.group))];
     const needs = (g) => (v.d.links.find((l) => l.name === g && !l.on) || {}).needs;

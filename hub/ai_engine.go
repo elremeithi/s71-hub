@@ -67,10 +67,6 @@ var aiCatalog = []aiModel{
 		URL:  "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
 		Size: 2_497_000_000, RAM: 5_400_000_000, Speed: "about half as fast",
 		Note: "Better at long, multi-step requests and explaining logs, but writes about half as fast."},
-	{ID: "qwen3-1.7b", Name: "Qwen3 1.7B", File: "Qwen3-1.7B-Q4_K_M.gguf",
-		URL:  "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-		Size: 1_107_000_000, RAM: 2_400_000_000, Speed: "fast",
-		Note: "The recommended model until December 2026. As quick as LFM3, but it more often picks the wrong action."},
 }
 
 func aiModelsDir(cfg *Config) string {
