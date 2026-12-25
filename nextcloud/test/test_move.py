@@ -74,6 +74,20 @@ def tree(root):
     return t
 
 
+def running(group):
+    """What still runs of a program that was started in a group of its own."""
+    left = []
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            name, rest = read("/proc/%s/stat" % p).decode("utf-8", "replace").rsplit(")", 1)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        state, _, its = rest.split()[:3]
+        if int(its) == group and state not in "ZX":
+            left.append(name)
+    return left
+
+
 class Web(http.server.BaseHTTPRequestHandler):
     """The addresses of a Nextcloud 31.0.14, with its recorded answers."""
 
@@ -714,9 +728,12 @@ class Compare(Base):
                 if os.path.exists(state) and read(state).count(b"\0") >= 200:
                     break
             os.killpg(p.pid, signal.SIGINT)
+            group.append(p.pid)
 
-        self.run_kit("compare", ok=None, env={"NAP": "0.5"}, during=stop)
+        group = []
+        self.run_kit("compare", ok=None, env={"NAP": "2"}, during=stop)
         self.assertEqual(self.code, 130)
+        self.assertEqual(running(group[0]), [], "goes on after Ctrl+C")
         state = self.to + "/reports/sums/alice files in Nextcloud"
         done = read(state).count(b"\0")
         self.assertTrue(200 <= done < 454, done)

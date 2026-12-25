@@ -1037,10 +1037,12 @@ known() {
 read_batch() { # for read_sums, with its variables
 	local r p ok=yes
 	((${#batch[@]})) || return 0
+	# Not read from it directly: Ctrl+C wouldn't reach it then, and it would go on reading a large file.
+	(cd -- "$root" && exec sha256sum -z -- "${batch[@]}") >"$W/sums" 2>/dev/null
 	while IFS= read -r -d '' r; do
 		p=${r:68} # after the sum, two spaces and ./
 		[[ -z ${keys[$p]:-} ]] || printf '%s %s\0' "${r:0:64}" "${keys[$p]}" || ok=no
-	done < <(cd -- "$root" && sha256sum -z -- "${batch[@]}" 2>/dev/null) >>"$state"
+	done <"$W/sums" >>"$state"
 	[[ $ok == yes ]] || die "Can't write $state. Is the disk full?"
 	done=$((done + ${#batch[@]}))
 	[[ ! -t 1 ]] || printf '\r  %s: %s of %s read ' "$name" "$done" "$all"
@@ -1297,7 +1299,8 @@ main() {
 	umask 077
 	W=$(mktemp -d) || die "Can't make a temporary folder."
 	mkdir "$W/nothing"
-	trap 'rm -rf -- "$W"' EXIT
+	# The lock is let go by name, because a program that's still ending would keep it for a moment.
+	trap 'flock -u 9 2>/dev/null; rm -rf -- "$W"' EXIT
 	trap stopped INT TERM HUP
 	STAMP=$(date '+%Y-%m-%d %H.%M.%S')
 	KIND='' IMAGE='' MOUNTS=() DIR='' VALUE='' NEW=no CODE='' RC=0 LOGIN='' PASS='' ADDRESS_OK=no
