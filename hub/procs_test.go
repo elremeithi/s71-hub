@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -25,10 +26,15 @@ func TestHexAddr(t *testing.T) {
 func TestSamplerSeesWriter(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "big")
 	cmd := exec.Command("sh", "-c", "while :; do dd if=/dev/zero of="+out+" bs=1M count=64 conv=fsync status=none; done")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Skip(err)
 	}
-	defer cmd.Process.Kill()
+	// dd too, not only the shell: one still writing would put its file back while the folder is removed.
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	})
 	s := &Sampler{root: "/proc"}
 	if _, err := s.Sample(); err != nil {
 		t.Fatal(err)
