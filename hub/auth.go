@@ -267,11 +267,11 @@ func (a *Auth) checkLogin(r *http.Request, user, pass, code string) (needCode bo
 // CheckAppPassword verifies a sign-in from a phone app that cannot ask for an authenticator code:
 // the hub user with the app's own password (appPass), or with the hub password when two-step
 // sign-in is off. Throttled like the web sign-in.
-func (a *Auth) CheckAppPassword(r *http.Request, user, pass, appPass string) error {
+func (a *Auth) CheckAppPassword(r *http.Request, user, pass string, al *AppLogin) error {
 	err := a.throttled(r, func() bool {
 		userOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(user)), []byte(strings.ToLower(a.cfg.User))) == 1
-		appOK := appPass != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(appPass)) == 1
-		hubOK := a.secondStep() == nil && a.passOK(pass)
+		appOK := al.AppPassword != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(al.AppPassword)) == 1 || al.Extra != nil && al.Extra(pass)
+		hubOK := a.passOK(pass) && a.secondStep() == nil // the password first: an answer takes as long for every name
 		return userOK && (appOK || hubOK)
 	})
 	if err != nil && !strings.HasPrefix(err.Error(), "too many") {

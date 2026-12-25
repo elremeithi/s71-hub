@@ -34,7 +34,7 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Not signed in to RaidPilot"}`, http.StatusUnauthorized)
 		return
 	}
-	if !p.def.On() {
+	if !h.appOn(id) {
 		http.Error(w, p.def.Name+" is switched off. Turn it on in RaidPilot: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
@@ -85,6 +85,12 @@ func (h *Hub) serveApp(w http.ResponseWriter, r *http.Request, p *Proc, prefix, 
 	if !ok {
 		return
 	}
+	done, err := h.apps.use(r.Context(), p)
+	if err != nil {
+		http.Error(w, p.def.Name+": "+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer done()
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(p.def.Port)}
 	rp := &httputil.ReverseProxy{
 		FlushInterval: -1, // live updates (server-sent events) and video streaming
@@ -189,11 +195,14 @@ func (h *Hub) appLogin(w http.ResponseWriter, r *http.Request, al *AppLogin) boo
 	}
 	if old := h.store.Get().Import.LoginFor[appOfLogin(h, al)]; old[1] != "" && h.auth.CheckLogin(r, in.User, in.Password, old[0], old[1]) {
 		// the user and password of the app's old container, which its phone and PC apps still have
-	} else if err := h.auth.CheckAppPassword(r, in.User, in.Password, al.AppPassword); err != nil {
+	} else if err := h.auth.CheckAppPassword(r, in.User, in.Password, al); err != nil {
 		jsonErr(w, http.StatusUnauthorized, err)
 		return false
 	}
 	user, pass := al.User, al.Password
+	if al.Now != nil {
+		pass = al.Now()
+	}
 	if ie := h.importedEnv(appOfLogin(h, al)); ie[al.UserEnv] != "" && ie[al.PassEnv] != "" {
 		user, pass = ie[al.UserEnv], ie[al.PassEnv]
 	}

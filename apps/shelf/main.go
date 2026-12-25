@@ -42,6 +42,8 @@ type server struct {
 	readonly   bool
 	showHidden bool
 	secret     []byte
+	tag        string // ends every token: says whose Shelf gave it out, for RaidPilot
+	jail       string // the root's real path, when no link may lead out of it
 	trash      *trash
 
 	sem     chan struct{} // limits concurrent thumbnail jobs
@@ -76,6 +78,7 @@ func main() {
 		pass:       os.Getenv("SHELF_PASSWORD"),
 		readonly:   envBool("SHELF_READONLY"),
 		showHidden: envBool("SHELF_SHOW_HIDDEN"),
+		tag:        os.Getenv("SHELF_TOKEN_TAG"),
 		sem:        make(chan struct{}, max(2, runtime.NumCPU())),
 		flight:     map[string]chan struct{}{},
 	}
@@ -88,6 +91,11 @@ func main() {
 	s.root = root
 	if fi, err := os.Stat(s.root); err != nil || !fi.IsDir() {
 		log.Fatalf("SHELF_ROOT %q is not a directory", s.root)
+	}
+	if envBool("SHELF_JAIL") {
+		if s.jail, err = filepath.EvalSymlinks(s.root); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if err := os.MkdirAll(s.cache, 0o755); err != nil {
 		log.Fatalf("cannot create cache dir: %v", err)
@@ -268,6 +276,10 @@ func (s *server) authed(r *http.Request) bool {
 	} else {
 		return false
 	}
+	val, ok := strings.CutSuffix(val, s.tag)
+	if !ok {
+		return false
+	}
 	exp, sig, ok := strings.Cut(val, ".")
 	if !ok {
 		return false
@@ -336,7 +348,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := strconv.FormatInt(time.Now().Add(sessionTTL).Unix(), 10)
-	token := exp + "." + s.sign(exp)
+	token := exp + "." + s.sign(exp) + s.tag
 	http.SetCookie(w, &http.Cookie{
 		Name:     "shelf",
 		Value:    token,
@@ -376,7 +388,34 @@ func (s *server) resolve(p string) (rel, abs string, err error) {
 			}
 		}
 	}
-	return rel, filepath.Join(s.root, filepath.FromSlash(rel)), nil
+	abs = filepath.Join(s.root, filepath.FromSlash(rel))
+	if s.leaves(abs) {
+		return "", "", errHidden
+	}
+	return rel, abs, nil
+}
+
+// leaves reports whether a link on the way to abs leads out of the root. Only with SHELF_JAIL:
+// otherwise links are the server owner's own, and are followed. What isn't there yet is judged by
+// the folder it would be in.
+func (s *server) leaves(abs string) bool {
+	if s.jail == "" {
+		return false
+	}
+	for p := abs; ; p = filepath.Dir(p) {
+		real, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return !below(real, s.jail)
+		}
+		if _, lerr := os.Lstat(p); lerr == nil || !errors.Is(err, fs.ErrNotExist) || p == filepath.Dir(p) {
+			return true // a link to nowhere, or no way to tell
+		}
+	}
+}
+
+// strays is leaves for something found while going through a folder that was checked already.
+func (s *server) strays(p string, d fs.DirEntry) bool {
+	return s.jail != "" && d.Type()&fs.ModeSymlink != 0 && s.leaves(p)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

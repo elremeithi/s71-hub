@@ -91,10 +91,17 @@ type officeRelease struct {
 	checked  time.Time
 }
 
+// officeOpen is who has which file open: one list for everybody, since the owner sees other
+// people's folders in Shelf too.
+type officeOpen struct {
+	mu    sync.Mutex
+	locks map[string]map[string]*officeLock // file → session → lock
+}
+
 type Office struct {
 	h       *Hub
 	mu      sync.Mutex
-	locks   map[string]map[string]*officeLock // file → session → lock
+	open    *officeOpen
 	inst    officeInstall
 	latest  *officeRelease
 	api     string // GitHub's API, changed in tests
@@ -102,7 +109,11 @@ type Office struct {
 }
 
 func newOffice(h *Hub) *Office {
-	return &Office{h: h, locks: map[string]map[string]*officeLock{}, api: "https://api.github.com", nowFunc: time.Now}
+	o := &Office{h: h, open: &officeOpen{locks: map[string]map[string]*officeLock{}}, api: "https://api.github.com", nowFunc: time.Now}
+	if h.main != nil && h.main.office != nil {
+		o.open = h.main.office.open
+	}
+	return o
 }
 
 func (o *Office) Enabled() bool { return o.h.serviceOn("office") }
@@ -113,6 +124,9 @@ func (o *Office) repo() string {
 
 // installed: the release the apps come from now, and the folder holding them.
 func (o *Office) installed() (tag, dir string) {
+	if o.h.main != nil { // the owner's, for everybody
+		return o.h.main.office.installed()
+	}
 	b, err := os.ReadFile(filepath.Join(o.dir(), "apps", "current"))
 	if err != nil {
 		return "", ""
@@ -131,7 +145,9 @@ func (o *Office) installed() (tag, dir string) {
 func (o *Office) routes(mux *http.ServeMux) {
 	api := o.h.api
 	mux.HandleFunc("GET /api/office", api(o.apiOverview))
-	mux.HandleFunc("POST /api/office/install", api(o.apiInstall))
+	if o.h.main == nil {
+		mux.HandleFunc("POST /api/office/install", api(o.apiInstall))
+	}
 	mux.HandleFunc("GET /api/office/list", api(o.apiList))
 	mux.HandleFunc("GET /api/office/file", api(o.apiGetFile))
 	mux.HandleFunc("PUT /api/office/file", api(o.apiPutFile))
@@ -346,14 +362,17 @@ func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session)
 		}
 		apps = append(apps, e)
 	}
-	out := map[string]any{"installed": tag, "apps": apps, "local": o.localPackage() != "", "fonts": officeFonts(dir)}
-	if fi, err := os.Stat(shelfRoot()); err != nil || !fi.IsDir() {
+	out := map[string]any{"installed": tag, "apps": apps, "local": o.h.main == nil && o.localPackage() != "", "fonts": officeFonts(dir)}
+	if err := o.h.filesReady(); err != nil {
+		L.Once("office:"+o.h.cfg.User, time.Hour, "office", "warn", "%s: %v", o.h.cfg.User, err)
+	}
+	if fi, err := os.Stat(o.h.shelfRoot()); err != nil || !fi.IsDir() {
 		out["noFolder"] = true
 	}
 	o.mu.Lock()
 	out["install"] = o.inst
 	o.mu.Unlock()
-	if r.URL.Query().Get("check") == "1" {
+	if r.URL.Query().Get("check") == "1" && o.h.main == nil {
 		if l, err := o.latestRelease(); err == nil {
 			out["latest"] = l.Tag
 			out["latestSize"] = l.Size
@@ -557,22 +576,28 @@ func officeWrite(dest string, r io.Reader, compress bool) error {
 
 // ---------- documents ----------
 
-// officeFile turns "Work/Report.docx" into a path inside Shelf's folder.
-func officeFile(rel string) (string, error) {
+// file turns "Work/Report.docx" into a path inside Shelf's folder.
+func (o *Office) file(rel string) (string, error) {
 	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
 	dir, base := path.Split(rel)
 	if base == "" || strings.HasPrefix(base, ".") {
 		return "", errors.New("that file is outside Shelf")
 	}
-	d, err := shelfDir(dir)
+	d, err := o.h.shelfDir(dir)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, base), nil
+	p := filepath.Join(d, base)
+	if o.h.main != nil { // a link in somebody's folder could lead out of it
+		if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() && !fi.IsDir() {
+			return "", errors.New("that file is outside Shelf")
+		}
+	}
+	return p, nil
 }
 
-func relShelf(p string) string {
-	rel, _ := filepath.Rel(filepath.Clean(shelfRoot()), p)
+func (o *Office) rel(p string) string {
+	rel, _ := filepath.Rel(filepath.Clean(o.h.shelfRoot()), p)
 	return filepath.ToSlash(rel)
 }
 
@@ -583,7 +608,7 @@ func fileVersion(fi os.FileInfo) string {
 }
 
 func (o *Office) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
-	dir, err := shelfDir(r.URL.Query().Get("path"))
+	dir, err := o.h.shelfDir(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -614,11 +639,11 @@ func (o *Office) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 	sort.Slice(files, func(i, j int) bool {
 		return files[i]["modified"].(time.Time).After(files[j]["modified"].(time.Time))
 	})
-	writeJSON(w, 200, map[string]any{"path": relShelf(dir), "folders": folders, "files": files})
+	writeJSON(w, 200, map[string]any{"path": o.rel(dir), "folders": folders, "files": files})
 }
 
 func (o *Office) apiGetFile(w http.ResponseWriter, r *http.Request, _ *Session) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -648,7 +673,7 @@ func (o *Office) apiGetFile(w http.ResponseWriter, r *http.Request, _ *Session) 
 // writeOver replaces a file's content in place of a new file, so its owner, permissions and
 // hard links stay; the old content is kept as a version first.
 func (o *Office) apiPutFile(w http.ResponseWriter, r *http.Request, s *Session) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -674,13 +699,13 @@ func (o *Office) apiPutFile(w http.ResponseWriter, r *http.Request, s *Session) 
 		return
 	}
 	nfi, _ := os.Stat(p)
-	L.Infof("office", "saved %s (%s)", relShelf(p), bytesText(n))
+	L.Infof("office", "saved %s (%s)", o.rel(p), bytesText(n))
 	writeJSON(w, 200, map[string]any{"ok": true, "version": fileVersion(nfi)})
 }
 
 // apiNewFile saves a new file in a folder, never over another: "Report (2).docx".
 func (o *Office) apiNewFile(w http.ResponseWriter, r *http.Request, s *Session) {
-	dir, err := shelfDir(r.URL.Query().Get("dir"))
+	dir, err := o.h.shelfDir(r.URL.Query().Get("dir"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -730,8 +755,8 @@ func (o *Office) apiNewFile(w http.ResponseWriter, r *http.Request, s *Session) 
 	_ = os.Chmod(dest, 0o664)
 	_ = os.Chown(dest, o.h.cfg.PUID, o.h.cfg.PGID)
 	fi, _ := os.Stat(dest)
-	L.Infof("office", "saved a new file %s (%s)", relShelf(dest), bytesText(n))
-	writeJSON(w, 200, map[string]any{"ok": true, "path": relShelf(dest), "name": name, "version": fileVersion(fi)})
+	L.Infof("office", "saved a new file %s (%s)", o.rel(dest), bytesText(n))
+	writeJSON(w, 200, map[string]any{"ok": true, "path": o.rel(dest), "name": name, "version": fileVersion(fi)})
 }
 
 // receive reads a request body into a temporary file in dir (same disk, so it can be linked).
@@ -781,17 +806,17 @@ func copyOver(src, dst string) error {
 // ---------- earlier versions ----------
 
 func (o *Office) versionsDir(p string) string {
-	s := sha1.Sum([]byte(relShelf(p)))
+	s := sha1.Sum([]byte(o.rel(p)))
 	return filepath.Join(o.dir(), "versions", hex.EncodeToString(s[:10]))
 }
 
 func (o *Office) keepVersion(p string, fi os.FileInfo) {
 	vd := o.versionsDir(p)
 	if err := os.MkdirAll(vd, 0o700); err != nil {
-		L.Warnf("office", "can't keep an earlier version of %s: %v", relShelf(p), err)
+		L.Warnf("office", "can't keep an earlier version of %s: %v", o.rel(p), err)
 		return
 	}
-	_ = os.WriteFile(filepath.Join(vd, "path"), []byte(relShelf(p)), 0o600)
+	_ = os.WriteFile(filepath.Join(vd, "path"), []byte(o.rel(p)), 0o600)
 	dst := filepath.Join(vd, fi.ModTime().UTC().Format("20060102T150405.000000000")+filepath.Ext(p))
 	in, err := os.Open(p)
 	if err != nil {
@@ -837,7 +862,7 @@ func (o *Office) versionList(p string) []officeVersion {
 }
 
 func (o *Office) apiVersions(w http.ResponseWriter, r *http.Request, _ *Session) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -852,7 +877,7 @@ func (o *Office) apiVersions(w http.ResponseWriter, r *http.Request, _ *Session)
 var versionID = regexp.MustCompile(`^[0-9T.]+(\.[A-Za-z0-9]{1,8})?$`)
 
 func (o *Office) versionPath(r *http.Request) (string, string, error) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err != nil {
 		return "", "", err
 	}
@@ -912,14 +937,14 @@ func (o *Office) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session) 
 		return
 	}
 	nfi, _ := os.Stat(p)
-	L.Infof("office", "put back an earlier version of %s", relShelf(p))
+	L.Infof("office", "put back an earlier version of %s", o.rel(p))
 	writeJSON(w, 200, map[string]any{"ok": true, "version": fileVersion(nfi)})
 }
 
 // ---------- who has a file open ----------
 
 func (o *Office) apiLock(w http.ResponseWriter, r *http.Request, s *Session) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -930,12 +955,12 @@ func (o *Office) apiLock(w http.ResponseWriter, r *http.Request, s *Session) {
 	}
 	key := s.ID + "/" + tab
 	now := o.nowFunc()
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	m := o.locks[p]
+	o.open.mu.Lock()
+	defer o.open.mu.Unlock()
+	m := o.open.locks[p]
 	if m == nil {
 		m = map[string]*officeLock{}
-		o.locks[p] = m
+		o.open.locks[p] = m
 	}
 	for k, l := range m {
 		if now.Sub(l.Seen) > officeLockAfter {
@@ -957,14 +982,14 @@ func (o *Office) apiLock(w http.ResponseWriter, r *http.Request, s *Session) {
 }
 
 func (o *Office) apiUnlock(w http.ResponseWriter, r *http.Request, s *Session) {
-	p, err := officeFile(r.URL.Query().Get("path"))
+	p, err := o.file(r.URL.Query().Get("path"))
 	if err == nil {
-		o.mu.Lock()
-		delete(o.locks[p], s.ID+"/"+r.URL.Query().Get("tab"))
-		if len(o.locks[p]) == 0 {
-			delete(o.locks, p)
+		o.open.mu.Lock()
+		delete(o.open.locks[p], s.ID+"/"+r.URL.Query().Get("tab"))
+		if len(o.open.locks[p]) == 0 {
+			delete(o.open.locks, p)
 		}
-		o.mu.Unlock()
+		o.open.mu.Unlock()
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

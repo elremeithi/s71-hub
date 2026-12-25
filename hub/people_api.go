@@ -59,7 +59,7 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			if inv == "" || x.Invite != inv { // it works once
 				return errNoInvite
 			}
-			x.Pass, x.TOTP, x.Invite, x.InviteUntil = hash, "", "", time.Time{}
+			x.Pass, x.TOTP, x.AppPass, x.Invite, x.InviteUntil = hash, "", "", "", time.Time{}
 			return nil
 		}); err != nil {
 			jsonErr(w, 409, err)
@@ -82,8 +82,8 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/people", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
-			User, Name, Code string
-			May              []string
+			User, Name, Code, Folder string
+			May                      []string
 		}
 		if readJSON(r, &in) != nil {
 			jsonErr(w, 400, errors.New("bad request"))
@@ -98,8 +98,17 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			jsonErr(w, 409, errors.New("that's your own username"))
 			return
 		}
+		if p.byUser(user) != nil { // checked again when they're added
+			jsonErr(w, 409, errors.New("somebody has that username already"))
+			return
+		}
 		may, err := someServices(in.May)
 		if err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
+		x := Person{ID: randHex(6), User: user}
+		if x.Folder, err = p.goodFolder(x, in.Folder); err != nil {
 			jsonErr(w, 400, err)
 			return
 		}
@@ -107,8 +116,14 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, err)
 			return
 		}
+		if usesFiles(may) {
+			if err := h.makeFolder(x.folder()); err != nil {
+				jsonErr(w, 409, err)
+				return
+			}
+		}
 		key := randHex(16)
-		x := Person{ID: randHex(6), User: user, Name: cleanName(in.Name, ""), May: may, Created: time.Now(), Invite: hashToken(key), InviteUntil: time.Now().Add(inviteDays * 24 * time.Hour)}
+		x = Person{ID: x.ID, User: user, Folder: x.Folder, Name: cleanName(in.Name, ""), May: may, Created: time.Now(), Invite: hashToken(key), InviteUntil: time.Now().Add(inviteDays * 24 * time.Hour)}
 		if err := h.store.Update(func(st *State) error {
 			if len(st.People) >= peopleMost {
 				return fmt.Errorf("there are %d people already, the most there can be", peopleMost)
@@ -128,10 +143,10 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("PUT /api/people/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
-			Name *string
-			May  *[]string
-			Off  *bool
-			Code string
+			Name, Folder *string
+			May          *[]string
+			Off          *bool
+			Code         string
 		}
 		x, ok := p.person(r.PathValue("id"))
 		if readJSON(r, &in) != nil {
@@ -150,16 +165,31 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
-		// Opening something asks for the code; closing it doesn't.
-		opens := in.Off != nil && !*in.Off && !ok || slices.ContainsFunc(may, func(id string) bool { return !slices.Contains(x.May, id) })
+		folder := x.Folder
+		if in.Folder != nil {
+			var err error
+			if folder, err = p.goodFolder(x, *in.Folder); err != nil {
+				jsonErr(w, 400, err)
+				return
+			}
+		}
+		// Opening something asks for the code, and so does another folder; closing it doesn't.
+		opens := in.Off != nil && !*in.Off && !ok || folder != x.Folder || slices.ContainsFunc(may, func(id string) bool { return !slices.Contains(x.May, id) })
 		if opens {
 			if err := h.checkCode(r, in.Code); err != nil {
 				jsonErr(w, 403, err)
 				return
 			}
 		}
+		x.Folder = folder
+		if opens && usesFiles(may) {
+			if err := h.makeFolder(x.folder()); err != nil {
+				jsonErr(w, 409, err)
+				return
+			}
+		}
 		if err := p.change(x.ID, func(x *Person) error {
-			x.May = may
+			x.May, x.Folder = may, folder
 			if in.Name != nil {
 				x.Name = cleanName(*in.Name, "")
 			}
@@ -212,6 +242,10 @@ func (h *Hub) peopleRoutes(mux *http.ServeMux) {
 			return
 		}
 		n := o.signOut("")
+		if err := p.change(o.person, func(x *Person) error { x.Outs++; return nil }); err != nil { // Shelf's own sign-ins
+			jsonErr(w, 500, err)
+			return
+		}
 		L.Warnf("people", "%s signed out everywhere by %s (%d devices)", o.cfg.User, who(s), n)
 		writeJSON(w, 200, map[string]any{"ok": true, "devices": n})
 	}))
@@ -306,7 +340,7 @@ func goodPassword(user, pass string) error {
 func (p *People) view() map[string]any {
 	list := []map[string]any{}
 	for _, x := range p.h.store.Get().People {
-		m := map[string]any{"id": x.ID, "user": x.User, "name": x.Name, "off": x.Off, "may": x.May, "created": x.Created.UnixMilli(),
+		m := map[string]any{"id": x.ID, "user": x.User, "name": x.Name, "off": x.Off, "may": x.May, "folder": x.folder(), "created": x.Created.UnixMilli(),
 			"waiting": x.Pass == "", "codes": x.TOTP != "", "devices": 0}
 		if x.Invite != "" && time.Now().Before(x.InviteUntil) {
 			m["inviteUntil"] = x.InviteUntil.UnixMilli()
@@ -381,7 +415,7 @@ func (p *People) remove(o *personHub) error {
 		return err
 	}
 	p.Apply() // closes their hub
-	x.Pass, x.TOTP, x.Invite = "", "", ""
+	x.Pass, x.TOTP, x.AppPass, x.Invite = "", "", "", ""
 	_ = writeFileAtomic(filepath.Join(aside, "person.json"), mustJSON(x), 0o600)
 	move := func(from, name string) {
 		if _, err := os.Stat(from); err != nil {
@@ -434,7 +468,7 @@ func (o *personHub) accountRoutes(mux *http.ServeMux) {
 	h, p := o.Hub, o.main.people
 	view := func() map[string]any {
 		x, _ := p.person(h.person)
-		return map[string]any{"user": x.User, "name": x.Name, "codes": x.TOTP != "", "codeKind": h.codeKind(), "min": personPassMin}
+		return map[string]any{"user": x.User, "name": x.Name, "codes": x.TOTP != "", "shelf": o.open("shelf"), "appPass": x.AppPass != "", "codeKind": h.codeKind(), "min": personPassMin}
 	}
 	mux.HandleFunc("GET /api/account", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) { writeJSON(w, 200, view()) }))
 	mux.HandleFunc("PUT /api/account", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -474,6 +508,35 @@ func (o *personHub) accountRoutes(mux *http.ServeMux) {
 		n := o.signOut(s.ID)
 		L.Warnf("auth", "%s changed their password (%d other devices signed out)", who(s), n)
 		writeJSON(w, 200, map[string]any{"ok": true, "signedOut": n})
+	}))
+	// Shelf's folder sync signs in by itself with a username and password, so somebody with an
+	// authenticator app makes a password for it. It opens Shelf and nothing else.
+	mux.HandleFunc("POST /api/account/app-password", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct{ Code string }
+		_ = readJSON(r, &in)
+		if !o.open("shelf") {
+			jsonErr(w, 403, errNotYours)
+			return
+		}
+		if err := h.checkCode(r, in.Code); err != nil {
+			jsonErr(w, 403, err)
+			return
+		}
+		pw := newCalPassword()
+		if err := p.change(h.person, func(x *Person) error { x.AppPass = hashToken(calPlain(pw)); return nil }); err != nil {
+			jsonErr(w, 409, err)
+			return
+		}
+		L.Warnf("auth", "%s made a password for Shelf's folder sync", who(s))
+		writeJSON(w, 200, map[string]any{"password": pw})
+	}))
+	mux.HandleFunc("DELETE /api/account/app-password", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		if err := p.change(h.person, func(x *Person) error { x.AppPass = ""; return nil }); err != nil {
+			jsonErr(w, 409, err)
+			return
+		}
+		L.Warnf("auth", "%s took away their password for Shelf's folder sync", who(s))
+		writeJSON(w, 200, view())
 	}))
 	// An authenticator app: a secret to scan, then a code to show that it works.
 	mux.HandleFunc("POST /api/account/codes", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

@@ -380,7 +380,7 @@ func (g *dropGuest) info(w http.ResponseWriter, r *http.Request, v dropVisit) {
 // dir runs fn on the link's folder, with the rights of PUID:PGID. What fn opens stays open after.
 func (g *dropGuest) dir(l *dropLink, fn func(dropDir) error) error {
 	return asFileUser(g.uid, g.gid, func() error {
-		d, err := openDrop(shelfRoot(), l.Folder)
+		d, err := openDrop(shelfShare(), l.Folder)
 		if err != nil {
 			return err
 		}

@@ -60,7 +60,7 @@ type Part struct {
 func (b *Backups) parts() []Part {
 	cd := func(p string) string { return filepath.Join(b.h.cfg.ConfigDir, p) }
 	ps := []Part{{ID: "hub", Name: "Hub", Dir: cd("hub"), Skip: []string{"sessions.json", "clip-images"}}}
-	ps = append(ps, Part{ID: peoplePart, Name: "People (what everyone else keeps here)", Dir: cd("people"), Skip: []string{"clip-images", "feeds", "worker-status.json"}})
+	ps = append(ps, Part{ID: peoplePart, Name: "People (what everyone else keeps here)", Dir: cd("people"), Skip: []string{"clip-images", "feeds", "worker-status.json"}, Keep: keepPeople})
 	for _, d := range b.h.apps.Defs() {
 		if d.Config == "" { // the Syncking server: its settings are in the hub's
 			continue
@@ -573,11 +573,17 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		if p.ID == "dialdeck" {
 			davWrite.Lock()
 		}
+		resume := func() {}
+		if p.ID == peoplePart && b.h.people != nil {
+			b.setPhase(j, "Pausing "+p.Name+" for a consistent copy")
+			resume = b.h.people.Pause()
+		}
 		b.setPhase(j, "Copying "+p.Name)
 		err := addTree(zw, pw, p.Dir, p.ID, p.Skip, p.Keep, &m, prog)
 		if p.ID == "dialdeck" {
 			davWrite.Unlock()
 		}
+		resume()
 		if stopped {
 			b.h.apps.Start(p.App)
 		}

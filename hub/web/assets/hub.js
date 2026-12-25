@@ -123,7 +123,7 @@ function route() {
   if (S.me.person) { // everyone but the owner: what's open to them, and their own account (people.js)
     if (kind === 'settings' && id !== 'calendars') return showPage('settings', pageAccount);
     if (kind === 'clipboard' && S.me.clip.enabled) return showPage('clipboard', pageClipboard);
-    if (!S.me.menu.some((m) => m.id === (kind === 'settings' ? id : kind))) return showPage('home', pagePersonHome);
+    if (!S.me.menu.some((m) => m.id === (kind === 'settings' || kind === 'app' ? id : kind))) return showPage('home', pagePersonHome);
   }
   // The RaidPilot app sees #/app/… and opens that app in a section of its own.
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return document.documentElement.classList.contains('in-app') ? undefined : showFrame(id);
@@ -190,6 +190,16 @@ function showFrame(id, src) {
   roomForKeys(id === 'mail' && S.me.mail?.app === 'fastmail');
   setTitle(id === 'raidpilot' ? 'Dashboard' : S.me.menu.find((m) => m.id === id)?.name);
   renderNav();
+}
+// closeGoneFrames takes away the apps that aren't open to this person any more.
+function closeGoneFrames() {
+  for (const [id, f] of Object.entries(S.frames)) {
+    if (S.me.menu.some((m) => m.id === id)) continue;
+    const shown = !f.classList.contains('hidden');
+    f.remove();
+    delete S.frames[id];
+    if (shown) route();
+  }
 }
 function showPage(key, render) {
   stopPage();
@@ -1153,6 +1163,7 @@ async function pageOffice(el, pg, path) {
   };
   const draw = async () => {
     if (pg.dead) return;
+    if (S.me.person && (ov.noFolder || !ov.installed)) { el.innerHTML = `<h1>Office</h1><div class="empty">${ov.noFolder ? "Your folder can't be reached" : "The office apps aren't installed yet"}: ask the owner of this RaidPilot.</div>`; return; }
     if (ov.noFolder) { el.innerHTML = `<h1>Office</h1><div class="empty">Shelf's folder isn't mapped into the hub, so there are no documents to show. Map your Shelf share to <code>/data/shelf</code> in the container settings.</div>`; return; }
     if (!ov.installed || ov.install?.running) {
       el.innerHTML = `<h1>Office</h1><p class="sub">Your documents in Shelf, edited in the browser.</p>${installCard()}`;
@@ -1174,12 +1185,12 @@ async function pageOffice(el, pg, path) {
         ${!list.folders.length && !list.files.length ? '<div class="empty">No documents here yet. Make one with the New buttons, or put Word, Excel, PowerPoint or PDF files in this Shelf folder.</div>' : ''}
       </div>`}
       <p class="dim small" style="margin-top:16px">Only files these apps open are listed. ${ov.apps.map((a) => `${esc(a.name)} ${esc(a.version || '')}`).join(' · ')} by ArtCraft, open source (MIT or Apache-2.0). They're early versions: the hub keeps the last 10 versions of every file, under <b>Earlier versions</b> in the editor.
-        <button class="btn sm link" id="ofCheck">Check for updates</button></p>
+        ${S.me.person ? '' : '<button class="btn sm link" id="ofCheck">Check for updates</button>'}</p>
       <div id="ofUpd"></div>`;
     $$('[data-open]', el).forEach((b) => { b.onclick = () => openFile(b.dataset.open); });
     if (ov.local) wireInstall();
     $$('[data-new]', el).forEach((b) => { b.onclick = () => newFile(b.dataset.new); });
-    $('#ofCheck').onclick = async () => {
+    if ($('#ofCheck')) $('#ofCheck').onclick = async () => {
       ov = await api('GET', '/api/office?check=1');
       if (ov.latest && ov.latest !== ov.installed) { $('#ofUpd').innerHTML = installCard(); wireInstall(); }
       else toast(ov.latestError || 'The office apps are up to date', ov.latestError ? 'bad' : '');
@@ -1207,7 +1218,7 @@ async function pageOffice(el, pg, path) {
     if (ov.install?.error) toast(ov.install.error, 'bad'); else if (ov.installed) toast('The office apps are installed');
     draw();
   };
-  if (!ov.installed && !ov.local) ov = { ...ov, ...(await api('GET', '/api/office?check=1').catch(() => ({}))) };
+  if (!ov.installed && !ov.local && !S.me.person) ov = { ...ov, ...(await api('GET', '/api/office?check=1').catch(() => ({}))) };
   await draw();
 }
 
@@ -2228,7 +2239,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   Codes.start();
   Signins.start();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); if (S.me.person) Codes.start(); } catch {} }, 20000); // their clipboard may have been opened since
+  setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); if (S.me.person) { Codes.start(); closeGoneFrames(); } } catch {} }, 20000); // their clipboard may have been opened since
 })();
 
 // ---------------------------------------------------------------- assistant

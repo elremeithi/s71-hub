@@ -19,6 +19,13 @@ function showInvite(r) {
 }
 
 const peopleBoxes = (d, may) => `<div class="may">${d.services.map((v) => `<label class="chk"><input type="checkbox" value="${esc(v.id)}" ${may.includes(v.id) ? 'checked' : ''}> ${icon(v.id, 16)} ${esc(v.name)}${v.on ? '' : ' <span class="dim small">(switched off in RaidPilot)</span>'}</label>`).join('')}</div>`;
+// Their files: a folder in the owner's Shelf, asked for only when something open to them shows files.
+const peopleFolder = (value) => `<label class="f hidden" id="ppFolderBox"><span>Their folder in your Shelf</span><input class="inp" id="ppFolder" maxlength="400" spellcheck="false" autocapitalize="none" value="${esc(value)}"><span class="dim small" style="margin-top:4px">Shelf and Office show them this folder and nothing outside it. It's made if it isn't there, and you see it in your own Shelf.</span></label>`;
+function peopleFolderShows(el) {
+  const show = () => $('#ppFolderBox', el).classList.toggle('hidden', !peoplePicked(el).some((id) => id === 'shelf' || id === 'office'));
+  $$('.may input', el).forEach((c) => c.addEventListener('change', show));
+  show();
+}
 const peoplePicked = (el) => $$('.may input:checked', el).map((c) => c.value);
 
 async function pagePeople(el, pg) {
@@ -27,12 +34,12 @@ async function pagePeople(el, pg) {
   const state = (p) => (p.trouble ? ['bad', p.trouble] : p.off ? ['', 'Switched off'] : p.waiting ? (p.inviteUntil ? ['warn', 'Invited, not in yet'] : ['warn', 'Needs a new link']) : ['ok', 'Can sign in']);
   const draw = () => {
     if (pg.dead) return;
-    el.innerHTML = `<h1>People</h1><p class="sub">Give family or friends a sign-in of their own. Everyone gets their own calendars, podcasts, links, timeline and clipboard: they never see yours, and you don't see theirs here. You choose what's open to them; everything else in RaidPilot stays yours alone.</p>
+    el.innerHTML = `<h1>People</h1><p class="sub">Give family or friends a sign-in of their own. Everyone gets their own files, chat, calendars, podcasts, links, timeline and clipboard, and never sees yours. Their files are in a folder of your Shelf, so you can see those; the rest isn't shown to you. You choose what's open to them; everything else in RaidPilot stays yours alone.</p>
       <div class="row" style="margin-bottom:14px"><button class="btn primary" id="ppNew">Add someone…</button><a class="btn" href="#/settings">Back to Settings</a></div>
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(d.owner)}</b><span>You, the owner. Your password is set in the container settings.</span></div><span class="pill accent">Everything</span></div>
       ${d.people.map((p) => { const [k, t] = state(p); return `<div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span>
         <div class="txt"><b>${esc(p.name || p.user)}${p.name && p.name.toLowerCase() !== p.user ? ` <span class="dim small">${esc(p.user)}</span>` : ''}</b>
-          <span>${p.may.length ? p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)).join(', ') : 'Nothing is open to them yet'}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
+          <span>${p.may.length ? p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)).join(', ') : 'Nothing is open to them yet'}${p.may.includes('shelf') || p.may.includes('office') ? `<br>Files in Shelf: ${esc(p.folder)}` : ''}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
         <span class="pill ${k}">${esc(t)}</span><button class="btn sm" data-edit="${esc(p.id)}">Change</button></div>`; }).join('')}</div>
       ${d.people.length ? '' : '<p class="muted">Nobody else yet.</p>'}`;
     $('#ppNew', el).onclick = add;
@@ -43,19 +50,23 @@ async function pagePeople(el, pg) {
       <label class="f"><span>Name</span><input class="inp" id="ppName" maxlength="40" placeholder="For example: Sara"></label>
       <label class="f"><span>Username, to sign in with</span><input class="inp" id="ppUser" maxlength="32" autocapitalize="none" spellcheck="false" placeholder="sara"></label>
       <div class="f"><span>Open to them</span>${peopleBoxes(d, [])}</div>
+      ${peopleFolder('')}
       <p class="dim small">You get a link to send them. They choose their own password with it.</p></div>
       <div class="foot"><button class="btn primary" id="ppAdd">Continue</button><button class="btn" data-close>Cancel</button></div>`);
-    const name = $('#ppName', w.el), user = $('#ppUser', w.el);
+    const name = $('#ppName', w.el), user = $('#ppUser', w.el), folder = $('#ppFolder', w.el);
+    const usual = () => { folder.placeholder = 'People/' + (user.value.trim().toLowerCase() || 'sara'); };
     let typed = false;
-    user.oninput = () => { typed = true; };
-    name.oninput = () => { if (!typed) user.value = name.value.toLowerCase().normalize('NFD').replace(/[^a-z0-9._-]/g, ''); };
+    user.oninput = () => { typed = true; usual(); };
+    name.oninput = () => { if (!typed) user.value = name.value.toLowerCase().normalize('NFD').replace(/[^a-z0-9._-]/g, ''); usual(); };
+    usual();
+    peopleFolderShows(w.el);
     name.focus();
     $('#ppAdd', w.el).onclick = async () => {
       if (!/^[a-z0-9][a-z0-9._-]{1,31}$/i.test(user.value.trim())) { user.focus(); toast('A username has 2 to 32 letters a to z, digits, dots, dashes or underscores', 'bad'); return; }
       const a = await peopleCode(d, 'Add ' + (name.value.trim() || user.value.trim()));
       if (!a) return;
       try {
-        const r = await api('POST', '/api/people', { user: user.value, name: name.value, may: peoplePicked(w.el), code: a.code });
+        const r = await api('POST', '/api/people', { user: user.value, name: name.value, may: peoplePicked(w.el), folder: folder.value, code: a.code });
         w.close(); showInvite(r); d = await api('GET', '/api/people'); draw();
       } catch (e) { toast(e.message, 'bad'); }
     };
@@ -65,6 +76,7 @@ async function pagePeople(el, pg) {
     const w = dialog(`<div class="body"><h3>${esc(who)}</h3>
       <label class="f"><span>Name</span><input class="inp" id="ppName" maxlength="40" value="${esc(p.name)}"></label>
       <div class="f"><span>Open to them</span>${peopleBoxes(d, p.may)}</div>
+      ${peopleFolder(p.folder)}
       <div class="row" style="margin-top:14px"><button class="btn sm" id="ppLink">${p.waiting ? 'New invitation link' : 'Link for a new password'}</button>
         ${p.devices ? '<button class="btn sm" id="ppOut">Sign out everywhere</button>' : ''}
         <button class="btn sm" id="ppOff">${p.off ? 'Switch on again' : 'Switch off'}</button><button class="btn sm danger" id="ppDel">Remove…</button></div></div>
@@ -75,7 +87,12 @@ async function pagePeople(el, pg) {
       w.close();
       act(() => api('PUT', '/api/people/' + p.id, { ...body, code }), done);
     };
-    $('#ppSave', w.el).onclick = () => { const may = peoplePicked(w.el); put({ name: $('#ppName', w.el).value, may }, may.some((id) => !p.may.includes(id)), 'Saved'); };
+    peopleFolderShows(w.el);
+    $('#ppSave', w.el).onclick = () => {
+      const may = peoplePicked(w.el), folder = $('#ppFolder', w.el).value.trim();
+      const moved = folder !== p.folder && (folder || p.folder !== 'People/' + p.user);
+      put({ name: $('#ppName', w.el).value, may, folder }, moved || may.some((id) => !p.may.includes(id)), moved ? 'Saved. Files in the old folder stay there' : 'Saved');
+    };
     $('#ppOff', w.el).onclick = () => put({ off: !p.off }, p.off, p.off ? 'Switched on' : 'Switched off, and signed out everywhere');
     const out = $('#ppOut', w.el);
     if (out) out.onclick = () => { w.close(); act(() => api('POST', `/api/people/${p.id}/signout`), 'Signed out everywhere'); };
@@ -85,7 +102,7 @@ async function pagePeople(el, pg) {
       try { const r = await api('POST', `/api/people/${p.id}/invite`, { code: a.code }); w.close(); showInvite(r); d = await api('GET', '/api/people'); draw(); } catch (e) { toast(e.message, 'bad'); }
     };
     $('#ppDel', w.el).onclick = async () => {
-      const a = await peopleCode(d, 'Remove ' + who, '<p class="muted">They\'re signed out at once, and their calendars, podcasts, links, timeline and clipboard are gone from RaidPilot. What they had is kept for 30 days in the folder <b>people-removed</b> next to the hub\'s settings, then deleted.</p>');
+      const a = await peopleCode(d, 'Remove ' + who, '<p class="muted">They\'re signed out at once, and their chat, calendars, podcasts, links, timeline and clipboard are gone from RaidPilot. What they had is kept for 30 days in the folder <b>people-removed</b> next to the hub\'s settings, then deleted. Their files stay in your Shelf, in <b>' + esc(p.folder) + '</b>.</p>');
       if (!a) return;
       w.close();
       act(() => api('POST', `/api/people/${p.id}/remove`, { code: a.code }), who + ' was removed');
@@ -105,9 +122,11 @@ async function pageAccount(el, pg) {
         <div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(a.name || a.user)}</b><span>The name the owner sees. You sign in with <b>${esc(a.user)}</b>.</span></div><button class="btn sm" id="acName2">Change</button></div>
         <div class="setting"><span style="color:var(--muted)">${icon('key', 22)}</span><div class="txt"><b>Password</b><span>Changing it signs out your other devices.</span></div><button class="btn sm" id="acPass">Change</button></div>
         <div class="setting"><span style="color:var(--muted)">${icon('shield', 22)}</span><div class="txt"><b>Authenticator app</b><span>${a.codes ? 'On: a new sign-in needs your password and a code from the app.' : 'Off. With it, somebody who learns your password still can\'t sign in.'}</span></div>
-          <button class="btn sm" id="acCodes">${a.codes ? 'Take off' : 'Set up'}</button></div></div>
+          <button class="btn sm" id="acCodes">${a.codes ? 'Take off' : 'Set up'}</button></div>
+        ${a.shelf && (a.codes || a.appPass) ? `<div class="setting"><span style="color:var(--muted)">${icon('shelf', 22)}</span><div class="txt"><b>Password for Shelf's folder sync</b><span>${a.appPass ? 'Made. Folder sync in the phone app signs in with your username and this password. It opens your Shelf and nothing else.' : "Folder sync in the phone app can't ask for a code, so make it a password of its own. It opens your Shelf and nothing else."}</span></div>
+          ${a.appPass ? '<button class="btn sm" id="acAppOff">Take away</button>' : ''}<button class="btn sm" id="acApp">${a.appPass ? 'New one' : 'Make one'}</button></div>` : ''}</div>
       ${accountPasskeys(lg)}
-      ${S.me.clip.enabled || S.me.timeline.enabled ? `<h2>Apps for your devices</h2><div class="cards">
+      ${S.me.clip.enabled || S.me.timeline.enabled || a.shelf ? `<h2>Apps for your devices</h2><div class="cards">
         <div class="setting"><span style="color:var(--muted)">${icon('phone', 22)}</span><div class="txt"><b>RaidPilot for Android</b><span>Open this page on your phone to install it, then sign in there with your username.</span></div><a class="btn sm" href="/api/downloads/shelf-android" download>Download</a></div>
         ${S.me.clip.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>RaidPilot for Windows</b><span>Shares your clipboard and one-time codes between your phone and your PC.</span></div><a class="btn sm" href="/api/downloads/windows" download>Download</a></div>` : ''}</div>` : ''}
       <h2>Your signed-in devices</h2>
@@ -120,6 +139,18 @@ async function pageAccount(el, pg) {
       $('#ok', w.el).onclick = async () => { try { await api('PUT', '/api/account', { name: $('#nm', w.el).value }); w.close(); draw(); } catch (e) { toast(e.message, 'bad'); } };
       $('#nm', w.el).select();
     };
+    if ($('#acApp', el)) $('#acApp', el).onclick = async () => {
+      const c = await askSignInCode(lg, 'Make a password for folder sync', a.appPass ? '<p class="muted">The one you have stops working, and phones that use it have to sign in again.</p>' : '');
+      if (!c) return;
+      try {
+        const r = await api('POST', '/api/account/app-password', { code: c.code });
+        const w = dialog(`<div class="body"><h3>Password for folder sync</h3><p class="muted">Where the phone app asks for the Shelf server, the address is <b>${esc(location.origin)}/app/shelf</b>, your username is <b>${esc(a.user)}</b>, and this is the password. It isn't shown again.</p>
+          <label class="f"><span>Password</span><input class="inp mono" id="apPw" readonly value="${esc(r.password)}"></label></div><div class="foot"><button class="btn primary" id="apCopy">Copy</button><button class="btn" data-close>Done</button></div>`);
+        $('#apCopy', w.el).onclick = async () => { try { await navigator.clipboard.writeText(r.password); toast('Copied'); } catch { $('#apPw', w.el).select(); toast('Press Ctrl+C to copy it'); } };
+      } catch (e) { toast(e.message, 'bad'); }
+      draw();
+    };
+    if ($('#acAppOff', el)) $('#acAppOff', el).onclick = async () => { try { await api('DELETE', '/api/account/app-password'); toast('Taken away'); } catch (e) { toast(e.message, 'bad'); } draw(); };
     $('#acPass', el).onclick = () => {
       const w = dialog(`<form class="body" id="pwf" autocomplete="on"><h3>Change your password</h3><input name="user" autocomplete="username" value="${esc(a.user)}" class="hidden" tabindex="-1">
         <label class="f"><span>Current password</span><input class="inp" id="p0" type="password" autocomplete="current-password"></label>
@@ -163,7 +194,7 @@ function accountPasskeys(lg) {
 
 // A person's first page: what's open to them.
 function pagePersonHome(el) {
-  const items = [...(S.me.clip?.enabled ? [{ id: 'clip', name: 'Clipboard', go: 'clipboard' }] : []), ...S.me.menu.map((m) => ({ ...m, go: m.id }))];
+  const items = [...(S.me.clip?.enabled ? [{ id: 'clip', name: 'Clipboard', go: 'clipboard' }] : []), ...S.me.menu.map((m) => ({ ...m, go: NATIVE[m.id] ? m.id : 'app/' + m.id }))];
   el.innerHTML = `<h1>Hello, ${esc(S.me.name)}</h1><p class="sub">${items.length ? 'This is open to you:' : 'Nothing is open to you yet: ask the owner of this RaidPilot.'}</p>
     <div class="grid">${items.map((m) => `<a class="card" style="text-decoration:none;color:inherit" href="#/${esc(m.go)}"><div class="row">${icon(m.id, 22)}<b>${esc(m.name)}</b></div></a>`).join('')}</div>`;
 }

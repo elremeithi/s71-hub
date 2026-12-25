@@ -351,6 +351,9 @@ func (p *Panic) runLock(st *PanicState) {
 		h.drop.Apply() // closed while the lock is on
 	}
 	h.apps.StopAll()
+	for _, o := range h.people.each() { // they start again when they're opened, which the lock doesn't let happen
+		o.apps.haltAll()
+	}
 	p.step(st, "hub", "Lock the hub", "ok", fmt.Sprintf("%d sign-ins ended, %d connections cut, apps stopped", n, cut))
 
 	// 2. tell the owner

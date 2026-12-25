@@ -38,11 +38,15 @@ func (s *server) castSig(rel, exp string) string {
 func (s *server) castToken(rel string) (string, int64) {
 	exp := time.Now().Add(castTTL).Unix()
 	e := strconv.FormatInt(exp, 10)
-	return e + "." + s.castSig(rel, e), exp
+	return e + "." + s.castSig(rel, e) + s.tag, exp
 }
 
 // castOK reports whether ct is an unexpired cast token for the file rel.
 func (s *server) castOK(ct, rel string) bool {
+	ct, ok := strings.CutSuffix(ct, s.tag)
+	if !ok {
+		return false
+	}
 	exp, sig, ok := strings.Cut(ct, ".")
 	if !ok {
 		return false
@@ -198,7 +202,7 @@ func (s *server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	args := []string{"-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"}
+	args := append([]string{"-v", "error", "-nostdin"}, mediaOnly()...)
 	if t, err := strconv.ParseFloat(r.URL.Query().Get("t"), 64); err == nil && t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 2, 64))
 	}

@@ -92,6 +92,9 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		if s.hidden(de.Name()) {
 			continue
 		}
+		if s.strays(filepath.Join(abs, de.Name()), de) {
+			continue
+		}
 		var fi fs.FileInfo
 		if de.Type()&fs.ModeSymlink != 0 {
 			fi, err = os.Stat(filepath.Join(abs, de.Name()))
@@ -247,6 +250,9 @@ func (s *server) handleZip(w http.ResponseWriter, r *http.Request) {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
+				return nil
+			}
+			if s.strays(p, d) {
 				return nil
 			}
 			fi, err := os.Stat(p) // follow symlinks
@@ -442,11 +448,11 @@ func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 		dst := uniquePath(filepath.Join(toAbs, filepath.Base(abs)))
 		if in.Copy {
-			err = copyTree(abs, dst)
+			err = s.copyTree(abs, dst)
 		} else {
 			err = os.Rename(abs, dst)
 			if errors.Is(err, syscall.EXDEV) { // across mounts: copy, then remove
-				if err = copyTree(abs, dst); err == nil {
+				if err = s.copyTree(abs, dst); err == nil {
 					err = os.RemoveAll(abs)
 				}
 			}
@@ -459,7 +465,7 @@ func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-func copyTree(src, dst string) error {
+func (s *server) copyTree(src, dst string) error {
 	fi, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -475,10 +481,10 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	for _, de := range des {
-		if de.Name() == trashDir {
+		if de.Name() == trashDir || s.strays(filepath.Join(src, de.Name()), de) {
 			continue
 		}
-		if err := copyTree(filepath.Join(src, de.Name()), filepath.Join(dst, de.Name())); err != nil {
+		if err := s.copyTree(filepath.Join(src, de.Name()), filepath.Join(dst, de.Name())); err != nil {
 			return err
 		}
 	}

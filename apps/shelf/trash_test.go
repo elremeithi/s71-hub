@@ -291,7 +291,7 @@ func TestCopyLeavesTheTrash(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "share/keep.txt"), "k")
 	write(t, filepath.Join(root, "share", trashDir, "20261224-000000-00000000/old"), "o")
-	if err := copyTree(filepath.Join(root, "share"), filepath.Join(root, "copy")); err != nil {
+	if err := (&server{}).copyTree(filepath.Join(root, "share"), filepath.Join(root, "copy")); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(root, "copy/keep.txt")) || exists(filepath.Join(root, "copy", trashDir)) {

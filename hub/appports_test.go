@@ -22,8 +22,8 @@ func TestShelfOwnPortSetting(t *testing.T) {
 	if d := get(); d.OwnPort != "8180" || len(d.External) != 1 || d.External[0] != "Own port 8180" {
 		t.Fatalf("default: %q %v", d.OwnPort, d.External)
 	}
-	t.Setenv("SHELF_PORT", "47900")
-	if d := get(); d.OwnPort != "47900" {
+	t.Setenv("SHELF_PORT", "48000")
+	if d := get(); d.OwnPort != "48000" {
 		t.Fatalf("changed: %q", d.OwnPort)
 	}
 	for _, off := range []string{"off", "OFF", "0"} {
@@ -40,9 +40,9 @@ func TestOwnPortChecked(t *testing.T) {
 		port string
 		bad  string
 	}{
-		{"8180", ""}, {"47900", ""},
+		{"8180", ""}, {"48000", ""}, {"47800", ""},
 		{"abc", "not a port"}, {"0", "not a port"}, {"70000", "not a port"},
-		{"47802", "kept for the apps"}, {"8080", "the hub"}, {"8443", "FastDAV"},
+		{"47802", "kept for the apps"}, {"47900", "kept for the apps"}, {"47999", "kept for the apps"}, {"8080", "the hub"}, {"8443", "FastDAV"},
 	} {
 		err := ownPortErr(c.port, taken)
 		if (c.bad == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.bad)) {

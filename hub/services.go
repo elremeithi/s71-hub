@@ -137,6 +137,9 @@ func (h *Hub) setService(id string, on bool) error {
 	}); err != nil {
 		return err
 	}
+	if h.people != nil && personService(id) {
+		go h.people.Follow()
+	}
 	switch {
 	case p != nil:
 		go h.apps.SetOn(id, on)

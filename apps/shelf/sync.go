@@ -77,6 +77,9 @@ func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 		}
 		sub, _ := filepath.Rel(abs, p)
 		sub = filepath.ToSlash(sub)
+		if s.strays(p, d) {
+			return nil
+		}
 		info, err := os.Stat(p) // follow symlinks
 		if err != nil {
 			return nil

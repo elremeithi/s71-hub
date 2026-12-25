@@ -324,8 +324,7 @@ func applyOrientation(src *image.RGBA, o int) image.Image {
 func ffmpegThumb(abs string, size int, inOpts []string, preFilter string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	args := []string{"-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"}
-	args = append(args, inOpts...)
+	args := append([]string{"-v", "error", "-nostdin"}, append(mediaOnly(), inOpts...)...)
 	args = append(args,
 		"-i", "file:"+abs,
 		"-map", "0:v:0", "-an", "-sn", "-dn",

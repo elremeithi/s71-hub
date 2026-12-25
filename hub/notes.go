@@ -54,7 +54,7 @@ func (h *Hub) notesDir() (string, error) {
 	if folder == "" {
 		return "", errors.New("no folder for notes is set in Flowchat")
 	}
-	dir, err := shelfDir(folder)
+	dir, err := h.shelfDir(folder)
 	if err != nil {
 		return "", fmt.Errorf("the notes folder %q: %w", folder, err)
 	}
@@ -122,11 +122,11 @@ func (b *Backups) restoreNotes(byName map[string]*zip.File, m *Manifest, pw stri
 	if folder == "" {
 		return errors.New(`there is no folder to put them in: switch on "Notes as files" in Flowchat first, or restore Flowchat from this backup too`)
 	}
-	dir, err := shelfDir(folder)
+	dir, err := b.h.shelfDir(folder)
 	if err != nil {
 		return err
 	}
-	top, err := filepath.EvalSymlinks(shelfRoot())
+	top, err := filepath.EvalSymlinks(b.h.shelfRoot())
 	if err != nil {
 		return errors.New("Shelf's files can't be reached")
 	}
@@ -242,5 +242,5 @@ func notesEnv(pass func(...string) []string) []string {
 	if !envOn("notes") {
 		return nil
 	}
-	return append([]string{"NOTES_ROOT=" + shelfRoot()}, pass("SHELF_READONLY", "TRASH_DAYS")...)
+	return append([]string{"NOTES_ROOT=" + shelfShare()}, pass("SHELF_READONLY", "TRASH_DAYS")...)
 }

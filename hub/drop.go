@@ -477,7 +477,7 @@ func (d *Drop) refused(rel string) error {
 	if rel == "" {
 		return errors.New("pick a folder inside this one: a link can't open all of Shelf's files")
 	}
-	full := filepath.Join(filepath.Clean(shelfRoot()), filepath.FromSlash(rel))
+	full := filepath.Join(filepath.Clean(shelfShare()), filepath.FromSlash(rel))
 	ms := mounts(hostMountsFn())
 	where := func(p string) string { return cmp.Or(ms.toHost(p), filepath.Clean(p)) }
 	at := where(full)
@@ -497,7 +497,7 @@ func (d *Drop) refused(rel string) error {
 // folder opens a folder for the owner's page, with the rights that guests' files are handled with.
 func (d *Drop) folder(rel string, fn func(dropDir) error) error {
 	return asFileUser(d.h.cfg.PUID, d.h.cfg.PGID, func() error {
-		dir, err := openDrop(shelfRoot(), rel)
+		dir, err := openDrop(shelfShare(), rel)
 		if err != nil {
 			if errors.Is(err, errDropGone) || errors.Is(err, fs.ErrNotExist) {
 				return errDropNoFolder

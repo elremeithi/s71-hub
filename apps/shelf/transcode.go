@@ -79,6 +79,18 @@ type hlsJob struct {
 	lastUse time.Time
 }
 
+// mediaFormats are what ffmpeg may take a file for. It goes by what is inside, not by the name, and
+// some formats are lists of other files (dash, concat, hls, imf): a "video" that somebody made
+// could have it open any file on the server. Those are left out.
+const mediaFormats = "mov,matroska,avi,mpeg,mpegts,mpegvideo,h264,hevc,m4v,mjpeg,vc1,dv,asf,flv,live_flv,ogg,rm,mxf,nut," +
+	"mp3,aac,ac3,eac3,ac4,truehd,mlp,dts,dtshd,flac,wav,w64,aiff,caf,ape,wv,tta,tak,mpc,mpc8,amr,dsf,iff,xwma," +
+	"image2,gif,apng,ico,jpeg_pipe,jpegls_pipe,jpegxl_pipe,jpegxl_anim,j2k_pipe,png_pipe,gif_pipe,webp_pipe,bmp_pipe,tiff_pipe,svg_pipe,exr_pipe,qoi_pipe"
+
+// mediaOnly keeps ffmpeg and ffprobe to real media, on this server.
+func mediaOnly() []string {
+	return []string{"-protocol_whitelist", "file,pipe", "-format_whitelist", mediaFormats}
+}
+
 func newTranscoder(cache string) *transcoder {
 	t := &transcoder{dir: filepath.Join(cache, "hls"), jobs: map[string]*hlsJob{}, probes: map[string]*mediaInfo{}}
 	os.RemoveAll(t.dir) // segments from a previous run are never reused
@@ -99,8 +111,8 @@ func (t *transcoder) probe(abs string, fi os.FileInfo) (*mediaInfo, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
-		"-print_format", "json", "-show_format", "-show_streams", "file:"+abs).Output()
+	out, err := exec.CommandContext(ctx, "ffprobe", append(append([]string{"-v", "error"}, mediaOnly()...),
+		"-print_format", "json", "-show_format", "-show_streams", "file:"+abs)...).Output()
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +415,7 @@ func (j *hlsJob) startAt(n int) error {
 		return err
 	}
 	at := n * segSeconds
-	args := []string{"-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"}
+	args := append([]string{"-v", "error", "-nostdin"}, mediaOnly()...)
 	if at > 0 {
 		args = append(args, "-ss", strconv.Itoa(at))
 	}

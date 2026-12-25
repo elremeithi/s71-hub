@@ -24,17 +24,38 @@ const shareMax = 1 << 30 // 1 GB for a file saved into Shelf
 
 func (h *Hub) shareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share/targets", h.api(h.apiShareTargets))
+	h.shareShelfRoutes(mux)
+	h.shareFlowchatRoutes(mux)
+}
+
+func (h *Hub) shareShelfRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share/shelf/folders", h.api(h.apiShelfFolders))
 	mux.HandleFunc("POST /api/share/shelf", h.api(h.apiShareShelf))
+}
+
+func (h *Hub) shareFlowchatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/share/flowchat", h.api(h.apiShareFlowchat))
 }
 
 func (h *Hub) appOn(id string) bool {
 	p := h.apps.Get(id)
-	return p != nil && p.def.On()
+	return p != nil && p.def.On() && (h.main == nil || h.serviceOn(id))
 }
 
-func shelfRoot() string { return env("SHELF_ROOT", "/data/shelf") }
+// shelfRoot is the folder Shelf shows: the whole share for the owner, their own folder in it for
+// anyone else.
+func (h *Hub) shelfRoot() string {
+	if h.main != nil {
+		x, _ := h.main.people.person(h.person)
+		if x.ID == "" { // taken out a moment ago
+			return filepath.Join(h.cfg.ConfigDir, "no-files")
+		}
+		return filepath.Join(h.main.shelfRoot(), filepath.FromSlash(x.folder()))
+	}
+	return shelfShare()
+}
+
+func shelfShare() string { return env("SHELF_ROOT", "/data/shelf") }
 
 // apiShareTargets: which of the share choices this hub offers.
 func (h *Hub) apiShareTargets(w http.ResponseWriter, r *http.Request, _ *Session) {
@@ -42,9 +63,14 @@ func (h *Hub) apiShareTargets(w http.ResponseWriter, r *http.Request, _ *Session
 }
 
 // shelfDir turns a folder from the phone ("Photos/2026") into a path inside Shelf's share.
-func shelfDir(rel string) (string, error) {
+func (h *Hub) shelfDir(rel string) (string, error) {
+	if h.main != nil {
+		if err := h.filesReady(); err != nil {
+			return "", err
+		}
+	}
 	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
-	root := filepath.Clean(shelfRoot())
+	root := filepath.Clean(h.shelfRoot())
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	if full != root && !strings.HasPrefix(full, root+string(filepath.Separator)) {
 		return "", errors.New("that folder is outside Shelf")
@@ -68,7 +94,7 @@ func (h *Hub) apiShelfFolders(w http.ResponseWriter, r *http.Request, _ *Session
 		jsonErr(w, 404, errors.New("Shelf is turned off on this hub"))
 		return
 	}
-	dir, err := shelfDir(r.URL.Query().Get("path"))
+	dir, err := h.shelfDir(r.URL.Query().Get("path"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -122,7 +148,7 @@ func (h *Hub) apiShareShelf(w http.ResponseWriter, r *http.Request, _ *Session) 
 		jsonErr(w, 404, errors.New("Shelf is turned off on this hub"))
 		return
 	}
-	dir, err := shelfDir(r.URL.Query().Get("dir"))
+	dir, err := h.shelfDir(r.URL.Query().Get("dir"))
 	if err != nil {
 		jsonErr(w, 400, err)
 		return
@@ -167,7 +193,7 @@ func (h *Hub) apiShareShelf(w http.ResponseWriter, r *http.Request, _ *Session) 
 		return
 	}
 	_ = os.Chown(path, h.cfg.PUID, h.cfg.PGID)
-	rel, _ := filepath.Rel(filepath.Clean(shelfRoot()), path)
+	rel, _ := filepath.Rel(filepath.Clean(h.shelfRoot()), path)
 	L.Infof("share", "saved %s into Shelf (%s)", filepath.ToSlash(rel), bytesText(n))
 	writeJSON(w, 200, map[string]any{"ok": true, "path": filepath.ToSlash(rel), "name": name})
 }
@@ -186,10 +212,16 @@ func bytesText(n int64) string {
 // Flowchat sees it come from this device's own session, as if typed in its page.
 func (h *Hub) apiShareFlowchat(w http.ResponseWriter, r *http.Request, s *Session) {
 	p := h.apps.Get("flowchat")
-	if p == nil || !p.def.On() {
+	if !h.appOn("flowchat") {
 		jsonErr(w, 404, errors.New("Flowchat is turned off on this hub"))
 		return
 	}
+	done, err := h.apps.use(r.Context(), p)
+	if err != nil {
+		jsonErr(w, 503, err)
+		return
+	}
+	defer done()
 	target := fmt.Sprintf("http://127.0.0.1:%d/api/messages", p.def.Port)
 	var body io.Reader
 	ctype := "application/json"

@@ -41,6 +41,13 @@ type Person struct {
 	Pass string `json:"pass,omitempty"` // argon2id; empty until they used their invitation
 	TOTP string `json:"totp,omitempty"` // their authenticator app's secret
 	Off  bool   `json:"off,omitempty"`
+	// Folder is where their files are, inside Shelf's share; empty: People/<username>.
+	Folder string `json:"folder,omitempty"`
+	// AppPass is the hash of the password they made for Shelf's folder sync, which can't ask for a
+	// code. Outs counts how often they were signed out everywhere: Shelf's own sign-ins, which
+	// aren't in the hub's list, end with it (people_apps.go).
+	AppPass string `json:"appPass,omitempty"`
+	Outs    int    `json:"outs,omitempty"`
 	// May lists the services open to them (personServices).
 	May         []string  `json:"may"`
 	Invite      string    `json:"invite,omitempty"` // the hash of their link's key
@@ -62,6 +69,9 @@ const (
 // personServices are the services a person can have, each with data of their own.
 var personServices = []struct{ id, name string }{
 	{clipApp, "Clipboard"},
+	{"shelf", "Shelf"},
+	{"flowchat", "Flowchat"},
+	{"office", "Office"},
 	{calendarsApp, "Calendar & contacts"},
 	{"podcasts", "Podcasts"},
 	{"links", "Reader & Links"},
@@ -137,6 +147,8 @@ type People struct {
 type personHub struct {
 	*Hub
 	p     Person // under People.mu
+	slot  int    // which two ports their apps have
+	shelf string // what their Shelf was started with, under People.mu
 	own   *http.ServeMux
 	parts []personPart
 	stop  context.CancelFunc
@@ -214,6 +226,7 @@ func (p *People) Apply() {
 		if off[o.person] || !o.may(clipApp) {
 			o.clip.kickAll()
 		}
+		o.followApps()
 	}
 }
 
@@ -228,9 +241,11 @@ func (p *People) Close() {
 	all := p.hubs
 	p.hubs = map[string]*personHub{}
 	p.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, o := range all {
-		o.close()
+		wg.Go(o.close)
 	}
+	wg.Wait()
 }
 
 // each is everybody's hub, in the order of their names, the ones switched off too.
@@ -361,7 +376,7 @@ func (p *People) open(x Person) (*personHub, error) {
 		return nil, fmt.Errorf("their settings can't be read: %w", err)
 	}
 	cfg.AppKey = loadAppKey(filepath.Join(dir, "app-login.key"))
-	o := &personHub{p: x}
+	o := &personHub{p: x, slot: p.freeSlot()}
 	life, stop := context.WithCancel(context.Background())
 	h := &Hub{cfg: &cfg, store: store, main: m, person: x.ID, firewall: m.firewall, life: life}
 	o.Hub, o.stop = h, stop
@@ -370,7 +385,8 @@ func (p *People) open(x Person) (*personHub, error) {
 		return ok && slices.Contains(x.May, id)
 	}
 	h.auth = m.auth.forPerson(x.ID, &cfg, func() (Person, bool) { return p.person(x.ID) })
-	h.apps = &Supervisor{cfg: &cfg, procs: map[string]*Proc{}}
+	o.setApps()
+	h.office = newOffice(h)
 	h.dialdeck = newDialDeck(h)
 	h.calendars = newCalendars(h)
 	h.podcasts = newPodcasts(h)
@@ -387,6 +403,9 @@ func (p *People) open(x Person) (*personHub, error) {
 		o.parts = append(o.parts, personPart{id, mux})
 	}
 	part(clipApp, h.clipRoutes)
+	part("shelf", func(mux *http.ServeMux) { h.personApp(mux, "shelf"); h.shareShelfRoutes(mux) })
+	part("flowchat", func(mux *http.ServeMux) { h.personApp(mux, "flowchat"); h.shareFlowchatRoutes(mux) })
+	part("office", h.office.routes)
 	part(calendarsApp, h.calendars.routes)
 	part("podcasts", h.podcasts.routes)
 	part("links", h.links.routes)
@@ -401,10 +420,12 @@ func (o *personHub) start() {
 	go o.links.Run(o.life)
 	go o.timeline.Run(o.life)
 	go o.calendars.hol.run(o.life)
+	go o.restApps()
 }
 
 func (o *personHub) close() {
 	o.stop()
+	o.apps.haltAll()
 	o.clip.kickAll()
 	o.links.mu.Lock()
 	if o.links.save != nil { // what was about to be kept
@@ -477,6 +498,10 @@ func (p *People) Wrap(next http.Handler) http.Handler {
 		}
 		id := p.h.auth.whose(r)
 		if id == "" {
+			if o := p.shelfDevice(r); o != nil {
+				o.ServeHTTP(w, r)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -553,12 +578,13 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		x, _ := h.main.people.person(h.person)
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
-			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": []any{},
+			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"),
 			"clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), "dialdeck": on("dialdeck"),
 		})
 	}))
 	h.menuRoute(mux)
 	h.sessionRoutes(mux)
+	mux.HandleFunc("GET /api/share/targets", h.api(h.apiShareTargets))
 	h.loginRoutes(mux)
 	// The phone app asks for prompts; the ones it approves with a fingerprint are the owner's.
 	mux.HandleFunc("GET /api/approvals", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
@@ -590,7 +616,11 @@ func (h *Hub) personMenu() []MenuItem {
 		}
 		if on {
 			i := slices.IndexFunc(personServices, func(s struct{ id, name string }) bool { return s.id == id })
-			out = append(out, MenuItem{ID: id, Name: personServices[i].name})
+			m := MenuItem{ID: id, Name: personServices[i].name}
+			if h.apps.Get(id) != nil {
+				m.Path = "/app/" + id + "/"
+			}
+			out = append(out, m)
 		}
 	}
 	return out

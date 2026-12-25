@@ -51,7 +51,7 @@ func ownPortErr(port string, taken map[string]string) error {
 	if err != nil || n < 1 || n > 65535 {
 		return fmt.Errorf("%q is not a port number (1-65535)", port)
 	}
-	if n >= 47801 && n <= 47899 {
+	if n >= 47801 && n <= 47999 { // from 47900: other people's own apps (people_apps.go)
 		return fmt.Errorf("port %d is kept for the apps inside the hub", n)
 	}
 	if other, ok := taken[strconv.Itoa(n)]; ok {

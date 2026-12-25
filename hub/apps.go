@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -70,6 +71,10 @@ type AppLogin struct {
 	// container keeps that container's, so the tokens it gave out stay valid.
 	UserEnv, PassEnv string
 	AppPassword      string // optional password for phone apps (needed when two-step sign-in is on)
+	// For other people's (people_apps.go): Now is the password the app takes at the moment, and
+	// Extra whether a password is the one they made for phone apps.
+	Now   func() string
+	Extra func(pass string) bool
 }
 
 // internalPass derives the password an app accepts from the hub only. It stays the same across
@@ -84,19 +89,26 @@ func internalPass(cfg *Config, app string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// appEnvBase is what every app gets; none sees the rest of the hub's own settings.
+func appEnvBase(cfg *Config) []string {
+	return []string{"S71_HUB_SECRET=" + cfg.Secret, "HOME=/tmp", "PATH=" + os.Getenv("PATH"), "TZ=" + os.Getenv("TZ")}
+}
+
+// passEnv hands on container settings that are set.
+func passEnv(keys ...string) []string {
+	var out []string
+	for _, k := range keys {
+		if v := env(k, ""); v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return out
+}
+
 func appDefs(cfg *Config) []*AppDef {
 	cd := func(p string) string { return filepath.Join(cfg.ConfigDir, p) }
 	ad := func(p string) string { return filepath.Join(cfg.AppsDir, p) }
-	base := []string{"S71_HUB_SECRET=" + cfg.Secret, "HOME=/tmp", "PATH=" + os.Getenv("PATH"), "TZ=" + os.Getenv("TZ")}
-	pass := func(keys ...string) []string {
-		var out []string
-		for _, k := range keys {
-			if v := env(k, ""); v != "" {
-				out = append(out, k+"="+v)
-			}
-		}
-		return out
-	}
+	base, pass := appEnvBase(cfg), passEnv
 	davPort := env("FASTDAV_PUBLIC_PORT", "8443")
 	syncPort := env("SYNCKING_PORT", "38400")
 	defs := []*AppDef{
@@ -114,7 +126,7 @@ func appDefs(cfg *Config) []*AppDef {
 			AppLogin: &AppLogin{Path: "/api/login", Cookie: "shelf", User: "s71hub", Password: internalPass(cfg, "shelf"), UserEnv: "SHELF_USER", PassEnv: "SHELF_PASSWORD",
 				AppPassword: env("SHELF_APP_PASSWORD", "")},
 			Cmd: []string{ad("shelf/shelf")},
-			Env: append([]string{"SHELF_ROOT=/data/shelf", "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
+			Env: append([]string{"SHELF_ROOT=" + shelfShare(), "SHELF_CACHE=" + cd("shelf"), "SHELF_ADDR=127.0.0.1:47802",
 				"SHELF_USER=s71hub", "SHELF_PASSWORD=" + internalPass(cfg, "shelf")},
 				pass("SHELF_READONLY", "SHELF_SHOW_HIDDEN", "TRASH_DAYS")...),
 			OwnPort: ownPortSetting("shelf"),
@@ -200,11 +212,22 @@ type Proc struct {
 	done     chan struct{}
 	stopCh   chan struct{}
 	logs     ring
+	// For apps that run only while they're used (Supervisor.idle): who starts or stops one takes
+	// turn, using counts the requests it's answering, and last is when the last one ended.
+	turn  sync.Mutex
+	held  atomic.Bool // kept from starting for a while (People.Pause)
+	using int
+	last  time.Time
 }
 
 type Supervisor struct {
 	// Extra gives settings an app brought with it from its old container (see import.go).
 	Extra func(id string) map[string]string
+	// idle, for the apps of people besides the owner: one starts when it's asked for, after Ready
+	// says it can, and stops when nobody used it for this long. who starts their lines in the log.
+	idle  time.Duration
+	Ready func(id string) error
+	who   string
 	cfg   *Config
 	order []string
 	procs map[string]*Proc
@@ -215,8 +238,12 @@ func (d *AppDef) On() bool { return d.on.Load() }
 
 // newSupervisor sets up the apps; those listed in off were switched off in the hub's settings.
 func newSupervisor(cfg *Config, off ...string) *Supervisor {
+	return supervise(cfg, appDefs(cfg), off...)
+}
+
+func supervise(cfg *Config, defs []*AppDef, off ...string) *Supervisor {
 	s := &Supervisor{cfg: cfg, procs: map[string]*Proc{}}
-	for _, d := range appDefs(cfg) {
+	for _, d := range defs {
 		if slices.Contains(off, d.ID) {
 			d.on.Store(false)
 		}
@@ -264,6 +291,11 @@ func (s *Supervisor) prepareDir(dir string) {
 		return
 	}
 	_ = os.MkdirAll(dir, 0o755)
+	if fi, err := os.Stat(dir); err == nil && s.idle > 0 { // looked through once, not every time one of these starts
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == s.cfg.PUID && int(st.Gid) == s.cfg.PGID {
+			return
+		}
+	}
 	if os.Geteuid() == 0 {
 		_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
 			if err == nil {
@@ -326,12 +358,12 @@ func (s *Supervisor) run(p *Proc) {
 				p.logs.add(line)
 				if p.def.LogLine != nil {
 					if lvl, msg := p.def.LogLine(line); msg != "" {
-						L.Add(p.def.ID, lvl, msg)
+						L.Add(p.def.ID, lvl, s.who+msg)
 					}
 					continue
 				}
 				msg := reStamp.ReplaceAllString(line, "") // the app's own time stamp: the log has one
-				L.Add(p.def.ID, guessLevel(msg), msg)
+				L.Add(p.def.ID, guessLevel(msg), s.who+msg)
 			}
 		}()
 		p.state, p.since = "starting", time.Now()
@@ -343,7 +375,7 @@ func (s *Supervisor) run(p *Proc) {
 			p.logs.add("could not start: " + err.Error())
 			_ = pw.Close()
 		} else {
-			L.Infof(p.def.ID, "started (process %d, port %d)", cmd.Process.Pid, p.def.Port)
+			L.Infof(p.def.ID, "%sstarted (process %d, port %d)", s.who, cmd.Process.Pid, p.def.Port)
 			go s.watchReady(p, cmd)
 			err = cmd.Wait()
 			_ = pw.Close()
@@ -365,7 +397,7 @@ func (s *Supervisor) run(p *Proc) {
 		if !p.want {
 			p.state = "stopped"
 			p.mu.Unlock()
-			L.Infof(p.def.ID, "stopped")
+			L.Infof(p.def.ID, "%sstopped", s.who)
 			return
 		}
 		ran := time.Since(p.since)
@@ -375,9 +407,9 @@ func (s *Supervisor) run(p *Proc) {
 		p.mu.Unlock()
 		p.logs.add(fmt.Sprintf("exited (%v); restarting in %s", err, backoff))
 		if started {
-			L.Errorf(p.def.ID, "crashed after running %s (%s)%s; restart %d in %s", ran.Round(time.Second), exitText(err), why, n, backoff)
+			L.Errorf(p.def.ID, "%scrashed after running %s (%s)%s; restart %d in %s", s.who, ran.Round(time.Second), exitText(err), why, n, backoff)
 		} else {
-			L.Errorf(p.def.ID, "could not start %s: %v; try %d in %s", p.def.Cmd[0], err, n+1, backoff)
+			L.Errorf(p.def.ID, "%scould not start %s: %v; try %d in %s", s.who, p.def.Cmd[0], err, n+1, backoff)
 		}
 		if ran > 2*time.Minute {
 			backoff = 2 * time.Second
@@ -404,7 +436,7 @@ func (s *Supervisor) watchReady(p *Proc, cmd *exec.Cmd) {
 			since := p.since
 			p.mu.Unlock()
 			if ok {
-				L.Infof(p.def.ID, "running (answering after %s)", time.Since(since).Round(100*time.Millisecond))
+				L.Infof(p.def.ID, "%srunning (answering after %s)", s.who, time.Since(since).Round(100*time.Millisecond))
 			}
 			return
 		}
@@ -415,11 +447,15 @@ func (s *Supervisor) watchReady(p *Proc, cmd *exec.Cmd) {
 			return
 		}
 		if i == 120 {
-			L.Warnf(p.def.ID, "still not answering on port %d after a minute", p.def.Port)
+			L.Warnf(p.def.ID, "%sstill not answering on port %d after a minute", s.who, p.def.Port)
+		}
+		if i < 20 { // most are there in a moment, and somebody may be waiting for the page
+			time.Sleep(100 * time.Millisecond)
+			continue
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	L.Errorf(p.def.ID, "never answered on port %d (5 minutes): the hub can't show it", p.def.Port)
+	L.Errorf(p.def.ID, "%snever answered on port %d (5 minutes): the hub can't show it", s.who, p.def.Port)
 }
 
 // reStamp matches a time stamp at the start of a line (Go's log, ISO times, [12:00:00]).
@@ -463,6 +499,112 @@ func (s *Supervisor) Stop(id string) {
 		}
 	}
 	<-done
+}
+
+// ---------- apps that run only while they're used ----------
+
+var (
+	errAppBusy = errors.New("RaidPilot is copying this app's data for a backup: try again in a moment")
+	errAppSlow = errors.New("this app doesn't start: the owner of this RaidPilot can see why in its log")
+)
+
+const appWait = 25 * time.Second // how long a page waits for its app to start
+
+// use has an app running for as long as a request needs it: done ends that. The owner's apps run
+// all the time, so there it does nothing.
+func (s *Supervisor) use(ctx context.Context, p *Proc) (done func(), err error) {
+	if s.idle == 0 {
+		return func() {}, nil
+	}
+	p.mu.Lock()
+	p.using++
+	p.mu.Unlock()
+	done = func() {
+		p.mu.Lock()
+		p.using--
+		p.last = time.Now()
+		p.mu.Unlock()
+	}
+	ctx, cancel := context.WithTimeout(ctx, appWait)
+	defer cancel()
+	for !p.turn.TryLock() {
+		select {
+		case <-ctx.Done():
+			done()
+			return nil, errAppBusy
+		case <-time.After(30 * time.Millisecond):
+		}
+	}
+	p.mu.Lock()
+	on := p.want
+	p.mu.Unlock()
+	if !on && s.Ready != nil {
+		err = s.Ready(p.def.ID)
+	}
+	if err == nil {
+		s.Start(p.def.ID)
+	}
+	p.turn.Unlock()
+	for err == nil {
+		p.mu.Lock()
+		state, on := p.state, p.want
+		p.mu.Unlock()
+		switch {
+		case !on: // stopped again: it's closed to them now, or the hub is ending
+			err = errAppSlow
+		case state == "running":
+			return done, nil
+		default:
+			select {
+			case <-ctx.Done():
+				err = errAppSlow
+			case <-time.After(30 * time.Millisecond):
+			}
+		}
+	}
+	done()
+	return nil, err
+}
+
+// halt stops an app that runs only while it's used, whoever uses it.
+func (s *Supervisor) halt(id string) {
+	p := s.procs[id]
+	if p == nil {
+		return
+	}
+	for !p.turn.TryLock() {
+		if p.held.Load() { // it's stopped already
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.Stop(id)
+	p.turn.Unlock()
+}
+
+func (s *Supervisor) haltAll() {
+	var wg sync.WaitGroup
+	for _, id := range s.order {
+		wg.Go(func() { s.halt(id) })
+	}
+	wg.Wait()
+}
+
+// rest stops the apps nobody used for a while.
+func (s *Supervisor) rest(now time.Time) {
+	for _, id := range s.order {
+		p := s.procs[id]
+		if !p.turn.TryLock() {
+			continue
+		}
+		p.mu.Lock()
+		idle := p.want && p.using == 0 && now.Sub(p.last) >= s.idle
+		p.mu.Unlock()
+		if idle {
+			s.Stop(id)
+		}
+		p.turn.Unlock()
+	}
 }
 
 type AppStatus struct {

@@ -30,6 +30,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/radicale"
           "$RUNNER_TEMP/radicale/bin/pip" install -q --require-hashes --only-binary :all: -r calendars/requirements.txt
           echo "RADICALE_PYTHON=$RUNNER_TEMP/radicale/bin/python3" >> "$GITHUB_ENV"
+      # the hub's tests start the real Flowchat
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: cd hub && go vet ./... && go test -race ./...
       - run: cd desktop && go vet ./... && go test -race ./core && GOOS=windows go vet .
       - run: cd relay && go vet ./... && go test -race ./...
@@ -40,9 +44,6 @@ jobs:
       # the moving kit for leaving Nextcloud, against stand-ins
       - run: shellcheck nextcloud/move.sh && python3 nextcloud/test/test_move.py
       - run: for f in relay/worker/src/index.js xpra/web/s71.js thunderbird/web/app.js fastmail/web/app.js fastmail/extension/*.js browser/web/*.js browser/server/pages/*.js; do node --check "$f" || exit 1; done
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
       - run: cd apps/raidpilot && npm run check && npm test
       - run: node --test apps/flowchat/test/*.test.js
       # the calendar page's times depend on where the browser is
