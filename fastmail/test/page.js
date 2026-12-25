@@ -119,7 +119,8 @@ async function tablet() {
   check('it writes, also in Arabic', !!await noted(/text: Hello مرحبا/));
   await d.shot('tablet'); await d.tap(300, 300); check('a tap elsewhere closes it', !!await until(async () => !await d.keys()));
   start(); await p.setViewportSize({ width: 800, height: 1280 });
-  const size = await noted(/size (\d+)x(\d+)/, 8000); await wait(2000);
+  await noted(/size/, 8000); await wait(2500); // it may pass through another size while it turns
+  const size = await noted(/size (\d+)x(\d+)/);
   check('held upright, folders, list and message still fit', size && +size[1] >= 992, size ? `${size[1]}x${size[2]}` : 'nothing');
   start(); await d.tap(670, 1254); check('taps reach the lower half there', !!await noted(/click at the bottom/));
   await d.shot('tablet-upright');

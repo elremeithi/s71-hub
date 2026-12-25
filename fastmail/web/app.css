@@ -5,7 +5,7 @@
 #s71-link span { display: block; font-size: 12.5px; color: #5f5f5f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #s71-link div { display: flex; gap: 8px; margin-top: 12px; }
 #s71-link a, #s71-link button { font: 600 14px system-ui, sans-serif; border-radius: 6px; padding: 8px 14px; border: 1px solid #0003; background: #f3f3f3; color: #1b1b1b; cursor: pointer; text-decoration: none; }
-#s71-link a { background: #1373d9; border-color: #1373d9; color: #fff; }
+#s71-link a { background: #ff8c2f; border-color: #ff8c2f; color: #1f1205; }
 #s71-link textarea { position: absolute; opacity: 0; width: 1px; height: 1px; }
 @media (prefers-color-scheme: dark) {
   #s71-link { background: #2b2b2b; color: #f2f2f2; border-color: #fff3; }
