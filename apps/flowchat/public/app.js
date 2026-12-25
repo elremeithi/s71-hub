@@ -59,6 +59,7 @@ function showLogin() {
   msgs = []; $('list').textContent = '';
   notes = []; openId = null; dirty = false; clearTimeout(saveTimer);
   $('noteList').textContent = ''; $('noteTitle').value = ''; $('noteBody').value = '';
+  fileNotes.reset();
   codes = []; $('codeGrid').textContent = ''; hideCode(); forgetCodeCache();
   $('app').hidden = true;
   $('login').hidden = false;
@@ -86,10 +87,12 @@ $('loginForm').addEventListener('submit', async (e) => {
   }
 });
 $('logoutBtn').addEventListener('click', async () => {
+  fileNotes.flush();
   try { await api('POST', 'api/logout'); } catch {}
   try { localStorage.removeItem('flow_draft'); } catch {}
   msgs = []; $('list').textContent = ''; text.value = '';
   showLogin();
+  fileNotes.forget();
 });
 
 // ---------- formatting ----------
@@ -310,7 +313,7 @@ function connect() {
   events = new EventSource('api/events');
   events.onopen = () => {
     setStatus(`Synced · ${me.device}`, 'live');
-    if (!first) { loadLatest().catch(() => {}); loadNotes().catch(() => {}); loadCodes().catch(() => {}); }
+    if (!first) { loadLatest().catch(() => {}); loadNotes().catch(() => {}); loadCodes().catch(() => {}); fileNotes.load().catch(() => {}); }
     first = false;
   };
   events.onerror = async () => {
@@ -336,6 +339,7 @@ function connect() {
   });
   events.addEventListener('note', (e) => noteChanged(JSON.parse(e.data)));
   events.addEventListener('noteDelete', (e) => noteRemoved(JSON.parse(e.data).id));
+  fileNotes.connect(events);
   events.addEventListener('code', (e) => codeChanged(JSON.parse(e.data)));
   events.addEventListener('codeDelete', (e) => codeRemoved(JSON.parse(e.data).id));
 }
@@ -620,7 +624,7 @@ function route() {
   const h = location.hash.slice(1);
   const noteMatch = /^note-([a-f0-9]{32})$/.exec(h);
   const codeMatch = /^code-([a-f0-9]{32})$/.exec(h);
-  let next = h === 'notes' || noteMatch ? 'notes' : h === 'codes' || codeMatch ? 'codes' : 'chat';
+  let next = h === 'notes' || noteMatch || fileNotes.pathIn(h) !== null ? 'notes' : h === 'codes' || codeMatch ? 'codes' : 'chat';
   if (offline) next = 'codes';
   if (tab === 'notes' && next !== 'notes') flushNote();
   tab = next;
@@ -637,6 +641,8 @@ function route() {
   } else if (tab === 'chat') {
     $('chatDot').hidden = true;
     if (nearBottom()) toBottom();
+  } else if (fileNotes.route(h, noteMatch)) {
+    // notes as files: shown by notefiles.js
   } else if (noteMatch) {
     openNote(noteMatch[1]);
   } else {
@@ -651,7 +657,8 @@ addEventListener('hashchange', route);
 // ~~strikethrough~~, ==highlight==, code, links, images, quotes, rules, lists, to-dos, tables,
 // callouts (::: info), details, front matter, backslash escapes and backslash line breaks.
 // onToggle(line, checked) is called when a to-do box is ticked; offset is the line number of src's
-// first line within the whole note.
+// first line within the whole note. onBlock(from, to, had) is called after each block: its lines, and
+// how many elements parent had before it.
 const MD_INLINE = [
   ['esc', /\\([!-/:-@[-`{-~])/],
   ['code', /(`+)([^`\n]|[^`\n][^\n]*?[^`\n])\1(?!`)/],
@@ -683,7 +690,7 @@ function mdInline(parent, text) {
   while (text) {
     let best = null;
     for (const [kind, re] of MD_INLINE) {
-      const m = re.exec(text);
+      const m = (fileNotes.active() && fileNotes.PATTERNS[kind] || re).exec(text);
       if (m && (!best || m.index < best.m.index)) best = { kind, m };
     }
     if (!best) { linkify(parent, text); return; }
@@ -691,6 +698,7 @@ function mdInline(parent, text) {
     linkify(parent, text.slice(0, m.index));
     if (kind === 'esc') parent.append(el('span', 'md-esc', m[1])); // marked so editing keeps the backslash
     else if (kind === 'code') parent.append(el('code', null, m[2].replace(/^ (.*) $/, '$1')));
+    else if (kind === 'img' && fileNotes.active()) parent.append(fileNotes.picture(...m));
     else if (kind === 'img') {
       if (/^https?:/i.test(m[2])) {
         const img = el('img');
@@ -698,7 +706,7 @@ function mdInline(parent, text) {
         parent.append(img);
       } else parent.append(mdAtom('md-file', `🖼 ${m[1] || m[2].split('/').pop()}`, m[0])); // a file kept in Nextcloud
     } else if (kind === 'link' || kind === 'auto') {
-      const url = kind === 'auto' ? m[1] : m[2];
+      const url = kind === 'auto' ? m[1] : fileNotes.active() ? fileNotes.address(m[2]) : m[2];
       if (webUrl(url)) {
         const a = el('a');
         a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -736,7 +744,7 @@ function mdTask(li, text) {
 }
 // One line of a paragraph: a trailing backslash or two spaces is a line break, as in Nextcloud.
 const mdLine = (l) => l.trim().replace(/(\\| {2,})$/, '').trimEnd();
-function renderMarkdown(parent, src, onToggle, offset = 0) {
+function renderMarkdown(parent, src, onToggle, offset = 0, onBlock = null) {
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
   // Front matter: a block of "key: value" lines between --- at the very top.
@@ -747,10 +755,11 @@ function renderMarkdown(parent, src, onToggle, offset = 0) {
       pre.append(el('code', null, lines.slice(1, end).join('\n')));
       parent.append(pre);
       i = end + 1;
+      if (onBlock) onBlock(0, i, 0);
     }
   }
   while (i < lines.length) {
-    const line = lines[i];
+    const line = lines[i], from = i, had = parent.childNodes.length;
     let m;
     if (!line.trim()) { i++; continue; }
     if ((m = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line))) {
@@ -870,6 +879,7 @@ function renderMarkdown(parent, src, onToggle, offset = 0) {
       if (first) { mdInline(p, mdLine(lines[i])); i++; } // a line nothing else took, such as a stray </details>
       parent.append(p);
     }
+    if (onBlock) onBlock(from, i, had);
   }
 }
 // The text of a Markdown line without its markers, for note titles and snippets in the list.
@@ -884,6 +894,17 @@ const H2M_BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|HR|TABLE|THEAD|TBODY|T
 const H2M_SKIP = /^(SCRIPT|STYLE|META|LINK|TITLE|HEAD|TEMPLATE|NOSCRIPT|SVG|BUTTON|INPUT|SELECT|TEXTAREA|IFRAME|OBJECT)$/;
 // In raw mode (reading the note editor) text is kept as typed, so Markdown typed into it stays Markdown.
 let h2mRaw = false;
+// For notes kept as files, also what the encrypted ones let go: line breaks in tables and brackets in addresses.
+let h2mExact = false;
+function preText(pre) { // like innerText, also when the note isn't on screen
+  let s = '';
+  for (const n of pre.childNodes) {
+    if (n.nodeType === 3) s += n.nodeValue;
+    else if (n.tagName === 'BR') s += '\n';
+    else s += (/^(DIV|P)$/.test(n.tagName) && s && !s.endsWith('\n') ? '\n' : '') + preText(n);
+  }
+  return s;
+}
 const h2mEsc = (s) => h2mRaw ? s.replace(/ /g, ' ') : s.replace(/[\\`*~[\]]|(?<!\w)_|_(?!\w)|==/g, (c) => '\\' + c.split('').join('\\'));
 function h2mWrap(mark, s) {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
@@ -914,6 +935,7 @@ function h2mInline(n) {
       const href = n.getAttribute('href') || '', text = inner();
       if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return text;
       if (n.textContent.trim() === href) return href; // a bare address
+      if (h2mExact) return text.trim() ? `[${text.trim()}](${href.replace(/[ ()]/g, (c) => '%' + c.charCodeAt(0).toString(16))})` : '';
       return text.trim() ? `[${text.trim()}](${href.replace(/[ ()]/g, encodeURIComponent)})` : `<${href}>`;
     }
     case 'IMG': {
@@ -951,10 +973,11 @@ function h2mBlocks(nodes) {
       if (text) out.push('#'.repeat(+(c.dataset.level || t[1])) + ' ' + text);
     } else if (t === 'HR') out.push('---');
     else if (t === 'PRE' && c.classList.contains('front-matter')) out.push(`---\n${c.textContent.replace(/\n$/, '')}\n---`);
+    else if (t === 'PRE' && h2mExact && c.classList.contains('md-raw')) out.push(preText(c));
     else if (t === 'PRE') {
-      const code = (h2mRaw ? c.innerText : c.textContent).replace(/\n$/, '');
+      const code = (h2mExact ? preText(c) : h2mRaw ? c.innerText : c.textContent).replace(/\n$/, '');
       const lang = (/(?:language|lang)-(\S+)/.exec((c.querySelector('code') || c).className) || [])[1] || '';
-      const fence = code.includes('```') ? '~~~' : '```';
+      const fence = h2mExact ? '`'.repeat(Math.max(2, ...(code.match(/`+/g) || []).map((x) => x.length)) + 1) : code.includes('```') ? '~~~' : '```';
       out.push(`${fence}${lang}\n${code}\n${fence}`);
     } else if (t === 'BLOCKQUOTE') out.push(h2mBlocks(kids).split('\n').map((l) => (l ? '> ' + l : '>')).join('\n'));
     else if (t === 'UL' || t === 'OL') out.push(h2mList(c));
@@ -1000,7 +1023,7 @@ function h2mList(list) {
   return items.join('\n');
 }
 function h2mTable(table) {
-  const rows = [...table.rows].map((r) => [...r.cells].map((c) => h2mBlocks([...c.childNodes]).replace(/\\\n|\n+/g, ' ').trim().replace(/(?<!\\)\|/g, '\\|')));
+  const rows = [...table.rows].map((r) => [...r.cells].map((c) => h2mBlocks([...c.childNodes]).replace(/\\\n|\n+/g, h2mExact ? '<br>' : ' ').trim().replace(/(?<!\\)\|/g, '\\|')));
   if (!rows.length) return '';
   const w = Math.max(...rows.map((r) => r.length));
   for (const r of rows) while (r.length < w) r.push('');
@@ -1067,6 +1090,7 @@ function placeCaret(offset) {
   else setCaret(noteView, 0);
 }
 function renderNoteView(md, keepCaret) {
+  if (fileNotes.active()) return fileNotes.render(md, keepCaret);
   const at = keepCaret ? caretOffset() : -1;
   const top = noteView.scrollTop;
   noteView.textContent = '';
@@ -1080,6 +1104,7 @@ function noteMarkdown() {
   finally { h2mRaw = false; }
 }
 function syncNote() {
+  if (fileNotes.active()) return fileNotes.changed();
   const md = noteMarkdown();
   if (md === noteBody.value) return;
   noteBody.value = md;
@@ -1239,7 +1264,9 @@ noteView.addEventListener('keydown', (e) => {
 // The box of a to-do sits in the item's left margin: a tap there ticks it.
 const inTaskBox = (e) => {
   const li = e.target.closest?.('li.task');
-  return li && e.target === li && noteView.contains(li) && e.clientX < li.getBoundingClientRect().left + 26 ? li : null;
+  if (!li || e.target !== li || !noteView.contains(li)) return null;
+  const r = li.getBoundingClientRect();
+  return (getComputedStyle(li).direction === 'rtl' ? e.clientX > r.right - 26 : e.clientX < r.left + 26) ? li : null;
 };
 noteView.addEventListener('pointerdown', (e) => {
   const li = inTaskBox(e);
@@ -1299,6 +1326,7 @@ function fmtWhen(ts) {
     : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 function renderNoteList() {
+  if (fileNotes.active()) return fileNotes.list();
   const q = $('noteSearch').value.trim().toLowerCase();
   const list = $('noteList');
   list.textContent = '';
@@ -1365,6 +1393,7 @@ function closeNote() {
   renderNoteList();
 }
 function scheduleSave() {
+  if (fileNotes.active()) return fileNotes.changed();
   dirty = true;
   noteState('Editing…');
   clearTimeout(saveTimer);
@@ -1406,7 +1435,7 @@ async function saveNote(force) {
   }
 }
 // Save straight away when leaving a note, switching tabs or hiding the page.
-function flushNote() { if (dirty && $('noteConflict').hidden) saveNote(); }
+function flushNote() { if (fileNotes.active()) return fileNotes.flush(); if (dirty && $('noteConflict').hidden) saveNote(); }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNote(); });
 addEventListener('beforeunload', (e) => { if (dirty) { flushNote(); e.preventDefault(); } });
 
@@ -1444,6 +1473,7 @@ function noteRemoved(id) {
 }
 
 $('noteNew').addEventListener('click', async () => {
+  if (fileNotes.active()) return fileNotes.create();
   flushNote();
   try {
     const n = await api('POST', 'api/notes', { title: '', body: '' });
@@ -1453,6 +1483,7 @@ $('noteNew').addEventListener('click', async () => {
   } catch (e) { noteState(e.message, true); }
 });
 $('noteDelete').addEventListener('click', () => {
+  if (fileNotes.active()) return fileNotes.remove();
   const n = notes.find((x) => x.id === openId);
   if (!n) return;
   const label = noteLabel({ ...n, title: noteTitle.value, body: noteBody.value }).title;
@@ -1942,6 +1973,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // ---------- boot ----------
+fileNotes.init();
 async function start() {
   try { me = await api('GET', 'api/me'); }
   catch (e) {
@@ -1955,11 +1987,11 @@ async function start() {
   setCodesLock(me.codesLock);
   text.value = stored('flow_draft') || '';
   autosize();
-  await Promise.all([loadLatest(), loadNotes(), loadCodes()]);
+  await Promise.all([loadLatest(), loadNotes(), loadCodes(), fileNotes.start()]);
   connect();
   // Always open on Chat, even when the browser or the app restores the last section's address.
   // Links straight to one note or code still open it.
-  if (!/^#(note|code)-/.test(location.hash) && location.hash !== '#chat') history.replaceState(null, '', '#chat');
+  if (!/^#(note-|code-|file:)/.test(location.hash) && location.hash !== '#chat') history.replaceState(null, '', '#chat');
   route();
   if (tab === 'chat' && !matchMedia('(pointer: coarse)').matches) text.focus();
 }

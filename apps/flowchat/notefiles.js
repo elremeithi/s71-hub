@@ -676,7 +676,7 @@ function createNoteFiles(opts) {
       if (text !== undefined || at.p !== from) {
         tell({ set: [...extra, e], del: at.p !== from ? [from] : [], gone: at.p !== from ? [[from, at.p]] : [], both: out.copy ? { p: at.p, copy: out.copy } : undefined });
       }
-      return { ...out, note: card(e) };
+      return { ...out, note: card(e), rev };
     });
   }
   // A new title is a new file name; a new folder moves the file, and its pictures with it.
@@ -789,12 +789,15 @@ function createNoteFiles(opts) {
     if (NOTE.test(at.name)) throw fail(404, 'There is no such picture');
     return at;
   }
-  async function sendPicture(res, headers, note, src) {
+  async function sendPicture(req, res, headers, note, src) {
     const at = await pictureAt(await place(), note, src);
     let fh;
     try { fh = await fsp.open(at.abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { throw fail(404, 'There is no such picture'); }
     const st = await fh.stat();
     if (!st.isFile()) { await fh.close(); throw fail(404, 'There is no such picture'); }
+    // Asked for every time, but only sent again when the file changed.
+    const etag = `"${hash(signature(st))}"`;
+    if (req.headers['if-none-match'] === etag) { await fh.close(); res.writeHead(304, { ...headers, ETag: etag, 'Cache-Control': 'private, no-cache' }).end(); return; }
     const type = PICTURES[extOf(at.name)];
     const ascii = at.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
     res.writeHead(200, {
@@ -803,7 +806,7 @@ function createNoteFiles(opts) {
       // Opened on its own an SVG would be a page, so it downloads; in a note it still shows as a picture.
       'Content-Disposition': `${type && type !== PICTURES.svg ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(at.name)}`,
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'private, no-cache', ETag: etag,
       'Content-Length': st.size,
     });
     fh.createReadStream({ start: 0, end: Math.max(0, st.size - 1) }).on('error', () => res.destroy()).pipe(res);
@@ -1096,7 +1099,7 @@ function createNoteFiles(opts) {
         case 'PUT /note': json(res, 200, await save(await body(8 * 1024), who.device)); return true;
         case 'DELETE /note': json(res, 200, await remove(q.get('p') || '')); return true;
         case 'GET /search': json(res, 200, config.on ? await search(q.get('q')) : { hits: [] }); return true;
-        case 'GET /picture': if (!config.on) throw fail(404, 'There is no such picture'); await sendPicture(res, headers, q.get('p') || '', q.get('src') || ''); return true;
+        case 'GET /picture': if (!config.on) throw fail(404, 'There is no such picture'); await sendPicture(req, res, headers, q.get('p') || '', q.get('src') || ''); return true;
         case 'POST /picture': json(res, 201, await addPicture(q.get('p') || '', q.get('name') || '', req)); return true;
         case 'POST /copy': ownerOnly(); json(res, 200, copyStore()); return true;
         case 'POST /clear': ownerOnly(); json(res, 200, await clearStore()); return true;
