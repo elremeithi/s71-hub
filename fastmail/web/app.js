@@ -44,16 +44,15 @@ document.title = S71_APP.title;
     tab.opener = null; // before anything of the other site runs
   };
 
-  // ---- wheel and touch. Firefox scrolls one line for each step of a wheel here, not three
-  // (s71.cfg), so that touchpads and fingers move a page finely. A mouse wheel sends three steps.
+  // ---- wheel and touch. Firefox scrolls 18 of the screen's pixels for each step of a wheel here
+  // (s71.cfg), and Xpra sends a step for each 120 it's told of. So the page moves as far as this
+  // browser would move one: exactly with a finger, and finely with a touchpad.
   const wheel = Utilities.normalizeWheel;
   Utilities.normalizeWheel = (e) => {
-    const n = wheel(e);
-    if (!e.s71finger) { n.pixelX *= 3; n.pixelY *= 3; }
+    const n = wheel(e), k = client.scale * 120 / 18;
+    n.pixelX *= k; n.pixelY *= k;
     return n;
   };
-  const LINE = 19; // points a page moves for one step
-  const STEP = 120; // what Xpra counts as one step
 
   // On a touch screen the program sees a mouse: a tap is a click, a long press a right click, and a
   // finger that moves scrolls what is under it, with some glide after a flick.
@@ -64,12 +63,7 @@ document.title = S71_APP.title;
     let f = null, gliding = 0;
     const fire = (type, button = 0) => canvas.dispatchEvent(new MouseEvent(type, {
       clientX: f.x, clientY: f.y, button, buttons: type === 'mousedown' ? (button ? 2 : 1) : 0, bubbles: true, cancelable: true, view: window }));
-    const scroll = (at, dx, dy) => {
-      const k = STEP / LINE / S71_APP.fit();
-      const e = new WheelEvent('wheel', { clientX: at.sx, clientY: at.sy, deltaX: -dx * k, deltaY: -dy * k, bubbles: true, cancelable: true });
-      e.s71finger = true;
-      canvas.dispatchEvent(e);
-    };
+    const scroll = (at, dx, dy) => canvas.dispatchEvent(new WheelEvent('wheel', { clientX: at.sx, clientY: at.sy, deltaX: -dx, deltaY: -dy, bubbles: true, cancelable: true }));
     const stop = () => { cancelAnimationFrame(gliding); gliding = 0; };
     const point = (e) => [...e.changedTouches].find((t) => t.identifier === f?.id);
     const on = (type, fn) => canvas.addEventListener(type, (e) => { e.preventDefault(); fn(e); }, { passive: false });

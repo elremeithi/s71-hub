@@ -52,14 +52,14 @@ async function computer() {
   await d.shot('computer');
   const out = { 'a link': [280, 108, 'https://shop.example.com/offer?id=1&b=%20c'], 'a link without a new tab': [440, 108, 'https://public.example.org/plain'], 'an http link': [592, 108, 'http://public.example.org/old'],
     'a link through the mail\'s own address': [773, 108, 'https://shop.example.com/redirected'], 'a link from a script': [975, 108, 'https://shop.example.com/script'], 'a link that is blank first': [1142, 108, 'https://shop.example.com/late'] };
-  for (const [what, [x, y, want]] of Object.entries(out)) {
+  for (const [what, [x, y, want]] of Object.entries(out)) { // Chrome tries https for an http link, by itself
     await p.bringToFront(); start(); tabs.length = 0;
     const t = Date.now(); await p.mouse.click(x, y);
     const tab = await until(() => tabs[0]), ms = Date.now() - t;
     await tab?.waitForLoadState().catch(() => {}); await wait(500);
     const says = tab ? await tab.evaluate(() => [location.href, window.opener === null, document.referrer]) : [];
-    const asked = since().filter((l) => l.startsWith('GET ') && l.includes(new URL(want).pathname + (new URL(want).search || ' ')) && l.includes(new URL(want).host));
-    check(`${what} opens in this browser, once`, says[0] === want && says[1] === true && says[2] === '' && asked.length === 1 && tabs.length === 1, [ms + ' ms', ...says, asked.length]);
+    const asked = since().filter((l) => l.startsWith(`GET ${new URL(want).host} /${want.split('/').slice(3).join('/')} `));
+    check(`${what} opens in this browser, once`, says[0]?.replace(/^https?/, '') === want.replace(/^https?/, '') && says[1] === true && says[2] === '' && asked.length === 1 && tabs.length === 1, [ms + ' ms', ...says, asked.length]);
     await tab?.close();
   }
   await p.bringToFront(); tabs.length = 0; start();
@@ -105,7 +105,7 @@ async function tablet() {
   check('a tap follows a link in the mail', !!await noted(/size 1280x800/)); await wait(800);
   const top = () => Number(since().map((l) => l.match(/scroll (\d+)/)).filter(Boolean).pop()?.[1]);
   start(); await d.swipe(300, 600, -300); await wait(900); const slow = top();
-  check('a finger scrolls, and the page follows it', slow > 270 && slow < 340, `300 moved it ${slow}`);
+  check('a finger scrolls, and the page follows it', slow > 280 && slow < 325, `300 moved it ${slow}`);
   let from = slow, flick = 0;
   for (let i = 0; i < 3 && flick <= 330; i++) { // a slow machine can make a flick look like a finger that stopped
     start(); await d.swipe(300, 600, -300, 6, 0); await wait(2500); flick = top() - from; from = top();
