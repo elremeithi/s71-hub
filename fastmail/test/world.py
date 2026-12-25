@@ -100,6 +100,10 @@ trailer<</Root 1 0 R>>
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = allow_reuse_address = True
 
+    def server_bind(self):  # HTTPServer's own first asks the internet for this address's name, which can take a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def verify_request(self, request, client_address):
         return not os.path.exists(sys.argv[2] + "/down")
 

@@ -46,7 +46,8 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
     address_family = V; daemon_threads = True; allow_reuse_address = True
     def server_bind(self):
         if V == socket.AF_INET6: self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        super().server_bind()
+        socketserver.TCPServer.server_bind(self)  # HTTPServer's own first asks the internet for the address's name
+        self.server_name, self.server_port = self.server_address[:2]
 for p in (80, 8080, 22):
     threading.Thread(target=S(("::" if V == socket.AF_INET6 else "0.0.0.0", p), H).serve_forever, daemon=True).start()
 print("world ready", flush=True)
