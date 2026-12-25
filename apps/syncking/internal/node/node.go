@@ -64,8 +64,9 @@ type Node struct {
 	cert       tls.Certificate
 	limits     *limits
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx     context.Context
+	cancel  context.CancelFunc
+	writers sync.WaitGroup // what writes the list of the user's devices: Stop waits for it
 
 	mu      sync.Mutex
 	folders map[string]*folder.Folder
@@ -162,8 +163,10 @@ func (n *Node) Start(ctx context.Context) error {
 	go n.trackerLoop(n.ctx)
 	go n.dialLoop(n.ctx)
 	go n.statsLoop(n.ctx)
-	go n.identityLoop(n.ctx)
-	go n.identityAutoLoop(n.ctx)
+	for _, loop := range []func(context.Context){n.identityLoop, n.identityAutoLoop} {
+		n.writers.Add(1)
+		go func() { defer n.writers.Done(); loop(n.ctx) }()
+	}
 	n.Event("started", "", "", n.DeviceID, fmt.Sprintf("listening on port %d", n.ListenPort()))
 	return nil
 }
@@ -194,6 +197,12 @@ func (n *Node) Stop() {
 	n.mu.Unlock()
 	for _, c := range conns {
 		c.Close()
+	}
+	written := make(chan struct{})
+	go func() { n.writers.Wait(); close(written) }()
+	select {
+	case <-written:
+	case <-time.After(5 * time.Second):
 	}
 	for _, f := range fs {
 		f.Stop()

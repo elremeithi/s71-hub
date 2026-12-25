@@ -67,7 +67,7 @@ func TestOwnPortServesTheApp(t *testing.T) {
 	h.apps.Get("shelf").def.Port = port
 	srv := h.ownPortHandler("shelf")
 
-	r := httptest.NewRequest("GET", "http://shelf.s71nas.com/api/ls?p=x", nil)
+	r := httptest.NewRequest("GET", "http://shelf.example.com/api/ls?p=x", nil)
 	r.Header.Set("Authorization", "Bearer t")
 	r.Header.Set("X-S71-Hub", "forged")
 	w := httptest.NewRecorder()
@@ -78,7 +78,7 @@ func TestOwnPortServesTheApp(t *testing.T) {
 	if seen.URL.Path != "/api/ls" || seen.Header.Get("Authorization") != "Bearer t" || seen.Header.Get("X-S71-Hub") != "" || seen.Header.Get("X-S71-User") != "" {
 		t.Fatalf("the app must check its own sign-in, never trust the hub's: %s %v", seen.URL, seen.Header)
 	}
-	if seen.Host != "shelf.s71nas.com" {
+	if seen.Host != "shelf.example.com" {
 		t.Fatalf("the app sees the address in the browser: %s", seen.Host)
 	}
 	w = httptest.NewRecorder()
