@@ -1661,7 +1661,7 @@ async function pageTimeline(el, pg, sub) {
       ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${x.s.place ? esc(x.s.place.name) : x.s.guess ? `Maybe ${esc(x.s.guess[0].name)}` : 'A place'}</b>
           <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}</span></span>
           ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : `<span class="btn sm" data-save="${x.i}" role="button">Name it</span>`}</button>`
-      : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}</span>
+      : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}${x.t.via ? ` · with ${esc(x.t.via)}` : ''}</span>
           <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}</span></span></button>`).join('');
     const empty = !day.path.length ? (day.recorded ? 'Only imprecise points this day (less precise than 200 m), so nothing to show.' : 'Nothing recorded this day.') : 'No stays or trips: too few points.';
     el.innerHTML = head + tabs() + `
@@ -1702,8 +1702,8 @@ async function pageTimeline(el, pg, sub) {
     const m = await newMap($('#tlMap')).catch((e) => { $('#tlMap').innerHTML = `<div class="err">${esc(e.message)}</div>`; return null; });
     if (!m) return;
     layers = { all: L.featureGroup().addTo(m), pick: L.featureGroup().addTo(m) };
-    const ll = day.path.map((p) => [p[0], p[1]]);
-    if (ll.length) L.polyline(ll, { color: '#60cdff', weight: 4, opacity: 0.85 }).addTo(layers.all);
+    const ll = day.path.map((p) => [p[0], p[1]]), cuts = [0, ...day.trips.filter((t, i) => i && t.from === day.trips[i - 1].to + 1).map((t) => t.from), ll.length]; // nothing recorded between two trips: no line there
+    if (ll.length) L.polyline(cuts.slice(1).map((c, i) => ll.slice(cuts[i], c)), { color: '#60cdff', weight: 4, opacity: 0.85 }).addTo(layers.all);
     for (const p of cfg.places) L.circle([p.lat, p.lon], { radius: p.radius, color: '#6ccb5f', weight: 1, fillOpacity: 0.08 }).bindTooltip(esc(p.name)).addTo(layers.all);
     list.forEach((x, n) => {
       if (x.kind !== 'stay') return;
@@ -1732,6 +1732,7 @@ async function pageTimeline(el, pg, sub) {
     const rows = cfg.places.map((p) => `<div class="lk-link tl-place">
         <div class="lk-txt"><b>${esc(p.name)}</b><span class="small muted" data-seen="${p.id}"></span><span class="mono small dim">${p.lat}, ${p.lon} · ${p.radius} m</span></div>
         <div class="lk-acts"><button class="btn sm" data-times="${p.id}" hidden>Visits</button><a class="btn sm" href="${esc(p.links.geo)}" title="Opens in the map app you choose">Open in map app</a>
+          <a class="btn sm" href="${esc(p.links.waze)}" target="_blank" rel="noopener noreferrer" title="Drive there with Waze">Waze</a>
           <a class="btn sm" href="${esc(p.links.organic)}" target="_blank" rel="noopener noreferrer">Organic Maps</a>
           <a class="btn sm" href="${esc(p.links.osm)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>
           <button class="btn sm" data-links="${p.id}">Share links</button><button class="btn sm" data-edit="${p.id}">Edit</button><button class="btn sm danger" data-del="${p.id}">Delete</button></div></div>`).join('');
@@ -1747,7 +1748,7 @@ async function pageTimeline(el, pg, sub) {
         <div class="row"><a class="btn" href="/api/timeline/places.gpx" download>Places as GPX</a><a class="btn" href="/api/timeline/places.kml" download>Places as KML</a><a class="btn" href="/api/timeline/places.geojson" download>Places as GeoJSON</a></div>
         <p><b>Vela Maps</b> also takes a list with your visits in each place's note: download it on the phone, then in Vela open Settings, look under saved places and lists, and import it there. Each download is a new list there, so delete the old one.</p>
         <div class="row"><a class="btn" href="/api/timeline/places.vela.json?tz=${encodeURIComponent(tz)}" download>List for Vela Maps</a></div>
-        <p class="small muted" style="margin-bottom:0">Organic Maps links open in the app if it's installed, otherwise on its web page. GeoJSON is for GIS tools such as QGIS or uMap.</p></div>`;
+        <p class="small muted" style="margin-bottom:0">Organic Maps and Waze links open in the app if it's installed, otherwise on its web page. Waze can't take a list of places. GeoJSON is for GIS tools such as QGIS or uMap.</p></div>`;
     wireTabs();
     const find = (id) => cfg.places.find((p) => p.id === id);
     showVisits = () => {
@@ -1760,7 +1761,7 @@ async function pageTimeline(el, pg, sub) {
         <div class="lk-txt"><b>${v.guess ? 'Maybe ' + esc(v.guess[0].name) : 'A place'}</b><span class="small muted">${tlTimes(v.visits)} · ${tlDur(v.total)} in all · last on ${tlDate(v.last)}</span>
           ${v.guess?.length > 1 ? `<span class="small dim">or ${v.guess.slice(1).map((g) => esc(g.name)).join(', ')}</span>` : ''}</div>
         <div class="lk-acts"><button class="btn sm primary" data-name="${i}">Name it</button><button class="btn sm" data-spot="${i}">Visits</button>
-          <a class="btn sm" href="geo:${v.lat},${v.lon}?z=18" title="Opens in the map app you choose">Open in map app</a><a class="btn sm" href="https://www.openstreetmap.org/?mlat=${v.lat}&mlon=${v.lon}#map=18/${v.lat}/${v.lon}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>`).join('')}</div>`;
+          <a class="btn sm" href="geo:${v.lat},${v.lon}?z=18" title="Opens in the map app you choose">Open in map app</a><a class="btn sm" href="https://waze.com/ul?ll=${v.lat}%2C${v.lon}&navigate=yes" target="_blank" rel="noopener noreferrer" title="Drive there with Waze">Waze</a><a class="btn sm" href="https://www.openstreetmap.org/?mlat=${v.lat}&mlon=${v.lon}#map=18/${v.lat}/${v.lon}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>`).join('')}</div>`;
       $$('[data-name]', box).forEach((b) => { b.onclick = () => { const v = visits.spots[+b.dataset.name]; savePlace({ lat: v.lat, lon: v.lon }, () => { day = null; drawPlaces(); }); }; });
       $$('[data-spot]', box).forEach((b) => { b.onclick = () => showTimes(visits.spots[+b.dataset.spot]); });
     };
@@ -1771,7 +1772,7 @@ async function pageTimeline(el, pg, sub) {
     $$('[data-links]', el).forEach((b) => { b.onclick = () => {
       const p = find(b.dataset.links);
       const line = (t, v) => `<label class="f"><span>${t}</span><div class="row"><input class="inp mono grow" readonly value="${esc(v)}"><button class="btn sm" data-copy="${esc(v)}">Copy</button></div></label>`;
-      const d = dialog(`<div class="body"><h3>${esc(p.name)}</h3>${line('geo: link (any map app on the phone, Vela Maps too)', p.links.geo)}${line('Organic Maps', p.links.organic)}${line('OpenStreetMap', p.links.osm)}${line('Coordinates', p.lat + ', ' + p.lon)}</div>
+      const d = dialog(`<div class="body"><h3>${esc(p.name)}</h3>${line('geo: link (any map app on the phone, Vela Maps too)', p.links.geo)}${line('Waze', p.links.waze)}${line('Organic Maps', p.links.organic)}${line('OpenStreetMap', p.links.osm)}${line('Coordinates', p.lat + ', ' + p.lon)}</div>
         <div class="foot">${navigator.share ? '<button class="btn primary" id="tlShare">Share…</button>' : ''}<button class="btn" data-close>Close</button></div>`);
       $$('[data-copy]', d.el).forEach((c) => { c.onclick = () => navigator.clipboard?.writeText(c.dataset.copy).then(() => toast('Copied')); });
       if ($('#tlShare', d.el)) $('#tlShare', d.el).onclick = () => navigator.share({ title: p.name, text: p.name + ' ' + p.links.geo, url: p.links.organic }).catch(() => {});
@@ -1801,13 +1802,33 @@ async function pageTimeline(el, pg, sub) {
     $$('[data-drop]', box).forEach((b) => { b.onclick = () => put(on.map((c) => c.id).filter((id) => id !== b.dataset.drop)); });
     if (on.some((c) => !c.here && c.busy)) setTimeout(() => { if (!pg.dead && box.isConnected) drawNames(); }, 3000);
   };
+  // Waze's own data: what's in the files, on a map, before anything is kept.
+  const wazeFiles = async (files) => {
+    const send = (check) => api('POST', '/api/timeline/waze' + (check ? '?check=1' : ''), undefined, text);
+    let text = '', v;
+    try { text = (await Promise.all(files.map((f) => f.text()))).join('\n\n'); v = await send(true); } catch (e) { return toast(e.message, 'bad'); }
+    const n = (c, one, many) => `${c.toLocaleString()} ${c === 1 ? one : many}`;
+    const old = v.untimed ? `<p class="small muted">${n(v.untimed, 'drive has', 'drives have')} no times in the file, so ${v.untimed === 1 ? 'it is' : 'they are'} left out.</p>` : '';
+    const d = dialog(`<div class="body"><h3>${v.drives ? 'Is this where you drove?' : 'Nothing to add'}</h3>
+      ${v.drives ? `<p class="muted" style="margin-top:0">${n(v.drives, 'drive', 'drives')} from ${tlDate(v.first)} to ${tlDate(v.last)}. ${v.fresh === 0 ? 'The Timeline has all of it already.' : v.fresh < v.points ? 'Times the Timeline already knows are left out.' : ''}</p><div id="twMap" class="tl-map tl-small"></div>` : ''}${old}</div>
+      <div class="foot">${v.fresh ? '<button class="btn primary" id="twAdd">Add to the Timeline</button>' : ''}<button class="btn" data-close>${v.fresh ? 'Cancel' : 'Close'}</button></div>`);
+    if ($('#twAdd', d.el)) $('#twAdd', d.el).onclick = async (e) => {
+      e.target.disabled = true;
+      try { await send(false); d.close(); toast(`${n(v.drives, 'drive', 'drives')} added`); day = null; monthKey = ''; await loadCfg(); drawSettings(); } catch (x) { e.target.disabled = false; toast(x.message, 'bad'); }
+    };
+    if (!v.drives) return;
+    const m = await newMap($('#twMap', d.el)).catch(() => null);
+    if (!m) return;
+    const all = L.featureGroup(v.lines.map((l) => L.polyline(l, { color: '#60cdff', weight: 3, opacity: 0.8 }))).addTo(m);
+    m.fitBounds(all.getBounds().pad(0.1), { maxZoom: 16 });
+  };
   const drawSettings = () => {
     dropMap();
     showVisits = null;
     const keepName = (d) => (d === 0 ? 'Forever' : d % 365 === 0 ? (d / 365) + (d === 365 ? ' year' : ' years') : d + ' days');
     el.innerHTML = head + tabs() + `
       <h2>Your phone</h2>
-      <div class="card"><p style="margin:0">In the RaidPilot app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
+      <div class="card"><p style="margin:0">In the RaidPilot app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can. While a map app leads the way (Waze, Ungoogled Maps, Vela Maps and others), app 2.3 and newer records the drive closely, for no extra battery, and with Shizuku each trip says which app it was.</p>
         <p class="small muted" style="margin-bottom:0">${cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice)}.` : 'Nothing sent yet.'} ${cfg.days} day${cfg.days === 1 ? '' : 's'} recorded${cfg.first ? `, from ${esc(cfg.first)}` : ''}.</p></div>
       <h2>Stays</h2>
       <div class="setting"><div class="txt"><b>A stay is</b><span>Staying within this distance of one spot for at least this long.</span></div>
@@ -1818,6 +1839,9 @@ async function pageTimeline(el, pg, sub) {
       <div id="tsNames"><p class="muted">Loading…</p></div>
       ${cfg.suggestions ? `<div class="setting"><div class="txt"><b>From the map app on your phone</b><span>${cfg.suggestions.toLocaleString()} place${cfg.suggestions === 1 ? '' : 's'} sent, offered as names for stays nearby.</span></div><button class="btn" id="tsForget">Forget them</button></div>` : ''}
       <p class="small muted">Place names © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a> and its contributors. They can be out of date or a few doors off, so they're only offered.</p>
+      <h2>Drives from Waze</h2>
+      <div class="setting"><div class="txt"><b>Bring in your past drives</b><span>Waze shows no other app where you've driven, but it lets many people <a href="https://support.google.com/waze/answer/9002354" target="_blank" rel="noopener noreferrer">download their data</a>, with the drives of about the last 3 months. It depends on the privacy law where you live. Unpack the ZIP with the password Waze gives you, then choose the files whose names begin with <b>account_activity</b>.</span></div>
+        <label class="btn"><input type="file" id="tsWaze" class="hidden" accept=".csv,text/csv,text/plain" multiple>Choose files…</label></div>
       <h2>Privacy</h2>
       <div class="setting"><div class="txt"><b>Keep days for</b><span>Older days are deleted for good. Places are kept.</span></div>
         <select class="inp" id="tsK" style="flex:0 1 160px">${cfg.keepChoices.map((d) => `<option value="${d}" ${d === cfg.keepDays ? 'selected' : ''}>${keepName(d)}</option>`).join('')}</select></div>
@@ -1837,6 +1861,7 @@ async function pageTimeline(el, pg, sub) {
       } catch (e) { toast(e.message, 'bad'); }
     };
     drawNames();
+    $('#tsWaze').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await wazeFiles(fs); };
     if ($('#tsForget')) $('#tsForget').onclick = async () => { await api('DELETE', '/api/timeline/suggestions'); day = null; await loadCfg(); drawSettings(); };
     $('#tsAll').onclick = async () => {
       if (!(await confirmBox('Delete the whole timeline?', 'Every recorded day and every saved place is deleted from the hub. This can\'t be undone, except from a backup.', 'Delete everything', true))) return;

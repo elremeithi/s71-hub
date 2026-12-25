@@ -541,6 +541,8 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 12px; align-items: start; margin-bottom: 12px; }
 .tl-mapbox { padding: 0; overflow: hidden; position: relative; isolation: isolate; } /* keeps the map's layers under dialogs */
 .tl-map { height: min(62vh, 560px); min-height: 300px; background: #1a1a1a; }
+.tl-place .btn[hidden] { display: none; }
+.tl-map.tl-small { height: min(44vh, 340px); min-height: 200px; border-radius: 6px; isolation: isolate; }
 .tl-mapnote { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 500; background: #202020e6; padding: 6px 12px; border-radius: 6px; color: var(--muted); font-size: 13px; max-width: 90%; text-align: center; }
 .tl-list { padding: 6px; max-height: min(62vh, 560px); overflow-y: auto; }
 .tl-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 6px; cursor: pointer; }

@@ -14,6 +14,7 @@ const (
 	tlMaxAccuracy = 200.0           // points less precise than this (metres) are left out of the map and the stays
 	tlOutlierGap  = 5 * time.Minute // a stay survives a stray point or two this long
 	tlMergeGap    = 15 * time.Minute
+	tlTripGap     = 20 * time.Minute // without a point for this long, and hardly any way made: another trip
 )
 
 // tlStay is a stay as the page sees it.
@@ -48,6 +49,7 @@ type tlTrip struct {
 	Mode     string  `json:"mode"`     // walking | cycling | driving | flying | unknown
 	From     int     `json:"from"`     // index of the path point it starts at
 	To       int     `json:"to"`
+	Via      string  `json:"via,omitempty"` // the map app that led the way
 }
 
 // haversine distance in metres.
@@ -140,18 +142,51 @@ func detectTrips(pts []tlPoint, stays []tlStay, radius float64) []tlTrip {
 			t.Speed = math.Round(d/sec*10) / 10
 		}
 		t.Mode = tlMode(pts[from:to+1], t.Speed)
+		t.Via = tlVia(pts[from : to+1])
 		trips = append(trips, t)
 	}
+	// split ends a trip where nothing was recorded for a while and the phone hardly got anywhere
+	// (two drives on one day, and nothing between them). A flight does get somewhere.
+	split := func(from, to int) {
+		for i := max(from, 0) + 1; i <= to && i < len(pts); i++ {
+			gap := float64(pts[i].T-pts[i-1].T) / 1000
+			if gap >= tlTripGap.Seconds() && tlDist(pts[i-1].Lat, pts[i-1].Lon, pts[i].Lat, pts[i].Lon)/gap < 0.7 {
+				add(from, i-1)
+				from = i
+			}
+		}
+		add(from, to)
+	}
 	if len(stays) == 0 {
-		add(0, len(pts)-1)
+		split(0, len(pts)-1)
 		return trips
 	}
-	add(0, stays[0].first)
+	split(0, stays[0].first)
 	for i := 1; i < len(stays); i++ {
-		add(stays[i-1].last, stays[i].first)
+		split(stays[i-1].last, stays[i].first)
 	}
-	add(stays[len(stays)-1].last, len(pts)-1)
+	split(stays[len(stays)-1].last, len(pts)-1)
 	return trips
+}
+
+// tlVia is the map app that led the way for a good part of a trip. The phone notices it a little
+// after the start, and people start it a little after leaving.
+func tlVia(pts []tlPoint) string {
+	n := map[string]int{}
+	best := ""
+	for _, p := range pts {
+		if p.Via == "" {
+			continue
+		}
+		n[p.Via]++
+		if n[p.Via] > n[best] {
+			best = p.Via
+		}
+	}
+	if n[best] < 3 || n[best]*4 < len(pts) {
+		return ""
+	}
+	return best
 }
 
 // tlMode guesses how a trip was made, from the speeds the phone reported or the average.

@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -45,6 +46,7 @@ const (
 	tlMaxBody      = 2 << 20 // one upload
 	tlMaxBatch     = 5000    // points in one upload
 	tlMaxPerDay    = 100_000 // points kept for one day
+	tlFillGap      = 90_000  // ms: points brought in later don't go this near to the others
 	tlMaxPlaces    = 2000
 	tlDefaultTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 	tlDefaultAttr  = "© OpenStreetMap contributors"
@@ -71,17 +73,26 @@ func (s TimelineState) minStay() time.Duration {
 // tlPoint is one recorded location. On disk: [t, lat, lon, acc, speed, alt, battery], with null
 // for what the phone didn't send.
 type tlPoint struct {
-	T   int64 // ms since 1970, UTC
-	Lat float64
-	Lon float64
-	Acc float64 // metres
-	Spd *float64
-	Alt *float64
-	Bat *int
+	T    int64 // ms since 1970, UTC
+	Lat  float64
+	Lon  float64
+	Acc  float64 // metres
+	Spd  *float64
+	Alt  *float64
+	Bat  *int
+	Via  string // the map app that led the way then, if any
+	Fill bool   // brought in later from that app, for times the phone didn't record itself
 }
 
 func (p tlPoint) MarshalJSON() ([]byte, error) {
-	return json.Marshal([]any{p.T, round6(p.Lat), round6(p.Lon), math.Round(p.Acc*10) / 10, p.Spd, p.Alt, p.Bat})
+	a := []any{p.T, round6(p.Lat), round6(p.Lon), math.Round(p.Acc*10) / 10, p.Spd, p.Alt, p.Bat}
+	if p.Via != "" || p.Fill {
+		a = append(a, p.Via)
+	}
+	if p.Fill {
+		a = append(a, 1)
+	}
+	return json.Marshal(a)
 }
 
 func (p *tlPoint) UnmarshalJSON(b []byte) error {
@@ -105,6 +116,10 @@ func (p *tlPoint) UnmarshalJSON(b []byte) error {
 	if len(a) > 6 {
 		_ = json.Unmarshal(a[6], &p.Bat)
 	}
+	if len(a) > 7 {
+		_ = json.Unmarshal(a[7], &p.Via)
+	}
+	p.Fill = len(a) > 8
 	return nil
 }
 
@@ -261,6 +276,8 @@ type tlIn struct {
 	Speed *float64 `json:"speed"`
 	Alt   *float64 `json:"alt"`
 	Bat   *int     `json:"bat"`
+	Via   string   `json:"via"`  // the map app that led the way
+	Fill  bool     `json:"fill"` // only for times nothing else is known about
 }
 
 type tlResult struct {
@@ -296,12 +313,36 @@ func checkPoint(in tlIn, now time.Time) (tlPoint, bool) {
 		b := *v
 		p.Bat = &b
 	}
+	if len(in.Via) <= 60 {
+		p.Via = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, in.Via))
+	}
+	p.Fill = in.Fill
 	return p, true
 }
 
 // add stores points, each once: a point with a time already kept is a duplicate (the phone
-// sends a batch again when it didn't hear the answer).
-func (t *Timeline) add(in []tlIn, device string) (tlResult, error) {
+// sends a batch again when it didn't hear the answer). Without a device they came from a file.
+func (t *Timeline) add(in []tlIn, device string) (tlResult, error) { return t.put(in, device, false) }
+
+// known says whether the Timeline knows where the phone was at x, a point brought in later: from
+// the phone itself, or from another app. old is in time order.
+func known(old []tlPoint, x tlPoint) bool {
+	i, _ := slices.BinarySearchFunc(old, x.T-tlFillGap, func(p tlPoint, at int64) int { return cmp.Compare(p.T, at) })
+	for ; i < len(old) && old[i].T <= x.T+tlFillGap; i++ {
+		if !old[i].Fill || old[i].Via != x.Via {
+			return true
+		}
+	}
+	return false
+}
+
+// put is add, or with dry set only says what add would do.
+func (t *Timeline) put(in []tlIn, device string, dry bool) (tlResult, error) {
 	now := time.Now()
 	var res tlResult
 	byDay := map[string][]tlPoint{}
@@ -319,6 +360,7 @@ func (t *Timeline) add(in []tlIn, device string) (tlResult, error) {
 	var last int64
 	for d, add := range byDay {
 		old := t.readDayLocked(d)
+		was := slices.Clone(old)
 		seen := make(map[int64]bool, len(old)+len(add))
 		for _, p := range old {
 			seen[p.T] = true
@@ -326,7 +368,7 @@ func (t *Timeline) add(in []tlIn, device string) (tlResult, error) {
 		n := 0
 		for _, p := range add {
 			switch {
-			case seen[p.T]:
+			case seen[p.T] || p.Fill && known(was, p):
 				res.Duplicates++
 			case len(old) >= tlMaxPerDay:
 				res.Rejected++
@@ -337,7 +379,8 @@ func (t *Timeline) add(in []tlIn, device string) (tlResult, error) {
 				last = max(last, p.T)
 			}
 		}
-		if n == 0 {
+		if n == 0 || dry {
+			res.Accepted += n
 			continue
 		}
 		slices.SortFunc(old, func(a, b tlPoint) int { return cmp.Compare(a.T, b.T) })
@@ -346,7 +389,7 @@ func (t *Timeline) add(in []tlIn, device string) (tlResult, error) {
 		}
 		res.Accepted += n
 	}
-	if res.Accepted > 0 || len(in) > 0 {
+	if len(in) > 0 && device != "" && !dry {
 		t.status.LastUpload, t.status.LastDevice = now.UTC(), device
 		t.status.LastPoint = max(t.status.LastPoint, last)
 		_ = writeFileAtomic(filepath.Join(t.dir, "status.json"), mustJSON(t.status), 0o600)
@@ -583,7 +626,7 @@ func checkPlace(p *tlPlace) error {
 // placeView: a place with its links, as the page sees it.
 func placeView(p *tlPlace) map[string]any {
 	return map[string]any{"id": p.ID, "name": p.Name, "lat": p.Lat, "lon": p.Lon, "radius": p.Radius, "created": p.Created,
-		"links": map[string]string{"geo": geoURI(p.Lat, p.Lon, p.Name), "osm": osmLink(p.Lat, p.Lon), "organic": organicLink(p.Lat, p.Lon, 16, p.Name)}}
+		"links": map[string]string{"geo": geoURI(p.Lat, p.Lon, p.Name), "osm": osmLink(p.Lat, p.Lon), "organic": organicLink(p.Lat, p.Lon, 16, p.Name), "waze": wazeLink(p.Lat, p.Lon)}}
 }
 
 func (t *Timeline) placeList() []map[string]any {
@@ -854,6 +897,31 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			jsonErr(w, 500, errors.New("the hub couldn't save the points"))
 			return
 		}
+		writeJSON(w, 200, res)
+	}))
+	// Waze's own data: with ?check=1 it only says what's in the file.
+	mux.HandleFunc("POST /api/timeline/waze", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, wazeMaxBody))
+		if err != nil {
+			jsonErr(w, 413, errors.New("that file is too big: 64 MB at most"))
+			return
+		}
+		drives, untimed := parseWaze(string(body), time.Now())
+		if len(drives) == 0 && untimed == 0 {
+			jsonErr(w, 400, errors.New("there are no drives in it: choose the files whose names begin with account_activity, from the ZIP that Waze sent you"))
+			return
+		}
+		if r.URL.Query().Get("check") != "" {
+			writeJSON(w, 200, t.wazeView(drives, untimed))
+			return
+		}
+		res, err := t.add(wazePoints(drives), "")
+		if err != nil {
+			L.Errorf("timeline", "saving Waze's drives: %v", err)
+			jsonErr(w, 500, errors.New("the hub couldn't save the drives"))
+			return
+		}
+		L.Infof("timeline", "Waze's drives brought in: %d points", res.Accepted)
 		writeJSON(w, 200, res)
 	}))
 
