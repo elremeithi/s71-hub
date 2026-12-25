@@ -8,7 +8,7 @@
     "#1": {
       "0409": {
         "identity": { "name": "S71Hub", "version": "0.1.0.0" },
-        "description": "S71 Hub",
+        "description": "RaidPilot",
         "minimum-os": "win10",
         "execution-level": "as invoker",
         "dpi-awareness": "per monitor v2",
@@ -24,9 +24,9 @@
         "info": {
           "0409": {
             "CompanyName": "S71",
-            "FileDescription": "S71 Hub for Windows",
+            "FileDescription": "RaidPilot for Windows",
             "FileVersion": "0.1",
-            "ProductName": "S71 Hub",
+            "ProductName": "RaidPilot",
             "ProductVersion": "0.1",
             "OriginalFilename": "S71Hub.exe"
           }

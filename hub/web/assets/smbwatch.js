@@ -13,7 +13,7 @@ function sharesCard(sh, helperOn) {
         : sh.learnUntil ? '<span class="pill accent">learning</span>' : '<span class="pill ok">on</span>';
   const notes = [];
   if (st.on || sh.blocked.length) {
-    if (!sh.helper) notes.push(helperOn ? 'The S71 Hub helper on the server is an older version: paste the script again (below).' : 'The S71 Hub helper isn\u2019t running on the server (below). Until it does, nothing is seen or blocked.');
+    if (!sh.helper) notes.push(helperOn ? 'The RaidPilot helper on the server is an older version: paste the script again (below).' : 'The RaidPilot helper isn\u2019t running on the server (below). Until it does, nothing is seen or blocked.');
     else if (!sh.current) notes.push('Nothing heard from the helper about file sharing yet. It reports within a minute.');
     else if (sh.error) notes.push(sh.error + '.');
     else if (!sh.running) notes.push('SMB is off on the server, so nobody can connect.');

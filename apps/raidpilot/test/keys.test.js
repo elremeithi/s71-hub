@@ -48,7 +48,7 @@ test('splitting the key replaces the one saved with every right', async (t) => {
   assert.ok(!JSON.stringify(rp.saved()).includes(OLD));
 });
 
-test('a key typed into RaidPilot stays when the settings hold another single one', async (t) => {
+test('a key typed into Dashboard stays when the settings hold another single one', async (t) => {
   const { u, rp } = await setup(t, (u) => ({
     env: { UNRAID_URL: u.url, UNRAID_API_KEY: VIEW },
     config: { servers: [{ id: 'aa11', name: 'Tower', url: u.url, apiKey: OLD }] },

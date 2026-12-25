@@ -1,4 +1,4 @@
-// Package core is the part of the S71 Hub app that doesn't depend on Windows: settings, the
+// Package core is the part of the RaidPilot app that doesn't depend on Windows: settings, the
 // connection to the hub, clipboard sync and the local settings page. The Windows shell
 // (tray, clipboard watcher, notifications) plugs in through Platform.
 package core

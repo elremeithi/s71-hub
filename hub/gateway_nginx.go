@@ -15,7 +15,7 @@ import "strings"
 func gateNPM(s GateSite, hub string) string { return gateBlock(s, hub, true) }
 
 func gateBlock(s GateSite, hub string, npm bool) string {
-	const end = "# end of the S71 Hub gateway\n"
+	const end = "# end of the RaidPilot gateway\n"
 	text := gateText
 	if s.Kind == gateUnraid {
 		text = strings.TrimSuffix(text, end) + "\n" + unraidNginx(s, npm) + end
@@ -47,7 +47,7 @@ const gateHeaders = `    auth_request off;
     proxy_set_header Sec-Fetch-Mode $http_sec_fetch_mode;
     proxy_set_header Sec-Fetch-Dest $http_sec_fetch_dest;`
 
-const gateText = `# S71 Hub gateway for {label} ({host}). Keep it to yourself: it holds this site's key.
+const gateText = `# RaidPilot gateway for {label} ({host}). Keep it to yourself: it holds this site's key.
 auth_request /.s71-gate/check;
 auth_request_set $s71_gate_answer $upstream_status;
 error_page 401 = @s71_gate_signin;
@@ -80,9 +80,9 @@ location @s71_gate_closed {
     auth_request off;
     default_type text/plain;
     add_header Cache-Control no-store always;
-    return 503 "{host} is closed: S71 Hub, which checks who may open it, isn't answering or is locked. At home, use the site's own address on your network instead. (The check answered: $s71_gate_answer)\n";
+    return 503 "{host} is closed: RaidPilot, which checks who may open it, isn't answering or is locked. At home, use the site's own address on your network instead. (The check answered: $s71_gate_answer)\n";
 }
-# end of the S71 Hub gateway
+# end of the RaidPilot gateway
 `
 
 // gateServer is a whole server block for a plain nginx.

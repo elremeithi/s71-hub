@@ -63,7 +63,7 @@ func checkUnraidSite(s *GateSite) error {
 			return fmt.Errorf("%s can't be left open: only /graphql, Unraid's API, checks a key of its own", p)
 		}
 	}
-	// Home and the hub would have to sign in at the gateway themselves, and can't.
+	// Dashboard and the hub would have to sign in at the gateway themselves, and can't.
 	if u, err := url.Parse(unraidHome()); err == nil && hostOnly(u.Host) == name && len(s.Open) == 0 {
 		return errors.New("UNRAID_URL in the hub's container settings is this same name, so the hub would lock itself out of Unraid. Change it to the address at home, like http://192.168.1.10, first")
 	}

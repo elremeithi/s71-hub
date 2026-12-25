@@ -231,7 +231,7 @@ func (a *Approvals) SignIn(r *http.Request, device string, app bool) (held *Appr
 			Title: "Someone is signing in to the hub", Text: device + " from " + ip + ", during " + why + ". It gets in only if you approve."}
 		a.add(ap)
 		go func() {
-			_ = a.h.guard.sendFn("A sign-in to S71 Hub is waiting for you", device+" from "+ip+" is trying to sign in during "+why+". Approve or block it on your phone.")
+			_ = a.h.guard.sendFn("A sign-in to RaidPilot is waiting for you", device+" from "+ip+" is trying to sign in during "+why+". Approve or block it on your phone.")
 		}()
 		return ap, false, true
 	}

@@ -690,8 +690,8 @@ func xmlText(s string) string {
 
 func placesGPX(ps []*tlPlace) []byte {
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<gpx version="1.1" creator="S71 Hub" xmlns="http://www.topografix.com/GPX/1/1">` + "\n")
-	b.WriteString("  <metadata><name>S71 Hub places</name></metadata>\n")
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<gpx version="1.1" creator="RaidPilot" xmlns="http://www.topografix.com/GPX/1/1">` + "\n")
+	b.WriteString("  <metadata><name>RaidPilot places</name></metadata>\n")
 	for _, p := range ps {
 		fmt.Fprintf(&b, "  <wpt lat=\"%s\" lon=\"%s\"><name>%s</name></wpt>\n", fmtCoord(p.Lat), fmtCoord(p.Lon), xmlText(p.Name))
 	}
@@ -701,7 +701,7 @@ func placesGPX(ps []*tlPlace) []byte {
 
 func placesKML(ps []*tlPlace) []byte {
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<kml xmlns="http://www.opengis.net/kml/2.2">` + "\n<Document>\n  <name>S71 Hub places</name>\n")
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<kml xmlns="http://www.opengis.net/kml/2.2">` + "\n<Document>\n  <name>RaidPilot places</name>\n")
 	for _, p := range ps {
 		fmt.Fprintf(&b, "  <Placemark><name>%s</name><Point><coordinates>%s,%s</coordinates></Point></Placemark>\n", xmlText(p.Name), fmtCoord(p.Lon), fmtCoord(p.Lat))
 	}
@@ -726,7 +726,7 @@ func placesGeoJSON(ps []*tlPlace) []byte {
 // dayGPX is a day's path as a GPX track.
 func dayGPX(date string, pts []tlPoint) []byte {
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<gpx version="1.1" creator="S71 Hub" xmlns="http://www.topografix.com/GPX/1/1">` + "\n")
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<gpx version="1.1" creator="RaidPilot" xmlns="http://www.topografix.com/GPX/1/1">` + "\n")
 	fmt.Fprintf(&b, "  <trk><name>%s</name><trkseg>\n", xmlText(date))
 	for _, p := range pts {
 		fmt.Fprintf(&b, "    <trkpt lat=\"%s\" lon=\"%s\">", fmtCoord(p.Lat), fmtCoord(p.Lon))

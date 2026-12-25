@@ -298,7 +298,7 @@ func safeNext(n string) string {
 }
 
 func (h *Hub) allMenuIDs() []string {
-	// RaidPilot is the home page, so it has no menu entry of its own.
+	// Dashboard is the home page, so it has no menu entry of its own.
 	ids := []string{}
 	for _, d := range h.apps.Defs() {
 		if d.ID != "raidpilot" && !d.NoPage {

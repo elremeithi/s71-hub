@@ -70,7 +70,7 @@ Each step is useful even if you stop there.
 - **Drop runs inside the hub, not as a program of its own.** The country firewall, the panic button and Shelf's small pictures work without handing the hub's secret to another program. In exchange, every step in a guest folder is done with the rights of `PUID`, not the hub's.
 - **Shelf's top folder, `appdata` and the hub's own folders can't be shared**, because Shelf often shows the whole server.
 
-**Step 4.** Built, and off until you switch it on in Flowchat's Settings. The encrypted notes stay until you remove them. On the phone, use the hub's page. For offline notes, sync the folder with the S71 Hub app and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Phone sync never passes on a deletion, so delete a note in both places; an option for that would be a change to the phone app. It doesn't sync the pictures either, because Nextcloud's `.attachments.…` folders are hidden.
+**Step 4.** Built, and off until you switch it on in Flowchat's Settings. The encrypted notes stay until you remove them. On the phone, use the hub's page. For offline notes, sync the folder with the RaidPilot app and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Phone sync never passes on a deletion, so delete a note in both places; an option for that would be a change to the phone app. It doesn't sync the pictures either, because Nextcloud's `.attachments.…` folders are hidden.
 
 **Step 5.** A script for Unraid's terminal and a [guide](../nextcloud/README.md). It copies and never changes anything in Nextcloud. If people still use your links, send them new ones from Drop first, because the old ones stop working with Nextcloud.
 

@@ -1,5 +1,5 @@
 'use strict';
-// The S71 Hub app's pop-up by the tray: sign-in, clipboard sync, history and settings.
+// The RaidPilot app's pop-up by the tray: sign-in, clipboard sync, history and settings.
 const hashArgs = new URLSearchParams(location.hash.slice(1));
 const key = hashArgs.get('k') || '';
 let tab = hashArgs.get('tab') === 'settings' ? 'settings' : 'history';
@@ -121,7 +121,7 @@ function settingsView(s) {
       `<div class="setting"><div class="txt">${t}<span>${d}</span></div><input type="checkbox" class="switch" data-set="${k}" data-inv="${inv}" ${(inv ? !s[k] : s[k]) ? 'checked' : ''} aria-label="${t}"></div>`).join('')}
     <div class="row"><span class="dim small" style="flex:1">Open the pop-up for codes, text and pictures</span><button class="btn" data-pops="1">Show all</button><button class="btn" data-pops="0">Hide all</button></div>
     <div class="row"><button class="btn" id="openHub">Open the Clipboard page on the hub</button><div style="flex:1"></div><button class="btn link" id="signout">Sign out</button></div>
-    <p class="dim small">S71 Hub for Windows ${esc(st.version)}. More hub services will join this app later.</p>`;
+    <p class="dim small">RaidPilot for Windows ${esc(st.version)}. More hub services will join this app later.</p>`;
 }
 
 function wireHistory() {

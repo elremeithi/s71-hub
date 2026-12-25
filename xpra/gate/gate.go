@@ -358,7 +358,7 @@ func Main(app App, setup func(g *Gate) error) {
 	}
 	ancestors, err := parseOrigins(get("FRAME_ANCESTORS"))
 	if err != nil {
-		log.Fatalf("Shown inside S71 Hub (%s_FRAME_ANCESTORS): %v", app.Env, err)
+		log.Fatalf("Shown inside the hub (%s_FRAME_ANCESTORS): %v", app.Env, err)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "validate" { // before anything else starts
 		if n := len(get("PASSWORD")); n < minPassword {

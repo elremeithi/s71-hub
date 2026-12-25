@@ -1,5 +1,5 @@
 'use strict';
-// Demo mode (MOCK=1): a fake Unraid API that answers RaidPilot's named
+// Demo mode (MOCK=1): a fake Unraid API that answers Dashboard's named
 // GraphQL operations with plausible data and keeps a little state.
 
 const { FEATURES } = require('./unraid');

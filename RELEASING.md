@@ -1,16 +1,16 @@
-# Publishing S71 Hub, Shelf and the apps
+# Publishing RaidPilot, Shelf and the apps
 
 What GitHub does by itself, and the few steps that are yours. Each "once" step is needed only the
 first time.
 
 | What | Where it ends up | How it gets there |
 |---|---|---|
-| S71 Hub Docker image | `ghcr.io/elremeithi/s71-hub` (`latest`, the version, the commit) | Every push to `main` (workflow **build**) |
+| RaidPilot Docker image | `ghcr.io/elremeithi/s71-hub` (`latest`, the version, the commit) | Every push to `main` (workflow **build**) |
 | Isolated browser image | `ghcr.io/elremeithi/s71-browser` (`latest`, the commit) | Every push to `main`, once its network block and wiping were tested (workflow **build**) |
-| S71 Hub release: `S71Hub.exe`, `s71-hub.xml` (Unraid template) | [Releases](https://github.com/elremeithi/s71-hub/releases), tag `v<VERSION>` | Pushing a new number in `VERSION` |
+| RaidPilot release: `S71Hub.exe`, `s71-hub.xml` (Unraid template) | [Releases](https://github.com/elremeithi/s71-hub/releases), tag `v<VERSION>` | Pushing a new number in `VERSION` |
 | S71 Panic plugin for Unraid | [Release `s71-panic`](https://github.com/elremeithi/s71-hub/releases/tag/s71-panic), always the same address | Pushing a new date in `panic-plugin/VERSION` to `main` (workflow **panic plugin**) |
 | Shelf Docker image (standalone Shelf) | `ghcr.io/elremeithi/shelf` | Every push to Shelf's `main` (workflow **docker**) |
-| S71 Hub for Android APK (Shelf before 2.0), signed with your key | [Shelf releases](https://github.com/elremeithi/shelf/releases), tag `android-v<versionName>` | Pushing a new `versionName` (workflow **android**), once the key secrets are set |
+| RaidPilot for Android APK (Shelf before 2.0), signed with your key | [Shelf releases](https://github.com/elremeithi/shelf/releases), tag `android-v<versionName>` | Pushing a new `versionName` (workflow **android**), once the key secrets are set |
 | DialDeck (extension, APK, screenshot worker) | [DialDeck releases](https://github.com/elremeithi/Dialdeck/releases) | Its own **Release** workflow; see DialDeck's `CLAUDE.md` |
 
 ## 1. GitHub
@@ -53,7 +53,7 @@ mkdir -p /boot/config/plugins/community.applications/private/S71
 wget -O /boot/config/plugins/community.applications/private/S71/s71-hub.xml https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/unraid-template.xml
 ```
 
-For Shelf on its own (not needed with S71 Hub, which already has Shelf):
+For Shelf on its own (not needed with RaidPilot, which already has Shelf):
 
 ```bash
 wget -O /boot/config/plugins/community.applications/private/S71/shelf.xml https://raw.githubusercontent.com/elremeithi/shelf/main/unraid/shelf.xml
@@ -68,7 +68,7 @@ then **Apply**.
   Click it, or use **Check for Updates**.
 - **Pinning a version:** set *Repository* to `ghcr.io/elremeithi/s71-hub:1.0.0` instead of `:latest`.
 
-## 3. Windows: the S71 Hub tray app
+## 3. Windows: the RaidPilot tray app
 
 Download `S71Hub.exe` from the release, or from the hub's **Clipboard** page (**Download for
 Windows**). The two are the same build. Run it and sign in with your hub user. Windows SmartScreen
@@ -110,7 +110,7 @@ gh secret set SHELF_KEYSTORE_BASE64 -R elremeithi/shelf --body "$(base64 -w0 she
 ```
 
 Then **Actions → android → Run workflow** publishes the current version (1.7) as
-**S71 Hub for Android 1.7**.
+**RaidPilot for Android 1.7**.
 
 ### Each release
 

@@ -127,7 +127,7 @@ func (a *App) run(ctx context.Context, id int) {
 			a.signins = nil
 			a.mu.Unlock()
 			a.Cfg.SetToken("")
-			a.notify(Note{Title: "S71 Hub", Body: "This PC was signed out of the hub. Open S71 Hub to sign in again."})
+			a.notify(Note{Title: "RaidPilot", Body: "This PC was signed out of the hub. Open RaidPilot to sign in again."})
 			return
 		}
 		a.loadSignins(ctx)
@@ -162,11 +162,11 @@ func (a *App) setState(connected bool, errMsg string) {
 	}
 	switch {
 	case !a.SignedIn():
-		a.P.Status("S71 Hub: not signed in")
+		a.P.Status("RaidPilot: not signed in")
 	case connected:
-		a.P.Status("S71 Hub: clipboard sync on")
+		a.P.Status("RaidPilot: clipboard sync on")
 	default:
-		a.P.Status("S71 Hub: " + firstNonEmpty(errMsg, "connecting…"))
+		a.P.Status("RaidPilot: " + firstNonEmpty(errMsg, "connecting…"))
 	}
 }
 

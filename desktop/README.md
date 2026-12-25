@@ -1,6 +1,6 @@
-# S71 Hub for Windows
+# RaidPilot for Windows
 
-A tray app that signs in to your S71 Hub. It starts with clipboard sync; file sync and other hub services will join it later.
+A tray app that signs in to your RaidPilot. It starts with clipboard sync; file sync and other hub services will join it later.
 
 - **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Ctrl+C on one picture file in File Explorer (PNG, JPEG, GIF or BMP) sends that picture. Other files are not sent, and a copy of two or more files or pictures is ignored as a whole: at most one picture is synced at a time.
 - **Receiving:** text and pictures copied on your phone go on this PC's clipboard, ready to paste.
@@ -11,7 +11,7 @@ A tray app that signs in to your S71 Hub. It starts with clipboard sync; file sy
 - **Sign-in requests:** when a new browser asks to sign in to your hub, the pop-up opens and says which device it is and from where. If it isn't you, **Turn down** ends it at once. If it is you, approve it on your phone or on a page of the hub, with the number on the new screen: the app itself can't approve, so a stolen PC sign-in lets nobody in. The pop-up closes by itself when the request is answered elsewhere. It has its own switch in Settings; with it off, a waiting request still shows when you open the pop-up.
 - **Password managers:** text they copy is never sent. They mark it as private for clipboard tools, and the app respects that.
 - **Sign-in:** the app has its own sign-in to the hub, sealed for your Windows user (DPAPI). You can sign it out at any time under the hub's Settings, and it stops at once.
-- **Tray menu** (right-click): Open S71 Hub, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
+- **Tray menu** (right-click): Open RaidPilot, Open the hub in the browser, Pause sending copies, Quit. It can start with Windows.
 
 The window uses the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and most Windows 10 PCs. Without it, the same page opens in your browser.
 

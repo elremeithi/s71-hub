@@ -82,7 +82,7 @@ func (h *Hub) webauthnFor(r *http.Request) (*webauthn.WebAuthn, string, string, 
 	if !isHTTPS(r) && rp != "localhost" {
 		return nil, "", "", errors.New("passkeys need the hub to be opened over https")
 	}
-	wa, err := webauthn.New(&webauthn.Config{RPID: rp, RPDisplayName: "S71 Hub", RPOrigins: []string{origin}})
+	wa, err := webauthn.New(&webauthn.Config{RPID: rp, RPDisplayName: "RaidPilot", RPOrigins: []string{origin}})
 	return wa, rp, origin, err
 }
 

@@ -31,11 +31,11 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return
 		}
-		http.Error(w, `{"error":"Not signed in to S71 Hub"}`, http.StatusUnauthorized)
+		http.Error(w, `{"error":"Not signed in to RaidPilot"}`, http.StatusUnauthorized)
 		return
 	}
 	if !p.def.On() {
-		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
+		http.Error(w, p.def.Name+" is switched off. Turn it on in RaidPilot: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	prefix := "/app/" + id
@@ -71,7 +71,7 @@ func (h *Hub) appAtHost(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if !p.def.On() {
-		http.Error(w, p.def.Name+" is switched off. Turn it on in S71 Hub: Settings, Services.", http.StatusServiceUnavailable)
+		http.Error(w, p.def.Name+" is switched off. Turn it on in RaidPilot: Settings, Services.", http.StatusServiceUnavailable)
 		return
 	}
 	if al := p.def.AppLogin; al != nil && r.Method == http.MethodPost && r.URL.Path == al.Path && !h.appLogin(w, r, al) {

@@ -81,7 +81,7 @@ func TestUnraidKeySplitAndCard(t *testing.T) {
 		mu.Unlock()
 		switch {
 		case strings.Contains(q.Query, "me {") && k == view:
-			_, _ = w.Write([]byte(`{"data":{"me":{"name":"S71 Hub display","roles":["VIEWER"],"permissions":[]}}}`))
+			_, _ = w.Write([]byte(`{"data":{"me":{"name":"RaidPilot display","roles":["VIEWER"],"permissions":[]}}}`))
 		case strings.Contains(q.Query, "me {"):
 			_, _ = w.Write([]byte(`{"errors":[{"message":"Forbidden resource"}],"data":null}`))
 		default:
@@ -145,7 +145,7 @@ func TestUnraidKeySplitAndCard(t *testing.T) {
 		Keys             []unraidKeyView
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &d)
-	if !d.Set || !d.Split || d.Same || len(d.Keys) != 2 || d.Keys[0].Name != "S71 Hub display" || d.Keys[0].Level != "read" || !strings.Contains(d.Keys[1].Error, "Me: read") {
+	if !d.Set || !d.Split || d.Same || len(d.Keys) != 2 || d.Keys[0].Name != "RaidPilot display" || d.Keys[0].Level != "read" || !strings.Contains(d.Keys[1].Error, "Me: read") {
 		t.Fatalf("card: %s", body)
 	}
 	if rec := ask(true); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "display") {

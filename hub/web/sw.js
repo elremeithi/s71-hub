@@ -1,4 +1,4 @@
-// S71 Hub's service worker. It caches nothing: it only shows one-time code notifications
+// RaidPilot's service worker. It caches nothing: it only shows one-time code notifications
 // (phones need a service worker for that) and, when one is clicked, brings the hub forward
 // with the code ready to copy.
 self.addEventListener('install', () => self.skipWaiting());

@@ -52,7 +52,7 @@ func pcBuiltIn() []pcTweak {
 		{ID: "win-restore-point", OS: "windows", Cat: catSys, Name: "Make a restore point first", Admin: true, First: true,
 			What:   "Saves a System Restore point before anything else, so Windows can go back to it. Fails if System Protection is off; Windows makes at most one a day.",
 			NoUndo: "it only adds a restore point",
-			Do:     `powershell.exe -NoProfile -Command "Checkpoint-Computer -Description 'Before S71 Hub PC tools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop"`},
+			Do:     `powershell.exe -NoProfile -Command "Checkpoint-Computer -Description 'Before RaidPilot PC tools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop"`},
 		winReg(pcTweak{ID: "win-extensions", Cat: catLooks, Name: "Show file extensions", Explorer: true,
 			What: "Explorer shows .exe, .pdf and other endings (HideFileExt = 0)."}, winAdvanced+"|HideFileExt|0|1"),
 		winReg(pcTweak{ID: "win-hidden-files", Cat: catLooks, Name: "Show hidden files", Explorer: true,

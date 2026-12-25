@@ -27,7 +27,7 @@ type dlDef struct {
 func dlDefs() []dlDef {
 	owner := env("DOWNLOADS_GITHUB_OWNER", "elremeithi")
 	return []dlDef{
-		{ID: "shelf-android", Name: "S71 Hub for Android", Repo: owner + "/shelf", Asset: regexp.MustCompile(`^shelf-android-[0-9.]+\.apk$`)},
+		{ID: "shelf-android", Name: "RaidPilot for Android", Repo: owner + "/shelf", Asset: regexp.MustCompile(`^shelf-android-[0-9.]+\.apk$`)},
 		{ID: "dialdeck-android", Name: "DialDeck for Android", Repo: owner + "/Dialdeck", Asset: regexp.MustCompile(`^dialdeck-android-[0-9.]+\.apk$`)},
 	}
 }
@@ -145,7 +145,7 @@ func (d *Downloads) apiList(w http.ResponseWriter, r *http.Request, _ *Session) 
 		out[def.ID] = e
 	}
 	_, err := os.Stat(filepath.Join(desktopDir(), "S71Hub.exe"))
-	out["windows"] = map[string]any{"name": "S71 Hub for Windows", "available": err == nil}
+	out["windows"] = map[string]any{"name": "RaidPilot for Windows", "available": err == nil}
 	writeJSON(w, 200, out)
 }
 

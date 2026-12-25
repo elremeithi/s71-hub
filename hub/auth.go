@@ -41,7 +41,7 @@ type Session struct {
 	Seen    time.Time `json:"seen"`
 	// App is set for a desktop or phone app's sign-in (a bearer token, not a cookie).
 	App bool `json:"app,omitempty"`
-	// Kind is the app's platform: "windows" (the S71 Hub app) or "android" (Shelf).
+	// Kind is the app's platform: "windows" (the RaidPilot app) or "android" (Shelf).
 	Kind string `json:"kind,omitempty"`
 	// Method is how it signed in: password, device (approved on a signed-in device), qr or passkey.
 	Method string `json:"method,omitempty"`
@@ -248,7 +248,7 @@ func deviceName(r *http.Request) string {
 		}
 	}
 	if strings.Contains(ua, " S71HubApp/") {
-		browser = "S71 Hub app" // only a name in the lists: anyone can send it, so nothing may depend on it
+		browser = "RaidPilot app" // only a name in the lists: anyone can send it, so nothing may depend on it
 	}
 	osName := ""
 	for _, o := range []struct{ k, n string }{{"Android", "Android"}, {"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Windows", "Windows"}, {"Mac OS", "Mac"}, {"Linux", "Linux"}} {

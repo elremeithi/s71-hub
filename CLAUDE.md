@@ -1,4 +1,4 @@
-# S71 Hub: notes for changes
+# RaidPilot: notes for changes
 
 ## Never give page parts names that ad blockers hide
 
@@ -25,3 +25,26 @@ Mail notices          [██████████░░░░░░░░░
 ```
 
 Use 20 blocks, round to the nearest step, and update the bars each time you report.
+
+## Names: RaidPilot is the hub, Dashboard is the Unraid page
+
+Until December 2026 the hub was called S71 Hub, and the Unraid page inside it RaidPilot. On
+screen and in the guides, write **RaidPilot** (or "the hub") and **Dashboard**, without "the"
+in front of it. S71 Mail and S71 Panic keep their names.
+
+These old names do real work, so leave them as they are:
+
+- the image and repository `s71-hub`, the container and template name `S71-Hub`, `/config` folders,
+  backup names (`s71-hub-….zip`) and the app name inside a backup, so old backups still restore
+- the Dashboard app's id `raidpilot`: `/app/raidpilot/`, `ENABLE_RAIDPILOT`, `RAIDPILOT_PORT`,
+  `RAIDPILOT_DEMO`, the header `x-requested-with: raidpilot`
+- Cloudflare rules, found by the start of their description: `S71 Hub country firewall` and
+  `S71 Hub panic` (also in `hub/web/s71-unlock.php`)
+- sign-in realms (`S71 Hub calendars and contacts`, `DialDeck on S71 Hub`, `S71 Hub podcasts`):
+  apps save passwords under them
+- the Samba line `# hook for S71 Hub` and `s71-hub.conf`, headers `X-S71…`, the webhook's
+  `"from": "S71 Hub"`, links that start with `s71hub:`
+- the Windows app's file `S71Hub.exe`, registry keys, data folder and mutex; the phone app's id
+  and its `S71HubApp/` marker
+- labels in other projects: **S71 Hub account** in DialDeck, **S71 Hub address** and **S71 Hub key**
+  in the S71-Mail container

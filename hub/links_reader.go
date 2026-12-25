@@ -474,7 +474,7 @@ func (l *Links) subscribe(ctx context.Context, raw string, fetch bool) (*rssFeed
 
 func (l *Links) writeOPML(w io.Writer) {
 	d := opmlDoc{Version: "2.0"}
-	d.Head.Title = "S71 Hub reader"
+	d.Head.Title = "RaidPilot reader"
 	l.mu.Lock()
 	for _, f := range l.d.Feeds {
 		d.Body.Outlines = append(d.Body.Outlines, opmlOutline{Text: f.Title, Title: f.Title, Type: "rss", XMLURL: f.URL})

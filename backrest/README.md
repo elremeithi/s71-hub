@@ -1,6 +1,6 @@
 # Off-site copy, with Backrest
 
-An encrypted copy of your folders outside your home. [Backrest](https://github.com/garethgeorge/backrest) makes it with [restic](https://restic.net), in a container of its own. S71 Hub connects to it, shows how each copy is doing, and sends an Unraid notification when one fails, is late, or can't be made.
+An encrypted copy of your folders outside your home. [Backrest](https://github.com/garethgeorge/backrest) makes it with [restic](https://restic.net), in a container of its own. RaidPilot connects to it, shows how each copy is doing, and sends an Unraid notification when one fails, is late, or can't be made.
 
 The hub's own backups stay on the server. They don't help if the server is stolen or burns, or if ransomware reaches the shares. This does.
 

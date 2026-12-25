@@ -8,7 +8,7 @@ const GATE = location.pathname === '/gate/start' ? new URLSearchParams(location.
 const $ = (s) => document.querySelector(s);
 const f = $('#f');
 const NAMES = { device: 'Approve on a signed-in device', passkey: 'Use a passkey', qr: 'Use a QR code', password: 'Use your password' };
-// Inside the S71 Hub app for Android, on a phone set up to approve (the app adds "(approve)" to its
+// Inside the RaidPilot app for Android, on a phone set up to approve (the app adds "(approve)" to its
 // name then). A sign-in asked for there can be approved right there: this address makes the app show
 // the phone's own prompt, which needs your fingerprint as always. The name proves nothing (any
 // browser can send it), so it only changes the words and shows the prompt.

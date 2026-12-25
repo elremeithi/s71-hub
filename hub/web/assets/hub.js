@@ -1,5 +1,5 @@
 'use strict';
-// S71 Hub web UI: Fluent navigation, app frames and the hub's own pages.
+// RaidPilot web UI: Fluent navigation, app frames and the hub's own pages.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -119,7 +119,7 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [kind, id] = h.split('/');
   document.body.classList.remove('menu-open');
-  // The S71 Hub app sees #/app/… and opens that app in a section of its own.
+  // The RaidPilot app sees #/app/… and opens that app in a section of its own.
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return document.documentElement.classList.contains('in-app') ? undefined : showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
   if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
@@ -172,7 +172,7 @@ function showFrame(id, src) {
     S.frames[id] = f;
   }
   for (const [k, f] of Object.entries(S.frames)) f.classList.toggle('hidden', k !== id);
-  setTitle(id === 'raidpilot' ? 'Home' : S.me.menu.find((m) => m.id === id)?.name);
+  setTitle(id === 'raidpilot' ? 'Dashboard' : S.me.menu.find((m) => m.id === id)?.name);
   renderNav();
 }
 function showPage(key, render) {
@@ -199,7 +199,9 @@ function stopPage() {
   S.page = null;
 }
 const every = (pg, ms, fn) => pg.timers.push(setInterval(() => { if (!document.hidden && !pg.dead) fn(); }, ms));
-function setTitle(t) { document.title = (t ? t + ' · ' : '') + 'S71 Hub'; $('#mTitle').textContent = t || 'S71 Hub'; }
+// Phone app 2.0 takes a section's name from a title that ends in the hub's old name; later ones know both.
+const HUB_NAME = / S71HubApp\/2\.0\b/.test(navigator.userAgent) ? 'S71 Hub' : 'RaidPilot';
+function setTitle(t) { document.title = (t ? t + ' · ' : '') + HUB_NAME; $('#mTitle').textContent = t || 'RaidPilot'; }
 
 // ---------------------------------------------------------------- navigation pane
 // On a computer the menu can be a strip of icons. Each browser remembers its own choice.
@@ -246,9 +248,9 @@ function renderNav() {
   const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
   const st = (id) => (NATIVE[id] ? 'running' : appStatus(id)?.state || '');
   $('#side').innerHTML = `
-    <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>S71 Hub</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
+    <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="#003a50"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>RaidPilot</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
     <label class="search" aria-label="Search apps">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
-    <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}Home</button>
+    <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}${homeApp() ? 'Dashboard' : 'Home'}</button>
     <button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>
     ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
@@ -316,9 +318,9 @@ function dragOrder() {
   });
 }
 
-// ---------------------------------------------------------------- home (when RaidPilot is off)
+// ---------------------------------------------------------------- home (when Dashboard is off)
 function pageHomeFallback(el) {
-  el.innerHTML = `<h1>Home</h1><p class="sub">RaidPilot is turned off in the container settings (ENABLE_RAIDPILOT), so there is no server overview. Your apps:</p>
+  el.innerHTML = `<h1>Home</h1><p class="sub">Dashboard is turned off in the container settings (ENABLE_RAIDPILOT), so there is no server overview. Your apps:</p>
     <div class="grid">${S.me.menu.map((m) => `<a class="card" style="text-decoration:none;color:inherit" href="#/${NATIVE[m.id] ? m.id : 'app/' + m.id}"><div class="row">${icon(m.id, 22)}<b>${esc(m.name)}</b></div></a>`).join('')}</div>`;
 }
 
@@ -340,7 +342,7 @@ async function pageDialDeck(el, pg) {
       <h2>Connect a browser</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Sign in from DialDeck</b><span>In DialDeck: Settings → Sync → <b>S71 Hub account</b>. Enter this address and your hub username and password. The browser gets its own device password, listed below.</span></div><code class="mono">${esc(location.origin)}</code><button class="btn sm" data-copy="${esc(location.origin)}">Copy</button></div>
-        <div class="setting"><div class="txt"><b>On a phone</b><span>Install the DialDeck Android app from here (open this page on the phone), then sign in the same way. Sharing a link to the S71 Hub app can also add it as a speed dial.</span></div><a class="btn sm" href="/api/downloads/dialdeck-android" download>Download the Android app</a></div>
+        <div class="setting"><div class="txt"><b>On a phone</b><span>Install the DialDeck Android app from here (open this page on the phone), then sign in the same way. Sharing a link to the RaidPilot app can also add it as a speed dial.</span></div><a class="btn sm" href="/api/downloads/dialdeck-android" download>Download the Android app</a></div>
         <div class="setting"><div class="txt"><b>Or set it up by hand</b><span>Create a device password and enter the WebDAV address, username and password in DialDeck's WebDAV fields (also works for other WebDAV clients).</span></div><button class="btn" id="newDev">Create device password</button></div>
       </div>
 
@@ -603,16 +605,16 @@ async function pageClipboard(el, pg) {
       <h2>Devices</h2>
       <div class="cards">
         <div class="setting"><div class="txt"><b>Connected now</b><span>${devices().length ? devices().map((x) => `${esc(x.device)}${x.id === d.you ? ' (this page)' : ''}`).join(' · ') : 'None'}</span></div></div>
-        <div class="setting"><div class="txt"><b>Windows</b><span>The S71 Hub app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes are copied at once and shown in its pop-up by the tray. Click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
+        <div class="setting"><div class="txt"><b>Windows</b><span>The RaidPilot app sits in the tray, sends the text and pictures you copy (PrintScreen, Snipping Tool) and puts what you copy elsewhere on this PC's clipboard. Codes are copied at once and shown in its pop-up by the tray. Click the tray icon for the history. Nothing copied from a password manager is sent.</span></div>
           ${d.windowsApp ? '<a class="btn" href="/api/clip/download/windows">Download for Windows</a>' : '<span class="muted small">Not included in this hub image</span>'}</div>
-        <div class="setting"><div class="txt"><b>Phone</b><span>In the S71 Hub app: menu → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → S71 Hub (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings. With Shizuku, turn on "Send what I copy right away" there: what you copy on the phone is sent at once, with no tap (Android otherwise doesn't let apps read the clipboard in the background).</span></div></div>
-        <div class="setting"><div class="txt"><b>Copy here at once</b><span>Text and codes copied on your other devices go straight on this computer's clipboard while a hub page is open and in front${Codes.appHere() ? ' (not needed on this PC: the S71 Hub app already does it, in the background too)' : ''}. Browsers only allow this while the page has the focus; otherwise they pop up with Copy as before.</span></div>
+        <div class="setting"><div class="txt"><b>Phone</b><span>In the RaidPilot app: menu → Clipboard sync, then sign in with your hub user. Codes from text messages and notifications are sent at once when you allow notification access, and codes from your PC pop up with Copy code. To send something you copied, or a screenshot, use Share → RaidPilot (it can also save into a Shelf folder, send to Flowchat or add a link to DialDeck), or the Send clipboard tile in Quick Settings. With Shizuku, turn on "Send what I copy right away" there: what you copy on the phone is sent at once, with no tap (Android otherwise doesn't let apps read the clipboard in the background).</span></div></div>
+        <div class="setting"><div class="txt"><b>Copy here at once</b><span>Text and codes copied on your other devices go straight on this computer's clipboard while a hub page is open and in front${Codes.appHere() ? ' (not needed on this PC: the RaidPilot app already does it, in the background too)' : ''}. Browsers only allow this while the page has the focus; otherwise they pop up with Copy as before.</span></div>
           <label class="switch"><input type="checkbox" id="cbAuto" ${Codes.auto() ? 'checked' : ''} aria-label="Copy here at once"></label></div>
         <div class="row"><b style="flex:1">Pop-ups in this browser</b><span class="muted small">At the bottom right of any hub page. Off: items only join the list here.</span>
           <button class="btn sm" id="popAllOn">Show all</button><button class="btn sm" id="popAllOff">Hide all</button></div>
         ${Codes.kinds.map(([k, t, dsc]) => `<div class="setting"><div class="txt"><b>${t}</b><span>${dsc}</span></div>
           <label class="switch"><input type="checkbox" data-pop="${k}" ${Codes.on(k) ? 'checked' : ''} aria-label="Pop up ${t.toLowerCase()}"></label></div>`).join('')}
-        <div class="setting"><div class="txt"><b>Notifications for codes</b><span>When the hub is in the background, the browser's notification shows the code too${Codes.appHere() ? ' (not on this PC: the S71 Hub app already shows it)' : ''}.</span></div>
+        <div class="setting"><div class="txt"><b>Notifications for codes</b><span>When the hub is in the background, the browser's notification shows the code too${Codes.appHere() ? ' (not on this PC: the RaidPilot app already shows it)' : ''}.</span></div>
           ${!('Notification' in window) ? '<span class="muted small">This browser has no notifications</span>' : Notification.permission === 'granted' ? '<span class="pill ok">Notifications on</span>' : Notification.permission === 'denied' ? '<span class="muted small">Blocked in the browser\'s site settings</span>' : '<button class="btn" id="cbNotify">Turn on notifications</button>'}</div>
         <div class="setting"><div class="txt"><b>Signed-in apps</b><span>Each app has its own sign-in, listed and signed out under Settings.</span></div><a class="btn" href="#/settings">Open Settings</a></div>
       </div>
@@ -758,7 +760,7 @@ async function pagePublic(el, pg) {
       <div class="pb-head"><h1>Public page</h1><span class="pill ${d.settings.enabled ? 'ok' : ''}">${d.settings.enabled ? 'On' : 'Off'}</span><div style="flex:1"></div>
         <a class="btn" href="/status${d.settings.enabled ? '' : '?preview=1'}" target="_blank" rel="noopener">${d.settings.enabled ? 'Open the page ↗' : 'Preview ↗'}</a></div>
       <p class="sub">A read-only page anyone on the internet can open, without signing in. It shows only the widgets below, and it can't change anything. Sign-in and the apps stay private.</p>
-      ${d.unraid ? '' : '<div class="note" style="border-color:#fce10055">The hub has no Unraid address yet, so the page has nothing to show. Set UNRAID_URL and UNRAID_API_KEY in the container settings (the same ones RaidPilot uses).</div>'}
+      ${d.unraid ? '' : '<div class="note" style="border-color:#fce10055">The hub has no Unraid address yet, so the page has nothing to show. Set UNRAID_URL and UNRAID_API_KEY in the container settings (the same ones Dashboard uses).</div>'}
       <div class="cards">
         <div class="setting"><div class="txt"><b>Public status page</b><span>Off: the address answers “Not found”.</span></div><label class="switch"><input type="checkbox" id="pbOn" ${st.enabled ? 'checked' : ''}></label></div>
         <div class="setting"><div class="txt"><b>Address</b><span>The country firewall applies here too.${d.publicUrl ? '' : ' Set HUB_PUBLIC_URL in the container settings to show the internet address here.'}</span></div>
@@ -947,7 +949,7 @@ async function pageSettings(el, pg) {
     const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
     const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
-      <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · S71 Hub ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
+      <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
         <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>` : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
@@ -958,7 +960,7 @@ async function pageSettings(el, pg) {
           ${a.enabled ? `<span class="pill ${a.state === 'running' ? 'ok' : a.state === 'starting' ? 'warn' : 'bad'}">${esc(a.state)}</span><span class="dim small">${a.restarts ? a.restarts + ' restarts · ' : ''}since ${ago(a.since)}</span>
           ${a.id === 'shelf' ? getApp('shelf-android', 'Android app') : a.id === 'dialdeck' ? getApp('dialdeck-android', 'Android app') : ''}
           <button class="btn sm" data-logs="${a.id}">Logs</button><button class="btn sm" data-restart="${a.id}">Restart</button>` : `<span class="pill">Off</span><span class="dim small">${a.locked ? 'ENABLE_' + esc(a.id.toUpperCase()) + '=false' : 'Switched off above'}</span>`}</div>`).join('')}
-        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>S71 Hub for Windows</b><span>The tray app: clipboard sync, one-time codes from your phone and sign-in requests, in a pop-up by the tray.</span></div>
+        <div class="setting"><span style="color:var(--muted)">${icon('clip', 22)}</span><div class="txt"><b>RaidPilot for Windows</b><span>The tray app: clipboard sync, one-time codes from your phone and sign-in requests, in a pop-up by the tray.</span></div>
           ${dl && !dl.windows?.available ? '<span class="dim small">Not included in this hub image</span>' : '<a class="btn sm" href="/api/downloads/windows" download>Download for Windows</a>'}</div>
         <div class="setting"><span style="color:var(--muted)">${icon('ai', 22)}</span><div class="txt"><b>Assistant</b><span>A chat that runs a small AI model on this server to check and manage the hub and Unraid. It shows in the menu while it's on.</span></div>
           <span class="pill ${me.assistant?.on ? 'ok' : ''}">${me.assistant?.on ? 'On' : 'Off'}</span><a class="btn sm" href="#/settings/assistant">Assistant settings</a></div>
@@ -974,7 +976,7 @@ async function pageSettings(el, pg) {
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
-      <div class="card muted small">S71 Hub runs RaidPilot, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+      <div class="card muted small">RaidPilot runs Dashboard, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
     $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
@@ -1525,7 +1527,7 @@ async function pageLinks(el, pg, sub) {
 }
 
 // ---------------------------------------------------------------- timeline
-// Your own location history: the S71 Hub phone app records where you go; each day shows on a map
+// Your own location history: the RaidPilot phone app records where you go; each day shows on a map
 // with its stays and trips, and stays can be saved as named places for map apps.
 let leafletLoad = null;
 function loadLeaflet() {
@@ -1604,7 +1606,7 @@ async function pageTimeline(el, pg, sub) {
   const drawDay = async () => {
     const list = items();
     const has = (iso) => month[iso] ? ' has' : '';
-    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the S71 Hub app on your phone.';
+    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the RaidPilot app on your phone.';
     const rows = list.map((x, n) => x.kind === 'stay'
       ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${x.s.place ? esc(x.s.place.name) : 'A place'}</b>
           <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}</span></span>
@@ -1715,7 +1717,7 @@ async function pageTimeline(el, pg, sub) {
     const keepName = (d) => (d === 0 ? 'Forever' : d % 365 === 0 ? (d / 365) + (d === 365 ? ' year' : ' years') : d + ' days');
     el.innerHTML = head + tabs() + `
       <h2>Your phone</h2>
-      <div class="card"><p style="margin:0">In the S71 Hub app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
+      <div class="card"><p style="margin:0">In the RaidPilot app: menu → Clipboard sync → sign in to this hub, then turn on <b>Timeline recording</b> in the menu. It records about once a minute while you move and rarely while you're still, keeps points on the phone when it's offline, and sends them when it can.</p>
         <p class="small muted" style="margin-bottom:0">${cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice)}.` : 'Nothing sent yet.'} ${cfg.days} day${cfg.days === 1 ? '' : 's'} recorded${cfg.first ? `, from ${esc(cfg.first)}` : ''}.</p></div>
       <h2>Stays</h2>
       <div class="setting"><div class="txt"><b>A stay is</b><span>Staying within this distance of one spot for at least this long.</span></div>
@@ -1822,7 +1824,7 @@ async function pageLogs(el, pg, preset) {
     <select class="inp" id="lgLines" style="width:auto" aria-label="Lines">${[500, 2000, 10000].map((n) => `<option value="${n}" ${v.lines === n ? 'selected' : ''}>Last ${n.toLocaleString()} lines</option>`).join('')}</select>`;
   const unraidHelp = () => `<div class="card"><b>Unraid's logs aren't connected yet</b><p class="muted small" style="margin:6px 0 0">Either way works (the first is quicker and needs no API key):</p>
     <ol class="muted small" style="margin:6px 0 0;padding-left:18px"><li>In the container settings (Docker → S71-Hub → Edit), set <b>Unraid logs</b> to <code>/var/log</code>. It is mapped read-only to <code>/unraid-logs</code>.</li>
-    <li>Or set <b>UNRAID_URL</b> and <b>UNRAID_API_KEY</b>, the same ones RaidPilot uses.</li></ol>${v.unraid?.error ? `<p class="dim small" style="margin:8px 0 0">${esc(v.unraid.error)}</p>` : ''}</div>`;
+    <li>Or set <b>UNRAID_URL</b> and <b>UNRAID_API_KEY</b>, the same ones Dashboard uses.</li></ol>${v.unraid?.error ? `<p class="dim small" style="margin:8px 0 0">${esc(v.unraid.error)}</p>` : ''}</div>`;
 
   function draw() {
     const srcs = v.sources.slice().sort((a, b) => logName(a.src).localeCompare(logName(b.src)));
@@ -1903,7 +1905,7 @@ async function pageLogs(el, pg, preset) {
 // A code copied or received on another device (a text message on the phone) pops up at the
 // bottom right of any hub page, with Copy code, and stays until copied or closed, like the
 // Windows app's notification. When the hub is in the background, the browser's own notification
-// shows it too (once allowed), unless the S71 Hub app for Windows runs on this same PC, which
+// shows it too (once allowed), unless the RaidPilot app for Windows runs on this same PC, which
 // already shows it.
 // Which items pop up is this browser's choice (Clipboard page, "This browser"): codes on, text
 // and pictures off unless turned on.
@@ -1940,7 +1942,7 @@ const Codes = {
       if (es.readyState === EventSource.CLOSED) { this.es = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.start(), 60000); }
     };
   },
-  // The S71 Hub app for Windows, connected from this browser's address: it shows the code itself.
+  // The RaidPilot app for Windows, connected from this browser's address: it shows the code itself.
   appHere() { return (this.d.devices || []).some((x) => x.app && x.kind === 'windows' && x.addr && x.addr === this.d.yourAddr); },
   spaced: (c) => (c.length === 6 ? c.slice(0, 3) + ' ' + c.slice(3) : c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c),
   box() { let b = $('#codes'); if (!b) { b = document.createElement('div'); b.id = 'codes'; b.setAttribute('aria-live', 'assertive'); document.body.appendChild(b); } return b; },
@@ -2459,7 +2461,7 @@ async function openPanic() {
     $('#pnList', el).innerHTML = [
       '<label><input type="checkbox" checked disabled><div>Lock the hub<br><span>Everyone is signed out, open pages and apps are cut off, and every app stops. Only your home network sees the unlock page.</span></div></label>',
       row('internet', o.internet, 'Cut the internet off', !d.plugin ? 'Cloudflare blocks every visitor to your domain.' : (d.cloudflare ? 'Cloudflare blocks every visitor to your domain, and Unraid\u2019s' : 'Unraid\u2019s') + ' firewall cuts the server and its containers off. Your home network stays open.' + (d.plugin.ok ? '' : ' The S71 Panic plugin isn\u2019t answering right now: see the Server page.'), d.cloudflare || d.plugin ? '' : 'Needs the Cloudflare API token (CLOUDFLARE_API_TOKEN) in the container settings.'),
-      row('shares', o.shares, 'Lock up file sharing (SMB, NFS)', 'Shares go off at once, so no computer can change another file, and stay off until you unlock.', d.helper ? '' : 'Needs the S71 Hub helper on the server: set it up on the Server page.'),
+      row('shares', o.shares, 'Lock up file sharing (SMB, NFS)', 'Shares go off at once, so no computer can change another file, and stay off until you unlock.', d.helper ? '' : 'Needs the RaidPilot helper on the server: set it up on the Server page.'),
       row('containers', o.containers, 'Stop every container and VM', `nginx, tunnels, Plex and the rest. Their autostart stays off until you unlock.${count}`, d.unraid ? '' : 'Needs UNRAID_URL and UNRAID_API_KEY in the container settings.'),
       row('array', o.array && hold, 'Stop the array', 'File sharing stops, so no PC can change a file. The hub stops too: at home, start the array in Unraid, then unlock here.', !d.unraid ? 'Needs the Unraid API.' : hold ? '' : 'Only when locking until you unlock it: nothing could start it again by itself.'),
       row('router', o.router, 'Cut the server off at the router', 'Calls your router\u2019s lock address.', d.router ? '' : 'Set PANIC_ROUTER_LOCK_URL (and PANIC_ROUTER_UNLOCK_URL) in the container settings to use it.'),
@@ -2543,7 +2545,7 @@ function approvalsCard(ap) {
   return `<div class="card"><h3 class="sv-h">Phone prompts ${ap.away ? '<span class="pill warn">away hours now</span>' : ''} ${relay}</h3>
     <p class="muted small" style="margin:0 0 8px">The phones above get a prompt with <b>That was me</b>, <b>Block</b> and <b>Panic</b> for ${st.signIns === 'off' ? 'ransomware alerts' : st.signIns === 'away' ? 'sign-ins during away hours and ransomware alerts' : 'every new sign-in and ransomware alerts'}.
     ${st.hold ? 'During away hours a new sign-in waits until you approve it.' : ''} With no answer in ${st.timeout} minutes: ${esc(AP_TIMEOUT[st.onTimeout].toLowerCase())}.</p>
-    ${ap.phones ? '' : '<p class="small" style="margin:0 0 8px"><b>Set up a phone first</b> (S71 Hub app: menu \u2192 Unlock the server). Until then, nothing is asked or held.</p>'}
+    ${ap.phones ? '' : '<p class="small" style="margin:0 0 8px"><b>Set up a phone first</b> (RaidPilot app: menu \u2192 Unlock the server). Until then, nothing is asked or held.</p>'}
     ${pend}
     <div class="ap-strip" aria-label="Your usual hours">${strip}</div>
     <div class="ap-legend dim small"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
@@ -2634,13 +2636,13 @@ async function pageServer(el, pg) {
         ${share('nfs', 'NFS', d.nfs, d.nfsLocked, 'Linux computers')}
       </div>
       <div class="card"><h3 class="sv-h">Phones that can unlock the server</h3>
-        <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the S71 Hub app: menu → Unlock the server.</p>
+        <p class="muted small" style="margin:0 0 6px">After the panic button, these phones can unlock from anywhere, with a fingerprint or face on the phone and your hub code. Add one in the RaidPilot app: menu → Unlock the server.</p>
         ${(d.keys || []).length ? d.keys.map((k) => `<div class="row sv-row"><div><b>${esc(k.device)}</b><div class="muted small">Added ${new Date(k.added).toLocaleDateString()}${k.used ? ' · last unlocked ' + new Date(k.used).toLocaleString() : ''}</div></div><div><button class="btn" data-key="${esc(k.id)}" data-name="${esc(k.device)}">Remove</button></div></div>`).join('') : '<p class="dim small" style="margin:0">None yet. Without one, the server unlocks only from your home network.</p>'}
       </div>
       ${approvalsCard(d.ap)}
       ${pluginCard(d.plugin)}
       ${sharesCard(d.sh, d.helper)}
-      <div class="card"><h3 class="sv-h">S71 Hub helper ${help ? (d.helperVersion < 3 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
+      <div class="card"><h3 class="sv-h">RaidPilot helper ${help ? (d.helperVersion < 3 ? '<span class="pill warn">running an older version: paste the script again</span>' : '<span class="pill ok">running</span>') : d.seen ? '<span class="pill warn">not heard from since ' + ago(d.seen) + '</span>' : '<span class="pill warn">not set up</span>'}</h3>
         <p class="muted small" style="margin:0">Unraid\u2019s API can\u2019t reboot, shut down or turn file sharing off, so a small script does it. The hub leaves a request in its folder and the script carries it out within seconds. The hub never needs your root password.</p>
         <ol class="small sv-steps">
           <li>In Unraid, install <b>User Scripts</b> from Apps, if you haven\u2019t.</li>
@@ -2967,8 +2969,8 @@ async function pageMail(el, pg) {
           <span>${m.up ? '<b>Open here</b> shows it inside the hub, with the menu beside it; it stays open while you use other apps. <b>Full page</b> opens it in this tab instead of the hub.' : esc(m.problem || '')}</span></div>
           <a class="btn primary" href="#/mail/here">Open here</a><a class="btn" href="${esc(m.open)}" id="mlFull">Full page</a></div>` : tb ? `<div class="card"><b>Set up Thunderbird</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
-            <li>In Unraid, add the <b>S71-Thunderbird</b> container from its template (S71 Hub repository, <span class="mono">thunderbird/s71-thunderbird.xml</span>), and set a password.</li>
-            <li>In the same template, set <b>Shown inside S71 Hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
+            <li>In Unraid, add the <b>S71-Thunderbird</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">thunderbird/s71-thunderbird.xml</span>), and set a password.</li>
+            <li>In the same template, set <b>Shown inside the hub</b> to <span class="mono">${esc(location.origin)}</span>.</li>
             <li>Type its address below, e.g. <span class="mono">http://192.168.1.10:8191</span>, and save.</li>
             <li>Open it, sign in with that password, and add your mail accounts in Thunderbird.</li></ol></div>` : `<div class="card"><b>Set up S71 Mail</b>
           <ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
@@ -2993,7 +2995,7 @@ async function pageMail(el, pg) {
         <div id="mlKeyBox"></div>
         <div class="setting"><div class="txt"><b>Also pop up for mail without a code</b><span>Shows the sender and subject in the hub for each new message in an inbox.</span></div><label class="switch"><input type="checkbox" id="mlNew" ${m.newMail ? 'checked' : ''} aria-label="Pop up for mail without a code"></label></div>
       </div>
-      ${!set ? '' : tb ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the S71-Thunderbird container, set <b>Shown inside S71 Hub</b> (<span class="mono">TB_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give Thunderbird an https address too, under <b>Address in the browser</b>.' : ''}</p></div>` : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside S71 Hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>`}`;
+      ${!set ? '' : tb ? `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">In the S71-Thunderbird container, set <b>Shown inside the hub</b> (<span class="mono">TB_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>. Without it, Open here shows a refused page; Full page always works.${location.protocol === 'https:' && /^http:/.test(m.open) ? ' This hub is open over https, and a browser won\'t show an http page inside it: give Thunderbird an https address too, under <b>Address in the browser</b>.' : ''}</p></div>` : `<div class="card" style="margin-top:16px"><b>For Open here</b><p class="muted small" style="margin:6px 0 0">S71 Mail refuses to be shown inside another page unless you name that page. In the S71-Mail container, set <b>Shown inside the hub</b> (<span class="mono">MW_S71_FRAME_ANCESTORS</span>) to <span class="mono">${esc(location.origin)}</span>${frameSameSite(m.open) ? '' : `. Your sign-in only carries into the frame when the hub and S71 Mail share a domain (e.g. hub.example.com and mail.example.com): open the hub at its domain address rather than <span class="mono">${esc(location.host)}</span>`}. Without it, Open here shows a blank or refused page; Full page always works.</p></div>`}`;
     const save = async () => {
       try {
         const app = $('#mlApp').value, addr = { url: m.url, public: m.public, tbUrl: m.tbUrl, tbPublic: m.tbPublic };

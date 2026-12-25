@@ -1,4 +1,4 @@
-// S71 Panic: the Unraid side of S71 Hub's Panic button. It locks the server with Unraid's own
+// S71 Panic: the Unraid side of RaidPilot's Panic button. It locks the server with Unraid's own
 // firewall, and gives ways to unlock that don't need Docker, the array or the hub.
 //
 // One program, for the terminal, Unraid's web page (web/) and the service that runs from boot

@@ -37,7 +37,7 @@ function offsitePart(pg) {
     const link = d.open ? `<a class="btn sm" href="${esc(d.open)}" target="_blank" rel="noopener noreferrer">Open Backrest</a>` : '';
     if (!d.keySet) {
       el.innerHTML = `${head}<div class="card"><p class="muted small" style="margin-top:0">${intro}</p><ol class="muted" style="margin:0;padding-left:20px;line-height:1.7">
-        <li>In Unraid, add the <b>${esc(d.container)}</b> container from its template (S71 Hub repository, <span class="mono">backrest/s71-backrest.xml</span>).</li>
+        <li>In Unraid, add the <b>${esc(d.container)}</b> container from its template (the <span class="mono">s71-hub</span> repository, <span class="mono">backrest/s71-backrest.xml</span>).</li>
         <li>Connect it here, right after it starts. Until then, everyone on your home network can change it.</li></ol></div><div style="height:10px"></div>${form()}`;
     } else {
       el.innerHTML = `${head}<p class="sub">Encrypted, and made by Backrest on a schedule. You get an Unraid notification when a copy fails or is late.</p>

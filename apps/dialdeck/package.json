@@ -3,5 +3,5 @@
   "version": "1.8.0",
   "private": true,
   "type": "module",
-  "description": "DialDeck screenshot worker, run by S71 Hub"
+  "description": "DialDeck screenshot worker, run by RaidPilot"
 }
