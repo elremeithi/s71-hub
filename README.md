@@ -287,7 +287,7 @@ A link opens one folder of Shelf's files to people without an account: to look, 
 
 A new link lets guests look and add, and ends after 30 days, unless you change that. A password is optional; send it another way than the link. 20 GB in all and 4 GB for one file is the starting limit.
 
-**What guests can do.** They give a name, see pictures and videos, and download single files or everything as one zip. They can't delete, rename or replace anything: a file whose name is taken becomes `beach (2).jpg`. They never see hidden files, Shelf's trash or anything outside the folder. Folders inside it do show. Uploads go in pieces of 8 MB, so they pass Cloudflare's free plan, and go on by themselves after a break. If the page was closed, picking the same file again within a day goes on where it stopped.
+**What guests can do.** They give a name, see pictures and videos, and download single files or everything as one zip (10,000 files at most, 5,000 in one folder). They can't delete, rename or replace anything: a file whose name is taken becomes `beach (2).jpg`. They never see hidden files, Shelf's trash or anything outside the folder. Folders inside it do show. Uploads go in pieces of 8 MB, so they pass Cloudflare's free plan, and go on by themselves after a break. If the page was closed, picking the same file again within a day goes on where it stopped.
 
 **What you see.** For each link: who added what and when, how much of the limit is used, and buttons to copy, change, end and delete it. The names are what guests typed themselves. Deleting a link leaves its folder and files alone.
 

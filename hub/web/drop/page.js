@@ -314,7 +314,7 @@ async function show(at, quiet) {
   const parts = at ? at.split('/') : [];
   ui.look.replaceChildren(
     el('div', { className: 'row apart' }, el('h2', {}, parts.length ? parts[parts.length - 1] : n === 1 ? 'One file' : `${n}${r.more ? '+' : ''} files`),
-      n + dirs.length > 0 && el('a', { className: 'btn', id: 'zip', href: `${base}/zip?p=${encodeURIComponent(at)}`, download: '' }, 'Download all (zip)')),
+      n + dirs.length > 0 && !r.more && el('a', { className: 'btn', id: 'zip', href: `${base}/zip?p=${encodeURIComponent(at)}`, download: '' }, 'Download all (zip)')),
     parts.length ? el('nav', { className: 'row crumbs', 'aria-label': 'Folders' }, el('button', { onclick: () => show('') }, 'Start'),
       ...parts.slice(0, -1).map((x, i) => el('button', { onclick: () => show(parts.slice(0, i + 1).join('/')) }, x))) : '',
     dirs.length ? el('div', { className: 'folders' }, ...dirs.map(d => el('button', { onclick: () => show(join(at, d.n)) }, folderMark(), d.n))) : '',
@@ -322,7 +322,7 @@ async function show(at, quiet) {
     rest.length ? el('ul', { className: 'files' }, ...rest.map(f => el('li', {}, el('span', {}, f.n, ' ', el('span', { className: 'quiet small' }, bytes(f.s || 0))),
       el('a', { className: 'btn', href: fileURL(join(at, f.n)), download: f.n }, 'Download')))) : '',
     !n && !dirs.length ? el('p', { className: 'quiet' }, me.add && !at ? 'Nothing here yet. Be the first to add something.' : 'Nothing here.') : '',
-    r.more ? el('p', { className: 'quiet' }, 'There are more files than this page can show. The zip has all of them, up to 10,000.') : '');
+    r.more ? el('p', { className: 'quiet' }, 'There are more files in here than this page can show.') : '');
 }
 
 function folderMark() {

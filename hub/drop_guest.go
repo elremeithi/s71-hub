@@ -45,8 +45,9 @@ const (
 	dropPieceIn = 10 * time.Minute // for one piece, however it trickles in
 	dropSendIn  = 6 * time.Hour    // for one download
 	dropStay    = 30 * 24 * time.Hour
-	dropZipMax  = 10000 // files in one zip
 )
+
+var dropZipMax = 10000 // files in one zip; a variable only for the tests
 
 type dropGuest struct {
 	store    *dropStore
@@ -419,13 +420,13 @@ func (g *dropGuest) list(w http.ResponseWriter, r *http.Request, v dropVisit) {
 type dropBody struct {
 	http.ResponseWriter
 	rc   *http.ResponseController
-	live func() bool
+	live func() bool // the guest may still do this
 	next time.Time
 	end  time.Time
 }
 
 func (g *dropGuest) body(w http.ResponseWriter, l *dropLink) *dropBody {
-	return &dropBody{ResponseWriter: w, rc: http.NewResponseController(w), live: func() bool { return g.store.live(l.ID) }, end: time.Now().Add(dropSendIn)}
+	return &dropBody{ResponseWriter: w, rc: http.NewResponseController(w), live: func() bool { return g.store.live(l, false) }, end: time.Now().Add(dropSendIn)}
 }
 
 func (b *dropBody) Write(p []byte) (n int, err error) {
@@ -550,7 +551,12 @@ func (g *dropGuest) zip(w http.ResponseWriter, r *http.Request, v dropVisit) {
 		dropGone(w)
 		return
 	}
-	if _, _, err := g.listAt(&v.link, parts); err != nil {
+	all, err := g.zipList(&v.link, parts, nil)
+	if errors.Is(err, errDropZip) {
+		jsonErr(w, http.StatusRequestEntityTooLarge, err)
+		return
+	}
+	if err != nil {
 		dropGone(w)
 		return
 	}
@@ -563,64 +569,58 @@ func (g *dropGuest) zip(w http.ResponseWriter, r *http.Request, v dropVisit) {
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".zip"}))
-	out := g.body(w, &v.link)
-	zw := zip.NewWriter(out)
-	left := dropZipMax
-	if err := g.zipDir(zw, &v.link, parts, len(parts), &left); err != nil {
-		if out.next.IsZero() { // nothing sent yet
-			w.Header().Del("Content-Disposition")
-			dropGone(w)
-			return
+	zw := zip.NewWriter(g.body(w, &v.link))
+	for _, at := range all {
+		if err := g.zipFile(zw, &v.link, at, strings.Join(at[len(parts):], "/")); err != nil {
+			panic(http.ErrAbortHandler) // the browser sees that it isn't whole
 		}
-		panic(http.ErrAbortHandler) // the browser sees that it isn't whole
 	}
 	_ = zw.Close()
 }
 
-func (g *dropGuest) zipDir(zw *zip.Writer, l *dropLink, parts []string, skip int, left *int) error {
-	if len(parts) > dropDepth {
-		return nil
-	}
-	list, _, err := g.listAt(l, parts)
+// zipList finds the files of a zip first, so that one with too many isn't started.
+func (g *dropGuest) zipList(l *dropLink, parts []string, all [][]string) ([][]string, error) {
+	list, more, err := g.listAt(l, parts)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errDropGone) {
-			return nil // gone meanwhile
-		}
-		return err
+		return nil, err
 	}
 	for _, x := range list {
 		at := append(append([]string{}, parts...), x.Name)
-		if x.Dir {
-			if err := g.zipDir(zw, l, at, skip, left); err != nil {
-				return err
+		if !x.Dir {
+			all = append(all, at)
+		} else if len(at) <= dropDepth {
+			if all, err = g.zipList(l, at, all); err != nil {
+				return nil, err
 			}
-			continue
 		}
-		if *left--; *left < 0 {
-			return errors.New("too many files for one zip")
-		}
-		var f io.ReadCloser
-		var fi fs.FileInfo
-		if g.dir(l, func(d dropDir) error {
-			o, i, err := d.open(at)
-			if err == nil {
-				f, fi = o, i
-			}
-			return err
-		}) != nil {
-			continue
-		}
-		// photos and videos don't get smaller, so they go in as they are
-		to, err := zw.CreateHeader(&zip.FileHeader{Name: strings.Join(at[skip:], "/"), Modified: fi.ModTime(), Method: zip.Store})
-		if err == nil {
-			_, err = io.Copy(to, f)
-		}
-		_ = f.Close()
-		if err != nil {
-			return err
+		if more || len(all) > dropZipMax {
+			return nil, errDropZip
 		}
 	}
-	return nil
+	return all, nil
+}
+
+var errDropZip = errors.New("too many files for one zip")
+
+func (g *dropGuest) zipFile(zw *zip.Writer, l *dropLink, at []string, name string) error {
+	var f io.ReadCloser
+	var fi fs.FileInfo
+	if g.dir(l, func(d dropDir) error {
+		o, i, err := d.open(at)
+		if err == nil {
+			f, fi = o, i
+		}
+		return err
+	}) != nil {
+		return nil // gone meanwhile, or not for PUID to read
+	}
+	defer f.Close()
+	// photos and videos don't get smaller, so they go in as they are
+	to, err := zw.CreateHeader(&zip.FileHeader{Name: name, Modified: fi.ModTime(), Method: zip.Store})
+	if err == nil {
+		_, err = io.Copy(to, f)
+	}
+	return err
 }
 
 // ---------- adding ----------
@@ -831,7 +831,7 @@ func (s *dropStore) letGo(u *dropUpload) {
 type dropInput struct {
 	r    io.Reader
 	rc   *http.ResponseController
-	live func() bool
+	live func() bool // the guest may still do this
 	next time.Time
 	end  time.Time
 }
@@ -861,7 +861,7 @@ func (g *dropGuest) piece(w http.ResponseWriter, r *http.Request, v dropVisit) {
 		return
 	}
 	at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
-	if err != nil || at < 0 || r.ContentLength <= 0 || r.ContentLength > dropPiece || at > u.Size-r.ContentLength {
+	if err != nil || at < 0 || r.ContentLength < 0 || r.ContentLength > dropPiece || at > u.Size-r.ContentLength || r.ContentLength == 0 && at < u.Size { // an empty one at the end finishes a file whose last step failed
 		jsonErr(w, http.StatusBadRequest, errors.New("bad request"))
 		return
 	}
@@ -899,7 +899,7 @@ func (g *dropGuest) piece(w http.ResponseWriter, r *http.Request, v dropVisit) {
 		writeJSON(w, http.StatusConflict, map[string]any{"at": have})
 		return
 	}
-	in := &dropInput{r: io.LimitReader(r.Body, r.ContentLength), rc: http.NewResponseController(w), live: func() bool { return g.store.live(u.Link) }, end: time.Now().Add(dropPieceIn)}
+	in := &dropInput{r: io.LimitReader(r.Body, r.ContentLength), rc: http.NewResponseController(w), live: func() bool { return g.store.live(&v.link, true) }, end: time.Now().Add(dropPieceIn)}
 	to := &dropAt{w: f, at: at}
 	_, err = io.CopyBuffer(struct{ io.Writer }{to}, in, make([]byte, 128<<10))
 	if cerr := f.Close(); err == nil {
@@ -910,7 +910,7 @@ func (g *dropGuest) piece(w http.ResponseWriter, r *http.Request, v dropVisit) {
 		return
 	}
 	if err != nil { // the connection broke, or the link ended
-		if !g.store.live(u.Link) {
+		if !g.store.live(&v.link, true) {
 			dropGone(w)
 			return
 		}
@@ -923,7 +923,7 @@ func (g *dropGuest) piece(w http.ResponseWriter, r *http.Request, v dropVisit) {
 	}
 	var name string
 	if err := g.dir(&v.link, func(d dropDir) (err error) {
-		if !g.store.live(u.Link) || g.store.upload(u.Link, u.ID) == nil {
+		if !g.store.live(&v.link, true) || g.store.upload(u.Link, u.ID) == nil {
 			return errDropGone
 		}
 		// the date the file has on the guest's phone, if it can be true

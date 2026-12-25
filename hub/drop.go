@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/pbkdf2"
@@ -144,6 +145,7 @@ func (s *dropStore) load() {
 	}
 	for _, u := range ups {
 		if u != nil && s.findLocked(u.Link) != nil {
+			u.Last = time.Now() // the time in the file is only that of the start
 			s.ups[u.ID] = u
 		}
 	}
@@ -220,12 +222,13 @@ func (s *dropStore) link(id string) (dropLink, bool) {
 	return dropLink{}, false
 }
 
-// live says whether a link still lets people in: long transfers ask as they go.
-func (s *dropStore) live(id string) bool {
+// live says whether guests who came in with the link as it was may still add, or look: long transfers
+// ask as they go. A new password ends them too.
+func (s *dropStore) live(was *dropLink, add bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l := s.findLocked(id)
-	return l != nil && l.open()
+	l := s.findLocked(was.ID)
+	return l != nil && l.open() && bytes.Equal(l.Seal, was.Seal) && (add && l.takes() || !add && l.Look)
 }
 
 // ---------- the service ----------

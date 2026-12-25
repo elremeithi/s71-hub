@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -925,6 +924,20 @@ func TestDropStaysInTheFolder(t *testing.T) {
 		t.Errorf("the zip has %q", got)
 	}
 
+	d := e.dir("Wedding/many")
+	for i := range 40 {
+		_ = os.WriteFile(filepath.Join(d, strconv.Itoa(i)+".txt"), nil, 0o666)
+	}
+	old := dropZipMax
+	dropZipMax = 41
+	t.Cleanup(func() { dropZipMax = old })
+	if code, _ := v.do("GET", "/zip", nil); code != 413 {
+		t.Errorf("a zip of 42 files, with 41 allowed: %d", code)
+	}
+	if code, _ := v.do("GET", "/zip?p=many", nil); code != 200 {
+		t.Errorf("a zip of 40 files: %d", code)
+	}
+
 	// the folder itself becomes a link to somewhere else
 	if err := os.Rename(w, w+"2"); err != nil {
 		t.Fatal(err)
@@ -1220,6 +1233,14 @@ func TestDropResume(t *testing.T) {
 	if !bytes.Equal(b, data) {
 		t.Error("the file isn't the same")
 	}
+	// A file that's complete but couldn't be put in its place: an empty piece at the end does it.
+	_, out = v.json("POST", "/add", map[string]any{"name": "late.txt", "size": 3})
+	late := out["id"].(string)
+	e.write("Wedding/"+dropPart(late), "abc")
+	if code, o := v.json("PUT", "/add/"+late+"?at=3", nil); code != 200 || o["name"] != "late.txt" {
+		t.Errorf("finishing: %d %v", code, o)
+	}
+	_ = os.Remove(filepath.Join(e.root, "Wedding/late.txt"))
 	// The last answer may have got lost: asking again gives it again, and doesn't add it twice.
 	for _, m := range []string{"GET", "PUT"} {
 		if code, o := v.json(m, "/add/"+id+"?at=0", []byte("abc")); code != 200 || o["done"] != true || o["name"] != "film.mp4" {
@@ -1505,6 +1526,29 @@ func TestDropEndsTransfers(t *testing.T) {
 		t.Errorf("left: %v", left)
 	}
 
+	// So does a change that takes away what is being done, and a new password.
+	s := e.h.drop.store
+	l = e.link(nil)
+	was, _ := s.link(l.id)
+	if !s.live(&was, true) || !s.live(&was, false) {
+		t.Error("an open link isn't live")
+	}
+	for _, x := range []struct {
+		change    map[string]any
+		add, look bool
+	}{{map[string]any{"look": true}, false, true}, {map[string]any{"add": true}, true, false}, {map[string]any{"look": true, "add": true, "password": "confetti"}, false, false}} {
+		in := map[string]any{"ends": dropDay(3), "maxBytes": 1 << 30, "maxFile": 1 << 30}
+		for k, v := range x.change {
+			in[k] = v
+		}
+		if code, o := e.owner("PUT", "/api/drop/links/"+l.id, in); code != 200 {
+			t.Fatal(code, o)
+		}
+		if a, b := s.live(&was, true), s.live(&was, false); a != x.add || b != x.look {
+			t.Errorf("after %v: add %v, look %v", x.change, a, b)
+		}
+	}
+
 	live := true
 	w := httptest.NewRecorder()
 	b := &dropBody{ResponseWriter: w, rc: http.NewResponseController(w), live: func() bool { return live }, end: time.Now().Add(time.Hour)}
@@ -1622,18 +1666,6 @@ func TestDropRights(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	runtime.GC()
-	tasks, _ := filepath.Glob("/proc/self/task/*/status")
-	for _, p := range tasks {
-		b, _ := os.ReadFile(p)
-		for _, ln := range strings.Split(string(b), "\n") {
-			if f := strings.Fields(ln); len(f) == 5 && f[0] == "Uid:" && f[4] != "0" {
-				if state := string(b); !strings.Contains(state, "Z (zombie)") && !strings.Contains(state, "X (dead)") {
-					t.Logf("a thread still has %s", ln) // it's on its way out, or the parked first thread
-				}
-			}
-		}
-	}
 	if err := asFileUser(99, 100, func() error { panic("oops") }); err == nil || !strings.Contains(err.Error(), "oops") {
 		t.Errorf("a panic: %v", err)
 	}
