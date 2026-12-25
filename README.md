@@ -2,6 +2,8 @@
 
 One Unraid container for all the S71 apps, with one sign-in and a Windows 11-style menu on the left.
 
+RaidPilot was called S71 Hub until December 2026, and its Dashboard was called RaidPilot. The container (`S71-Hub`), the image (`s71-hub`), the settings and the backup files keep their names, so updates and old backups keep working.
+
 | App | What it does | In the hub |
 |---|---|---|
 | Dashboard | Docker, VMs, array, disks, notifications | The first page you see; own port 8181 |

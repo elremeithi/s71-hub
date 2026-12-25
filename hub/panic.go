@@ -136,7 +136,7 @@ func selfContainerID() string {
 }
 
 func (p *Panic) isSelf(c PanicContainer) bool {
-	if p.selfID != "" && len(p.selfID) >= 12 && strings.Contains(strings.ToLower(c.ID), strings.ToLower(p.selfID[:12])) {
+	if p != nil && len(p.selfID) >= 12 && strings.Contains(strings.ToLower(c.ID), strings.ToLower(p.selfID[:12])) {
 		return true
 	}
 	n := strings.ToLower(strings.ReplaceAll(c.Name, "_", "-"))
