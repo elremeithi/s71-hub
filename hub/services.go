@@ -18,7 +18,7 @@ import (
 func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true) }
 
 // nativeServices are the services the hub runs itself, apart from the assistant.
-var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline", "pctools"}
+var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", nginxService, "mail", "torrents", "links", "timeline", "pctools"}
 
 // mailServices are the mail apps' own switches, and what each makes Mail in the hub. Mail is
 // one of them at a time: switching one on switches the others off, and with all off there is
@@ -65,7 +65,7 @@ func (h *Hub) services() []Service {
 	for _, d := range h.apps.Defs() {
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
 	}
-	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", "pctools": "PC tools"}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", "pctools": "PC tools"}
 	for _, id := range nativeServices {
 		if id == "mail" {
 			for _, m := range mailServices {

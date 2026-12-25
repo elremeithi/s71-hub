@@ -87,6 +87,7 @@ const IC = {
   slides: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 17v3M8 21h8"/>',
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
+  nginx: '<circle cx="5.5" cy="12" r="2.5"/><path d="M8 12h3.5M11.5 12c3 0 2-6 5-6M11.5 12c3 0 2 6 5 6M11.5 12h5"/><circle cx="18.5" cy="6" r="2"/><circle cx="18.5" cy="12" r="2"/><circle cx="18.5" cy="18" r="2"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   torrents: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="3" r=".5"/>',
@@ -107,7 +108,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, drop: 1, calendars: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, drop: 1, calendars: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -141,6 +142,7 @@ function route() {
   if (kind === 'browser' && S.me.browser?.enabled) return id === 'here' ? showBrowser() : showPage('browser', pageBrowser); // browser.js
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
+  if (kind === 'nginx' && S.me.nginx?.enabled) return showPage('nginx', (el, pg) => pageNginx(el, pg, id)); // nginx.js
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
@@ -212,7 +214,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';

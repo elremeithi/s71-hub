@@ -163,7 +163,7 @@ const slugMin, slugMax = 3, 48
 var reservedSlugs = []string{"api", "app", "apps", "assets", "s", "qr", "login", "logout", "signin", "signout", "admin",
 	"healthz", "health", "status", "static", "settings", "hub", "www", "mail", "new", "edit", "delete", "links", "link",
 	"reader", "help", "about", "index", "home", "manifest", "sw", "robots", "favicon", "account", "password", "security",
-	"podcasts", "office", "dialdeck", "pihole", "backup", "logs", "share", "download", "downloads", "index-php", "wp-admin"}
+	"podcasts", "office", "dialdeck", "pihole", "nginx", "backup", "logs", "share", "download", "downloads", "index-php", "wp-admin"}
 
 // checkSlug says what's wrong with a name for a short link, or returns it in lower case.
 func checkSlug(s string) (string, error) {

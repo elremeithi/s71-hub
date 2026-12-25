@@ -111,7 +111,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),
-			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "app": h.store.Get().Mail.App, "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "browser": map[string]any{"enabled": h.browser.Enabled()}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "drop": map[string]any{"enabled": h.drop.Enabled()}, "services": h.services(),
+			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "nginx": map[string]any{"enabled": h.nginx.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "app": h.store.Get().Mail.App, "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "browser": map[string]any{"enabled": h.browser.Enabled()}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "drop": map[string]any{"enabled": h.drop.Enabled()}, "services": h.services(),
 			"pctools":         map[string]any{"enabled": h.pctools.Enabled()},
 			"calendars":       map[string]any{"enabled": h.calendars.Enabled()},
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(),
@@ -219,6 +219,7 @@ func (h *Hub) routes() http.Handler {
 	h.office.routes(mux)
 	h.serviceRoutes(mux)
 	h.pihole.routes(mux)
+	h.nginx.routes(mux)
 	h.mail.routes(mux)
 	h.mail.noticeRoutes(mux)
 	h.torrents.routes(mux)
@@ -328,7 +329,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, "dialdeck", "podcasts", "office", "pihole", "mail", calendarsApp, "torrents", "links", "timeline", isolatedBrowser, "pctools", dropApp)
+	return append(ids, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, "torrents", "links", "timeline", isolatedBrowser, "pctools", dropApp)
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -401,6 +402,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == "pihole" {
 			if h.pihole.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Pi-hole"})
+			}
+			continue
+		}
+		if id == nginxService {
+			if h.nginx.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "Nginx"})
 			}
 			continue
 		}

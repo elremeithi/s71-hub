@@ -17,7 +17,7 @@ async function pageGateway(el, pg) {
     return `<div class="card gw-site" data-site="${esc(s.id)}">
       <div class="row"><div class="grow"><b>${esc(s.label)}</b> ${state}<div class="muted small"><a href="https://${esc(s.host)}/" target="_blank" rel="noopener">${esc(s.host)}</a> · a sign-in lasts ${esc(gwLasts(s.minutes))}${s.strong ? ' · only your phone\'s prompt or a passkey' : s.again ? ' · asks again' : ''}</div>
         ${s.open.length ? `<div class="muted small">Open without a sign-in: ${s.open.map((p) => `<code>${esc(p)}</code>`).join(', ')}</div>` : ''}</div>
-        <div class="row gw-btns"><button class="btn sm" data-do="nginx">nginx text</button><button class="btn sm" data-do="check">Check it</button><button class="btn sm" data-do="edit">Edit</button><button class="btn sm danger" data-do="remove">Remove</button></div></div>
+        <div class="row gw-btns">${d.nginx ? '<button class="btn sm" data-do="put">Put into nginx</button>' : ''}<button class="btn sm" data-do="nginx">nginx text</button><button class="btn sm" data-do="check">Check it</button><button class="btn sm" data-do="edit">Edit</button><button class="btn sm danger" data-do="remove">Remove</button></div></div>
       ${c ? `<div class="note">${esc(c.text)}</div>${c.also ? `<div class="err">${esc(c.also)}</div>` : ''}` : ''}
       ${s.strong && !d.phones && !d.passkeys ? '<div class="err">Nobody can open it yet: it takes your phone\'s prompt or a passkey, and neither is set up. Add a passkey under <a href="#/settings">Settings → Sign-in</a>, or set up the phone under <a href="#/server">Server</a>.</div>' : ''}
       ${s.strong && d.codeKind !== 'totp' ? '<div class="note">The hub has no authenticator code (HUB_TOTP_SECRET), so whoever learns your hub password could sign in to the hub, add a passkey of their own there and use it here. Set one in the container settings.</div>' : ''}
@@ -37,7 +37,7 @@ async function pageGateway(el, pg) {
         <label class="f grow"><span>The hub's own address, where people sign in</span><input class="inp" id="gwHub" value="${esc(d.hubUrl || d.suggestHub)}" placeholder="https://hub.example.com" autocapitalize="off" spellcheck="false"></label>
         <label class="f grow"><span>Where nginx reaches the hub, on your network</span><input class="inp" id="gwLocal" value="${esc(d.local || d.suggestLocal)}" placeholder="http://192.168.1.10:8080" autocapitalize="off" spellcheck="false"></label>
         <button class="btn ${ready ? '' : 'primary'}" id="gwSave">Save</button></div>
-        <p class="dim small" style="margin:0">After changing the second one, paste each site's nginx text again.</p></div>
+        <p class="dim small" style="margin:0">${d.nginx ? 'RaidPilot puts a change into your sites in nginx by itself.' : 'After changing the second one, paste each site\'s nginx text again.'}</p></div>
       <div class="row" style="margin:22px 0 8px"><h2 style="margin:0;flex:1">Sites</h2>${d.sites.some((s) => s.kind === 'unraid') ? '' : `<button class="btn" id="gwUnraid" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add Unraid's own pages</button> `}<button class="btn ${ready ? 'primary' : ''}" id="gwAdd" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add a site</button></div>
       <div class="cards">${d.sites.map(siteCard).join('') || '<p class="muted small" style="margin:0">None yet. Nothing changes for a site until you add it here and paste its text into nginx.</p>'}</div>
       <p class="dim small" style="margin-top:14px">A signed-in browser gets in without asking again, unless the site is set to ask again. Ending a hub sign-in, removing the device under Settings, or the panic button closes these sites for it at the next click. A site is only for you until you open it to somebody under <a href="#/settings/people">People</a>. If the hub isn't running they stay closed: use the site's own address at home, for example http://192.168.1.10.</p>`;
@@ -51,7 +51,7 @@ async function pageGateway(el, pg) {
     const body = { hubUrl: $('#gwHub', el).value, local: $('#gwLocal', el).value };
     const a = await ask('Change the gateway\'s addresses');
     if (!a) return;
-    try { d = await api('PUT', '/api/gateway', { ...body, code: a.code }); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); }
+    try { d = await api('PUT', '/api/gateway', { ...body, code: a.code }); toast('Saved'); draw(); if (d.nginx) await ngxCall(d, 'POST', '/api/nginx/guard', {}); } catch (e) { toast(e.message, 'bad'); }
   }
 
   function edit(s, kind = s?.kind || '') {
@@ -85,7 +85,11 @@ async function pageGateway(el, pg) {
         const r = await api(s ? 'PUT' : 'POST', '/api/gateway/sites' + (s ? '/' + s.id : ''), body);
         dl.close();
         await load();
-        if (!s) showText(d.sites.find((x) => x.id === r.id));
+        const now = d.sites.find((x) => x.id === r.id);
+        if (d.nginx) { // the Nginx page is connected: no text to paste
+          try { if (await ngxCall(d, 'POST', '/api/nginx/guard', { host: now.host })) { toast('Saved, and put into nginx'); await load(); } return; } catch (e) { toast(e.message, 'bad'); }
+        }
+        if (!s) showText(now);
       } catch (e) { const b = $('.gw-err', dl.el); b.innerHTML = `<div class="err">${esc(e.message)}</div>`; b.scrollIntoView({ block: 'nearest' }); }
     };
   }
@@ -129,6 +133,7 @@ async function pageGateway(el, pg) {
     const url = '/api/gateway/sites/' + s.id;
     try {
       if (b.dataset.do === 'nginx') await showText(s);
+      else if (b.dataset.do === 'put') { b.disabled = true; if (await ngxCall(d, 'POST', '/api/nginx/guard', { host: s.host })) toast(s.host + ' asks for RaidPilot\'s sign-in now'); await load(); }
       else if (b.dataset.do === 'edit') edit(s);
       else if (b.dataset.do === 'check') { b.disabled = true; b.textContent = 'Checking…'; checked[s.id] = await api('POST', url + '/check'); await load(); }
       else if (b.dataset.do === 'end') { await api('DELETE', url + '/signins?session=' + encodeURIComponent(b.dataset.session)); ended(s); await load(); }

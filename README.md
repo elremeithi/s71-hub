@@ -133,6 +133,42 @@ Opens links you don't trust in a browser that runs on the server, not on your PC
 
 With `UNRAID_URL` and `UNRAID_API_KEY` set, the hub starts the container with the first link and stops it after 10 minutes without a session. **Keep the container running** on its page turns that off. If your container has another name, set `BROWSER_CONTAINER`. `ENABLE_BROWSER=false` keeps it off for good.
 
+## Nginx
+
+The **Nginx** page runs your Nginx Proxy Manager (its own container, tried with 2.17.1), so you
+don't have to open it: sites, redirects, ports, closed names, certificates and access lists.
+
+1. Open **Nginx** in the menu and enter Nginx Proxy Manager's address at home
+   (`http://192.168.1.10:81`), an administrator's e-mail address and password there, and your
+   RaidPilot password or code. An account made just for RaidPilot is best. With two-step sign-in it
+   asks for that code once and stays signed in. The sign-in is kept encrypted.
+2. Look at **Defaults** once: your domain, your server, the certificate (one for `*.example.com` is
+   best), always https, WebSockets, blocking common attacks, an access list, or RaidPilot's own
+   sign-in. The first time they're taken from the sites you have.
+
+From then on a new site takes a name and an address: `films` and `7878` make
+`films.example.com` go to port 7878 of your server. The address box offers your running containers
+(with an Unraid key), RaidPilot finds out by itself whether the app speaks http or https, and tries
+the site right after adding it. If its name isn't in your domain's DNS yet, it says so: the page
+doesn't change DNS.
+
+- **Nothing stays broken.** When nginx refuses a change, Nginx Proxy Manager keeps it and the site is
+  gone. RaidPilot puts it back at once and says what nginx didn't like.
+- **Undo.** Every change and deletion made here can be put back under **History**, which also shows
+  Nginx Proxy Manager's own record.
+- **Behind RaidPilot's sign-in** is a switch: it puts the [gateway](#gateway-the-hubs-sign-in-for-other-sites)'s
+  text into the site, keeps it up to date, and never shows its key. Enter the two addresses under
+  Settings → Gateway first.
+- **Your code** is asked for when a change could open something: taking off a sign-in or an access list,
+  text for nginx, Unraid's or Nginx Proxy Manager's own pages, the ports for the terminal and file
+  shares, and RaidPilot's own site. That site can't be switched off or deleted here, and a change to
+  it is put back when RaidPilot stops answering.
+
+Only the owner sees the page; the phone and PC apps can't use it. Nginx Proxy Manager keeps working
+as before, also when RaidPilot is off. `ENABLE_NGINX=false` takes the page away. If RaidPilot can't
+reach a container that has an address of its own, switch on Unraid's Settings → Docker →
+**Host access to custom networks**.
+
 ## Pi-hole and your phones
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
@@ -656,7 +692,7 @@ Puts the hub's sign-in in front of other sites on your server, such as Unraid's 
 
 1. **Settings → Gateway.** Check the two addresses: the hub's own `https` address, and the one nginx reaches it at on your network, such as `http://192.168.1.10:8080`. Save.
 2. **Add a site:** its host name, a name, and how long a sign-in lasts. Turn on **Ask again** for sites that can do harm: being signed in to the hub is then not enough, and each new sign-in there takes your phone's prompt, a passkey or your password.
-3. **Copy the text** the hub shows. In Nginx Proxy Manager, edit that proxy host: **Force SSL** on, **Access List** on **Publicly Accessible**, and paste the text under **Advanced** (the gear). For a plain nginx, use the other tab.
+3. **Copy the text** the hub shows. In Nginx Proxy Manager, edit that proxy host: **Force SSL** on, **Access List** on **Publicly Accessible**, and paste the text under **Advanced** (the gear). For a plain nginx, use the other tab. With the [Nginx](#nginx) page connected there is nothing to paste: the hub puts the text in itself, and keeps it up to date.
 4. Press **Check it**. The hub opens the site signed out and says whether it's protected. If it says **Closed to everyone**, nginx can't reach the hub at the address from step 1.
 
 **Undo it:** take the text out of the proxy host, then press **Remove**. The other way round, the site stays closed until the text is gone.

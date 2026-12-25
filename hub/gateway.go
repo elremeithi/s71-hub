@@ -808,7 +808,7 @@ func (g *Gateway) view(r *http.Request) map[string]any {
 			"asked": asked[s.ID], "signIns": in})
 	}
 	hub, local := g.suggest(r)
-	return map[string]any{"enabled": g.enabled(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "suggestUnraid": unraidHome(), "sites": sites,
+	return map[string]any{"enabled": g.enabled(), "nginx": g.h.nginx.Connected(), "hubUrl": st.HubURL, "local": st.Local, "suggestHub": hub, "suggestLocal": local, "suggestUnraid": unraidHome(), "sites": sites,
 		"phones": len(g.h.store.Get().UnlockKeys), "passkeys": len(g.h.store.Get().Login.Passkeys),
 		"codeKind": map[bool]string{true: "totp", false: "password"}[g.h.auth.secondStep() != nil]}
 }
