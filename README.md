@@ -282,6 +282,7 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 - **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "S71 Hub app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
 - **Passkeys** don't work inside the app; approve with your fingerprint instead.
+- **Widgets and shortcuts.** Menu → **Widgets and shortcuts** puts widgets on the home screen (the hub's apps, Server, Pi-hole with a pause button, Clipboard, Sync folders), and a shortcut with its own icon for any app or page of the hub. The Server and Pi-hole widgets read a few figures from `/api/glance`; that doesn't count as using the hub, so it keeps no sign-in alive. By themselves they ask only over https.
 
 ### Shelf in the app, sync folders and casting
 
