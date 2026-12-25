@@ -151,6 +151,7 @@ func main() {
 	mux.HandleFunc("PUT /api/sync/upload", s.write(s.handleSyncChunk))
 	mux.HandleFunc("DELETE /api/sync/upload", s.write(s.handleSyncCancel))
 	mux.HandleFunc("POST /api/sync/mkdir", s.write(s.handleMkdirAll))
+	mux.HandleFunc("POST /api/sync/delete", s.write(s.handleSyncDelete))
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -383,7 +384,7 @@ func (s *server) resolve(p string) (rel, abs string, err error) {
 	}
 	if !s.showHidden {
 		for _, seg := range strings.Split(rel, "/") {
-			if strings.HasPrefix(seg, ".") {
+			if strings.HasPrefix(seg, ".") && !notePictures(seg) {
 				return "", "", errHidden
 			}
 		}

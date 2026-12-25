@@ -6,9 +6,10 @@ package main
 // hidden part file next to its destination, so a dropped connection only
 // costs the current chunk. When the last chunk arrives the server checks the
 // size and SHA-256 the client announced, and only then moves the file into
-// place. Nothing on the server is ever deleted or overwritten by a sync: a
-// name clash either keeps both files, or moves the old one into a hidden
-// .shelf-versions folder first.
+// place. A sync never overwrites anything on the server: a name clash either
+// keeps both files, or moves the old one into a hidden .shelf-versions folder
+// first. It deletes only when the phone's owner switched that on, only into
+// the trash, and only a file that is still the one the phone knew.
 
 import (
 	"crypto/sha256"
@@ -35,13 +36,24 @@ const versionsDir = ".shelf-versions"
 
 var uploadID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
-// handleSyncTree lists every file and folder below p, recursively.
+// notePictures reports whether a hidden folder holds the pictures of a note (.attachments.12,
+// next to the note), as Nextcloud and Flowchat keep them. It stays out of lists, but a sync that
+// asks for them gets them.
+func notePictures(name string) bool {
+	id, ok := strings.CutPrefix(name, ".attachments.")
+	return ok && id != "" && !strings.HasPrefix(id, ".")
+}
+
+// handleSyncTree lists every file and folder below p, recursively. "whole" says that nothing in it
+// was unreadable: what is missing from a list that isn't whole may still be there. "trash" says that
+// /api/sync/delete works, "pictures" that the notes' pictures are in the list.
 func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 	rel, abs, err := s.resolve(r.URL.Query().Get("p"))
 	if err != nil {
 		fsError(w, err)
 		return
 	}
+	pictures := r.URL.Query().Get("pictures") == "1"
 	type file struct {
 		Path  string `json:"p"`
 		Size  int64  `json:"s"`
@@ -61,15 +73,19 @@ func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusConflict, "that path is a file, not a folder")
 		return
 	}
-	ctx := r.Context()
+	ctx, whole := r.Context(), true
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil || p == abs {
+		if err != nil {
+			whole = whole && errors.Is(err, fs.ErrNotExist) && p != abs
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") && (!s.showHidden || d.Name() == versionsDir || d.Name() == trashDir || strings.HasPrefix(d.Name(), ".shelf-")) {
+		if p == abs {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") && !(pictures && d.IsDir() && notePictures(d.Name())) && (!s.showHidden || d.Name() == versionsDir || d.Name() == trashDir || strings.HasPrefix(d.Name(), ".shelf-")) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -82,6 +98,7 @@ func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 		}
 		info, err := os.Stat(p) // follow symlinks
 		if err != nil {
+			whole = whole && errors.Is(err, fs.ErrNotExist)
 			return nil
 		}
 		if info.IsDir() {
@@ -94,7 +111,65 @@ func (s *server) handleSyncTree(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return // client went away
 	}
-	writeJSON(w, map[string]any{"path": rel, "exists": true, "writable": !s.readonly && writable(abs), "files": files, "dirs": dirs})
+	writeJSON(w, map[string]any{"path": rel, "exists": true, "writable": !s.readonly && writable(abs), "files": files, "dirs": dirs,
+		"whole": whole, "trash": s.trash != nil && s.trash.days > 0 && !s.readonly, "pictures": pictures})
+}
+
+// handleSyncDelete moves a file that was deleted on the phone to the trash, if it is still the one
+// the phone knew: the same size and time. "folders" is how many of the folders around it are gone on
+// the phone too; they go if nothing is left in them.
+func (s *server) handleSyncDelete(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Path    string
+		Size    int64
+		MTime   int64
+		Folders int
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	rel, abs, err := s.resolve(in.Path)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if rel == "/" || path.Base(rel) == versionsDir {
+		httpError(w, http.StatusBadRequest, "invalid path")
+		return
+	}
+	if s.trash == nil || s.trash.days == 0 {
+		httpError(w, http.StatusConflict, "this server has no trash, so a sync doesn't delete anything here")
+		return
+	}
+	fi, err := os.Lstat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeJSON(w, map[string]any{"ok": true, "trash": ""}) // gone already
+		return
+	}
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if !fi.Mode().IsRegular() {
+		httpError(w, http.StatusConflict, "that isn't a file")
+		return
+	}
+	if d := fi.ModTime().UnixMilli() - in.MTime; fi.Size() != in.Size || d > 2000 || d < -2000 {
+		httpError(w, http.StatusConflict, "it changed on the server since the last sync, so it stays")
+		return
+	}
+	id, err := s.trash.put(abs)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	for dir := path.Dir(rel); in.Folders > 0 && dir != "/" && dir != "."; dir = path.Dir(dir) {
+		if os.Remove(filepath.Join(s.root, filepath.FromSlash(dir))) != nil { // something is still in it
+			break
+		}
+		in.Folders--
+	}
+	writeJSON(w, map[string]any{"ok": true, "trash": id})
 }
 
 // fileSum returns a file's SHA-256, remembering it while the file is unchanged.

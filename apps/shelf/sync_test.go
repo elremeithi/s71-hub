@@ -25,6 +25,7 @@ func newTestServer(t *testing.T) (*server, *http.ServeMux, string) {
 	mux.HandleFunc("PUT /api/sync/upload", s.write(s.handleSyncChunk))
 	mux.HandleFunc("DELETE /api/sync/upload", s.write(s.handleSyncCancel))
 	mux.HandleFunc("POST /api/sync/mkdir", s.write(s.handleMkdirAll))
+	mux.HandleFunc("POST /api/sync/delete", s.write(s.handleSyncDelete))
 	return s, mux, root
 }
 
@@ -186,5 +187,120 @@ func TestSyncCancelRemovesPart(t *testing.T) {
 	}
 	if _, err := os.Stat(s.statePath("cancel0001")); err == nil {
 		t.Fatal("checksum state left behind")
+	}
+}
+
+func TestSyncTreeWithNotePictures(t *testing.T) {
+	s, mux, root := newTestServer(t)
+	for _, p := range []string{"Notes/a.md", "Notes/.attachments.12/x.png", "Notes/.attachments.12/.hidden", "Notes/.other/y.txt", "Notes/.attachments./z.png", "Notes/.s71-trash/old/q.md"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755)
+		os.WriteFile(filepath.Join(root, p), []byte(p), 0o644)
+	}
+	paths := func(q string) string {
+		code, out := do(t, mux, "GET", "/api/sync/tree?p=/Notes"+q, nil)
+		if code != 200 || out["whole"] != true || out["trash"] != false {
+			t.Fatalf("%d %v", code, out)
+		}
+		got := []string{}
+		for _, f := range out["files"].([]any) {
+			got = append(got, f.(map[string]any)["p"].(string))
+		}
+		return fmt.Sprint(got, out["pictures"])
+	}
+	if got := paths(""); got != "[a.md] false" {
+		t.Error("without asking:", got)
+	}
+	if got := paths("&pictures=1"); got != "[.attachments.12/x.png a.md] true" {
+		t.Error("with pictures:", got)
+	}
+	// The app may fetch and send one, though Shelf hides that folder.
+	if _, _, err := s.resolve("/Notes/.attachments.12/x.png"); err != nil {
+		t.Error(err)
+	}
+	for _, p := range []string{"/Notes/.other/y.txt", "/Notes/.attachments.12/.hidden", "/Notes/.attachments./z.png", "/Notes/.attachments.../x", "/Notes/.s71-trash/old/q.md"} {
+		if _, _, err := s.resolve(p); err == nil {
+			t.Error(p, "is open")
+		}
+	}
+}
+
+func TestSyncTreeSaysWhenItCouldNotReadAll(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	_, mux, root := newTestServer(t)
+	os.MkdirAll(filepath.Join(root, "Notes", "closed"), 0o755)
+	os.WriteFile(filepath.Join(root, "Notes", "closed", "a.md"), []byte("a"), 0o644)
+	os.Chmod(filepath.Join(root, "Notes", "closed"), 0)
+	defer os.Chmod(filepath.Join(root, "Notes", "closed"), 0o755)
+	if _, out := do(t, mux, "GET", "/api/sync/tree?p=/Notes", nil); out["whole"] != false {
+		t.Error(out)
+	}
+}
+
+func TestSyncDelete(t *testing.T) {
+	s, mux, root := newTestServer(t)
+	del := func(p string, size, mtime int64, folders int) (int, map[string]any) {
+		b, _ := json.Marshal(map[string]any{"path": p, "size": size, "mtime": mtime, "folders": folders})
+		return do(t, mux, "POST", "/api/sync/delete", b)
+	}
+	put := func(p string) int64 {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755)
+		os.WriteFile(filepath.Join(root, p), []byte("text"), 0o644)
+		fi, _ := os.Stat(filepath.Join(root, p))
+		return fi.ModTime().UnixMilli()
+	}
+	there := func(p string) bool { _, err := os.Lstat(filepath.Join(root, p)); return err == nil }
+
+	at := put("Notes/Trip/a.md")
+	if code, out := del("/Notes/Trip/a.md", 4, at, 9); code != 409 || !there("Notes/Trip/a.md") {
+		t.Fatal("deleted without a trash", code, out)
+	}
+	s.trash = newTrash(root, 30)
+	if _, out := do(t, mux, "GET", "/api/sync/tree?p=/Notes", nil); out["trash"] != true {
+		t.Error("the list doesn't say there is a trash", out)
+	}
+	for name, x := range map[string]struct{ size, at int64 }{"another size": {5, at}, "changed since": {4, at - 60_000}} {
+		if code, out := del("/Notes/Trip/a.md", x.size, x.at, 9); code != 409 || !there("Notes/Trip/a.md") {
+			t.Error(name, code, out)
+		}
+	}
+	if code, out := del("/Notes/Trip", 4, at, 0); code != 409 || !there("Notes/Trip") {
+		t.Error("a folder went", code, out)
+	}
+	os.Symlink("a.md", filepath.Join(root, "Notes/Trip/link.md"))
+	if code, out := del("/Notes/Trip/link.md", 4, at, 0); code != 409 || !there("Notes/Trip/link.md") {
+		t.Error("a link went", code, out)
+	}
+	os.Remove(filepath.Join(root, "Notes/Trip/link.md"))
+	for _, p := range []string{"/", "/Notes/../..", "/Notes/.shelf-versions", "/Notes/.s71-trash/x"} {
+		if code, _ := del(p, 4, at, 0); code == 200 {
+			t.Error(p, "was accepted")
+		}
+	}
+
+	// One of two in a folder: the folder stays, also if the phone says it's gone there.
+	at2 := put("Notes/Trip/b.md")
+	code, out := del("/Notes/Trip/a.md", 4, at+1500, 1)
+	if id, _ := out["trash"].(string); code != 200 || id == "" || there("Notes/Trip/a.md") || !there("Notes/Trip/b.md") {
+		t.Fatal(code, out)
+	}
+	if list := s.trash.list(); len(list) != 1 || list[0].Name != "a.md" || list[0].From != "/Notes/Trip" {
+		t.Errorf("in the trash: %+v", list)
+	}
+	// The last one: its folder goes too, but only as many as the phone says, and not "Notes".
+	if code, out := del("/Notes/Trip/b.md", 4, at2, 1); code != 200 || there("Notes/Trip") || !there("Notes") {
+		t.Error(code, out)
+	}
+	at = put("Notes/Kept/c.md")
+	if code, out := del("/Notes/Kept/c.md", 4, at, 0); code != 200 || there("Notes/Kept/c.md") || !there("Notes/Kept") {
+		t.Error("a folder the phone still has went", code, out)
+	}
+	if code, _ := del("/Notes/Kept/c.md", 4, at, 0); code != 200 {
+		t.Error("gone already should be fine", code)
+	}
+	s.readonly = true
+	if code, _ := del("/Notes/Kept/c.md", 4, at, 0); code != 403 {
+		t.Error("on a read-only server", code)
 	}
 }
