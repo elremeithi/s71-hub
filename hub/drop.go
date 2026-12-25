@@ -409,7 +409,8 @@ func dropBytes(n int) []byte {
 	return b
 }
 
-const dropRounds = 600_000
+// dropRounds makes each guess at a password slow. A saved password only fits the number it was made with.
+var dropRounds = 600_000 // a variable only for the tests
 
 // dropHash makes a password unreadable: a salt and PBKDF2-SHA256.
 func dropHash(pw string) string {

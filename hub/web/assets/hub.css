@@ -647,3 +647,16 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .cal-val { overflow-wrap: anywhere; user-select: all; }
 .cal-qr { width: 220px; max-width: 100%; background: #fff; border-radius: 8px; padding: 10px; } .cal-qr svg { display: block; width: 100%; height: auto; }
 .cal-bad { max-height: 260px; overflow: auto; padding-left: 20px; }
+
+/* Drop (drop.js) */
+.drop-steps { padding-left: 20px; } .drop-steps li { margin: 6px 0; }
+.drop-head { justify-content: space-between; } .drop-head h2 { margin-bottom: 8px; }
+.drop-link { align-items: flex-start; } .drop-link .txt > b { overflow-wrap: anywhere; } .drop-link .txt > span { overflow-wrap: anywhere; }
+.drop-bar { margin: 8px 0 4px; max-width: 420px; } .drop-do { flex-basis: 100%; gap: 8px; }
+.drop-lab { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; padding: 0; }
+.drop-pick { border: 1px solid var(--stroke2); border-radius: 6px; padding: 10px; margin-bottom: 12px; } .drop-pick p { margin: 8px 0 0; overflow-wrap: anywhere; }
+.drop-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .drop-path .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.drop-dirs { max-height: 200px; overflow: auto; margin: 8px 0; } .drop-dirs button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; } .drop-dirs button:hover { background: #ffffff12; } .drop-dirs svg { flex: none; }
+.drop-set { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; } .drop-may { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; } .drop-may b { display: block; font-weight: 400; } .drop-may small { color: var(--muted); font-size: 12px; }
+.drop-limits { align-items: flex-end; } .drop-limits > label { flex: 1; min-width: 130px; }
+.drop-url { font-size: 13px; } .drop-added { max-height: 50vh; overflow: auto; } .drop-added > div { padding: 8px 0; border-top: 1px solid var(--stroke); } .drop-added b { display: block; font-weight: 400; overflow-wrap: anywhere; }

@@ -11,6 +11,7 @@ One Unraid container for all the S71 apps, with one sign-in and a Windows 11-sty
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
+| Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
 
@@ -270,6 +271,36 @@ The hub can keep your calendars, tasks and contacts, for your phone, Thunderbird
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
 
 `ENABLE_CALENDARS=false` keeps it off for good.
+
+## Drop (links for guests)
+
+A link opens one folder of Shelf's files to people without an account: to look, to add their own files, or both. They need only a browser, on a phone or a computer. It's off until you switch it on.
+
+1. **Check the port.** In Unraid, **Docker → S71-Hub → Edit**, there must be a **Drop port** (8186). Installed before Drop existed? Use **Add another Path, Port, Variable**, choose *Port*, and set **Container Port** to `8186` and **Host Port** to a free one.
+2. **Give it an address of its own**, such as `share.example.com`:
+   - *Cloudflare Tunnel:* add a public hostname `share.example.com` with the service `http://192.168.1.10:8186`. Don't put Cloudflare Access in front of it, because guests have no account.
+   - *Reverse proxy (NPM, SWAG):* add a proxy host `share.example.com` to `http://192.168.1.10:8186`, with a certificate. Let it pass at least 8 MB in one request (`client_max_body_size 10m;` in nginx).
+   - With either one, set `HUB_TRUST_PROXY=true` in the container settings. Otherwise the hub sees all guests at the proxy's address, and wrong passwords from one slow down the others.
+3. **Switch it on:** Settings → Services → **Drop**.
+4. **Enter the address:** **Drop** in the menu, **Set up**.
+5. **Make a link:** **New link**. Pick a folder or make a new one, and choose the last day. Then send the link, or let guests scan its QR code.
+
+A new link lets guests look and add, and ends after 30 days, unless you change that. A password is optional; send it another way than the link. 20 GB in all and 4 GB for one file is the starting limit.
+
+**What guests can do.** They give a name, see pictures and videos, and download single files or everything as one zip. They can't delete, rename or replace anything: a file whose name is taken becomes `beach (2).jpg`. They never see hidden files, Shelf's trash or anything outside the folder. Folders inside it do show. Uploads go in pieces of 8 MB, so they pass Cloudflare's free plan, and go on by themselves after a break. If the page was closed, picking the same file again within a day goes on where it stopped.
+
+**What you see.** For each link: who added what and when, how much of the limit is used, and buttons to copy, change, end and delete it. The names are what guests typed themselves. Deleting a link leaves its folder and files alone.
+
+- **Why its own address?** Strangers can reach it, and their files are shown there. On that port only the guests' page answers: no sign-in, no app, nothing of the hub. The hub's own address never opens a guest link. If a file from a guest ever did something it shouldn't, it would be on an address where you aren't signed in.
+- **The link is a secret.** Its key stands after the `#`, which browsers don't send along when they open a page, so it isn't in the logs of your proxy, Cloudflare or the hub. The hub keeps the key in `/config/drop/links.json`, so that the page can show the link again. Only the hub's own user can read that file.
+- **Folders you can't share.** All of Shelf at once, hidden folders, symbolic links, `appdata`, and folders with the hub's own settings or backups.
+- **Rights.** The hub works in the folder as the user in `PUID` and `PGID`, so guests see only what that user may read, and their files belong to it.
+- **When the disk is nearly full**, uploads stop: 5% of it stays free, but at least 1 GB and at most 10 GB.
+- **Country firewall.** It counts here too. If you allow only some countries, add your guests' ones under **Firewall**.
+- **Backups** have the links and the lists of who added what, not the shared files. After restoring an old backup, look at the list: a link you ended or deleted since is open again until its last day.
+- **Panic button.** Guest links stop while the server is locked.
+
+`ENABLE_DROP=false` keeps it off for good. `DROP_LISTEN` changes the port inside the container.
 
 ## S71 Hub app for Android
 
@@ -533,6 +564,7 @@ It ignores any request older than two minutes. Sharing turned off from the hub s
 - **Where the country comes from:** the free [DB-IP](https://db-ip.com) "IP to Country Lite" database (CC BY 4.0), about 5 MB, downloaded to `/config/hub/geoip` when you turn the firewall on and refreshed monthly. Nothing is downloaded while the firewall is off. Visitors that come through Cloudflare use Cloudflare's own country (`CF-IPCountry`), which is trusted only when the request really came from a Cloudflare address.
 - **Behind a reverse proxy or Cloudflare:** the real visitor address is taken from `X-Forwarded-For`, trusting only hops that are local proxies or Cloudflare, so a visitor can't fake their address. (Sign-in limits use the same rule when `HUB_TRUST_PROXY=true`.)
 - **Also block at Cloudflare:** set `CLOUDFLARE_API_TOKEN` (permissions: Zone → Zone WAF → Edit, Zone → Zone → Read) and `HUB_PUBLIC_URL`. The hub then keeps one custom WAF rule named "S71 Hub country firewall", limited to the hub's host name, so blocked visitors never reach the server. Your other Cloudflare rules are left alone; turning the switch off removes the rule. Cloudflare's free plan allows 5 custom rules; this uses one.
+- **Guests of [Drop](#drop-links-for-guests)** are checked too. If you allow only some countries, add the ones your guests are in while their link is open. The rule at Cloudflare covers only the hub's own name, not the guests'.
 - **Not covered:** FastDAV (port 8443), Syncking's sync port and the Syncking server's port are reached directly, not through the hub's web port.
 - If every visitor shows up with a local address such as 172.17.0.1, Docker is hiding the real address (usually IPv6 port mapping); put a reverse proxy in front, or use Cloudflare.
 

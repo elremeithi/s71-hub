@@ -299,12 +299,14 @@ func (d dropDir) oldParts(known func(id string) bool) (n int) {
 
 // place gives a finished upload its name, or "name (2)" and so on when that's taken. It never
 // replaces a file: the system refuses a name that exists, also one made at the same moment.
-func (d dropDir) place(id, name string) (string, error) {
+func (d dropDir) place(id, name string) (string, error) { return d.placeWith(d.root.Link, id, name) }
+
+func (d dropDir) placeWith(link func(from, to string) error, id, name string) (string, error) {
 	part := dropPart(id)
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for i := 2; i < 10000; i++ {
-		err := d.root.Link(part, name)
+		err := link(part, name)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
 			// Not every disk has hard links. Then an empty file takes the name first.
 			var f *os.File

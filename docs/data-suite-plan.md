@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), and the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts). S71 Mail doesn't show them yet. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), the server half of step 2, [calendars and contacts](../README.md#calendars-and-contacts), and step 3, [Drop](../README.md#drop-links-for-guests). S71 Mail doesn't show calendars yet, and Drop needs a security review before it goes online. The rest is a plan. "Today" comes from the code in this repository, Shelf and S71 Mail on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -64,7 +64,11 @@ Each step is useful even if you stop there.
 
 **Step 2.** The hub starts Radicale like its other apps (this adds Python to the hub's image), and only the hub can reach it. DAVx5 signs in with a device password that opens calendars and contacts only, as DialDeck's does for its data. The hub also answers the standard discovery address, so DAVx5 needs just the hub's address. Radicale's "only what changed" sync worked in the test here; DAVx5 itself was not tried.
 
-**Step 3.** A link opens one Shelf folder, to look, to add, or both. It has an end date, an optional password and a size limit. Guests give a name, can't delete or replace anything, and need no app. Uploads go in 8 MB pieces, as Shelf's do now, because [Cloudflare's free plan refuses requests over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413). Links live on an address of their own, where nothing else of the hub answers.
+**Step 3 (built).** A link opens one Shelf folder, to look, to add, or both. It has an end date (30 days unless changed, a year at most), an optional password and size limits. Guests give a name, can't delete or replace anything, and need no app. Uploads go in 8 MB pieces, as Shelf's do now, because [Cloudflare's free plan refuses requests over 100 MB](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413), and go on after a break. Links live on an address of their own, which leads to port 8186, where nothing else of the hub answers. [The README](../README.md#drop-links-for-guests) has the steps. Three things were decided while building it:
+
+- **The hub keeps each link's key, not only its hash**, because the page has to show the link and its QR code again later. It's in a file only the hub's own user can read, like the hub's other secrets. The key stands after the `#` of the link, so it isn't in any log.
+- **Drop runs inside the hub, not as a program of its own.** The country firewall, the panic button and Shelf's small pictures work without handing the hub's secret to another program. In exchange, every step in a guest folder is done with the rights of `PUID`, not the hub's.
+- **Shelf's top folder, `appdata` and the hub's own folders can't be shared**, because Shelf often shows the whole server.
 
 **Step 4.** On the phone, use the hub's page. For offline notes, sync the folder with Shelf and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). Shelf's sync never passes on a deletion, so notes need that added as an option.
 
