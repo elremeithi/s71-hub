@@ -844,3 +844,17 @@ label.f > .ng-suf { display: flex; align-items: center; gap: 6px; min-width: 0; 
   .ng-quick > .row > .btn { width: 100%; margin: 0 0 12px; }
   .ng-tabs { flex-wrap: nowrap; overflow-x: auto; } .ng-tabs button { flex: none; }
 }
+
+/* Settings, Nightly check (checkup.js) */
+.ck-at { display: flex; align-items: center; gap: 8px; } .ck-at .inp { width: auto; min-width: 118px; }
+.ck-head { margin: 24px 0 8px; } .ck-head h2 { margin: 0; } .ck-head .grow { min-width: 0; } .ck-head select.inp { max-width: 420px; flex: 0 1 auto; min-width: 0; }
+.ck-item { border-left: 3px solid var(--warn); } .ck-item.ck-bad { border-left-color: var(--bad); }
+.ck-text { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.ck-btns { gap: 6px; }
+.ck-item details { margin-top: 8px; } .ck-item summary, .ck-fold > summary { cursor: pointer; } .ck-item summary { font-size: 12px; color: var(--muted); }
+.ck-more { margin: 8px 0 0; padding: 10px 12px; background: #0000002e; border-radius: 6px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; user-select: text; }
+.ck-fold h3 { margin: 14px 0 4px; font-size: 13px; } .ck-fold .t td:first-child { width: 34%; } .ck-fold > .cards { margin-top: 12px; }
+@media (max-width: 700px) {
+  .ck-head select.inp, .ck-head .btn { width: 100%; max-width: none; flex: 1 1 100%; } .ck-head .grow { display: none; }
+  .ck-btns { width: 100%; } .ck-btns .btn { flex: 1 1 auto; }
+}

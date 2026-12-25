@@ -69,6 +69,7 @@ const IC = {
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
+  checkup: '<path d="M9 4h6v3H9zM9 5.5H6.5A1.5 1.5 0 0 0 5 7v12a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V7a1.5 1.5 0 0 0-1.5-1.5H15M8.5 14l2.5 2.5 4.5-5"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>',
   power: '<path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>',
   backup: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
@@ -155,6 +156,7 @@ function route() {
   if (kind === 'firewall') return showPage('firewall', pageFirewall);
   if (kind === 'server') return showPage('server', pageServer);
   if (kind === 'settings' && id === 'assistant') return showPage('settings', (el, pg) => pageAssistant(el, pg, 'setup'));
+  if (kind === 'settings' && id === 'checkup') return showPage('settings', pageCheckup); // checkup.js
   if (kind === 'settings' && id === 'gateway') return showPage('settings', pageGateway); // gateway.js
   if (kind === 'settings' && id === 'signin-apps') return showPage('settings', pageSignInApps); // signin_apps.js
   if (kind === 'settings' && id === 'syncserver') return showPage('settings', pageSyncServer); // syncserver.js
@@ -988,6 +990,7 @@ async function pageSettings(el, pg) {
       <div class="cards svc-grid">${(me.services || []).map((v) => `
         <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
+      ${me.checkup ? ckRow(me.checkup) : ''}
       <h2>Apps</h2>
       <div class="cards">${me.apps.map((a) => `
         <div class="setting"><span style="color:var(--muted)">${icon(a.id, 22)}</span><div class="txt"><b>${esc(a.name)}${a.version ? ` <span class="dim small">${esc(a.version)}</span>` : ''}</b><span>${esc(a.desc || '')}${a.external?.length ? ' · ' + a.external.map(esc).join(', ') : ''}</span></div>
@@ -1014,6 +1017,8 @@ async function pageSettings(el, pg) {
     $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
+    const ck = $('#ckMain', el);
+    if (ck) ck.onchange = async () => { try { await api('PUT', '/api/checkup', { on: ck.checked }); toast(ck.checked ? 'Nightly check on' : 'Nightly check off'); } catch (e) { toast(e.message, 'bad'); } draw(); };
     $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {
       const id = c.dataset.svc;
       c.disabled = true;

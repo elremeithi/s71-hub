@@ -177,6 +177,7 @@ type State struct {
 	SyncServer SyncServerState `json:"syncServer"`
 	Browser    BrowserState    `json:"browser"`
 	Offsite    OffsiteState    `json:"offsite"`
+	Check      CheckState      `json:"check,omitzero"` // the nightly check (nightcheck.go)
 	Drop       DropState       `json:"drop"`
 	Calendars  CalendarsState  `json:"calendars"`
 	People     []Person        `json:"people,omitempty"` // everyone but the owner (people.go)
@@ -285,6 +286,7 @@ type Hub struct {
 	browser    *Browser
 	offsite    *Offsite
 	drop       *Drop
+	check      *NightCheck
 
 	// Another person's own small hub (people.go) has these: the owner's hub, their id, and what the
 	// owner opened to them.
@@ -380,6 +382,7 @@ func main() {
 	h.guard.onAlert = h.approvals.Alert
 	h.people = newPeople(h)
 	h.smb = newSMBWatch(h, filepath.Join(hubDir, "smb-devices.json"))
+	h.check = newNightCheck(h)
 
 	if h.panic.Locked() {
 		h.panic.Resume() // the apps stay stopped until it's unlocked
@@ -408,6 +411,7 @@ func main() {
 	go h.offsite.Run(context.Background())
 	h.drop.Apply()
 	go h.drop.Run(context.Background())
+	go h.check.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,

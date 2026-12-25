@@ -220,6 +220,21 @@ Android's Private DNS to Off or Automatic, since a Private DNS name overrides th
 
 Passwords, API keys and tokens are masked everywhere: on the page, in the files and in the bundle. The hub's log is kept in `/config/hub/logs` (10 MB per file, 5 files), so it survives restarts and container updates. It also goes to the container's own log (Docker → S71-Hub → Logs).
 
+## Nightly check
+
+At midnight RaidPilot goes through itself and your server, from the main parts to the smaller things, and writes down what's broken or worth a look. It's on from the start; **Settings → Nightly check** has the switch, the time, and **Check now**.
+
+- **It only reports.** Nothing is repaired, restarted or changed. What it says comes from trying things, one after the other so that an older processor hardly notices, and not from the assistant's AI model. A round takes a minute or two, and stops after 12 minutes at the latest.
+- **The main parts first:** settings can be saved and there's room left; every part of the pages loads; about 35 of RaidPilot's own addresses are tried without a sign-in, and must all refuse; the https address answers and its certificate isn't about to run out; the internet can be reached and the clock is right; Unraid answers, with its array, disks, temperatures, space, last parity check, UPS and containers; the last backup is recent and opens; the copy outside your home is recent; and every app runs and shows its page.
+- **Then the services:** Pi-hole (with a real lookup), Nginx Proxy Manager's sites and certificates, sites behind RaidPilot's sign-in, the phones' tunnel, the firewall's list of countries, the helper on Unraid, the relay, Radarr, Sonarr, Prowlarr and Mangarr (with what they say about themselves), torrents, mail, the assistant, Drop, and what each page asks for when it's opened.
+- **Then the smaller things:** feeds and podcasts that fail, holiday lists, whether the phone still sends its places, and the errors in the log since the last check, with the same ones counted together.
+- What's switched off or not set up is listed as not tested. Whatever fails is tried again a few seconds later, so a container that's just restarting isn't reported.
+- **Notifications** go out through Unraid, only when something new turns up or is still there after three days. **Ignore this** keeps a finding out of them and off the list.
+- **Copy the report** gives the findings as text, with the details somebody needs to fix them. Passwords and keys are left out. The last 14 reports are kept.
+- If the server is off at midnight, the check runs a few minutes after it starts. During a backup it waits.
+- The assistant can read it too: ask "what did last night's check find?"
+- To see whether the internet can be reached and the clock is right, it asks github.com for the time. That's the only thing it asks outside what RaidPilot already uses.
+
 ## Assistant
 
 A chat (**Assistant** in the menu) that answers questions about the server and does things for you: restart a container or a hub app, start, stop or reboot a VM such as Home Assistant, start or stop the array, run a parity check, read the logs, add movies and shows through ArrDeck, and control Home Assistant devices.

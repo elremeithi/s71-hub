@@ -245,9 +245,15 @@ func mergeClients(a, b []string) []string {
 // notify creates an Unraid notification with importance ALERT, linking to Dashboard when the hub's
 // public address is known.
 func (g *Guard) notify(subject, description string) error {
-	in := map[string]any{"title": "RaidPilot", "subject": subject, "description": description, "importance": "ALERT"}
+	return g.notifyAs("ALERT", "home", subject, description)
+}
+
+// notifyAs sends an Unraid notification of an importance (INFO, WARNING or ALERT), with a link to one
+// of the hub's pages.
+func (g *Guard) notifyAs(importance, page, subject, description string) error {
+	in := map[string]any{"title": "RaidPilot", "subject": subject, "description": description, "importance": importance}
 	if pub := strings.TrimRight(env("HUB_PUBLIC_URL", ""), "/"); pub != "" {
-		in["link"] = pub + "/#/home"
+		in["link"] = pub + "/#/" + page
 	}
 	return g.gql(`mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`, map[string]any{"input": in})
 }

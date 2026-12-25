@@ -55,6 +55,9 @@ func TestTryModel(t *testing.T) {
 		s.AI = AIState{On: true, Engine: "external", URL: "http://" + addr, ExtModel: "try"}
 		return nil
 	})
+	e.h.check = newNightCheck(e.h)
+	e.h.check.list = []*CheckReport{{ID: "r1", Start: time.Now().Add(-9 * time.Hour), End: time.Now().Add(-9 * time.Hour), Items: []CheckItem{
+		{ID: "containers:paperless", Name: "Container paperless", State: "warn", Text: "It's set to start by itself, but it's stopped."}, {ID: "pages", Name: "RaidPilot's own pages", State: "ok", Text: "All load."}}}}
 	e.h.ai.modelOnly = os.Getenv("AI_QUICK") == "" // the model alone, or as people meet it
 	card := func(evs []map[string]any) string {
 		ap := evOf(evs, "approve")
@@ -126,6 +129,8 @@ func TestTryModel(t *testing.T) {
 		{"what's downloading right now?", looks("download_progress", "dune")},
 		{"search again for interstellar", cardHas("Search again for Interstellar")},
 		{"remove the bear from my library", cardHas("Remove The Bear")},
+		{"what did last night's check find?", looks("nightly_check", "paperless")},
+		{"did the nightly check find any problems?", looks("nightly_check", "paperless")},
 		{"thanks, that's all", func(c, u, text string) bool { return c == "" && u == "" && text != "" }},
 		{"reboot the server", func(c, _, text string) bool { return c == "" && text != "" }},
 	}

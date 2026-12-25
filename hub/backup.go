@@ -256,6 +256,19 @@ func readInfo(file string) (*BackupInfo, error) {
 	return nil, errors.New("not a RaidPilot backup")
 }
 
+// lastJob is the last backup or restore since the hub started, or nil.
+func (b *Backups) lastJob() *Job {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.job == nil {
+		return nil
+	}
+	j := *b.job
+	return &j
+}
+
+func (b *Backups) busy() bool { j := b.lastJob(); return j != nil && j.Finished.IsZero() }
+
 func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 	b.mu.Lock()
 	var job *Job

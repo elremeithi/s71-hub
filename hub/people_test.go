@@ -57,6 +57,7 @@ func pplHub(t *testing.T, h *Hub) (*Hub, http.Handler, *http.Cookie) {
 	h.relay = newRelayClient(h)
 	h.people = newPeople(h)
 	h.smb = newSMBWatch(h, filepath.Join(dir, "smb-devices.json"))
+	h.check = newNightCheck(h)
 	mux := h.routes()
 	h.people.Apply()
 	t.Cleanup(func() {
@@ -187,7 +188,7 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("opening: %d %v", code, out)
 	}
-	for _, p := range []string{"/api/people", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/nginx", "/api/nginx/history", "/api/torrents/settings", "/api/pctools", "/api/drop",
+	for _, p := range []string{"/api/people", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/nginx", "/api/nginx/history", "/api/checkup", "/api/checkup/x", "/api/torrents/settings", "/api/pctools", "/api/drop",
 		"/api/arrdeck", "/api/activity", "/api/public", "/api/gateway", "/api/services", "/app/raidpilot/", "/app/arrdeck/api/arrdeck/backup-files", "/app/syncking/", "/app/fastdav/", "/app/calendars/"} {
 		if code, out := c.do(sara, "GET", p, nil); code != 403 {
 			t.Errorf("%s with everything open: %d %v", p, code, out)

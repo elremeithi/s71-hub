@@ -515,6 +515,9 @@ func (a *signIns) whose(r *http.Request) string {
 }
 
 func (a *Auth) session(r *http.Request, use bool) *Session {
+	if isOwnCheck(r) && a.person == "" { // the nightly check, inside the hub
+		return &Session{ID: "nightcheck", Device: "Nightly check", Created: time.Now(), Seen: time.Now()}
+	}
 	tok, app := sessionToken(r)
 	if len(tok) != 64 || app && !appMay(r) {
 		return nil
