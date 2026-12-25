@@ -114,6 +114,7 @@ func (h *Hub) routes() http.Handler {
 			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "nginx": map[string]any{"enabled": h.nginx.Enabled()}, photosService: map[string]any{"enabled": h.photos.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "app": h.store.Get().Mail.app(), "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "browser": map[string]any{"enabled": h.browser.Enabled()}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "drop": map[string]any{"enabled": h.drop.Enabled()}, "services": h.services(),
 			"pctools":         map[string]any{"enabled": h.pctools.Enabled()},
 			"calendars":       map[string]any{"enabled": h.calendars.Enabled()},
+			vaultApp:          h.vault.brief(r),
 			"backupEncrypted": h.cfg.BackupPassword != "", "versions": h.versionList(), "checkup": h.check.brief(),
 		})
 	}))
@@ -232,6 +233,7 @@ func (h *Hub) routes() http.Handler {
 	h.phones.routes(mux)
 	h.syncServer.routes(mux)
 	h.calendars.routes(mux)
+	h.vault.routes(mux)
 	h.browser.routes(mux)
 	h.offsite.routes(mux)
 	h.drop.routes(mux)
@@ -332,7 +334,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, "torrents", "links", "timeline", photosService, isolatedBrowser, "pctools", dropApp)
+	return append(ids, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", photosService, isolatedBrowser, "pctools", dropApp)
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -387,6 +389,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == calendarsApp {
 			if h.calendars.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Calendar & contacts"})
+			}
+			continue
+		}
+		if id == vaultApp {
+			if h.vault.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "Vaultwarden"})
 			}
 			continue
 		}

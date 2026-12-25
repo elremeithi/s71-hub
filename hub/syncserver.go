@@ -123,6 +123,9 @@ func (h *Hub) appEnv(id string) map[string]string {
 			out[k] = v
 		}
 	}
+	if id == vaultApp && h.vault != nil {
+		return h.vault.env()
+	}
 	return out
 }
 

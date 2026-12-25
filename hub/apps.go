@@ -167,6 +167,7 @@ func appDefs(cfg *Config) []*AppDef {
 		},
 		syncServerDef(ad),
 		calendarsDef(cd(calendarsApp)),
+		vaultDef(ad(vaultApp), cd(vaultApp)),
 	}
 	for _, d := range defs {
 		d.Locked = !envOn(d.ID)

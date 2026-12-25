@@ -249,5 +249,6 @@ func testHub(t testing.TB) *Hub {
 	h.phones = newPhones(h)
 	h.syncServer = newSyncServer(h)
 	h.calendars = newCalendars(h)
+	h.vault = newVault(h)
 	return h
 }

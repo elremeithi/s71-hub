@@ -56,7 +56,11 @@ type Service struct {
 func (h *Hub) services() []Service {
 	out := []Service{}
 	for _, d := range h.apps.Defs() {
-		out = append(out, Service{ID: d.ID, Name: d.Name, On: d.On(), Locked: d.Locked})
+		on := d.On()
+		if d.ID == vaultApp { // it can be on and still wait for its address
+			on = h.vault.Enabled()
+		}
+		out = append(out, Service{ID: d.ID, Name: d.Name, On: on, Locked: d.Locked})
 	}
 	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", photosService: "Immich", "pctools": "PC tools"}
 	for _, id := range nativeServices {
@@ -112,6 +116,9 @@ func (h *Hub) setService(id string, on bool) error {
 	if id == calendarsApp {
 		return h.calendars.Switch(on)
 	}
+	if id == vaultApp {
+		return h.vault.Switch(on)
+	}
 	if id == isolatedBrowser { // off until it's switched on
 		return h.store.Update(func(st *State) error { st.Browser.On = on; return nil })
 	}
@@ -166,6 +173,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, errAppCalendars)
 			return
 		}
+		if id == vaultApp && s.App {
+			jsonErr(w, 403, errAppVault)
+			return
+		}
 		if id == isolatedBrowser && s.App {
 			jsonErr(w, 403, errAppBrowser)
 			return
@@ -215,6 +226,9 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		}
 		if id == calendarsApp && in.On && len(h.store.Get().Calendars.Passwords) == 0 {
 			out["note"] = "Switched on. It's in the menu now. Add your phone under Set up, next to it."
+		}
+		if id == vaultApp && in.On && h.vault.conf().Address == "" {
+			out["note"] = "Switched on. Now give it an address: Vaultwarden, in the menu."
 		}
 		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {
 			out["note"] = "Switched on. Now add the address your devices reach it at: Set up, next to it."

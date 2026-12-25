@@ -507,6 +507,10 @@ func (l *Links) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("that domain is used by the public page"))
 			return
 		}
+		if host != "" && l.h.main == nil && host == l.h.vault.host() {
+			jsonErr(w, 400, errors.New("that domain is Vaultwarden's"))
+			return
+		}
 		if err := l.h.store.Update(func(st *State) error { st.Links = LinksState{Host: host, NoPublic: !in.Public}; return nil }); err != nil {
 			jsonErr(w, 500, err)
 			return

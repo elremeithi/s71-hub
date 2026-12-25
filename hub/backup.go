@@ -55,6 +55,9 @@ type Part struct {
 	InFull bool `json:"-"`
 	// Keep says which files go in, when Dir holds others too (rel is the path inside Dir).
 	Keep func(rel string, fi os.FileInfo) bool `json:"-"`
+	// Live, for an app that doesn't stop for its backup: copies it made of files that change while it
+	// runs, by their names in Dir (Keep leaves those out), and what tidies them up.
+	Live func() (map[string]string, func(), error) `json:"-"`
 }
 
 func (b *Backups) parts() []Part {
@@ -68,6 +71,9 @@ func (b *Backups) parts() []Part {
 		p := Part{ID: d.ID, Name: d.Name, Dir: d.Config, App: d.ID, Shares: d.Shares}
 		if d.ID == calendarsApp {
 			p.Skip = []string{"cache"}
+		}
+		if d.ID == vaultApp {
+			p.Keep, p.Live = vaultKeep, b.h.vault.live
 		}
 		ps = append(ps, p)
 	}
@@ -163,6 +169,9 @@ func (b *Backups) countSizes() {
 				continue
 			}
 			out[p.ID], _ = dirSize(p.Dir, p.Skip, p.Keep)
+			if fi, err := os.Stat(filepath.Join(p.Dir, "db.sqlite3")); p.Live != nil && err == nil {
+				out[p.ID] += fi.Size()
+			}
 			for _, s := range p.Shares {
 				n, _ := dirSize(s, shareSkip, nil)
 				shares += n
@@ -495,6 +504,9 @@ func (b *Backups) start(part string) (*Job, error) {
 	first := *j // the answer: j itself changes as it runs
 	go func() {
 		name, err := b.run(j, kind, sel)
+		if label == vaultApp {
+			b.h.vault.saved(name, err)
+		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		j.Finished = time.Now()
@@ -578,7 +590,16 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 
 	for _, p := range parts {
 		stopped := false
-		if p.App != "" && p.ID != "shelf" { // shelf's folder is a thumbnail cache: no need to stop it
+		var live map[string]string
+		if p.Live != nil {
+			b.setPhase(j, "Copying "+p.Name)
+			files, tidy, err := p.Live()
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", p.Name, err)
+			}
+			defer tidy()
+			live = files
+		} else if p.App != "" && p.ID != "shelf" { // shelf's folder is a thumbnail cache: no need to stop it
 			b.setPhase(j, "Pausing "+p.Name+" for a consistent copy")
 			b.h.apps.Stop(p.App)
 			stopped = true
@@ -593,6 +614,11 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		}
 		b.setPhase(j, "Copying "+p.Name)
 		err := addTree(zw, pw, p.Dir, p.ID, p.Skip, p.Keep, &m, prog)
+		for name, file := range live {
+			if err == nil {
+				err = addFile(zw, pw, file, path.Join(p.ID, name), &m, prog)
+			}
+		}
 		if p.ID == "dialdeck" {
 			davWrite.Unlock()
 		}
@@ -773,6 +799,11 @@ func addTree(zw *zip.Writer, pw, root, prefix string, skip []string, keep func(s
 	})
 }
 
+// addFile adds one file under another name.
+func addFile(zw *zip.Writer, pw, file, name string, m *Manifest, prog progressWriter) error {
+	return addTree(zw, pw, file, name, nil, nil, m, prog)
+}
+
 type countFn func(int64)
 
 func (c countFn) Write(p []byte) (int, error) { c(int64(len(p))); return len(p), nil }
@@ -812,6 +843,13 @@ func (b *Backups) prune(label string) {
 		if backupName.MatchString(l.Name) && strings.HasPrefix(l.Name, "s71-hub-"+label+"-") {
 			mine = append(mine, l)
 		}
+	}
+	if label == vaultApp { // it has a schedule of its own
+		for _, l := range vaultSpare(mine, b.h.vault.conf().Backup, time.Now()) {
+			_ = os.Remove(filepath.Join(b.h.cfg.BackupDir, l.Name))
+			log.Printf("removed old backup %s", l.Name)
+		}
+		return
 	}
 	for i := keep; i < len(mine); i++ {
 		_ = os.Remove(filepath.Join(b.h.cfg.BackupDir, mine[i].Name))
@@ -855,18 +893,25 @@ func backupDue(st BackupState, now time.Time) (key string, due bool) {
 
 func (b *Backups) scheduler() {
 	for range time.Tick(30 * time.Second) {
-		st := b.h.store.Get().Backup
-		if !st.Nightly {
-			continue
-		}
-		key, due := backupDue(st, time.Now())
-		if !due || key == b.lastRun {
-			continue
-		}
-		b.lastRun = key
-		if _, err := b.start("full"); err != nil {
-			log.Printf("scheduled backup: %v", err)
-		}
+		b.tick(time.Now())
+		b.h.vault.tick(time.Now()) // after the full one, which has the vault too
+	}
+}
+
+// tick makes the full backup when it's due. While another job runs, such as the vault's own
+// backup, it waits for the next tick.
+func (b *Backups) tick(now time.Time) {
+	st := b.h.store.Get().Backup
+	if !st.Nightly || b.busy() {
+		return
+	}
+	key, due := backupDue(st, now)
+	if !due || key == b.lastRun {
+		return
+	}
+	b.lastRun = key
+	if _, err := b.start("full"); err != nil {
+		log.Printf("scheduled backup: %v", err)
 	}
 }
 
@@ -1189,6 +1234,9 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 					return fmt.Errorf("%s share: %w", p.Name, err)
 				}
 			}
+		}
+		if id == vaultApp {
+			b.h.vault.reload() // its settings came with it: it's switched on again, at the same address
 		}
 		if p.App != "" {
 			b.h.apps.Start(p.App)

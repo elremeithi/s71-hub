@@ -346,6 +346,10 @@ async function pageNginx(el, pg, sub) {
   });
 
   await again();
+  // Another page can ask for a new site: its box opens, filled in.
+  const wish = sessionStorage.getItem('s71.nginx.new');
+  sessionStorage.removeItem('s71.nginx.new');
+  if (wish && d.set && d.sites && !pg.dead) edit('sites', null, JSON.parse(wish));
   if (d.set) api('GET', '/api/nginx/targets').then((r) => { targets = r.targets; const t = $('#ngTargets', el); if (t) t.innerHTML = targets.map((x) => `<option value="${esc(x.target)}">${esc(x.name)}</option>`).join(''); }).catch(() => {});
   every(pg, 60000, () => { if (!$('.backdrop') && d.sites && !$('#ngConnect', el) && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && !$('#ngName', el)?.value && !$('#ngTo', el)?.value && tab !== 'history') again().catch(() => {}); });
 }

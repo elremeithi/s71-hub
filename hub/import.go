@@ -322,7 +322,7 @@ func (h *Hub) importPlan(ctx context.Context) ([]*importItem, string) {
 
 func (h *Hub) planApp(it *importItem, ms mounts, impHost string, haveImp bool) {
 	t := it.tpl
-	dataTarget := map[string]string{"shelf": "/cache", "fastdav": "/config", "flowchat": "/data", "raidpilot": "/config", "syncking": "/config"}[it.ID]
+	dataTarget := map[string]string{"shelf": "/cache", "fastdav": "/config", "flowchat": "/data", "raidpilot": "/config", "syncking": "/config", vaultApp: "/data"}[it.ID]
 	if dataTarget != "" {
 		it.Data = t.path(dataTarget)
 		switch {
@@ -393,6 +393,10 @@ func (h *Hub) planApp(it *importItem, ms mounts, impHost string, haveImp bool) {
 		it.Host = true
 		if v["APP_PASSWORD"] == "" {
 			it.Warnings = append(it.Warnings, "Its template has no password: if it generated one, the hub uses the one saved in its data folder.")
+		}
+	case vaultApp:
+		if it.Blocked == "" {
+			planVault(it)
 		}
 	case "raidpilot":
 		it.Keeps = []string{"Its servers and settings"}
@@ -531,22 +535,27 @@ func (h *Hub) runImport(ids []string) {
 			byID[it.ID] = it
 		}
 	}
-	var total int64
+	var sel []*importItem
 	for _, id := range ids {
 		if it := byID[id]; it != nil {
-			total += it.Size
+			sel = append(sel, it)
 		}
+	}
+	h.runItems(ctx, sel)
+}
+
+// runItems moves in what was picked, one after the other. imp.Running is set already.
+func (h *Hub) runItems(ctx context.Context, items []*importItem) {
+	var total int64
+	for _, it := range items {
+		total += it.Size
 	}
 	imp.mu.Lock()
 	imp.Done, imp.Total, imp.Err, imp.Log = 0, total, "", nil
 	imp.mu.Unlock()
 	running, _ := h.oldContainers(ctx)
 	var failed []string
-	for _, id := range ids {
-		it := byID[id]
-		if it == nil {
-			continue
-		}
+	for _, it := range items {
 		imp.mu.Lock()
 		imp.App = it.Name
 		imp.mu.Unlock()
@@ -618,7 +627,7 @@ func (h *Hub) importOne(ctx context.Context, it *importItem, running map[string]
 			imp.say("The hub's own %s data is kept in %s", it.Name, strings.TrimPrefix(aside, h.cfg.ConfigDir+"/"))
 		}
 		imp.say("Copying %s (%s, %d files)", it.Data, sizeText(it.Size), it.Files)
-		skip := map[string][]string{"raidpilot": {"sessions.json"}}[it.ID]
+		skip := map[string][]string{"raidpilot": {"sessions.json"}, vaultApp: {"icon_cache", "tmp"}}[it.ID]
 		if err := copyTree(it.src, dst, skip, func(n int64) {
 			imp.mu.Lock()
 			imp.Done += n
@@ -674,6 +683,10 @@ func (h *Hub) importOne(ctx context.Context, it *importItem, running map[string]
 			} else {
 				carried["APP_PASSWORD"] = p
 			}
+		}
+	case vaultApp:
+		if err := h.vault.adopt(v); err != nil {
+			return err
 		}
 	case "dialdeck":
 		err := h.store.Update(func(s *State) error {
@@ -995,6 +1008,10 @@ func hostOnly(h string) string {
 // appHosts serves an app at its old address: the whole site is the app, as before.
 func (h *Hub) appHosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.vault.at(r) && r.URL.Path != "/healthz" {
+			h.vault.serve(w, r)
+			return
+		}
 		if hosts := h.store.Get().Import.Hosts; len(hosts) > 0 {
 			if id, ok := hosts[hostOnly(r.Host)]; ok && r.URL.Path != "/healthz" {
 				h.appAtHost(w, r, id)
@@ -1072,6 +1089,10 @@ func (h *Hub) importRoutes(mux *http.ServeMux) {
 				}
 				if a == hub {
 					jsonErr(w, 400, fmt.Errorf("%s is the hub's own address", a))
+					return
+				}
+				if a == h.vault.host() {
+					jsonErr(w, 400, fmt.Errorf("%s is Vaultwarden's address", a))
 					return
 				}
 				if other, dup := out[a]; dup && other != id {

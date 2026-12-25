@@ -283,6 +283,7 @@ type Hub struct {
 
 	syncServer *SyncServer
 	calendars  *Calendars
+	vault      *Vault // the owner's hub only
 	people     *People
 	smb        *SMBWatch
 	browser    *Browser
@@ -352,6 +353,7 @@ func main() {
 	h.apps.Extra = h.appEnv
 	h.syncServer = newSyncServer(h)
 	h.calendars = newCalendars(h)
+	h.vault = newVault(h)
 	h.dialdeck = newDialDeck(h)
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)

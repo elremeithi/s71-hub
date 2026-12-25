@@ -64,6 +64,8 @@ func (n *NightCheck) checks() []nightTest {
 			page = "settings/syncserver"
 		case a.ID == calendarsApp:
 			page = "calendars"
+		case a.ID == vaultApp:
+			page = "vaultwarden/settings"
 		case a.NoPage:
 			page = "settings"
 		}
@@ -83,6 +85,7 @@ func (n *NightCheck) checks() []nightTest {
 		nightTest{1, "assistant", "Assistant", "settings/assistant", n.assistant},
 		nightTest{1, "drop", "Drop", "drop", n.drop},
 		nightTest{1, "immich", "Photo folder", "immich", n.photos},
+		nightTest{1, "vault", "Passwords (Vaultwarden)", "vaultwarden/settings", n.vault},
 	)
 	for _, p := range n.pageCalls() {
 		list = append(list, nightTest{p.part, "page-" + p.id, "Page: " + p.name, p.page, func(ctx context.Context, s *checkSheet) { n.page(ctx, s, p) }})
@@ -701,6 +704,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 		{1, "pihole", "Pi-hole", "pihole", "/api/pihole", svc("pihole")},
 		{1, "arrdeck", "ArrDeck", "app/arrdeck", "/app/arrdeck/api/arrdeck/servers", app("arrdeck")},
 		{1, "calendars", "Calendar", "calendars", "/api/calendars", func(h *Hub) bool { return h.calendars.Enabled() }},
+		{1, "vaultwarden", "Vaultwarden", "vaultwarden/settings", "/api/vaultwarden", func(h *Hub) bool { return h.vault.Enabled() }},
 		{2, "office", "Office", "office", "/api/office", svc("office")},
 		{2, "timeline", "Timeline", "timeline", "/api/timeline", svc("timeline")},
 		{2, "links", "Reader & Links", "links", "/api/links", svc("links")},

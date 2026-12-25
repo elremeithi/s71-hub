@@ -49,6 +49,14 @@ COPY calendars/requirements.txt /tmp/
 RUN python3 -m venv --without-pip /opt/s71/radicale \
  && pip --python /opt/s71/radicale/bin/python3 install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt
 
+# Vaultwarden, the server for the Bitwarden apps (hub/vault.go): the official program and web page,
+# as its makers publish them. Its licence is AGPL-3.0, and its source is at
+# https://github.com/dani-garcia/vaultwarden and https://github.com/vaultwarden/vw_web_builds.
+# A new version: change the number and the checksum, then run vaultwarden/test (the workflow does).
+FROM vaultwarden/server:1.38.0-alpine@sha256:2a74f1a9c84a5c51a516e506628b0ceadc4b86d59612857a724f4a0f91aa9707 AS vaultwarden
+# maps from the scripts back to their source, for debugging: half of its size
+RUN find /web-vault -name '*.map' -delete
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
@@ -62,7 +70,9 @@ COPY --from=go /out/syncking /out/syncking-server /opt/s71/apps/syncking/
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
 COPY --from=radicale /opt/s71/radicale /opt/s71/radicale
-RUN /opt/s71/radicale/bin/python3 -I -m radicale --version
+COPY --from=vaultwarden /vaultwarden /opt/s71/apps/vaultwarden/vaultwarden
+COPY --from=vaultwarden /web-vault /opt/s71/apps/vaultwarden/web-vault
+RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public

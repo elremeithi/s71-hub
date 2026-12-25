@@ -97,6 +97,7 @@ const IC = {
   away: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
   timeline: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M12 11l3.2 1.2v2c0 1.7-1.3 2.9-3.2 3.6-1.9-.7-3.2-1.9-3.2-3.6v-2z"/>',
+  vaultwarden: '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><circle cx="12" cy="10.5" r="1.8"/><path d="M12 12.3V16"/>',
   offsite: '<path d="M7 18a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.7-1A4.5 4.5 0 0 1 17 18"/><path d="M12 20v-8M9 14.5l3-3 3 3"/>',
   drop: '<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 13h3.5l1.5 2.5h6l1.5-2.5H20"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
@@ -111,7 +112,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, drop: 1, calendars: 1, immich: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -143,6 +144,7 @@ function route() {
   }
   if (kind === 'calendars' && S.me.calendars?.enabled) return showPage('calendars', (el, pg) => pageCalendar(el, pg, id)); // calendar.js
   if (kind === 'browser' && S.me.browser?.enabled) return id === 'settings' ? showPage('browser', pageBrowser) : showBrowser(); // browser.js
+  if (kind === 'vaultwarden' && S.me.vaultwarden?.enabled) return id === 'settings' ? showPage('vaultwarden', pageVault) : showVault(); // vault.js
   if (kind === 'torrents' && S.me.torrents?.enabled) return showPage('torrents', (el, pg) => pageTorrents(el, pg, id));
   if (kind === 'pihole' && S.me.pihole?.enabled) return showPage('pihole', (el, pg) => pagePihole(el, pg, id));
   if (kind === 'immich' && S.me.immich?.enabled) return showPage('immich', pagePhotos); // photos.js
@@ -219,7 +221,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', pctools: 'PC tools', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'PC tools', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -502,6 +504,13 @@ async function pageBackup(el, pg) {
   const draw = () => {
     const st = b.settings;
     const running = b.job && (!b.job.finished || String(b.job.finished).startsWith('0001'));
+    // Vaultwarden's own backups are many and small, so they are folded together
+    const own = (f) => f.name.startsWith('s71-hub-vaultwarden-'), vaults = b.backups.filter(own), others = b.backups.filter((f) => !own(f));
+    const table = (l) => `<table class="t"><tr><th>Backup</th><th>Contains</th><th>Size</th><th></th></tr>${l.map((f) => `<tr>
+        <td><div>${when(f.info?.created || f.modified)}</div><div class="dim small mono">${esc(f.name)}</div></td>
+        <td>${f.info ? (f.info.kind === 'full' ? '<span class="pill accent">Full</span> ' : '') + esc(f.info.parts.map(partName).join(', ')) + (f.info.shares ? ' <span class="pill">+ shares</span>' : '') + (f.info.encrypted ? ' 🔒' : '') : '<span class="pill warn">Unreadable</span>'}</td>
+        <td>${bytes(f.size)}</td>
+        <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>`;
     el.innerHTML = `
       <h1>Backup &amp; restore</h1><p class="sub">Each backup is one zip with everything needed to set the hub up again on a new Unraid server: settings, app data and the container template.</p>
       <div id="job">${jobHtml(b.job)}</div>
@@ -537,11 +546,8 @@ async function pageBackup(el, pg) {
 
       <h2>Backups</h2>
       <div class="row" style="margin-bottom:10px"><label class="btn"><input type="file" id="up" accept=".zip" class="hidden">Upload a backup…</label><span class="muted small">To move to a new server: upload a full backup here, then restore it.</span></div>
-      <div class="card" style="padding:4px 8px">${b.backups.length ? `<table class="t"><tr><th>Backup</th><th>Contains</th><th>Size</th><th></th></tr>${b.backups.map((f) => `<tr>
-        <td><div>${when(f.info?.created || f.modified)}</div><div class="dim small mono">${esc(f.name)}</div></td>
-        <td>${f.info ? (f.info.kind === 'full' ? '<span class="pill accent">Full</span> ' : '') + esc(f.info.parts.map(partName).join(', ')) + (f.info.shares ? ' <span class="pill">+ shares</span>' : '') + (f.info.encrypted ? ' 🔒' : '') : '<span class="pill warn">Unreadable</span>'}</td>
-        <td>${bytes(f.size)}</td>
-        <td style="text-align:right;white-space:nowrap"><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}" download>Download</a> <button class="btn sm" data-restore="${esc(f.name)}" ${running || !f.info ? 'disabled' : ''}>Restore…</button> <button class="btn sm danger" data-del="${esc(f.name)}">Delete</button></td></tr>`).join('')}</table>` : '<div class="empty">No backups yet.</div>'}</div>`;
+      ${vaults.length ? `<details style="margin-bottom:10px" ${el.querySelector('#bkVault')?.open ? 'open' : ''} id="bkVault"><summary>Vaultwarden's own backups: ${vaults.length}, ${bytes(vaults.reduce((n, f) => n + f.size, 0))} together, the newest ${ago(vaults[0].modified)}</summary><div class="card" style="padding:4px 8px;margin-top:8px">${table(vaults)}</div></details>` : ''}
+      <div class="card" style="padding:4px 8px">${others.length ? table(others) : '<div class="empty">No backups yet.</div>'}</div>`;
 
     $('#offsite', el).replaceWith(offsite);
     const saveSettings = async () => {
@@ -991,7 +997,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       ${me.checkup ? ckRow(me.checkup) : ''}
       <h2>Apps</h2>
