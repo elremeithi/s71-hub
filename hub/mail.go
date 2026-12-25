@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,17 +23,20 @@ import (
 // address in the browser and its address from the hub can differ: the browser may come in
 // through Cloudflare or Nginx Proxy Manager, while the hub reaches it on the LAN.
 //
-// Mozilla Thunderbird, in a container of its own too (thunderbird/ in this repository), can
-// take its place. Each has its own addresses; one of the two is Mail in the hub at a time.
+// Mozilla Thunderbird and Fastmail's own web app, each in a container of its own too
+// (thunderbird/ and fastmail/ in this repository), can take its place. Each has its own
+// addresses; one of the three is Mail in the hub at a time.
 
 type MailState struct {
-	// App is what Mail is: "" is S71 Mail, "thunderbird" is Thunderbird.
+	// App is what Mail is: "" is S71 Mail, "thunderbird" is Thunderbird, "fastmail" is Fastmail.
 	App    string `json:"app,omitempty"`
 	URL    string `json:"url,omitempty"`    // where the hub reaches it, e.g. http://192.168.1.10:8190
 	Public string `json:"public,omitempty"` // where the browser opens it; empty: URL
-	// The same two addresses for Thunderbird.
+	// The same two addresses for Thunderbird, and for Fastmail.
 	TbURL    string `json:"tbUrl,omitempty"`
 	TbPublic string `json:"tbPublic,omitempty"`
+	FmURL    string `json:"fmUrl,omitempty"`
+	FmPublic string `json:"fmPublic,omitempty"`
 	// OpenAs is what Mail in the menu does: "" shows the hub's Mail page, "frame" shows
 	// the mail app inside the hub (kept open while you use other apps), "full" opens it in
 	// this tab, in place of the hub.
@@ -44,30 +48,35 @@ type MailState struct {
 	NewMail bool `json:"newMail,omitempty"`
 }
 
-const mailThunderbird = "thunderbird"
+const (
+	mailThunderbird = "thunderbird"
+	mailFastmail    = "fastmail"
+)
+
+// urls are a mail app's two addresses: from the hub, and in the browser if that one differs.
+func (s MailState) urls(app string) (url, public string) {
+	switch app {
+	case mailThunderbird:
+		return s.TbURL, s.TbPublic
+	case mailFastmail:
+		return s.FmURL, s.FmPublic
+	}
+	return s.URL, s.Public
+}
 
 // addr is where the hub reaches the chosen mail app; open is where the browser opens it.
-func (s MailState) addr() string {
-	if s.App == mailThunderbird {
-		return s.TbURL
-	}
-	return s.URL
-}
+func (s MailState) addr() string { u, _ := s.urls(s.App); return u }
 
-func (s MailState) open() string {
-	if s.App == mailThunderbird {
-		return cmp.Or(s.TbPublic, s.TbURL)
-	}
-	return cmp.Or(s.Public, s.URL)
-}
+func (s MailState) open() string { u, public := s.urls(s.App); return cmp.Or(public, u) }
 
-// mailApp is what differs between the two in messages and in Unraid.
+// mailApp is what differs between them in messages and in Unraid.
 type mailApp struct{ name, container, env string }
 
 // The containers' names in Unraid (their templates' Name).
 var mailApps = map[string]mailApp{
 	"":              {"S71 Mail", env("MAIL_CONTAINER", "S71-Mail"), "MAIL_CONTAINER"},
 	mailThunderbird: {"Thunderbird", env("THUNDERBIRD_CONTAINER", "S71-Thunderbird"), "THUNDERBIRD_CONTAINER"},
+	mailFastmail:    {"Fastmail", env("FASTMAIL_CONTAINER", "S71-Fastmail"), "FASTMAIL_CONTAINER"},
 }
 
 type Mail struct {
@@ -145,8 +154,8 @@ func (m *Mail) routes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/mail", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		st := h.store.Get().Mail
-		out := map[string]any{"app": st.App, "url": st.URL, "public": st.Public, "tbUrl": st.TbURL, "tbPublic": st.TbPublic, "open": st.open(), "openAs": st.OpenAs,
-			"notify": st.NotifyKey != "", "newMail": st.NewMail, "lastNotice": m.lastNotice()}
+		out := map[string]any{"app": st.App, "url": st.URL, "public": st.Public, "tbUrl": st.TbURL, "tbPublic": st.TbPublic,
+			"fmUrl": st.FmURL, "fmPublic": st.FmPublic, "open": st.open(), "openAs": st.OpenAs, "notify": st.NotifyKey != "", "newMail": st.NewMail, "lastNotice": m.lastNotice()}
 		if base := st.addr(); base != "" {
 			up, ver, problem := m.check(r.Context(), mailApps[st.App], base)
 			out["up"], out["version"], out["problem"] = up, ver, problem
@@ -159,16 +168,18 @@ func (m *Mail) routes(mux *http.ServeMux) {
 			Public  string `json:"public"`
 			OpenAs  string `json:"openAs"`
 			NewMail bool   `json:"newMail"`
-			// Left out by a page from before Thunderbird: these stay as they are.
+			// Left out by a page from before these apps: they stay as they are.
 			App      *string `json:"app"`
 			TbURL    *string `json:"tbUrl"`
 			TbPublic *string `json:"tbPublic"`
+			FmURL    *string `json:"fmUrl"`
+			FmPublic *string `json:"fmPublic"`
 		}
 		if err := readJSON(r, &in); err != nil {
 			jsonErr(w, 400, err)
 			return
 		}
-		for _, a := range []*string{&in.URL, &in.Public, in.TbURL, in.TbPublic} {
+		for _, a := range []*string{&in.URL, &in.Public, in.TbURL, in.TbPublic, in.FmURL, in.FmPublic} {
 			if a == nil {
 				continue
 			}
@@ -182,22 +193,21 @@ func (m *Mail) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, errors.New("open as: empty, frame or full"))
 			return
 		}
-		if in.App != nil && *in.App != "" && *in.App != mailThunderbird {
-			jsonErr(w, 400, errors.New("mail app: empty (S71 Mail) or thunderbird"))
-			return
+		if in.App != nil {
+			if _, ok := mailApps[*in.App]; !ok {
+				jsonErr(w, 400, errors.New("mail app: empty (S71 Mail), thunderbird or fastmail"))
+				return
+			}
 		}
 		var was, now MailState
 		if err := h.store.Update(func(st *State) error {
 			was = st.Mail
 			st.Mail.URL, st.Mail.Public, st.Mail.OpenAs, st.Mail.NewMail = in.URL, in.Public, in.OpenAs, in.NewMail
-			if in.App != nil {
-				st.Mail.App = *in.App
-			}
-			if in.TbURL != nil {
-				st.Mail.TbURL = *in.TbURL
-			}
-			if in.TbPublic != nil {
-				st.Mail.TbPublic = *in.TbPublic
+			for _, x := range []struct{ to, from *string }{{&st.Mail.App, in.App}, {&st.Mail.TbURL, in.TbURL}, {&st.Mail.TbPublic, in.TbPublic},
+				{&st.Mail.FmURL, in.FmURL}, {&st.Mail.FmPublic, in.FmPublic}} {
+				if x.from != nil {
+					*x.to = *x.from
+				}
 			}
 			now = st.Mail
 			return nil
@@ -207,8 +217,8 @@ func (m *Mail) routes(mux *http.ServeMux) {
 		}
 		out := map[string]any{"ok": true}
 		L.Infof("mail", "%s saved Mail's settings: %s at %s", who(s), mailApps[now.App].name, cmp.Or(now.addr(), "(no address)"))
-		// A new Thunderbird address usually means its container was only just added.
-		if was.App != now.App || now.App == mailThunderbird && was.TbURL != now.TbURL {
+		// A new address for one of these usually means its container was only just added.
+		if was.App != now.App || now.App != "" && was.addr() != now.addr() {
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			note, err := m.setContainers(ctx, true)
 			cancel()
@@ -342,7 +352,7 @@ func (m *Mail) follow(ctx context.Context) string {
 	note, err := m.setContainers(ctx, on)
 	if err != nil {
 		note = ""
-		if st.URL != "" || st.TbURL != "" { // Mail that was never set up may have no containers at all
+		if st.URL != "" || st.TbURL != "" || st.FmURL != "" { // Mail that was never set up may have no containers at all
 			L.Warnf("mail", "%v", err)
 			return "Mail is " + map[bool]string{true: "on", false: "off"}[on] + " in the hub, but its container wasn't changed: " + err.Error()
 		}
@@ -356,36 +366,41 @@ func (m *Mail) follow(ctx context.Context) string {
 var errNoMailContainer = errors.New("Unraid has no container")
 
 // setContainers makes the containers follow the hub: with Mail on, the chosen app's runs and
-// the other's doesn't; with Mail off, neither does. The answer is what happened, for the
-// person who flipped the switch.
+// the others' don't; with Mail off, none does. The answer is what happened, for the person who
+// flipped the switch.
 func (m *Mail) setContainers(ctx context.Context, on bool) (string, error) {
 	st := m.h.store.Get().Mail
-	other, otherURL := mailThunderbird, st.TbURL
-	if st.App == mailThunderbird {
-		other, otherURL = "", st.URL
+	set := func(app string, on bool) (string, error) {
+		note, err := m.setContainer(ctx, mailApps[app], on)
+		if url, _ := st.urls(app); err != nil && !on && url == "" && errors.Is(err, errNoMailContainer) {
+			return "", nil // one that isn't installed doesn't have to be stopped
+		}
+		return note, err
 	}
-	note, err := m.setContainer(ctx, mailApps[st.App], on)
+	note, err := set(st.App, on)
 	if err != nil && on {
-		return "", err // the other one keeps running: better than no mail at all
+		return "", err // the other ones stay as they are: better than no mail at all
 	}
-	// One that isn't installed doesn't have to be stopped.
-	if err != nil && st.addr() == "" && errors.Is(err, errNoMailContainer) {
-		note, err = "", nil
+	notes, problems := []string{}, []string{}
+	add := func(note string, err error) {
+		if err != nil {
+			if p := err.Error(); !slices.Contains(problems, p) { // e.g. the hub can't reach Unraid: say it once
+				problems = append(problems, p)
+			}
+		} else if note != "" && (len(notes) == 0 || !strings.HasSuffix(note, "already stopped")) { // else nothing happened there
+			notes = append(notes, note)
+		}
 	}
-	note2, err2 := m.setContainer(ctx, mailApps[other], false)
-	if err2 != nil && otherURL == "" && errors.Is(err2, errNoMailContainer) {
-		note2, err2 = "", nil
+	add(note, err)
+	for _, o := range mailServices {
+		if o.app != st.App {
+			add(set(o.app, false))
+		}
 	}
-	if err != nil && err2 != nil && err.Error() == err2.Error() { // e.g. the hub can't reach Unraid: say it once
-		err2 = nil
+	if len(problems) > 0 {
+		return "", errors.New(strings.Join(problems, "; "))
 	}
-	if err = errors.Join(err, err2); err != nil {
-		return "", errors.New(strings.ReplaceAll(err.Error(), "\n", "; "))
-	}
-	if strings.HasSuffix(note2, "already stopped") && note != "" {
-		note2 = "" // nothing happened there
-	}
-	return strings.TrimPrefix(strings.TrimSuffix(note+". "+note2, ". "), ". "), nil
+	return strings.Join(notes, ". "), nil
 }
 
 // setContainer starts or stops a mail app's container, and sets whether it starts with the

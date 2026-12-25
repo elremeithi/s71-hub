@@ -7,7 +7,7 @@ nav { background: #eef1f6; padding: 20px; } nav b { display: block; margin-botto
 main { padding: 20px 28px; } #links a, #links button { display: inline-block; margin: 0 18px 12px 0; }
 textarea, input[type=text] { width: 420px; font: inherit; padding: 6px; }
 </style></head><body>
-<nav><b>Stand-in mail</b>Inbox<br>Drafts<br>Sent<p><a id="login" href="/login">Log in</a></p></nav>
+<nav><b>Stand-in mail</b>Inbox<br>Drafts<br>Sent<p><a id="login" href="/login">Log in</a></p><p><a id="panes" href="/mail/panes">Three panes</a></p></nav>
 <main>
 <h2 id="subject">An offer from the shop</h2>
 <p id="who"></p>
@@ -43,12 +43,32 @@ $('print').onclick = () => { const w = window.open(''); w.document.write('<title
 $('notify').onclick = () => setTimeout(() => { const n = new Notification('Sam Example', { body: 'Lunch tomorrow?' }); n.onshow = () => tell('notification shown'); n.onerror = () => tell('notification failed'); }, 1000);
 $('up').onchange = async () => { const f = $('up').files[0], d = new FormData(); d.append('f', f); await fetch('/upload', { method: 'POST', body: d }); $('upped').textContent = 'Attached ' + f.name; };
 let last = '';
-setInterval(() => { if ($('text').value !== last) tell('text: ' + (last = $('text').value)); }, 500);
+setInterval(() => { if ($('text') && $('text').value !== last) tell('text: ' + (last = $('text').value)); }, 500);
 document.title = { '/mail/compose': 'New message', '/mail/message': 'A message' }[location.pathname] || document.title;
-new EventSource('/events').onmessage = () => { $('state').textContent = 'Connected'; };
+new EventSource('/events').onmessage = () => { if ($('state')) $('state').textContent = 'Connected'; };
 if (location.pathname === '/login') {
   document.querySelector('main').innerHTML = '<h2>Log in (stand-in)</h2><form method="post" action="/login"><input type="text" name="user" placeholder="Name"> <button id="go">Log in</button></form>';
   document.querySelector('[name=user]').focus();
+}
+// As wide as a mail app's three columns, with a list to scroll, a right-click menu and a field to write in.
+if (location.pathname === '/mail/panes') {
+  document.body.style = 'display:flex;height:100vh;min-height:0;overflow:hidden';
+  document.querySelector('nav').style = 'flex:none;width:182px';
+  const main = document.querySelector('main'), list = document.createElement('div');
+  list.style = 'flex:none;width:250px;overflow:auto;border-right:1px solid #ccd';
+  list.innerHTML = Array.from({ length: 200 }, (_, i) => `<div style="padding:12px;border-bottom:1px solid #eef"><b>Sam Example ${i + 1}</b><br>Lunch tomorrow?</div>`).join('');
+  main.before(list);
+  main.style = 'flex:1;min-width:480px;overflow:auto';
+  main.innerHTML = '<h2>Lunch tomorrow?</h2><p>A message to read. مرحبا، كيف الحال؟</p><div id="text2" contenteditable style="border:1px solid #99a;min-height:140px;padding:8px"></div><p style="position:fixed;bottom:0;right:120px"><button id="bottom">At the bottom</button></p>';
+  let at = '', wrote = '';
+  setInterval(() => {
+    const now = `scroll ${Math.round(list.scrollTop)} size ${innerWidth}x${innerHeight}`, t = $('text2').innerText;
+    if (now !== at) tell(at = now);
+    if (t !== wrote) tell('text: ' + (wrote = t));
+  }, 100);
+  list.oncontextmenu = (e) => { e.preventDefault(); tell('right click on ' + e.target.closest('div').querySelector('b').textContent); };
+  list.onclick = (e) => tell('click on ' + e.target.closest('div').querySelector('b').textContent);
+  $('bottom').onclick = () => tell('click at the bottom');
 }
 if (location.pathname === '/') location.replace('/mail/Inbox');
 tell('open ' + location.pathname + location.search + ' opener=' + !!window.opener + ' push=' + ('PushManager' in window) + ' notify=' + Notification.permission);

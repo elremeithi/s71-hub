@@ -1,6 +1,7 @@
 // Makes Xpra's HTML5 client look like an app instead of a remote desktop. build-xpra.sh loads
 // this after Xpra's own scripts and app.js, which names the program: S71_APP.title, and S71_APP.main,
-// the window class of its main window. It only changes how windows are placed and drawn:
+// the window class of its main window (and S71_APP.fit, in place of the one below). It only changes
+// how windows are placed and drawn:
 //  - the main window has no frame, fills the page and follows its size;
 //  - other windows (writing, settings, dialogs) keep a title bar, and fill a phone's screen;
 //  - on a sharp ("retina", phone) screen the program draws at that screen's full resolution.
@@ -10,7 +11,7 @@
   // The program draws one dot per screen dot, and is told to draw everything this much larger.
   const scale = Math.max(1, Math.min(3, Math.round((window.devicePixelRatio || 1) * 4) / 4));
   // Its dialogs need about 540 points across. On a phone everything is drawn smaller to fit.
-  const fit = () => Math.max(0.7, Math.min(1, window.innerWidth / 540));
+  const fit = S71_APP.fit || (() => Math.max(0.7, Math.min(1, window.innerWidth / 540)));
   let main = 0; // the main window's id
 
   const C = XpraClient.prototype, W = XpraWindow.prototype;

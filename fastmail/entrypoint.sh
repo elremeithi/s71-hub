@@ -51,7 +51,7 @@ screen)
   yes "${FM_FILE_TRANSFER:-no}" && largest=200M
   XPRA_DOWNLOAD_DIR=$FILES xpra start :71 --daemon=no \
     --bind=$SCREEN/web.sock --socket-dirs=$SCREEN --socket-permissions=660 --html=on --http-scripts=no --mdns=no --ssh=no --ssl=no \
-    --xvfb="Xvfb -screen 0 ${FM_MAX_SCREEN:-3840x2160}x24 -dpi 96 +extension GLX +extension RANDR +extension RENDER +extension Composite -extension DOUBLE-BUFFER -nolisten tcp -noreset -auth \$XAUTHORITY" \
+    --xvfb="Xvfb -screen 0 ${FM_MAX_SCREEN:-3840x3840}x24 -dpi 96 +extension GLX +extension RANDR +extension RENDER +extension Composite -extension DOUBLE-BUFFER -nolisten tcp -noreset -auth \$XAUTHORITY" \
     --resize-display=yes --xsettings=yes --session-name=Fastmail \
     --clipboard=yes --clipboard-direction=both --notifications=yes --open-url=yes \
     --file-transfer=yes --open-files=no --file-size-limit=$largest \
@@ -84,7 +84,7 @@ if [ -n "${FM_PASSWORD_FILE:-}" ]; then
   FM_PASSWORD=$(cat "$FM_PASSWORD_FILE") || exit 1
   export FM_PASSWORD
 fi
-$S71/gate validate || exit 1
+"$S71/gate" validate || exit 1
 PUID=${PUID:-99} PGID=${PGID:-100}
 case $PUID$PGID in *[!0-9]*) say "PUID and PGID must be numbers"; exit 1 ;; esac
 if [ "$PUID" = 0 ] || [ "$PUID" = $GATE_USER ]; then say "PUID $PUID can't be used: a browser must not run as root, and $GATE_USER is taken here"; exit 1; fi
@@ -112,13 +112,13 @@ chown $GATE_USER $RUN/net
 mkdir -p $CONFIG/.s71 && chown -hR $GATE_USER:$GATE_USER $CONFIG/.s71 && chmod 700 $CONFIG/.s71
 cd /
 
-as_user=(setpriv --reuid "$PUID" --regid "$PGID" --clear-groups --no-new-privs env -u FM_PASSWORD -u FM_PASSWORD_FILE $S71/gate jail -screen)
-"${as_user[@]}" $S71/gate jail-test || { say "not starting, because the block on the network doesn't work here"; exit 1; }
+as_user=(setpriv --reuid "$PUID" --regid "$PGID" --clear-groups --no-new-privs env -u FM_PASSWORD -u FM_PASSWORD_FILE "$S71/gate" jail -screen)
+"${as_user[@]}" "$S71/gate" jail-test || { say "not starting, because the block on the network doesn't work here"; exit 1; }
 FM_VERSION=$(HOME=/tmp "${as_user[@]}" $FF --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)
 export FM_VERSION
 "${as_user[@]}" "$0" screen &
 screen=$!
-setpriv --reuid $GATE_USER --regid $GATE_USER --clear-groups --no-new-privs $S71/gate &
+setpriv --reuid $GATE_USER --regid $GATE_USER --clear-groups --no-new-privs "$S71/gate" &
 gate=$!
 unset FM_PASSWORD
 

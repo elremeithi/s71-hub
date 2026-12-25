@@ -20,10 +20,10 @@ func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true)
 // nativeServices are the services the hub runs itself, apart from the assistant.
 var nativeServices = []string{"dialdeck", "podcasts", "office", "pihole", "mail", "torrents", "links", "timeline", "pctools"}
 
-// mailServices are the two mail apps' own switches, and what each makes Mail in the hub. Mail is
-// one of the two at a time: switching one on switches the other off, and with both off there is
+// mailServices are the mail apps' own switches, and what each makes Mail in the hub. Mail is
+// one of them at a time: switching one on switches the others off, and with all off there is
 // no Mail in the hub. "mail" as a whole still works too: the last one used, or none.
-var mailServices = []struct{ id, app string }{{"s71mail", ""}, {"thunderbird", mailThunderbird}}
+var mailServices = []struct{ id, app string }{{"s71mail", ""}, {"thunderbird", mailThunderbird}, {"fastmail", mailFastmail}}
 
 // mailService says which mail app a switch is for, if it is one of theirs.
 func mailService(id string) (app string, ok bool) {
@@ -67,7 +67,7 @@ func (h *Hub) services() []Service {
 		if id == "mail" {
 			for _, m := range mailServices {
 				out = append(out, Service{ID: m.id, Name: mailApps[m.app].name, On: h.serviceOn(id) && h.store.Get().Mail.App == m.app, Locked: !envOn(id),
-					Env: "ENABLE_MAIL", Note: "Mail app, one at a time. With both off, Mail is gone from the hub."})
+					Env: "ENABLE_MAIL", Note: "Mail app, one at a time. With all off, Mail is gone from the hub."})
 			}
 			continue
 		}
@@ -95,7 +95,7 @@ func (h *Hub) setService(id string, on bool) error {
 			}
 		}
 		if !on && h.store.Get().Mail.App != app {
-			return nil // the other one is Mail, or Mail is off: this one is off already
+			return nil // another one is Mail, or Mail is off: this one is off already
 		}
 		id = "mail"
 	}

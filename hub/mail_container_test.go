@@ -40,7 +40,7 @@ func TestMailContainerFollowsSwitch(t *testing.T) {
 	}
 }
 
-// mailSettings is a hub with both mail containers and the settings route.
+// mailSettings is a hub with the three mail containers and the settings route.
 func mailSettings(t *testing.T) (*Hub, *panicServer, func(body string) (int, string)) {
 	h, s, _ := panicEnv(t)
 	h.mail = newMail(h)
@@ -48,7 +48,7 @@ func mailSettings(t *testing.T) (*Hub, *panicServer, func(body string) (int, str
 	if h.auth, err = newAuth(h.cfg, filepath.Join(h.cfg.ConfigDir, "sessions.json")); err != nil {
 		t.Fatal(err)
 	}
-	s.extra = [][2]string{{"c:mail", "/S71-Mail"}, {"c:tb", "/S71-Thunderbird"}}
+	s.extra = [][2]string{{"c:mail", "/S71-Mail"}, {"c:tb", "/S71-Thunderbird"}, {"c:fm", "/S71-Fastmail"}}
 	s.running["c:mail"], s.auto["c:mail"] = true, true
 	mux := http.NewServeMux()
 	h.mail.routes(mux)
@@ -108,7 +108,7 @@ func TestMailAppSwitchesContainers(t *testing.T) {
 		t.Fatalf("old page changed %+v, calls %v", st, s.calls[n:])
 	}
 
-	// Off stops both, on starts the chosen one only.
+	// Off stops them all, on starts the chosen one only.
 	s.running["c:mail"], s.auto["c:mail"] = true, true
 	if code, note = put(`{"on":false}`); code != 200 || !strings.Contains(note, "Stopped S71-Thunderbird") {
 		t.Fatalf("off: %d %q", code, note)
@@ -168,7 +168,7 @@ func TestMailAppsHaveSwitches(t *testing.T) {
 				t.Fatalf("%s: row %+v", when, v)
 			}
 		}
-		for c, id := range map[string]string{"c:mail": "s71mail", "c:tb": "thunderbird"} {
+		for c, id := range map[string]string{"c:mail": "s71mail", "c:tb": "thunderbird", "c:fm": "fastmail"} {
 			if s.running[c] != (id == on) || s.auto[c] != (id == on) {
 				t.Fatalf("%s: running %v autostart %v", when, s.running, s.auto)
 			}
@@ -183,6 +183,9 @@ func TestMailAppsHaveSwitches(t *testing.T) {
 		{`s71mail {"on":false}`, "thunderbird", "already running"}, // off already: Thunderbird stays
 		{`thunderbird {"on":false}`, "", "Stopped S71-Thunderbird"},
 		{`thunderbird {"on":false}`, "", "already stopped"},
+		{`fastmail {"on":true}`, "fastmail", "Started S71-Fastmail"},
+		{`thunderbird {"on":false}`, "fastmail", "already running"},
+		{`thunderbird {"on":true}`, "thunderbird", "Started S71-Thunderbird. Stopped S71-Fastmail"},
 		{`s71mail {"on":true}`, "s71mail", "Started S71-Mail"},
 		{`s71mail {"on":false}`, "", "Stopped S71-Mail"},
 	} {
@@ -219,6 +222,57 @@ func TestMailSwitchBeforeSetup(t *testing.T) {
 	}
 	if code, note := put(`thunderbird {"on":true}`); code != 200 || !strings.HasPrefix(note, "Now set it up") {
 		t.Fatalf("on: %d %q", code, note)
+	}
+}
+
+// Fastmail as the mail app: its own addresses, its container runs alone, and the others' settings stay.
+func TestMailFastmail(t *testing.T) {
+	h, s, put := mailSettings(t)
+	if code, _ := put(`{"app":"thunderbird","url":"192.168.1.10:8190","tbUrl":"192.168.1.10:8191"}`); code != 200 {
+		t.Fatal("settings")
+	}
+	// A page from before Fastmail, or one that only sends its own part, leaves the rest alone.
+	code, note := put(`{"app":"fastmail","url":"192.168.1.10:8190","fmUrl":"192.168.1.10:8193","fmPublic":"fastmail.example.com"}`)
+	if code != 200 || note != "Started S71-Fastmail. Stopped S71-Thunderbird; it stays off, also after a restart of the server" {
+		t.Fatalf("to Fastmail: %d %q", code, note)
+	}
+	if !s.running["c:fm"] || !s.auto["c:fm"] || s.running["c:mail"] || s.running["c:tb"] {
+		t.Fatalf("to Fastmail: running %v", s.running)
+	}
+	st := h.store.Get().Mail
+	if st.addr() != "http://192.168.1.10:8193" || st.open() != "http://fastmail.example.com" || st.TbURL != "http://192.168.1.10:8191" || st.URL != "http://192.168.1.10:8190" {
+		t.Fatalf("saved %+v", st)
+	}
+	if code, note = put(`{"url":"192.168.1.10:8190","tbUrl":"192.168.1.10:8191"}`); code != 200 || note != "" || h.store.Get().Mail != st {
+		t.Fatalf("old page: %d %q %+v", code, note, h.store.Get().Mail)
+	}
+	if code, _ = put(`{"app":"fastmail","fmUrl":"ftp://192.168.1.10"}`); code != 400 {
+		t.Fatalf("bad address: %d", code)
+	}
+
+	// Without its container the other one keeps running, and the person is told what is missing.
+	if code, _ = put(`{"app":"thunderbird"}`); code != 200 || !s.running["c:tb"] || s.running["c:fm"] {
+		t.Fatalf("back: %v", s.running)
+	}
+	s.extra = s.extra[:2]
+	code, note = put(`{"app":"fastmail","fmUrl":""}`)
+	if code != 200 || !strings.Contains(note, "S71-Fastmail") || !strings.Contains(note, "FASTMAIL_CONTAINER") || !s.running["c:tb"] {
+		t.Fatalf("missing: %d %q %v", code, note, s.running)
+	}
+}
+
+// Someone who never chose Fastmail doesn't hear of its container.
+func TestMailWithoutFastmail(t *testing.T) {
+	_, s, put := mailSettings(t)
+	s.extra = s.extra[:2]
+	for _, x := range [][2]string{
+		{`{"app":"thunderbird","url":"192.168.1.10:8190","tbUrl":"192.168.1.10:8191"}`, "Started S71-Thunderbird. Stopped S71-Mail; it stays off, also after a restart of the server"},
+		{`{"on":false}`, "Stopped S71-Thunderbird; it stays off, also after a restart of the server"},
+		{`{"on":true}`, "Started S71-Thunderbird"},
+	} {
+		if code, note := put(x[0]); code != 200 || note != x[1] {
+			t.Fatalf("%s: %d %q", x[0], code, note)
+		}
 	}
 }
 

@@ -28,7 +28,7 @@
   <Config Name="Settings and sign-in" Target="/config" Default="/mnt/user/appdata/s71-fastmail" Mode="rw" Description="The browser's profile with your Fastmail sign-in. Anyone who has this folder can read your mail: keep it private." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-fastmail</Config>
   <Config Name="Files" Target="/files" Default="/mnt/user/appdata/s71-fastmail-files" Mode="rw" Description="Where attachments are saved and picked from. Use a folder on a share to reach it from your PC." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/s71-fastmail-files</Config>
   <Config Name="Drop files on the page" Target="FM_FILE_TRANSFER" Default="no|yes" Description="yes: a file dropped on the page is saved in Files, ready to attach." Type="Variable" Display="always" Required="false" Mask="false">no</Config>
-  <Config Name="Largest window" Target="FM_MAX_SCREEN" Default="3840x2160" Description="Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">3840x2160</Config>
+  <Config Name="Largest window" Target="FM_MAX_SCREEN" Default="3840x3840" Description="As high as wide, so that a tablet held upright fits. Smaller uses less memory." Type="Variable" Display="advanced" Required="false" Mask="false">3840x3840</Config>
   <Config Name="PUID" Target="PUID" Default="99" Description="The user that owns the files (99 = nobody). Not root." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Description="The group that owns the files (100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
 </Container>

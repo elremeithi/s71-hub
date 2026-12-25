@@ -5,5 +5,6 @@
   "version": "0",
   "browser_specific_settings": { "gecko": { "id": "links@s71-fastmail" } },
   "permissions": ["<all_urls>", "webRequest", "webRequestBlocking", "webNavigation", "tabs", "nativeMessaging", "notifications", "downloads"],
-  "background": { "scripts": ["background.js"] }
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["https://*.fastmail.com/*"], "js": ["typing.js"], "all_frames": true, "match_about_blank": true, "run_at": "document_start" }]
 }

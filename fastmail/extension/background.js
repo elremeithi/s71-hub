@@ -4,7 +4,8 @@
 //  - what Fastmail opens (a message, writing, a print view) gets a window of its own, as there are
 //    no tabs to see;
 //  - the mail comes back by itself after a failed load or a crash;
-//  - a saved file is announced, as the usual downloads button isn't there either.
+//  - a saved file is announced, as the usual downloads button isn't there either;
+//  - it says when the cursor is in a text field, for a tablet's keyboard.
 'use strict';
 
 const HOME = 'https://app.fastmail.com/';
@@ -90,6 +91,22 @@ browser.webNavigation.onCompleted.addListener((d) => { if (d.frameId === 0) fail
 browser.tabs.onRemoved.addListener((id) => failed.delete(id));
 browser.tabs.onUpdated.addListener((id, c, t) => { if (c.title === CRASHED) again(id, t.url); });
 browser.tabs.query({ title: CRASHED }).then((all) => all.forEach((t) => again(t.id, t.url))); // this extension went down with it
+
+// ---- typing. A window's title starts with this mark while the cursor is in a text field in it. The
+// page that shows the window takes it off again, and opens a tablet's keyboard (web/app.js).
+const TYPING = '\u2063';
+const typing = new Map(); // window -> the frames where the cursor is in a field
+function mark(id, key, on) {
+  const frames = typing.get(id) || new Set(), had = frames.size > 0;
+  if (on) frames.add(key); else frames.delete(key);
+  typing.set(id, frames);
+  if (frames.size > 0 !== had) browser.windows.update(id, { titlePreface: frames.size > 0 ? TYPING : '' }).catch(() => {});
+}
+browser.runtime.onMessage.addListener((m, from) => { if (from.tab) mark(from.tab.windowId, from.tab.id + ':' + from.frameId, m.typing === true); });
+browser.webNavigation.onCommitted.addListener((d) => {
+  for (const [id, frames] of typing) for (const key of [...frames]) if (key === d.tabId + ':' + d.frameId || (d.frameId === 0 && key.startsWith(d.tabId + ':'))) mark(id, key, false);
+});
+browser.windows.onRemoved.addListener((id) => typing.delete(id));
 
 // ---- saved files
 browser.downloads.onChanged.addListener(async (d) => {
