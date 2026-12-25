@@ -332,9 +332,9 @@ It needs `UNRAID_URL` and `UNRAID_API_KEY`, the same ones Dashboard uses. The AP
 - **Parity, mover, network and disk numbers:** the Unraid API.
 - **Who is doing the reading and writing:** the server's process list, because the Unraid API has none. The template maps `/proc` to `/host/proc` read-only for this.
 
-**Seeing every transfer:** by default the hub can't read every program's disk activity, and can't see which computer an SMB transfer comes from. For both, add `--cap-add=SYS_PTRACE` to **Extra Parameters**.
+**Seeing every transfer:** to read every program's disk activity, and to see which computer an SMB transfer comes from, the hub needs `--cap-add=SYS_PTRACE` under **Extra Parameters**. The template has it since 26 December 2026. A container installed before that keeps its own settings: in Unraid, **Docker → S71-Hub → Edit → Advanced View**, add it after what's there, and **Apply**.
 
-> **Trade-off:** `SYS_PTRACE` lets the container inspect other programs on the server. The hub only reads activity counters and connection addresses.
+> **Trade-off:** `SYS_PTRACE` lets the container inspect other programs on the server. The hub only reads activity counters and connection addresses. If you don't want that, take it out of Extra Parameters: everything else works without it.
 
 Without the mapping, the parity, mover and disk lines still work.
 

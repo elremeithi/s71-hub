@@ -14,7 +14,7 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/unraid-template.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
-  <ExtraParams>--stop-timeout=60</ExtraParams>
+  <ExtraParams>--stop-timeout=60 --cap-add=SYS_PTRACE</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
@@ -41,7 +41,7 @@
   <Config Name="Unraid templates (for backups)" Target="/unraid-templates" Default="/boot/config/plugins/dockerMan/templates-user" Mode="ro" Description="Read only. Lets backups include this container's exact Unraid template, so a restore on a new server starts with the same settings." Type="Path" Display="advanced" Required="false" Mask="false">/boot/config/plugins/dockerMan/templates-user</Config>
   <Config Name="Old app data (to move in from the separate containers)" Target="/import" Default="/mnt/user/appdata" Mode="ro" Description="Read only. Lets Backup &amp; restore → Move in from the old containers copy the data of the separate Shelf, FastDAV, FlowChat, RaidPilot and Syncking containers, and read the Sonarr, Radarr and Prowlarr API keys. You can remove it afterwards." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata</Config>
   <Config Name="Unraid logs" Target="/unraid-logs" Default="/var/log" Mode="ro" Description="Read only. Unraid's own logs (syslog, docker.log, …) for the hub's Logs page and its troubleshooting bundle, next to the hub's. Leave empty to read them through the Unraid API instead (UNRAID_URL and UNRAID_API_KEY)." Type="Path" Display="always" Required="false" Mask="false">/var/log</Config>
-  <Config Name="Server process list (for What's happening)" Target="/host/proc" Default="/proc" Mode="ro" Description="Lets Dashboard show what keeps the server busy: mover, file transfers by computer, containers, VMs. Read only. For full detail also add --cap-add=SYS_PTRACE to Extra Parameters." Type="Path" Display="always" Required="false" Mask="false">/proc</Config>
+  <Config Name="Server process list (for What's happening)" Target="/host/proc" Default="/proc" Mode="ro" Description="Lets Dashboard show what keeps the server busy: mover, file transfers by computer, containers, VMs. Read only. The full detail needs --cap-add=SYS_PTRACE under Extra Parameters, which this template has. Installed before 26 December 2026? Add it there yourself." Type="Path" Display="always" Required="false" Mask="false">/proc</Config>
 
   <!-- Hub -->
   <Config Name="Username" Target="HUB_USER" Default="admin" Description="Sign-in name for the hub (and DialDeck / FastDAV)." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
