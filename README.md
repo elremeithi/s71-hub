@@ -267,15 +267,18 @@ A kit for the server copies your calendars, contacts, notes and files out of Nex
 
 ## Calendars and contacts
 
-The hub can keep your calendars, tasks and contacts, for your phone, Thunderbird and any other app that speaks CalDAV and CardDAV. It runs [Radicale](https://github.com/Kozea/Radicale) for this. It's off until you switch it on.
+The hub can keep your calendars, tasks and contacts, on a page of its own and for your phone, Thunderbird and any other app that speaks CalDAV and CardDAV. It doesn't need Mail. It runs [Radicale](https://github.com/Kozea/Radicale) for this. It's off until you switch it on.
 
 1. **Switch it on:** Settings → Services → **Calendars & contacts**, then **Set up**.
 2. **Bring in what you have.** Export each calendar as `.ics` and your contacts as `.vcf` from Nextcloud, Google or an iPhone, then pick **Bring in a file**. Each file becomes a new calendar or address book. The page says how many events and contacts are in, and names any it couldn't read.
 3. **Add your phone.** Open the hub at its HTTPS address and pick **Add a device**. On Android, install [DAVx⁵](https://www.davx5.com/) and scan the code: it opens with everything filled in. The page has the steps for iPhone and Thunderbird too.
+4. **Open it in the menu:** **Calendar & contacts**. It shows the same calendars, tasks and contacts as your devices, and a change on either side shows on the other. The settings are under **Calendars and devices** there.
 
+- **The page.** Month, week, day and list views, events that repeat (change or delete one, this and later ones, or all), reminders, tasks with dates, and contacts with pictures and groups. Deleting has an **Undo** for a few seconds. If an entry was changed on another device while you had it open, the page says so and saves nothing.
+- **Invitations** are shown with who comes, but the page can't answer them, and changes you make there aren't sent to the others.
 - **Passwords.** Each device gets its own, shown once. It opens your calendars and contacts and nothing else of the hub, so it needs no two-step code. If you lose a device, remove its password on the same page.
 - **Sharing.** **Share with someone** makes a password for another person. They see only the calendars you pick, and can change only those you allow.
-- **Birthdays.** Switch on **Birthdays calendar** next to an address book, and your devices get a calendar of the birthdays in it.
+- **Birthdays.** Switch on **Birthdays calendar** next to an address book, and your devices and the page get a calendar of the birthdays in it.
 - **Deleted ones.** A calendar or address book deleted here or on a device is kept for 30 days under **Deleted**. Single events and contacts aren't.
 - **Where they are.** Plain `.ics` and `.vcf` files under `/config/calendars/data`, in the hub's backups.
 - **Address.** `/cal/` on the hub's own address, such as `https://hub.example.com/cal/`. A login page in front of the hub, such as Cloudflare Access, must let `/cal/` through, because calendar apps can't sign in to it.
