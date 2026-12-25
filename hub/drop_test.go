@@ -1311,6 +1311,36 @@ func TestDropLimits(t *testing.T) {
 		t.Errorf("after an hour: %d", code)
 	}
 
+	// The hub as a whole takes 200. Then old ones of other links make way too, but only then.
+	other := e.guest(e.link(nil), "Kim")
+	s.mu.Lock()
+	n := 0
+	for id, u := range s.ups {
+		if u.done != "" {
+			delete(s.ups, id) // these don't count
+		}
+	}
+	for i := 0; len(s.ups) < dropMaxOpen; i++ {
+		id := randHex(16)
+		s.ups[id] = &dropUpload{ID: id, Link: l.id, Guest: "g" + strconv.Itoa(i), Name: "x", Size: 1, Last: time.Now()}
+		n++
+	}
+	for _, u := range s.ups {
+		u.Last = time.Now()
+	}
+	s.mu.Unlock()
+	if code, _ := add(other, mb); n < 100 || code != 503 {
+		t.Errorf("one more than all links may: %d", code)
+	}
+	s.mu.Lock()
+	for _, u := range s.ups {
+		u.Last = time.Now().Add(-2 * time.Hour)
+	}
+	s.mu.Unlock()
+	if code, _ := add(other, mb); code != 200 {
+		t.Errorf("after an hour, all links: %d", code)
+	}
+
 	// number of files
 	s.mu.Lock()
 	s.findLocked(l.id).Files = dropMaxFiles

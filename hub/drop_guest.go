@@ -638,6 +638,8 @@ func (s *dropStore) comingLocked(link string) (n int64) {
 // dropRoom is what guests may still fill of a disk: 5% of it stays free, 10 GB at most, 1 GB at least.
 func dropRoom(free, size int64) int64 { return free - max(1<<30, min(size/20, 10<<30)) }
 
+var errDropCrowd = errors.New("too many guests are adding files now: this one waits")
+
 var errDropFull = errors.New("the server has no room for this now. Tell the person who sent you the link")
 
 // reserve makes room for an upload under the limits, or says which one is in the way.
@@ -668,7 +670,9 @@ func (s *dropStore) reserve(u *dropUpload) (code int, err error) {
 		return http.StatusRequestEntityTooLarge, fmt.Errorf("this link has taken all the files it can (%d)", dropMaxFiles)
 	case l.Bytes+s.comingLocked(l.ID)+u.Size > l.MaxBytes:
 		return http.StatusRequestEntityTooLarge, fmt.Errorf("there isn't enough room left in this link: it takes %s in all", dropSize(l.MaxBytes))
-	case ofGuest >= dropGuestUps || ofLink >= dropLinkOpen || all >= dropMaxOpen:
+	case all >= dropMaxOpen:
+		return http.StatusServiceUnavailable, errDropCrowd
+	case ofGuest >= dropGuestUps || ofLink >= dropLinkOpen:
 		return http.StatusServiceUnavailable, errors.New("too many files are on their way: this one waits")
 	}
 	s.ups[u.ID] = u
@@ -709,9 +713,10 @@ func (g *dropGuest) start(w http.ResponseWriter, r *http.Request, v dropVisit) {
 	u := &dropUpload{ID: randHex(16), Link: v.link.ID, Guest: v.who.ID, By: v.who.Name, Name: name, Size: in.Size, Time: in.Time, Last: time.Now()}
 	code, err := g.store.reserve(u)
 	if err != nil && code != http.StatusNotFound {
-		// Uploads nobody has continued for an hour make way.
+		// Uploads nobody has continued for an hour make way: this link's, or all when the hub has too many.
+		crowd := errors.Is(err, errDropCrowd)
 		g.dropUploads(func(x *dropUpload) bool {
-			return x.Link == u.Link && x.done == "" && !x.busy && time.Since(x.Last) > time.Hour
+			return (crowd || x.Link == u.Link) && x.done == "" && !x.busy && time.Since(x.Last) > time.Hour
 		})
 		code, err = g.store.reserve(u)
 	}

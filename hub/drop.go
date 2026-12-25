@@ -87,6 +87,8 @@ type dropAdded struct {
 
 func (l *dropLink) open() bool { return time.Now().Before(l.Ends) }
 
+func (l *dropLink) lastDay() string { return l.Ends.Add(-time.Second).Format("2006-01-02") }
+
 // takes says whether guests can add files now.
 func (l *dropLink) takes() bool { return l.Add && !dropReadOnly() }
 
@@ -678,7 +680,7 @@ func (d *Drop) view(r *http.Request) map[string]any {
 	})
 	out := []map[string]any{}
 	for _, l := range links {
-		m := map[string]any{"id": l.ID, "name": l.Name, "folder": l.Folder, "look": l.Look, "add": l.Add, "created": l.Created, "ends": l.Ends, "lastDay": l.Ends.Add(-time.Second).Format("2006-01-02"),
+		m := map[string]any{"id": l.ID, "name": l.Name, "folder": l.Folder, "look": l.Look, "add": l.Add, "created": l.Created, "ends": l.Ends, "lastDay": l.lastDay(),
 			"open": l.open(), "password": l.Pass != "", "maxBytes": l.MaxBytes, "maxFile": l.MaxFile, "bytes": l.Bytes, "files": l.Files, "maxFiles": dropMaxFiles, "opened": l.Opened, "sending": sending[l.ID]}
 		if !l.LastOpen.IsZero() {
 			m["lastOpen"] = l.LastOpen
@@ -788,7 +790,7 @@ func (d *Drop) routes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		L.Infof(dropApp, "%s made the link %q to %s, open until %s", who(s), l.Name, l.Folder, l.Ends.Format("2006-01-02"))
+		L.Infof(dropApp, "%s made the link %q to %s, open until %s", who(s), l.Name, l.Folder, l.lastDay())
 		out := d.view(r)
 		out["made"] = l.ID
 		return out, nil
