@@ -131,7 +131,20 @@ def delete(uri):
         raise RuntimeError(out[:400])
 
 
+def look(uri, name):
+    """A picture of an event or a contact in the phone's own app, if it has one."""
+    if "Error" not in sh(f"am start -W -a android.intent.action.VIEW -d {shlex.quote(uri)} 2>&1", check=False, timeout=90):
+        time.sleep(3)
+        for _ in range(3):  # what the app asks at its first start
+            n = next((n for n in screen() if match(n, "(?i)skip|not now|no thanks|got it|don.t allow|cancel")), None)
+            if not n:
+                break
+            tap(n, 2)
+        shot(name)
+
+
 CAL, PEOPLE = "content://com.android.calendar", "content://com.android.contacts"
+OWN = 300  # seconds for what the phone sends by itself: Android picks the moment, mostly within a minute
 JTX = "content://at.techbee.jtx.provider/icalobject"
 
 
@@ -290,7 +303,7 @@ def put(cal, name, body, want=(200, 201, 204)):
 
 
 def ical(*lines, zone=""):
-    return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//S71 Hub//Test//EN", *([zone] if zone else []), *lines, "END:VCALENDAR", ""])
+    return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//RaidPilot//Test//EN", *([zone] if zone else []), *lines, "END:VCALENDAR", ""])
 
 
 LONDON_ZONE = "\r\n".join(["BEGIN:VTIMEZONE", "TZID:Europe/London", "BEGIN:DAYLIGHT", "DTSTART:19810329T010000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0100", "TZNAME:BST", "END:DAYLIGHT",
@@ -395,6 +408,7 @@ def on_the_phone():
     assert e["eventLocation"] == "دبي" and e["description"] == "سطر أول\nSecond line, with a comma", e
     r = query(CAL + "/reminders", ["minutes", "method"], f"event_id={e['_id']}")
     assert [x["minutes"] for x in r] == ["15"], r
+    look(f"{CAL}/events/{e['_id']}", "meeting")
     e = event(PC, "Two days off")
     assert e["allDay"] == "1" and int(e["dtstart"]) == ms(day(5), UTC) and int(e["dtend"] or 0) in (0, ms(day(7), UTC)), e
     assert event(FAMILY, "عشاء عائلي")
@@ -419,10 +433,9 @@ def the_contacts():
     assert data(c["_id"], "organization")[0]["data1"] == "Example Ltd" and data(c["_id"], "note")[0]["data1"] == "Met in 2020, in London"
     assert "1 Palm Street" in data(c["_id"], "postal-address_v2")[0]["data1"]
     assert contact("محمد الهاشمي"), [x["display_name"] for x in contacts()]
-    uri = query(PEOPLE + "/contacts", ["photo_uri"], f"_id={c['contact_id']}")[0]["photo_uri"]
-    assert uri, "no photo"
-    pic = subprocess.run(["adb", "exec-out", f"content read --uri {shlex.quote(uri)}"], capture_output=True, timeout=30).stdout
-    assert pic[:3] == b"\xff\xd8\xff", (uri, pic[:60])
+    look(f"{PEOPLE}/contacts/{c['contact_id']}", "ann")
+    pic = query(PEOPLE + "/data", ["data14", "data15"], f"raw_contact_id={c['_id']} AND mimetype='vnd.android.cursor.item/photo'")  # the full picture's number, and a small one
+    assert pic and pic[0]["data14"] and pic[0]["data15"] == "BLOB", pic
 
 
 def birthdays():
@@ -442,7 +455,7 @@ def tasks():
     find = lambda: next((x for x in query(JTX + acc, ["_id", "summary", "status", "percent", "due"]) if "Buy milk" in (x["summary"] or "")), None)
     x, _ = until("the task", find, 60)
     assert x["summary"] == "Buy milk حليب" and x["due"], x
-    sh("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p at.techbee.jtx", timeout=90)
+    sh("am start -W -n at.techbee.jtx/.MainActivity2", timeout=90)
     time.sleep(4)
     shot("jtx")
     for _ in range(12):  # what it shows once, and then its list of tasks
@@ -460,7 +473,7 @@ def tasks():
     else:
         raise RuntimeError("the task isn't in jtx Board's list: " + texts(screen())[:700])
     shot("jtx-done")
-    _, t = until("the hub hears that it's done", lambda: re.search(r"STATUS:COMPLETED", whole(PC)), 90)
+    _, t = until("the hub hears that it's done", lambda: re.search(r"STATUS:COMPLETED", whole(PC)), OWN)
     print(f"     the hub had it {t:.0f} s later")
     assert "SUMMARY:Buy milk حليب" in whole(PC) and "PRIORITY:1" in whole(PC)
 
@@ -469,7 +482,7 @@ def made_on_the_phone():
     """An event and a contact made on the phone reach the hub by themselves"""
     c = calendars()[PC]["_id"]
     insert(CAL + "/events", {"calendar_id": int(c), "title": "From the phone من الهاتف", "dtstart": ms(day(8, 12), DUBAI), "dtend": ms(day(8, 13), DUBAI), "eventTimezone": "Asia/Dubai", "eventLocation": "Office"})
-    _, t = until("the event on the hub", lambda: "SUMMARY:From the phone من الهاتف" in whole(PC), 90)
+    _, t = until("the event on the hub", lambda: "SUMMARY:From the phone من الهاتف" in whole(PC), OWN)
     b = whole(PC)
     e = next(x for x in re.findall(r"BEGIN:VEVENT.*?END:VEVENT", b, re.S) if "From the phone" in x)
     assert f"DTSTART;TZID=Asia/Dubai:{L(day(8, 12))}" in e and "LOCATION:Office" in e, e
@@ -478,7 +491,7 @@ def made_on_the_phone():
     raw = max(int(x["_id"]) for x in query(PEOPLE + "/raw_contacts", ["_id"], "account_type LIKE 'at.bitfire%'"))
     insert(PEOPLE + "/data", {"raw_contact_id": raw, "mimetype": "vnd.android.cursor.item/name", "data2": "سارة", "data3": "Phone"})
     insert(PEOPLE + "/data", {"raw_contact_id": raw, "mimetype": "vnd.android.cursor.item/phone_v2", "data1": "+971509998877", "data2": 2})
-    _, u = until("the contact on the hub", lambda: "+971509998877" in whole(BOOK), 90)
+    _, u = until("the contact on the hub", lambda: "+971509998877" in whole(BOOK), OWN)
     assert "سارة" in whole(BOOK)
     print(f"     the event took {t:.0f} s and the contact {u:.0f} s, without a tap in DAVx5")
 
@@ -487,20 +500,20 @@ def changed_on_the_phone():
     """Changed on the phone: the hub has the change, and everything else of the event and contact is still there"""
     e = event(PC, "اجتماع مع أحمد")
     change(f"{CAL}/events/{e['_id']}", {"eventLocation": "أبوظبي"})
-    until("the change on the hub", lambda: "LOCATION:أبوظبي" in whole(PC), 90)
+    until("the change on the hub", lambda: "LOCATION:أبوظبي" in whole(PC), OWN)
     code, b = dav("GET", ids[PC] + "/meeting.ics")
     b = unfold(b)
     lost = [x for x in ("UID:meeting", "SUMMARY:اجتماع مع أحمد", f"DTSTART;TZID=Asia/Dubai:{L(day(3, 9, 30))}", "Second line\\, with a comma", "TRIGGER", "X-S71-TEST:keep me") if x not in b]
     assert code == 200 and not lost, (lost, b)
     m = query(CAL + "/events", ["_id", "rrule"], "title='Weekly call' AND deleted=0")
     insert(f"{CAL}/exception/{m[0]['_id']}", {"originalInstanceTime": ms(WEEKLY[4], LONDON), "title": "Weekly call on Teams"})
-    until("one date of the weekly event", lambda: "SUMMARY:Weekly call on Teams" in whole(PC), 90)
+    until("one date of the weekly event", lambda: "SUMMARY:Weekly call on Teams" in whole(PC), OWN)
     b = unfold(dav("GET", ids[PC] + "/weekly.ics")[1])
     assert "Weekly call\\, later" in b and "EXDATE" in b and b.count("RECURRENCE-ID") == 2 and "FREQ=WEEKLY" in b, b
     c = contact("Ann Lee")
     row = query(PEOPLE + "/data", ["_id", "data1"], f"raw_contact_id={c['_id']} AND mimetype='vnd.android.cursor.item/email_v2'")[0]
     change(f"{PEOPLE}/data/{row['_id']}", {"data1": "ann.lee@example.com"})
-    until("the contact's change on the hub", lambda: "ann.lee@example.com" in whole(BOOK), 90)
+    until("the contact's change on the hub", lambda: "ann.lee@example.com" in whole(BOOK), OWN)
     b = unfold(dav("GET", ids[BOOK] + "/ann.vcf")[1])
     lost = [x for x in ("UID:ann", "FN:Ann Lee", "+971 50 123 4567", "+971 4 765 4321", "1990", "1 Palm Street", "Example Ltd", "Met in 2020", "X-S71-TEST:keep me", "PHOTO") if x not in b]
     assert not lost, (lost, b[:1500])
@@ -509,10 +522,10 @@ def changed_on_the_phone():
 def deleted_on_the_phone():
     """Deleted on the phone: gone from the hub"""
     delete(f"{CAL}/events/{event(PC, 'From the phone من الهاتف')['_id']}")
-    until("the event is gone", lambda: "From the phone" not in whole(PC), 90)
+    until("the event is gone", lambda: "From the phone" not in whole(PC), OWN)
     c = next(x for x in contacts() if "سارة" in (x["display_name"] or ""))
     delete(f"{PEOPLE}/raw_contacts/{c['_id']}")
-    until("the contact is gone", lambda: "+971509998877" not in whole(BOOK), 90)
+    until("the contact is gone", lambda: "+971509998877" not in whole(BOOK), OWN)
     assert "UID:meeting" in whole(PC) and "UID:ann" in whole(BOOK)
 
 
@@ -529,11 +542,12 @@ def changed_on_the_hub():
 
 
 def both_sides():
-    """Changed on both sides while the phone was offline: the hub's version stays, nothing breaks"""
+    """Changed on both sides while the phone was offline: the hub's version stays, and what was made offline arrives"""
     e = event(PC, "New on the hub")
     sh("cmd connectivity airplane-mode enable")
     time.sleep(4)
     change(f"{CAL}/events/{e['_id']}", {"title": "The phone's version"})
+    insert(CAL + "/events", {"calendar_id": int(calendars()[PC]["_id"]), "title": "Made offline", "dtstart": ms(day(11, 12), UTC), "dtend": ms(day(11, 13), UTC), "eventTimezone": "UTC"})
     put(PC, "new.ics", simple("new", "The PC's version", day(9, 7)))
     time.sleep(3)
     sh("cmd connectivity airplane-mode disable")
@@ -544,6 +558,7 @@ def both_sides():
     kept = re.findall(r"SUMMARY:(The .*? version)", whole(PC))
     notes.append(f"changed on both sides: {kept} stays, on the hub and on the phone")
     assert kept == ["The PC's version"], kept
+    until("the event made offline", lambda: "SUMMARY:Made offline" in whole(PC), OWN)
 
 
 def guest():
@@ -559,7 +574,8 @@ def guest():
     level = {k: int(v["calendar_access_level"]) for k, v in calendars("guest").items()}
     assert level == {PC: 200, FAMILY: level[FAMILY]} and level[FAMILY] >= 500, level
     insert(CAL + "/events", {"calendar_id": int(calendars("guest")[FAMILY]["_id"]), "title": "Sam was here", "dtstart": ms(day(10, 12), UTC), "dtend": ms(day(10, 13), UTC), "eventTimezone": "UTC"})
-    until("the guest's event on the hub", lambda: "SUMMARY:Sam was here" in whole(FAMILY), 90)
+    _, t = until("the guest's event on the hub", lambda: "SUMMARY:Sam was here" in whole(FAMILY), OWN)
+    print(f"     the guest's event took {t:.0f} s, without a tap in DAVx5")
     # An app that writes anyway, although Android says that this calendar can only be read.
     before = whole(PC)
     change(f"{CAL}/events/{event(PC, 'اجتماع جديد', 'guest')['_id']}", {"title": "Sam changed this"})
@@ -650,7 +666,7 @@ def step(f):
 adb("root", check=False)
 time.sleep(3)
 adb("wait-for-device")
-sh("ime disable $(settings get secure default_input_method)")  # adb types without it, and it would cover the page
+sh("for i in $(ime list -s); do ime disable $i; done")  # adb types without it, and it would cover the page
 sh("svc power stayon true; settings put system screen_off_timeout 1800000; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 adb("logcat", "-c", check=False)
 adb("logcat", "-b", "crash", "-c", check=False)
@@ -669,6 +685,9 @@ for n in notes:
 print(f"\n{len(results) - len(bad)} of {len(steps)} steps passed")
 for name, why in bad:
     print("  FAILED", name, "-", why[:400])
+log = adb("logcat", "-d", check=False)
+with open(f"{SHOTS}/{PART}-log.txt", "w") as f:
+    f.write(log)
 if bad:
-    print(adb("logcat", "-d", "-t", "3000", check=False)[-60000:] if "-v" in sys.argv else "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if re.search(r"davx5|davdroid|bitfire|jtx", l, re.I))[-30000:])
+    print("\n".join(l[:300] for l in log.splitlines() if re.search(r"Enqueueing|initiated|finished|SyncAdapterImpl|Upload|discarding|Exception:|SyncManager: Sync", l) and re.search(r"davdroid|SyncManager", l))[-40000:])
 sys.exit(1 if bad or len(results) < len(steps) else 0)

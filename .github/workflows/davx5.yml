@@ -61,7 +61,7 @@ jobs:
           timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
           sleep 10
           adb install -g "$RUNNER_TEMP/apk/jtx.apk" && adb install -g "$RUNNER_TEMP/apk/davx5.apk" # DAVx5 asks for jtx's permissions, so that one first
-          PHOTO="$(convert -size 96x96 gradient:orange-navy jpeg:- | base64 -w0)" python3 calendars/test/davx5.py ${{ matrix.part }} "$RUNNER_TEMP/shots"
+          PHOTO="$(convert -size 640x640 gradient:orange-navy jpeg:- | base64 -w0)" python3 calendars/test/davx5.py ${{ matrix.part }} "$RUNNER_TEMP/shots"
       - name: Pictures
         if: always()
         run: |
