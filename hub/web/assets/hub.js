@@ -540,6 +540,7 @@ async function pageBackup(el, pg) {
       <div class="cards" style="margin:12px 0">${info.parts.map((p) => `<label class="setting switch" style="min-height:48px"><input type="checkbox" data-part="${esc(p)}" ${!only || only === p ? 'checked' : ''}><span>${esc(partName(p))}</span></label>`).join('')}</div>
       ${info.shares ? '<label class="switch" style="margin:10px 0"><input type="checkbox" id="rsh"><span>Also restore the shared folders (overwrites files with the same name)</span></label>' : ''}
       ${info.encrypted ? `<label class="f"><span>Backup password${b.encrypted ? ' (leave empty to use this hub\'s BACKUP_PASSWORD)' : ''}</span><input class="inp" id="rpw" type="password" autocomplete="off"></label>` : ''}
+      ${info.parts.includes('notes') ? '<div class="note"><b>Notes as files</b> go back into their folder in Shelf. Notes that aren\'t in the backup stay, and one that has changed since is kept beside the restored one.</div>' : ''}
       ${info.parts.includes('hub') ? '<div class="note">Restoring <b>Hub settings</b> brings back the menu order, DialDeck and backup settings and device passwords. The sign-in password always comes from the container settings.</div>' : ''}
       </div><div class="foot"><button class="btn primary" id="rgo">Restore</button><button class="btn" data-close>Cancel</button></div>`);
     $('#rgo', d.el).onclick = async () => {

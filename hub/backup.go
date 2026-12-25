@@ -53,6 +53,8 @@ type Part struct {
 	// folder as it is: what is there already stays, and isn't set aside.
 	Big    bool `json:"-"`
 	InFull bool `json:"-"`
+	// Keep says which files go in, when Dir holds others too (rel is the path inside Dir).
+	Keep func(rel string, fi os.FileInfo) bool `json:"-"`
 }
 
 func (b *Backups) parts() []Part {
@@ -75,7 +77,7 @@ func (b *Backups) parts() []Part {
 	ps = append(ps, Part{ID: "pctools", Name: "PC tools", Dir: cd("pctools")})
 	ps = append(ps, Part{ID: "pctools-files", Name: "PC tools: installer files", Dir: cd("pctools-files"), Big: true, InFull: b.h.pctools.filesInBackup()})
 	ps = append(ps, Part{ID: "office", Name: "Office (earlier versions of documents)", Dir: cd("office"), Skip: []string{"apps", "office-apps.tar.gz", "office-apps.tar.gz.installed"}})
-	return ps
+	return append(ps, b.notesParts()...) // after Flowchat, whose settings say where they are (notes.go)
 }
 
 type FileRec struct {
@@ -158,9 +160,9 @@ func (b *Backups) countSizes() {
 			if p.App != "" && b.h.apps.Get(p.App).def.Locked {
 				continue
 			}
-			out[p.ID], _ = dirSize(p.Dir, p.Skip)
+			out[p.ID], _ = dirSize(p.Dir, p.Skip, p.Keep)
 			for _, s := range p.Shares {
-				n, _ := dirSize(s, shareSkip)
+				n, _ := dirSize(s, shareSkip, nil)
 				shares += n
 			}
 		}
@@ -298,7 +300,7 @@ func (b *Backups) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 // shareSkip is left out of a backup of the shared folders: what Shelf and FastDAV keep of deleted files.
 var shareSkip = []string{".s71-trash"}
 
-func dirSize(dir string, skip []string) (int64, int) {
+func dirSize(dir string, skip []string, keep func(string, os.FileInfo) bool) (int64, int) {
 	var n int64
 	var c int
 	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
@@ -306,6 +308,12 @@ func dirSize(dir string, skip []string) (int64, int) {
 			return nil
 		}
 		if slices.Contains(skip, fi.Name()) {
+			return nil
+		}
+		if rel, _ := filepath.Rel(dir, p); keep != nil && !keep(rel, fi) {
+			if fi.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if fi.Mode().IsRegular() {
@@ -508,11 +516,11 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 	shares := kind == "full" && st.IncludeShares
 	var total int64
 	for _, p := range parts {
-		n, _ := dirSize(p.Dir, p.Skip)
+		n, _ := dirSize(p.Dir, p.Skip, p.Keep)
 		total += n
 		if shares {
 			for _, s := range p.Shares {
-				n, _ := dirSize(s, shareSkip)
+				n, _ := dirSize(s, shareSkip, nil)
 				total += n
 			}
 		}
@@ -546,6 +554,11 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		m.Parts = append(m.Parts, p.ID)
 	}
 	prog := progressWriter{b, j}
+	if b.h.notesFolder() != "" && kind == "full" {
+		if _, err := b.h.notesDir(); err != nil {
+			L.Warnf("backup", "the notes kept as files are not in this backup: %v", err)
+		}
+	}
 
 	for _, p := range parts {
 		stopped := false
@@ -558,7 +571,7 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 			davWrite.Lock()
 		}
 		b.setPhase(j, "Copying "+p.Name)
-		err := addTree(zw, pw, p.Dir, p.ID, p.Skip, &m, prog)
+		err := addTree(zw, pw, p.Dir, p.ID, p.Skip, p.Keep, &m, prog)
 		if p.ID == "dialdeck" {
 			davWrite.Unlock()
 		}
@@ -571,7 +584,7 @@ func (b *Backups) run(j *Job, kind string, parts []Part) (string, error) {
 		if shares {
 			for _, s := range p.Shares {
 				b.setPhase(j, "Copying the "+p.Name+" share")
-				if err := addTree(zw, pw, s, "shares/"+p.ID, shareSkip, &m, prog); err != nil {
+				if err := addTree(zw, pw, s, "shares/"+p.ID, shareSkip, nil, &m, prog); err != nil {
 					return "", fmt.Errorf("%s share: %w", p.Name, err)
 				}
 			}
@@ -649,7 +662,7 @@ func addBytes(zw *zip.Writer, pw, name string, data []byte, m *Manifest) error {
 	return nil
 }
 
-func addTree(zw *zip.Writer, pw, root, prefix string, skip []string, m *Manifest, prog progressWriter) error {
+func addTree(zw *zip.Writer, pw, root, prefix string, skip []string, keep func(string, os.FileInfo) bool, m *Manifest, prog progressWriter) error {
 	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -660,13 +673,13 @@ func addTree(zw *zip.Writer, pw, root, prefix string, skip []string, m *Manifest
 			}
 			return err
 		}
-		if slices.Contains(skip, fi.Name()) || strings.HasSuffix(fi.Name(), ".part") && strings.HasPrefix(fi.Name(), ".") {
+		rel, _ := filepath.Rel(root, p)
+		if slices.Contains(skip, fi.Name()) || strings.HasSuffix(fi.Name(), ".part") && strings.HasPrefix(fi.Name(), ".") || keep != nil && !keep(rel, fi) {
 			if fi.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
 		name := path.Join(prefix, filepath.ToSlash(rel))
 		rec := FileRec{Path: name, Mode: uint32(fi.Mode().Perm() | fi.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)), MTime: fi.ModTime().UTC()}
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
@@ -1084,6 +1097,13 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 	stamp := time.Now().Format("20060102-150405")
 	prog := progressWriter{b, j}
 	for _, id := range parts {
+		if id == notesPart { // into Shelf's files, where Flowchat's settings say
+			b.setPhase(j, "Restoring the notes kept as files")
+			if err := b.restoreNotes(byName, m, pw, prog); err != nil {
+				return fmt.Errorf("notes as files: %w", err)
+			}
+			continue
+		}
 		p, ok := allParts[id]
 		if !ok {
 			continue // a part this hub no longer has

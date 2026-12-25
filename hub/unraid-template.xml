@@ -119,6 +119,7 @@
   <Config Name="Flowchat: max upload (MB)" Target="MAX_UPLOAD_MB" Default="" Description="Largest file you can drop. Empty = Flowchat's default." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Flowchat: webhook address" Target="WEBHOOK_URL" Default="" Description="Optional: new messages are posted to this address." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Flowchat: webhook secret" Target="WEBHOOK_SECRET" Default="" Description="Signs webhook posts." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Flowchat: notes as files" Target="ENABLE_NOTES" Default="true" Description="true lets you switch on notes as Markdown files in a folder inside Shelf's files, in Flowchat's Settings (it starts off). false takes the choice away; the files stay." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
 
   <!-- DialDeck -->
   <Config Name="DialDeck: on" Target="ENABLE_DIALDECK" Default="true" Description="Sync storage for the DialDeck speed-dial extension, with sign-in and background screenshots. Storage and the screenshot service are set on the DialDeck page." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
