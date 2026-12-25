@@ -38,6 +38,7 @@ type fakeNPM struct {
 	pass    string
 	slow    time.Duration // how long a certificate takes
 	unknown map[string]any
+	files   map[int][]byte // what a certificate's download gives
 }
 
 // what each kind takes; the real one refuses anything else
@@ -178,6 +179,9 @@ func (f *fakeNPM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			l = []map[string]any{}
 		}
 		say(200, l)
+	case r.Method == "GET" && len(p) > 2 && p[2] == "download":
+		w.Header().Set("Content-Type", "application/zip")
+		_, _ = w.Write(f.files[f.rows[kind][at]["id"].(int)])
 	case r.Method == "GET":
 		say(200, f.rows[kind][at])
 	case r.Method == "POST" && at < 0:

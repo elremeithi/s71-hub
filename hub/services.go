@@ -149,6 +149,9 @@ func (h *Hub) setService(id string, on bool) error {
 		go h.dialdeck.StopWorker()
 	case id == "pihole" && h.phones != nil:
 		go h.phones.Apply()
+		if h.dns != nil {
+			go h.dns.Apply()
+		}
 	}
 	return nil
 }

@@ -344,6 +344,9 @@ func (p *Panic) runLock(st *PanicState) {
 	if h.phones != nil {
 		h.phones.Stop()
 	}
+	if h.dns != nil {
+		h.dns.Stop()
+	}
 	if h.ai != nil {
 		h.ai.eng.Stop()
 	}
@@ -642,6 +645,9 @@ func (p *Panic) Unlock(restore bool, how string) error {
 	}
 	if h.phones != nil {
 		go h.phones.Apply()
+	}
+	if h.dns != nil {
+		go h.dns.Apply()
 	}
 	if h.ai != nil {
 		go h.ai.eng.Apply()

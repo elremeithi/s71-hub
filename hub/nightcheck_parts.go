@@ -76,6 +76,7 @@ func (n *NightCheck) checks() []nightTest {
 		nightTest{1, "nginx", "Nginx", "nginx", n.nginx},
 		nightTest{1, "gateway", "Gateway", "settings/gateway", n.gateway},
 		nightTest{1, "phones", "Phones' tunnel", "pihole", n.phones},
+		nightTest{1, "phonedns", "Phones' Private DNS", "pihole", n.phoneDNS},
 		nightTest{1, "firewall", "Firewall", "firewall", n.firewall},
 		nightTest{1, "panic", "Panic button", "server", n.panicReady},
 		nightTest{1, "relay", "Relay", "server", n.relay},
@@ -941,6 +942,26 @@ func (n *NightCheck) phones(ctx context.Context, s *checkSheet) {
 		s.warn(fmt.Sprintf("%d of the phones' %d lookups failed.", lk.Failed, lk.OK+lk.Failed), lk.LastErr)
 	}
 	s.fine("The tunnel for phones is running.")
+}
+
+func (n *NightCheck) phoneDNS(ctx context.Context, s *checkSheet) {
+	d := n.h.dns
+	if d == nil || !d.On() || len(n.h.store.Get().DNS.Phones) == 0 {
+		s.skip("No phone uses Private DNS.")
+		return
+	}
+	d.mu.Lock()
+	up, problem, certErr, c := d.l != nil, d.problem, d.certErr, d.cert
+	d.mu.Unlock()
+	switch {
+	case !up:
+		s.bad("Private DNS isn't listening, so phones that use it find nothing.", problem)
+	case !d.certFits():
+		s.bad("Private DNS has no valid certificate, so phones that use it find nothing.", certErr)
+	case time.Until(c.Leaf.NotAfter) < 14*24*time.Hour:
+		s.warn("The certificate for Private DNS runs out on "+c.Leaf.NotAfter.Format("2 January")+", and no newer one has come.", certErr)
+	}
+	s.fine("Private DNS for phones is running, with a valid certificate.")
 }
 
 func (n *NightCheck) firewall(ctx context.Context, s *checkSheet) {

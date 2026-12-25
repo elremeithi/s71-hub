@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -166,6 +167,18 @@ func TestPrivacyCalls(t *testing.T) {
 	}
 	if v = p.view(p.phones[0].ID, v.Times[privacyReports-1]); v == nil || v.Since != 0 {
 		t.Fatalf("the oldest: %+v", v)
+	}
+	many := newPhonePrivacy(h, t.TempDir())
+	for i := range privacyPhones + 3 {
+		r := grapheneReport()
+		r.Phone.Model = fmt.Sprint("Phone ", i)
+		r.At += int64(i) * 1000
+		if _, _, err := many.add("My phone", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(many.phones) != privacyPhones || many.phones[0].Reports[0].Phone.Model != "Phone 3" {
+		t.Fatalf("%d phones kept, the first is %s", len(many.phones), many.phones[0].Reports[0].Phone.Model)
 	}
 	if p.view("nobody", 0) != nil || p.view(p.phones[0].ID, 5) != nil {
 		t.Fatal("no such report")

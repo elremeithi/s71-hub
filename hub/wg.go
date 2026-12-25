@@ -208,6 +208,27 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("not a phone of this hub")
 	}
+	a, fail := p.resolve(src, q)
+	p.mu.Lock()
+	if fail != nil {
+		p.lookups.Failed++
+		if time.Since(p.lookups.LastErrAt) > time.Minute {
+			L.Warnf("phones", "a lookup from %s failed: %v", src, fail)
+		}
+		p.lookups.LastErr, p.lookups.LastErrAt = fail.Error(), time.Now()
+	} else {
+		p.lookups.OK++
+	}
+	p.mu.Unlock()
+	if a == nil {
+		return nil, fail
+	}
+	return a, nil
+}
+
+// resolve asks Pi-hole, for a phone with that address. There can be an answer and a failure: when
+// Pi-hole refuses.
+func (p *Phones) resolve(src netip.Addr, q []byte) ([]byte, error) {
 	up := p.upstream()
 	if up == "" {
 		return nil, errors.New("no Pi-hole set")
@@ -229,25 +250,14 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	if err != nil || refused(a) {
 		a, err = ask(q)
 	}
-	var fail error
 	if err != nil {
-		fail = err
-	} else if refused(a) {
+		return nil, err
+	}
+	if refused(a) {
 		// The refusal still goes back to the phone, so it gives up at once instead of waiting.
-		fail = fmt.Errorf("Pi-hole at %s refused the lookup of %s. If every lookup fails, set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up, questionOf(q))
+		return a, fmt.Errorf("Pi-hole at %s refused the lookup of %s. If every lookup fails, set Pi-hole's Settings, DNS, Interface settings to \"Permit all origins\" (or FTLCONF_dns_listeningMode=all)", up, questionOf(q))
 	}
-	p.mu.Lock()
-	if fail != nil {
-		p.lookups.Failed++
-		if time.Since(p.lookups.LastErrAt) > time.Minute {
-			L.Warnf("phones", "a lookup from %s failed: %v", src, fail)
-		}
-		p.lookups.LastErr, p.lookups.LastErrAt = fail.Error(), time.Now()
-	} else {
-		p.lookups.OK++
-	}
-	p.mu.Unlock()
-	return a, err
+	return a, nil
 }
 
 // questionOf names what a lookup asks for, e.g. "example.com (A)", for the log.
@@ -388,7 +398,7 @@ func (p *Phones) routes(mux *http.ServeMux) {
 		p.mu.Lock()
 		running, perr, bind, lk := p.dev != nil, p.err, p.bind, p.lookups
 		p.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS(), "heard": bind.last(), "lookups": lk})
+		writeJSON(w, 200, map[string]any{"endpoint": st.Endpoint, "port": st.Port, "listenPort": wgListenPort(), "running": running, "error": perr, "phones": list, "dns": h.piholeDNS(), "heard": bind.last(), "lookups": lk, "private": h.dns.view()})
 	}))
 	mux.HandleFunc("PUT /api/phones/settings", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {

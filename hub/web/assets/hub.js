@@ -3279,16 +3279,75 @@ async function pageMail(el, pg) {
   every(pg, 30000, async () => { if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return; m = await api('GET', '/api/mail').catch(() => m); draw(); });
 }
 
+// Private DNS is Android's own setting: lookups over TLS to a server by its name, without a VPN.
+const privateDNS = (p) => {
+  const c = p.cert, d = p.domain, star = `<span class="mono">*.${esc(d || 'dns.example.com')}</span>`;
+  const state = !p.on ? '<span class="pill">Off</span>' : p.problem ? '<span class="pill bad">Stopped</span>' : !c.ok ? '<span class="pill warn">No certificate yet</span>' : '<span class="pill ok">Running</span>';
+  const answered = p.phones.reduce((n, x) => n + x.ok, 0);
+  return `<h2 style="margin-top:28px">Private DNS, without a VPN</h2>
+    <div class="setting"><div class="txt"><b>Private DNS ${state}</b>
+        <span>${p.problem ? esc(p.problem) : 'Pi-hole anywhere through a setting Android has itself: no app, and it works next to any VPN. Only lookups come here, encrypted.'}</span>
+        ${p.on && !p.problem ? `<span>${p.heard ? `Last reached ${ago(p.heardAt)}. Lookups answered: ${fmtNum(answered)}.` : '<b>Nothing has reached it yet.</b>'}</span>` : ''}</div>
+      <label class="switch"><input type="checkbox" id="pdOn" ${p.on ? 'checked' : ''} ${d ? '' : 'disabled'} aria-label="Private DNS"></label></div>
+    <div class="card" style="margin:8px 0">
+      <div class="row"><label class="grow"><span class="dim small">The phones' names end in</span><input class="inp" id="pdDomain" value="${esc(d)}" placeholder="dns.example.com" autocapitalize="off" spellcheck="false"></label>
+        <button class="btn" id="pdSave" style="align-self:flex-end">Save</button></div>
+      <p class="muted small" style="margin-bottom:0;line-height:1.6">It takes three things, once:<br>
+        1. <b>A record</b> for ${star} at your domain's DNS, that leads to your home's address. In Cloudflare, set it to <b>DNS only</b> (the grey cloud).<br>
+        2. <b>A certificate</b> for ${star}. ${c.ok ? `RaidPilot has it, good until ${esc(new Date(c.until).toLocaleDateString())}, and takes over each new one from Nginx Proxy Manager.` : `Make it on the <a href="#/nginx/certs">Nginx page</a> with your domain's DNS. RaidPilot then takes it from there.`}<br>
+        3. <b>The port:</b> on your router, forward TCP port 853 to port 8853 of this server. The container needs the port <b>Private DNS port</b>: 8853 on the server, ${esc(p.port)} in the container.</p>
+      ${p.on && c.problem ? `<div class="${c.ok ? 'note' : 'err'}" style="margin-top:10px">${c.ok ? 'No newer certificate: ' : ''}${esc(c.problem)}. <button class="btn sm" id="pdCert" style="margin-left:6px">Look again</button></div>` : ''}</div>
+    <div class="row" style="margin:14px 0 8px"><h3 style="margin:0" class="grow">Phones with Private DNS</h3><button class="btn primary" id="pdAdd" ${d ? '' : 'disabled title="Save the domain first"'}>Add a phone</button></div>
+    <div class="cards">${p.phones.map((x) => `<div class="setting"><span style="color:var(--muted)">${icon('pihole', 22)}</span><div class="txt"><b>${esc(x.name)} <span class="mono small dim">${esc(x.ip)}</span></b>
+        <span>${x.seen ? `Last lookup ${ago(x.seen)} · ${fmtNum(x.ok)} answered${x.failed ? `, ${fmtNum(x.failed)} failed` : ''}` : 'No lookup yet'}</span><span data-reach="${esc(x.id)}" style="display:block"></span></div>
+        <button class="btn sm" data-pdcheck="${esc(x.id)}" ${p.on ? '' : 'disabled title="Switch Private DNS on first"'}>Check</button><button class="btn sm" data-pdname="${esc(x.id)}">Its name</button><button class="btn sm danger" data-pdrm="${esc(x.id)}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
+    <div class="note" style="margin-top:10px">When this server or your internet at home is off, or after the panic button, a phone with Private DNS finds nothing. Set Private DNS on the phone to <b>Automatic</b> until it's back. Use this or the tunnel on a phone, not both.</div>`;
+};
+
+const wirePrivateDNS = (p, draw) => {
+  const run = async (b, fn) => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 'bad'); } draw(); };
+  const name = (x) => {
+    const d = dialog(`<div class="body"><h3>${esc(x.name)}</h3><p class="muted">Open this page on the phone and copy its name. Then: Settings → Network &amp; internet → <b>Private DNS</b> → Private DNS provider hostname, and paste it there.</p>
+      <div class="row"><input class="inp mono grow" id="pdHost" readonly value="${esc(x.host)}" aria-label="The phone's name"><button class="btn primary" id="pdCopy">Copy</button></div>
+      <p class="dim small">Or with Shizuku or adb: <span class="mono" style="overflow-wrap:anywhere">settings put global private_dns_specifier ${esc(x.host)}; settings put global private_dns_mode hostname</span></p>
+      <p class="dim small">Keep it to yourself: whoever knows it can have your Pi-hole answer their lookups. If it gets out, remove the phone here and add it again.</p></div>
+      <div class="foot"><button class="btn" data-close>Close</button></div>`);
+    $('#pdHost', d.el).onclick = (ev) => ev.target.select();
+    $('#pdCopy', d.el).onclick = () => { $('#pdHost', d.el).select(); navigator.clipboard?.writeText(x.host).then(() => toast('Copied'), () => toast('Select the name and copy it', 'bad')); };
+  };
+  $('#pdOn').onchange = (ev) => run(ev.target, () => api('PUT', '/api/phones/private', { on: ev.target.checked }));
+  $('#pdSave').onclick = async (ev) => {
+    const to = $('#pdDomain').value.trim();
+    if (p.phones.length && to && to !== p.domain && !(await confirmBox('Change the domain?', 'The names of all phones change with it, so each phone needs its new name.', 'Change'))) return;
+    run(ev.target, async () => { await api('PUT', '/api/phones/private', { domain: to }); toast('Saved'); });
+  };
+  if ($('#pdCert')) $('#pdCert').onclick = (ev) => run(ev.target, () => api('POST', '/api/phones/private/certificate'));
+  $('#pdAdd').onclick = () => {
+    const d = dialog(`<div class="body"><h3>Add a phone</h3><label><span class="dim small">Name</span><input class="inp" id="pdName" placeholder="Pixel" maxlength="60"></label></div>
+      <div class="foot"><button class="btn primary" id="pdMake">Add</button><button class="btn" data-close>Cancel</button></div>`);
+    $('#pdMake', d.el).onclick = async () => { try { const r = await api('POST', '/api/phones/private', { name: $('#pdName', d.el).value }); d.close(); draw(); name(r); } catch (e) { toast(e.message, 'bad'); } };
+    setTimeout(() => $('#pdName', d.el)?.focus(), 50);
+  };
+  $$('[data-pdname]').forEach((b) => { b.onclick = () => name(p.phones.find((x) => x.id === b.dataset.pdname)); });
+  $$('[data-pdcheck]').forEach((b) => { b.onclick = async () => {
+    const out = $(`[data-reach="${b.dataset.pdcheck}"]`);
+    b.disabled = true; out.innerHTML = '<span class="spin"></span> Checking…';
+    try { const r = await api('POST', `/api/phones/private/${b.dataset.pdcheck}/check`); out.innerHTML = `<b style="color:var(--${r.ok ? 'ok' : 'warn'})">${esc(r.text)}</b>${r.more ? ` <span class="dim small">${esc(r.more)}</span>` : ''}`; } catch (e) { out.textContent = e.message; }
+    b.disabled = false;
+  }; });
+  $$('[data-pdrm]').forEach((b) => { b.onclick = async () => { if (await confirmBox('Remove this phone?', 'Its name stops working at once. On the phone, set Private DNS to Automatic first, or it finds nothing.', 'Remove', true)) run(b, () => api('DELETE', '/api/phones/private/' + b.dataset.pdrm)); }; });
+};
+
 async function pagePihole(el, pg, sub) {
   let tab = ['insights', 'lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
   let ov = await api('GET', '/api/pihole');
   let ph = await api('GET', '/api/phones').catch(() => ({ phones: [] }));
   let onlyBlocked = false, pendingUpdate = false, search = ''; // pendingUpdate: list changes Pi-hole hasn't applied yet
   if (!ov.url) tab = 'settings';
-  const phoneName = (ip) => ph.phones.find((p) => p.ip === ip)?.name;
+  const phoneName = (ip) => [...ph.phones, ...(ph.private?.phones || [])].find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
-  const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere through the hub's own WireGuard tunnel.</p>`;
-  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere, through the hub's own WireGuard tunnel or Android's Private DNS.</p>`;
+  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
   const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
   const wireDomainActs = () => {
@@ -3556,8 +3615,9 @@ async function pagePihole(el, pg, sub) {
           3. Android Settings → Network → Private DNS: <b>Off</b> or <b>Automatic</b>. A Private DNS name overrides the tunnel's DNS.<br>
           4. Android Settings → Network → VPN → ⚙ next to the app → <b>Always-on VPN</b>. Or by Shizuku: <span class="mono">settings put secure always_on_vpn_app com.zaneschepke.wireguardautotunnel</span><br>
           <b>DNS only</b> sends just the lookups home: light on battery and your upload. <b>Everything through S71</b> sends all traffic home first, so S71 is the exit; after changing it, scan the new QR code.
-        </div>`;
+        </div>${ph.private ? privateDNS(ph.private) : ''}`;
       wireTabs();
+      if (ph.private) wirePrivateDNS(ph.private, draw);
       $('#wgSave').onclick = async () => { try { await api('PUT', '/api/phones/settings', { endpoint: $('#wgEnd').value, port: +$('#wgPort').value || 0 }); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); } };
       $('#wgAdd').onclick = () => {
         const d = dialog(`<div class="body"><h3>Add a phone</h3><label><span class="dim small">Name</span><input class="inp" id="wgName" placeholder="Pixel" maxlength="60"></label>

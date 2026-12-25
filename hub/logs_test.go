@@ -247,6 +247,7 @@ func testHub(t testing.TB) *Hub {
 	h.photos = newPhotos(h)
 	h.pctools = newPCTools(h)
 	h.phones = newPhones(h)
+	h.dns = newPhoneDNS(h, t.TempDir())
 	h.syncServer = newSyncServer(h)
 	h.calendars = newCalendars(h)
 	h.vault = newVault(h)

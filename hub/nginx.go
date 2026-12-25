@@ -175,7 +175,7 @@ func (n *Nginx) ask(ctx context.Context, base, method, path, token, ctype string
 	if err != nil {
 		return nil, ngxSilent(base, err)
 	}
-	if res.StatusCode >= 200 && res.StatusCode < 300 && (len(bytes.TrimSpace(b)) == 0 || json.Valid(b)) {
+	if res.StatusCode >= 200 && res.StatusCode < 300 && (len(bytes.TrimSpace(b)) == 0 || json.Valid(b) || bytes.HasPrefix(b, []byte("PK\x03\x04"))) { // or a zip: a certificate's files
 		return b, nil
 	}
 	var e struct {
@@ -351,6 +351,10 @@ func (n *Nginx) callWith(ctx context.Context, method, path, ctype string, body [
 		}
 		if err != nil || out == nil || len(b) == 0 {
 			return err
+		}
+		if p, ok := out.(*[]byte); ok {
+			*p = b
+			return nil
 		}
 		return json.Unmarshal(b, out)
 	}

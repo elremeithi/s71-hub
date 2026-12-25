@@ -236,6 +236,7 @@ func (h *Hub) routes() http.Handler {
 	h.pctools.routes(mux)
 	h.privacy.routes(mux)
 	h.phones.routes(mux)
+	h.dns.routes(mux)
 	h.syncServer.routes(mux)
 	h.calendars.routes(mux)
 	h.vault.routes(mux)

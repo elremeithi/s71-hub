@@ -168,6 +168,7 @@ type State struct {
 	Mail       MailState     `json:"mail"`
 	Torrents   TorrentsState `json:"torrents"`
 	WG         WGState       `json:"wireguard"`
+	DNS        DNSState      `json:"privateDNS"`
 	Links      LinksState    `json:"links"`
 	Timeline   TimelineState `json:"timeline"`
 	Gateway    GatewayState  `json:"gateway"`
@@ -282,6 +283,7 @@ type Hub struct {
 	pctools   *PCTools
 	privacy   *PhonePrivacy
 	phones    *Phones
+	dns       *PhoneDNS
 
 	syncServer *SyncServer
 	calendars  *Calendars
@@ -375,6 +377,7 @@ func main() {
 	h.pctools = newPCTools(h)
 	h.privacy = newPhonePrivacy(h, hubDir)
 	h.phones = newPhones(h)
+	h.dns = newPhoneDNS(h, hubDir)
 	h.backups = newBackups(h)
 	h.clip = newClipboard(h)
 	if err := h.clip.loadImages(filepath.Join(hubDir, "clip-images")); err != nil {
@@ -401,6 +404,7 @@ func main() {
 		go h.phones.Apply()
 		go h.ai.eng.Apply()
 	}
+	go h.dns.Run(context.Background())
 	h.people.Apply()
 	go h.people.Run(context.Background())
 	go h.backups.scheduler()
@@ -445,6 +449,7 @@ func main() {
 	L.Infof("hub", "stopping (signal received)")
 	h.dialdeck.StopWorker()
 	h.phones.Stop()
+	h.dns.Stop()
 	h.people.Close()
 	h.apps.StopAll()
 	h.ai.eng.Stop()

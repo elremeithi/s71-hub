@@ -192,6 +192,27 @@ attached (EDNS client subnet, which Pi-hole reads by default), so Pi-hole lists 
 own. On the phone, WG Tunnel can use Shizuku to switch the tunnel off on your home Wi-Fi; set
 Android's Private DNS to Off or Automatic, since a Private DNS name overrides the tunnel's DNS.
 
+### Private DNS, without a VPN
+
+Android can also send its lookups to Pi-hole by itself, with the setting **Private DNS**. That needs
+no app, and leaves the phone's one VPN slot free. Only lookups go home, encrypted, and Pi-hole lists
+each phone on its own. It's off until you switch it on, under **Pi-hole → Phones**, and it needs:
+
+1. **A record** for `*.dns.example.com` (a name of your choice) that leads to your home's address. In
+   Cloudflare, set it to *DNS only*: the proxy (orange cloud) doesn't pass lookups on.
+2. **A certificate** for `*.dns.example.com` in Nginx Proxy Manager, from Let's Encrypt with your
+   domain's DNS. Make it on the **Nginx** page. RaidPilot takes it from there, and each renewed one too.
+3. **The port:** on your router, forward TCP port 853 to port 8853 of the server. If you installed
+   S71-Hub before this existed, add the port to the container: container port 853, host port 8853, TCP.
+
+Then add a phone, and enter its name on the phone under Settings → Network & internet → Private DNS.
+Each phone has a name with a long random part, which is what lets it in: other callers aren't
+answered, so your Pi-hole isn't open to the internet. The network the phone is on can see that name,
+but not what it looks up. If a name gets out, remove the phone and add it again.
+
+While the server or your internet at home is off, and after the panic button, a phone with Private
+DNS finds nothing. Set it to Automatic until they're back.
+
 ## PC tools
 
 **PC tools** in the menu has what you need to set up a new Windows or Linux PC. Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.

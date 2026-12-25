@@ -31,6 +31,7 @@ import (
 const (
 	phonePrivacy   = "phoneprivacy" // its service id
 	privacyReports = 12             // kept for each phone
+	privacyPhones  = 10
 )
 
 //go:embed stock_android.json
@@ -802,6 +803,11 @@ func (p *PhonePrivacy) add(device string, r *PrivacyReport) (*privacyPhone, *Pri
 	x.Reports = append(x.Reports, r)
 	if n := len(x.Reports); n > privacyReports {
 		x.Reports = slices.Clone(x.Reports[n-privacyReports:])
+	}
+	if len(p.phones) > privacyPhones { // the one that hasn't been heard from the longest goes
+		at := func(x *privacyPhone) int64 { return x.Reports[len(x.Reports)-1].At }
+		old := slices.MinFunc(p.phones, func(a, b *privacyPhone) int { return cmp.Compare(at(a), at(b)) })
+		p.phones = slices.DeleteFunc(p.phones, func(y *privacyPhone) bool { return y == old })
 	}
 	return x, before, p.save()
 }

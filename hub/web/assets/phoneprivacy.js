@@ -13,7 +13,7 @@ async function pagePrivacy(el, pg) {
 
   const none = () => `<h1>Phone privacy</h1><p class="sub">What Google can get from your phone, next to the same phone with Google's own Android and with GrapheneOS.</p>
     <div class="card"><b>No phone checked yet</b>
-      <ol class="pv-steps"><li>Open the RaidPilot app on your phone, version 2.5 or newer.</li><li>Open the menu at the left and pick <b>Privacy check</b>, under This phone.</li><li>Press <b>Check this phone</b>. It takes about a minute, and the report opens here.</li></ol>
+      <ol class="pv-steps"><li>Open the RaidPilot app on your phone, version 2.5 or newer.</li><li>Open the menu at the left and pick <b>Privacy check</b>, under This phone.</li><li>Press <b>Check this phone</b>. It takes less than a minute, and the report opens here.</li></ol>
       <p class="muted small" style="margin:10px 0 0">It needs Shizuku, which lets the app ask Android what an app can't normally see. The check only reads. It sends facts about Google's apps to RaidPilot, and nothing about your other apps, accounts, messages or Wi-Fi networks.</p></div>`;
 
   const used = (w) => (!w.front && !w.alone ? '<span class="dim">not lately</span>'
