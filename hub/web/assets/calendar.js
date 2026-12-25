@@ -169,6 +169,10 @@ function cvSide(kind, draw) {
 
 // ---------------------------------------------------------------- the calendar
 
+// An event that comes round every second would fill a day with thousands and hold up the page. So one
+// event is shown at most this often a day, and a day draws at most so many, saying how many it left out.
+const CV_OFTEN = 100, CV_FULL = 300;
+
 // cvEvents lists what's shown from one day to another, in order.
 function cvEvents(from, to) {
   const out = [], key = from + '|' + to;
@@ -179,6 +183,8 @@ function cvEvents(from, to) {
         e.key = key; e.occ = [];
         // One broken file must not take the others with it.
         try { e.file ??= Cv.core.openFile(e.data); if (e.file) e.occ = Cv.core.occurrences(e.file, from, to); } catch (er) { console.warn(e.name, er); }
+        e.often = false;
+        if (e.occ.length > CV_OFTEN) { const n = new Map(), all = e.occ.length; e.occ = e.occ.filter((o) => { n.set(o.day, (n.get(o.day) || 0) + 1); return n.get(o.day) <= CV_OFTEN; }); e.often = e.occ.length < all; }
       }
       for (const o of e.occ) { o.e = e; o.it = it; out.push(o); }
     }
@@ -199,12 +205,13 @@ const cvLong = (o) => o.allDay || o.end - o.start >= CV_DAY; // shown along the 
 // cvLanes gives each event a line of its own where they share a day: [{ o, a, b, lane }], a and b in days from the first.
 function cvLanes(list, from, to) {
   const ends = [];
+  let day = -1, next = 0; // the lines before next are taken on this day
   return list.filter((o) => o.day <= to && o.lastDay >= from).sort((a, b) => Math.max(a.day, from) - Math.max(b.day, from) || cvLong(b) - cvLong(a) || b.lastDay - a.lastDay || a.start - b.start).map((o) => {
     const a = Math.max(o.day, from) - from, b = Math.min(o.lastDay, to) - from;
-    let lane = ends.findIndex((x) => x < a);
-    if (lane < 0) lane = ends.length;
-    ends[lane] = b;
-    return { o, a, b, lane };
+    if (a !== day) { day = a; next = 0; }
+    while (next < ends.length && ends[next] >= a) next++;
+    ends[next] = b;
+    return { o, a, b, lane: next++ };
   });
 }
 
@@ -238,10 +245,11 @@ function cvCalendar(body, pg) {
     return `<button class="cv-ev ${long ? 'full' : ''} ${o.off ? 'off' : ''} ${cls}" style="${cvPaint(o.it)};${style}" data-i="${i}" aria-label="${cvAria(o)}">${long ? '' : `<span class="tm">${cvTime(o.start)}</span>`}<span class="tt" dir="auto">${esc(cvName(o))}</span></button>`;
   };
   // A day's events below one another, for the phone's month and for the list.
-  const rows = (day, list) => list.map((o) => {
+  const more = (list) => (list.length > CV_FULL ? `<p class="muted small cv-rest">${list.length - CV_FULL} more on this day aren't shown.</p>` : '');
+  const rows = (day, list) => list.slice(0, CV_FULL).map((o) => {
     const i = shown.push(o) - 1, tm = o.allDay || (o.day < day && o.lastDay > day) ? 'All day' : o.day < day ? 'until ' + cvTime(o.end) : cvTime(o.start);
     return `<button class="cv-row ${o.off ? 'off' : ''}" style="${cvPaint(o.it)}" data-i="${i}" aria-label="${cvAria(o)}"><span class="tm">${tm}</span><span class="cv-stripe"></span><span class="tx"><b dir="auto">${esc(cvName(o))}</b>${o.place ? `<span class="dim small" dir="auto">${esc(o.place)}</span>` : ''}</span></button>`;
-  }).join('');
+  }).join('') + more(list);
   const on = (list, day) => list.filter((o) => o.day <= day && o.lastDay >= day);
   const dayBtn = (d, m) => { const x = new Date(d * CV_DAY); return `<button class="cv-dn ${d === cvToday() ? 'today' : ''} ${m !== undefined && x.getUTCMonth() !== m ? 'out' : ''}" data-day="${d}" aria-label="${esc(cvDate(d))}">${x.getUTCDate()}</button>`; };
   const heads = (a, n = 7) => Array.from({ length: n }, (_, i) => `<div class="cv-wd">${esc(cvDate(a + i, { weekday: 'short' }))}</div>`).join('');
@@ -278,23 +286,23 @@ function cvCalendar(body, pg) {
 
   const HOUR = 46;
   function hours(a, b, list) {
-    const n = b - a + 1, lanes = cvLanes(list.filter(cvLong), a, b), deep = Math.max(0, ...lanes.map((x) => x.lane + 1)), mins = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
+    const n = b - a + 1, all = cvLanes(list.filter(cvLong), a, b), lanes = all.filter((x) => x.lane < CV_OFTEN), deep = lanes.reduce((m, x) => Math.max(m, x.lane + 1), 0), mins = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
     const col = (d) => {
-      const l = on(list, d).filter((o) => !cvLong(o)).map((o) => { const s = o.day < d ? 0 : mins(o.start), e = o.lastDay > d ? 1440 : mins(o.end) || 1440; return { o, s, e: Math.max(o.end > o.start ? e : s, s + 26) }; }).sort((x, y) => x.s - y.s || y.e - x.e);
+      const all = on(list, d).filter((o) => !cvLong(o)), l = all.slice(0, CV_FULL).map((o) => { const s = o.day < d ? 0 : mins(o.start), e = o.lastDay > d ? 1440 : mins(o.end) || 1440; return { o, s, e: Math.max(o.end > o.start ? e : s, s + 26) }; }).sort((x, y) => x.s - y.s || y.e - x.e);
       let h = '', group = [], end = 0;
       const flush = () => { const w = Math.max(...group.map((x) => x.c + 1), 1); for (const x of group) h += chip(x.o, `top:${x.s / 60 * HOUR}px;height:${(Math.min(x.e, 1440) - x.s) / 60 * HOUR - 2}px;left:${x.c / w * 100}%;width:calc(${100 / w}% - 4px)`, x.e - x.s < 50 ? 'box low' : 'box'); group = []; };
       for (const x of l) {
         if (group.length && x.s >= end) flush();
         end = group.length ? Math.max(end, x.e) : x.e;
-        const used = group.filter((y) => y.e > x.s).map((y) => y.c);
-        x.c = 0; while (used.includes(x.c)) x.c++;
+        const used = new Set(group.filter((y) => y.e > x.s).map((y) => y.c));
+        x.c = 0; while (used.has(x.c)) x.c++;
         group.push(x);
       }
       flush();
-      return `<div class="cv-col" data-col="${d}">${h}${d === cvToday() ? `<div class="cv-now" style="top:${mins(Date.now()) / 60 * HOUR}px"></div>` : ''}</div>`;
+      return `<div class="cv-col" data-col="${d}">${more(all)}${h}${d === cvToday() ? `<div class="cv-now" style="top:${mins(Date.now()) / 60 * HOUR}px"></div>` : ''}</div>`;
     };
     return `<div class="cv-hours" style="--n:${n};--h:${HOUR}px"><div class="cv-top"><div></div>${Array.from({ length: n }, (_, i) => `<div class="cv-wd">${esc(cvDate(a + i, { weekday: 'short' }))} ${dayBtn(a + i)}</div>`).join('')}
-        <div class="cv-gut">All day</div><div class="cv-long" style="height:${Math.max(deep, 1) * 23 + 6}px" data-long="${a}">${lanes.map((x) => chip(x.o, `left:calc(${x.a / n * 100}% + 2px);width:calc(${(x.b - x.a + 1) / n * 100}% - 5px);top:${3 + x.lane * 23}px`)).join('')}</div></div>
+        <div class="cv-gut">All day${all.length > lanes.length ? `<br>${all.length - lanes.length} more` : ''}</div><div class="cv-long" style="height:${Math.max(deep, 1) * 23 + 6}px" data-long="${a}">${lanes.map((x) => chip(x.o, `left:calc(${x.a / n * 100}% + 2px);width:calc(${(x.b - x.a + 1) / n * 100}% - 5px);top:${3 + x.lane * 23}px`)).join('')}</div></div>
       <div class="cv-scroll"><div class="cv-gut">${Array.from({ length: 23 }, (_, i) => `<span style="top:${(i + 1) * HOUR}px">${cvTime(new Date(2026, 0, 1, i + 1).getTime())}</span>`).join('')}</div>${Array.from({ length: n }, (_, i) => col(a + i)).join('')}</div></div>`;
   }
 
@@ -303,7 +311,7 @@ function cvCalendar(body, pg) {
     for (let d = a; d <= b; d++) {
       const l = on(list, d);
       if (!l.length) continue;
-      if ((n += l.length) > 1500) { h += '<p class="muted">There\'s more than fits here. Pick a later day to see it.</p>'; break; }
+      if ((n += Math.min(l.length, CV_FULL)) > 1500) { h += '<p class="muted">There\'s more than fits here. Pick a later day to see it.</p>'; break; }
       h += `<h3 class="cv-dayname ${d === cvToday() ? 'today' : ''}">${esc(cvDate(d))}</h3><div class="cv-list">${rows(d, l)}</div>`;
     }
     return h || '<p class="empty">Nothing in these 30 days.</p>';
@@ -369,7 +377,7 @@ function cvOpen(o) {
   if (d.zone) { try { const f = new Intl.DateTimeFormat(undefined, { timeZone: d.zone, timeStyle: 'short' }); if (f.format(d.start) !== new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(d.start)) there = `${f.format(d.start)} in ${d.zone.split('/').pop().replace(/_/g, ' ')}`; } catch { /* a zone only the file knows */ } }
   const x = dialog(`<div class="body cv-view"><h3 dir="auto"><span class="cal-dot" style="background:${cvColor(o.it)}"></span>${esc(cvName(o))}</h3>
       ${o.off ? '<p><span class="pill bad">Cancelled</span></p>' : ''}
-      ${line('clock', `${esc(cvWhen(o))}${there ? `<br><span class="dim small">${esc(there)}</span>` : ''}${rule ? `<br><span class="muted">${esc(C.ruleText(rule, series.day))}</span>` : o.repeats ? '<br><span class="muted">Repeats on chosen dates</span>' : ''}`)}
+      ${line('clock', `${esc(cvWhen(o))}${there ? `<br><span class="dim small">${esc(there)}</span>` : ''}${rule ? `<br><span class="muted">${esc(C.ruleText(rule, series.day))}</span>` : o.repeats ? '<br><span class="muted">Repeats on chosen dates</span>' : ''}${o.e.often ? `<br><span class="muted">Only the first ${CV_OFTEN} of each day are shown.</span>` : ''}`)}
       ${line('timeline', d.place ? `<span dir="auto" class="cv-pre">${cvText(d.place)}</span>` : '')}
       ${line('bell', d.alarms.length ? esc(d.alarms.map((m) => cvAlarm(m, d.allDay)).join(', ')) : '')}
       ${line('link', d.url ? cvLink(d.url) : '')}

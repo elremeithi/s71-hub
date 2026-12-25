@@ -43,7 +43,13 @@ func calEnv(t *testing.T) (*Hub, http.Handler, func(method, path string, body an
 		}
 	}
 	p.def.Dir, p.def.Port, h.calendars.base = "/", port, "http://127.0.0.1:"+strconv.Itoa(port)
-	t.Cleanup(func() { h.apps.Stop(calendarsApp) })
+	t.Cleanup(func() {
+		h.apps.Stop(calendarsApp)
+		// The list of sessions is saved every 5 seconds, which must not bring back the folder the test removes.
+		h.auth.mu.Lock()
+		h.auth.dirty = false
+		h.auth.mu.Unlock()
+	})
 	mux := http.NewServeMux()
 	h.calendars.routes(mux)
 	h.serviceRoutes(mux)
