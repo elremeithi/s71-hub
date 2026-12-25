@@ -609,8 +609,13 @@ func (d *Drop) create(in dropIn) (*dropLink, error) {
 // canAdd tries the folder, so that the owner hears now what guests would run into.
 func (d *Drop) canAdd(l *dropLink) error {
 	return d.folder(l.Folder, func(dir dropDir) error {
-		if _, _, err := dir.list(); err != nil {
+		list, _, err := dir.list()
+		if err != nil {
 			return dropDiskError(err)
+		}
+		// a whole pool or disk: guests would find every app's settings in it
+		if slices.ContainsFunc(list, func(x dropFile) bool { return x.Dir && strings.EqualFold(x.Name, "appdata") }) {
+			return errors.New("the appdata folder is in there, with the settings and passwords of your apps: pick a folder that's only for guests")
 		}
 		if !l.Add {
 			return nil

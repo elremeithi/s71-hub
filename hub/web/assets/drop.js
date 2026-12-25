@@ -105,7 +105,7 @@ async function pageDrop(el, pg) {
   const added = async (l) => {
     let r;
     try { r = await api('GET', `/api/drop/links/${l.id}/added`); } catch (e) { say(e); return; }
-    const list = r.added || [], sum = {};
+    const list = r.added || [], sum = Object.create(null); // guests choose their names, also ones like __proto__
     list.forEach((a) => { const s = sum[a.by] ||= { n: 0, b: 0 }; s.n++; s.b += a.size; });
     dialog(`<div class="body"><h3>Added to ${esc(l.name)}</h3>
       ${list.length ? `<p class="muted">${Object.entries(sum).map(([n, s]) => `<b>${esc(n)}</b>: ${s.n} ${s.n === 1 ? 'file' : 'files'}, ${bytes(s.b)}`).join(' · ')}</p>

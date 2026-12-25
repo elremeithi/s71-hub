@@ -361,6 +361,22 @@ func TestDropRefusesTheHubsOwnFolders(t *testing.T) {
 	}
 }
 
+// A whole pool, with every app's settings in it, isn't for guests, wherever the hub's own are.
+func TestDropRefusesFoldersWithAppdata(t *testing.T) {
+	e := newDropEnv(t)
+	for _, d := range []string{"user/appdata/app", "user/Photos"} {
+		if err := os.MkdirAll(filepath.Join(e.root, d), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for folder, want := range map[string]string{"user": "appdata", "user/appdata": "appdata", "user/appdata/app": "appdata", "user/Photos": ""} {
+		_, err := e.h.drop.create(dropIn{Folder: folder, Look: true, Ends: time.Now().AddDate(0, 0, 2).Format("2006-01-02")})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v", folder, err)
+		}
+	}
+}
+
 func TestDropAddress(t *testing.T) {
 	for in, want := range map[string]string{
 		"share.example.com":             "https://share.example.com",
