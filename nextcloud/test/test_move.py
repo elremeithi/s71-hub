@@ -43,13 +43,18 @@ ALLOWED_WEB = re.compile(
     r"|GET /ocs/v2\.php/apps/files_sharing/api/v1/shares\?format=json"
 )
 # The programs the kit may use. Anything else isn't there when it runs.
-TOOLS = """bash php awk sed grep find sort comm cmp flock stat readlink mktemp od tee cat tr head tail wc
+TOOLS = """bash php awk sed grep find sort comm cmp flock stat readlink mktemp od cat tr head tail wc
 mkdir chown chmod cp mv date dirname basename id""".split()
 RSYNC_OPTIONS = {"-rt", "-og", "--ignore-existing", "--chown=" + OWNER, "--chmod=D777,F666", "--info=nonreg0", "--8-bit-output", "--stats", "--no-h", "--dry-run", "--info=progress2"}
 
 
+def tool(name):
+    """Unraid has GNU's programs. Ubuntu has others from 26.04 on, and GNU's with gnu before their name."""
+    return shutil.which("gnu" + name) or shutil.which(name)
+
+
 for t in TOOLS + ["rsync", "curl", "sha256sum", "df", "rm"]:
-    if not shutil.which(t):
+    if not tool(t):
         sys.exit("These tests need %s." % t)
 
 
@@ -137,7 +142,7 @@ class Base(unittest.TestCase):
         }
         self.web = {"log": [], "version": "31.0.14"}
         for t in TOOLS:
-            os.symlink(shutil.which(t), self.dir + "/bin/" + t)
+            os.symlink(tool(t), self.dir + "/bin/" + t)
         os.symlink(HERE + "/docker", self.dir + "/bin/docker")
         os.symlink(sys.executable, self.dir + "/bin/python3")
         # These run the real program, after writing down how they were called.
@@ -146,8 +151,8 @@ class Base(unittest.TestCase):
         self.tool("rm", note % ("rm", "rm") + "PATH=%s exec rm \"$@\"\n" % shlex.quote(os.environ["PATH"]))
         self.tool("rsync", note % ("rsync", "rsync") + '[[ -z ${FULL:-} || " $* " == *" --dry-run "* ]] || { echo "rsync: [receiver] write failed on \\"x\\": No space left on device (28)" >&2; exit 11; }\n'
                   'exec %s ${SLOW:+--bwlimit=$SLOW} "$@"\n' % shutil.which("rsync"))
-        self.tool("sha256sum", note % ("sums", "sums") + '%s "${NAP:-0}"\nexec %s "$@"\n' % (shutil.which("sleep"), shutil.which("sha256sum")))
-        self.tool("df", '#!/bin/bash\n[[ $1 != --output=fstype ]] || { echo Type; echo "${FSTYPE:-xfs}"; exit; }\n[[ -z ${AVAIL:-} ]] || { echo Avail; echo "$AVAIL"; exit; }\nexec %s "$@"\n' % shutil.which("df"))
+        self.tool("sha256sum", note % ("sums", "sums") + '%s "${NAP:-0}"\nexec %s "$@"\n' % (tool("sleep"), tool("sha256sum")))
+        self.tool("df", '#!/bin/bash\n[[ $1 != --output=fstype ]] || { echo Type; echo "${FSTYPE:-xfs}"; exit; }\n[[ -z ${AVAIL:-} ]] || { echo Avail; echo "$AVAIL"; exit; }\nexec %s "$@"\n' % tool("df"))
 
     def tool(self, name, text):
         self.write(self.dir + "/bin/" + name, text)
@@ -561,13 +566,16 @@ class Files(Base):
 
     def test_copies(self):
         names = [b"new\nline", b"a:b?.txt", b"end. ", b"CON.txt", b"Same.txt", b"same.TXT", b"bad\xff\xfe.txt", b"back\\slash.txt", b"esc\x1b[31mred", b"-n", b"%s $(id) `id`", b"  two  spaces", "صور/صورة 1.jpg".encode(), b"\"quoted\" 'it'", b"*", b"~", b"#x", b".hidden"]
+        if subprocess.run([tool("sha256sum"), "-z", b"/dev/null", self.file(b"\xff")], capture_output=True).stdout.count(b"\xff") == 0:
+            names.remove(b"bad\xff\xfe.txt")  # not GNU's: it changes such names. The kit then says it couldn't read them
+        os.remove(self.data.encode() + b"/alice/files/\xff")
         for n in names:
             os.utime(self.file(b"odd/" + n, n), ns=(1, 1551675967123456789))
         os.makedirs(self.data + "/alice/files/Empty/In it")
         os.symlink("/etc/passwd", self.data + "/alice/files/link")
         self.scene["status"] = {"maintenance": True}
         out = self.run_kit("files", "--copy", says="yes\n")
-        self.assertIn("Copied: 23 files", out)
+        self.assertIn("Copied: %d files" % (5 + len(names)), out)
         self.assertIn("1 link to another place", out)
         self.assertNotIn("\x1b", out)
         a, b = os.fsencode(self.data + "/alice/files"), os.fsencode(self.to + "/files/alice")
@@ -581,7 +589,8 @@ class Files(Base):
         for n in ("a:b?.txt", "end. ", "CON.txt", "back\\slash.txt", "new?line", "odd/*", '"quoted"'):
             self.assertIn(n + "", listed)
         self.assertRegex(listed, r"(?i)same\.txt  ->  differs only in capitals")
-        self.assertRegex(listed, r"odd/bad.*damaged letters")
+        if b"bad\xff\xfe.txt" in names:
+            self.assertRegex(listed, r"odd/bad.*damaged letters")
         for n in ("صورة", "hidden", "%s", "-n ", "two  spaces"):
             self.assertNotIn(n, listed)
         self.assertIn("byte for byte", self.run_kit("compare"))
@@ -599,7 +608,7 @@ class Files(Base):
         self.assertIn("The disk you copy to is full", out)
         self.assertIn("Copied: 5 files", self.run_kit("files", "--copy", says="yes\n"))
 
-    @unittest.skipIf(subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode, "can't make a small disk here")
+    @unittest.skipIf(subprocess.run(["unshare", "-rm", "mount", "-t", "tmpfs", "none", "/mnt"], capture_output=True).returncode, "can't make a small disk here")
     def test_a_disk_that_is_really_full(self):
         for i in range(30):
             self.file("big/%d" % i, os.urandom(100000))

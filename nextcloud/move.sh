@@ -852,7 +852,7 @@ copy_tree() { # dry or copy, from, to
 	local -a args=(-rt -og --ignore-existing "--chown=$OWNER" '--chmod=D777,F666' --info=nonreg0 --8-bit-output --stats --no-h)
 	[[ $1 == copy ]] || args+=(--dry-run)
 	if [[ $1 == copy && -t 1 ]]; then
-		(umask 000 && exec rsync "${args[@]}" --info=progress2 -- "$2/" "$3/") 2>"$W/err" | tee "$W/out" | progress
+		(umask 000 && exec rsync "${args[@]}" --info=progress2 -- "$2/" "$3/") 2>"$W/err" | progress
 		RC=${PIPESTATUS[0]}
 	else
 		(umask 000 && exec rsync "${args[@]}" -- "$2/" "$3/") >"$W/out" 2>"$W/err"
@@ -864,9 +864,10 @@ copy_tree() { # dry or copy, from, to
 	NEW_COUNT=${NEW_COUNT:-0} NEW_BYTES=${NEW_BYTES:-0} NEW_DIRS=${NEW_DIRS:-0}
 }
 
-progress() {
+progress() { # shows how far rsync is, and keeps what it says at the end
 	local l
 	while IFS= read -r -d $'\r' l; do printf '\r  %s  ' "$l"; done
+	printf '%s\n' "$l" >"$W/out"
 	echo
 }
 
@@ -1289,7 +1290,7 @@ main() {
 	[[ $COPY == no || $STEP == files ]] || die '--copy goes with "files".'
 	((EUID == 0)) || [[ $OWNER == "$EUID:$(id -g)" ]] || die 'Run this as root, as you are in the Unraid terminal.'
 	local t
-	for t in docker php rsync curl awk sed grep find sort comm cmp sha256sum flock df stat readlink mktemp od tee; do
+	for t in docker php rsync curl awk sed grep find sort comm cmp sha256sum flock df stat readlink mktemp od; do
 		command -v "$t" >/dev/null || die "This server has no \"$t\", which the kit needs."
 	done
 
