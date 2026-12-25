@@ -438,7 +438,7 @@ func (g *Gateway) check(w http.ResponseWriter, r *http.Request, s GateSite) {
 func (g *Gateway) signin(w http.ResponseWriter, r *http.Request, s GateSite) {
 	method, mode, dest := r.Header.Get("X-S71-Gate-Method"), r.Header.Get("Sec-Fetch-Mode"), r.Header.Get("Sec-Fetch-Dest")
 	wantsPage := strings.Contains(r.Header.Get("Accept"), "text/html")
-	home := `<a style="color:#60cdff" href="` + html.EscapeString(s.url()) + `/" target="_top">Open ` + html.EscapeString(s.Label) + `</a>`
+	home := `<a style="color:#ff8c2f" href="` + html.EscapeString(s.url()) + `/" target="_top">Open ` + html.EscapeString(s.Label) + `</a>`
 	refuse := func(title, msg string) {
 		w.Header().Set("WWW-Authenticate", `S71-Gateway realm="`+s.Host+`"`)
 		if wantsPage {
@@ -511,7 +511,7 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request, s GateSite) {
 			return
 		}
 		L.Once("gate-code:"+ip, 10*time.Second, "auth", "warn", "gateway: sign-in to %s refused from %s: %s", s.Host, ip, why)
-		linkPage(w, http.StatusBadRequest, "This sign-in link doesn't work any more", `It works once, for a minute, in the browser it was made in. <a style="color:#60cdff" href="`+html.EscapeString(s.url())+`/">Open `+html.EscapeString(s.Label)+`</a> to start again. If this keeps happening, allow cookies for `+html.EscapeString(s.Host)+".")
+		linkPage(w, http.StatusBadRequest, "This sign-in link doesn't work any more", `It works once, for a minute, in the browser it was made in. <a style="color:#ff8c2f" href="`+html.EscapeString(s.url())+`/">Open `+html.EscapeString(s.Label)+`</a> to start again. If this keeps happening, allow cookies for `+html.EscapeString(s.Host)+".")
 		return
 	}
 	L.Infof("auth", "gateway: %s opened %s from %s", deviceName(r), s.Host, ip)
