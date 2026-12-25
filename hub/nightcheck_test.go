@@ -59,7 +59,7 @@ func newCheckEnv(t *testing.T) *checkEnv {
 	h, mux, owner := pplHub(t, h)
 	h.guard.url, h.guard.key = unraid.URL, "k"
 	e.h, e.owner, e.c = h, owner, pplCase{t, mux}
-	h.check.wait = 0
+	h.check.wait, h.check.from = 0, time.Now()
 	h.check.tell = func(importance, subject, text string) error {
 		e.told = append(e.told, importance+": "+subject+"\n"+text)
 		return nil
@@ -547,10 +547,9 @@ func TestAINightCheck(t *testing.T) {
 		t.Errorf("%q %v", out, err)
 	}
 	e.say["docker"] = `{"docker":{"containers":[{"id":"1","names":["/db"],"state":"EXITED","status":"Exited (1) 1 hour ago","autoStart":true}]}}`
-	for _, a := range []aiArgs{{"now": true}, {}} {
-		if out, err = aiNightCheck(context.Background(), e.h, a); err != nil || !strings.Contains(out, "LOOK AT Container db") || !strings.Contains(out, "nothing was repaired") {
-			t.Errorf("%q %v", out, err)
-		}
+	e.round()
+	if out, err = aiNightCheck(context.Background(), e.h, aiArgs{}); err != nil || !strings.Contains(out, "LOOK AT Container db") || !strings.Contains(out, "nothing was repaired") {
+		t.Errorf("%q %v", out, err)
 	}
 	if !slices.ContainsFunc(e.h.aiTools(), func(t *aiTool) bool { return t.Name == "nightly_check" && t.Level == "auto" }) {
 		t.Error("the assistant doesn't have it")

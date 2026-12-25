@@ -161,6 +161,7 @@ type NightCheck struct {
 	path string
 	tell func(importance, subject, text string) error // an Unraid notification; tests replace it
 	wait time.Duration                                // before something that failed is tried again
+	from time.Time                                    // the log before this isn't looked at; for tests, which share one log
 
 	mu   sync.Mutex
 	list []*CheckReport // the newest first
@@ -670,21 +671,16 @@ func (s *checkSheet) fine(text string) {
 
 // ---------- the assistant ----------
 
-// aiNightCheck answers what the last check found, or runs one.
-func aiNightCheck(ctx context.Context, h *Hub, a aiArgs) (string, error) {
+// aiNightCheck reads the last report to the assistant. It starts none: that takes a minute or two,
+// and a small model that picked it by mistake would keep you waiting.
+func aiNightCheck(_ context.Context, h *Hub, _ aiArgs) (string, error) {
 	n := h.check
 	if n == nil {
 		return "", errors.New("not available here")
 	}
 	r := n.last()
-	if a.boolean("now") {
-		var err error
-		if r, err = n.round(ctx, "you"); err != nil {
-			return "", err
-		}
-	}
 	if r == nil {
-		return "No check has run yet. The nightly one runs at " + h.store.Get().Check.at() + ". Call this with now=true to run one, which takes about a minute.", nil
+		return "No check has run yet. The nightly one runs at " + h.store.Get().Check.at() + ". To run one now: Settings, Nightly check, Check now.", nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Check of %s: %s.\n", r.Start.Local().Format("Mon 2 Jan 15:04"), r.line())
@@ -695,6 +691,6 @@ func aiNightCheck(ctx context.Context, h *Hub, a aiArgs) (string, error) {
 		}
 		fmt.Fprintf(&b, "- %s %s: %s\n", map[string]string{"bad": "BROKEN", "warn": "LOOK AT"}[f.State], f.Name, clipLine(f.Text, 220))
 	}
-	b.WriteString("It only reports; nothing was repaired.")
+	b.WriteString("It only reports; nothing was repaired. To run it again: Settings, Nightly check, Check now.")
 	return b.String(), nil
 }

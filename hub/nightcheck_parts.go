@@ -1252,7 +1252,7 @@ func (n *NightCheck) log(ctx context.Context, s *checkSheet) {
 	groups := map[string]*group{}
 	all := 0
 	for _, e := range L.Find(LogQuery{Min: "error", Limit: logRingSize}) {
-		if e.T.Before(since) || e.T.After(begin) || e.Src == "check" || told[e.Src] {
+		if e.T.Before(since) || e.T.Before(n.from) || e.T.After(begin) || e.Src == "check" || told[e.Src] {
 			continue
 		}
 		all++
