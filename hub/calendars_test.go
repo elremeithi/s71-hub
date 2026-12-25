@@ -112,8 +112,11 @@ func TestCalendarsOffUntilSwitchedOn(t *testing.T) {
 	if p.def.On() || !p.def.OptIn {
 		t.Fatal("it should start off")
 	}
-	if slices.ContainsFunc(h.menu(), func(m MenuItem) bool { return m.ID == calendarsApp }) {
-		t.Fatal("it has no page of its own, so it doesn't belong in the menu")
+	inMenu := func() bool {
+		return slices.ContainsFunc(h.menu(), func(m MenuItem) bool { return m.ID == calendarsApp && m.Path == "" })
+	}
+	if inMenu() {
+		t.Fatal("it's off, so it doesn't belong in the menu")
 	}
 	parts := (&Backups{h: h}).parts()
 	i := slices.IndexFunc(parts, func(p Part) bool { return p.ID == calendarsApp })
@@ -131,8 +134,11 @@ func TestCalendarsOffUntilSwitchedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.apps = newSupervisor(h.cfg) // a restart of the hub
-	if newCalendars(h); !h.apps.Get(calendarsApp).def.On() {
-		t.Fatal("it should still be on after a restart")
+	if newCalendars(h); !h.apps.Get(calendarsApp).def.On() || !inMenu() {
+		t.Fatal("it should still be on after a restart, and in the menu")
+	}
+	if err := h.setService("mail", false); err != nil || !inMenu() {
+		t.Fatalf("it doesn't need Mail: %v", err)
 	}
 	h.apps = newSupervisor(h.cfg)
 	h.apps.Get(calendarsApp).def.Locked = true // ENABLE_CALENDARS=false

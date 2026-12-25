@@ -215,7 +215,7 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			out["note"] = "Switched on, but its port can't be opened: " + p
 		}
 		if id == calendarsApp && in.On && len(h.store.Get().Calendars.Passwords) == 0 {
-			out["note"] = "Switched on. Now add your calendars and your phone: Set up, next to it."
+			out["note"] = "Switched on. It's in the menu now. Add your phone under Set up, next to it."
 		}
 		if id == syncServer && in.On && len(h.store.Get().SyncServer.Addresses) == 0 {
 			out["note"] = "Switched on. Now add the address your devices reach it at: Set up, next to it."

@@ -117,6 +117,7 @@ type Calendars struct {
 	dir   string
 	http  *http.Client
 	proxy *httputil.ReverseProxy
+	books sync.Map   // an address book's id -> calBook, for the page
 	mu    sync.Mutex // one change of the shares at a time
 	sw    sync.Mutex // one switch at a time
 }
@@ -316,7 +317,8 @@ func (c *Calendars) dav(w http.ResponseWriter, r *http.Request) {
 var errCalAway = errors.New("the calendar server isn't answering: it may still be starting. See its log")
 
 // do asks Radicale something as user. The answer's body is at most calMaxUpload.
-func (c *Calendars) do(ctx context.Context, user, method, path, contentType string, body []byte) (int, []byte, error) {
+// head is more headers, as name, value, name, value.
+func (c *Calendars) do(ctx context.Context, user, method, path, contentType string, body []byte, head ...string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+(&url.URL{Path: path}).EscapedPath(), bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
@@ -324,6 +326,9 @@ func (c *Calendars) do(ctx context.Context, user, method, path, contentType stri
 	req.Header.Set("X-Remote-User", user)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	for i := 0; i+1 < len(head); i += 2 {
+		req.Header.Set(head[i], head[i+1])
 	}
 	if method == "PROPFIND" {
 		req.Header.Set("Depth", "1")
@@ -338,8 +343,8 @@ func (c *Calendars) do(ctx context.Context, user, method, path, contentType stri
 }
 
 // must is do for what should work.
-func (c *Calendars) must(ctx context.Context, user, method, path, contentType string, body []byte) ([]byte, error) {
-	code, b, err := c.do(ctx, user, method, path, contentType, body)
+func (c *Calendars) must(ctx context.Context, user, method, path, contentType string, body []byte, head ...string) ([]byte, error) {
+	code, b, err := c.do(ctx, user, method, path, contentType, body, head...)
 	if err == nil && code >= 300 {
 		err = fmt.Errorf("the calendar server refused it (%d %s)", code, trimTo(strings.TrimSpace(string(b)), 200))
 	}
@@ -731,6 +736,39 @@ func setupLink(origin, user, password string) string {
 	return u.String()
 }
 
+// browser wraps the calls of the hub's own pages: only for a signed-in browser, and only while the
+// calendars are on. Without an answer of its own a call gives the settings page's view.
+func (c *Calendars) browser(limit time.Duration, fn func(ctx context.Context, r *http.Request, s *Session) (any, error)) http.HandlerFunc {
+	return c.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		if s.App {
+			jsonErr(w, http.StatusForbidden, errAppCalendars)
+			return
+		}
+		if p := c.h.apps.Get(calendarsApp); p == nil || !p.def.On() {
+			jsonErr(w, http.StatusConflict, errors.New("calendars and contacts are off: switch them on first"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), limit)
+		defer cancel()
+		out, err := fn(ctx, r, s)
+		switch {
+		case errors.Is(err, errNoCalendar), errors.Is(err, errNoDevice), errors.Is(err, errCalGone):
+			jsonErr(w, http.StatusNotFound, err)
+		case errors.Is(err, errCalChanged):
+			jsonErr(w, http.StatusPreconditionFailed, err)
+		case errors.Is(err, errCalAway):
+			jsonErr(w, http.StatusBadGateway, err)
+		case err != nil:
+			jsonErr(w, http.StatusBadRequest, err)
+		default:
+			if out == nil {
+				out = c.view(r)
+			}
+			writeJSON(w, http.StatusOK, out)
+		}
+	})
+}
+
 func (c *Calendars) routes(mux *http.ServeMux) {
 	mux.HandleFunc(calPrefix+"/", c.dav)
 	for _, k := range []string{"caldav", "carddav"} { // where clients look when they only know the name (RFC 6764)
@@ -744,34 +782,8 @@ func (c *Calendars) routes(mux *http.ServeMux) {
 		})
 	}
 
-	browser := func(limit time.Duration, fn func(ctx context.Context, r *http.Request, s *Session) (any, error)) http.HandlerFunc {
-		return c.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-			if s.App {
-				jsonErr(w, http.StatusForbidden, errAppCalendars)
-				return
-			}
-			if p := c.h.apps.Get(calendarsApp); p == nil || !p.def.On() {
-				jsonErr(w, http.StatusConflict, errors.New("calendars and contacts are off: switch them on first"))
-				return
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), limit)
-			defer cancel()
-			out, err := fn(ctx, r, s)
-			switch {
-			case errors.Is(err, errNoCalendar), errors.Is(err, errNoDevice):
-				jsonErr(w, http.StatusNotFound, err)
-			case errors.Is(err, errCalAway):
-				jsonErr(w, http.StatusBadGateway, err)
-			case err != nil:
-				jsonErr(w, http.StatusBadRequest, err)
-			default:
-				if out == nil {
-					out = c.view(r)
-				}
-				writeJSON(w, http.StatusOK, out)
-			}
-		})
-	}
+	browser := c.browser
+	c.pageRoutes(mux)
 	const quick = 30 * time.Second
 
 	mux.HandleFunc("GET /api/calendars", c.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
