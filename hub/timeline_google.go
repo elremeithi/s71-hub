@@ -636,12 +636,13 @@ func (t *Timeline) googleLocked() *gglImport {
 func (t *Timeline) googleView(g *gglImport) map[string]any {
 	g.order()
 	years, days, fresh := map[string]int{}, 0, 0
-	cells := map[[2]int32]bool{}
-	size := int32(20_000) // about 200 m, more when that's too many dots
+	cells := map[[2]float64]bool{}
+	size := .002 // degrees, about 200 m, more when that's too many dots
 	fill := func() {
 		clear(cells)
 		for _, p := range g.raw {
-			cells[[2]int32{p.lat / size, p.lon / size}] = true
+			lat, lon := p.at()
+			cells[[2]float64{math.Floor(lat / size), math.Floor(lon / size)}] = true
 			if len(cells) > gglDots {
 				return
 			}
@@ -660,7 +661,7 @@ func (t *Timeline) googleView(g *gglImport) map[string]any {
 	})
 	dots := make([][2]float64, 0, len(cells))
 	for c := range cells {
-		dots = append(dots, [2]float64{round6((float64(c[0]) + .5) * float64(size) / 1e7), round6((float64(c[1]) + .5) * float64(size) / 1e7)})
+		dots = append(dots, [2]float64{round6((c[0] + .5) * size), round6((c[1] + .5) * size)})
 	}
 	return map[string]any{"files": g.files, "other": g.other, "points": len(g.raw), "days": days, "newDays": fresh, "years": years, "names": len(g.names),
 		"first": g.raw[0].t, "last": g.raw[len(g.raw)-1].t, "dots": dots}

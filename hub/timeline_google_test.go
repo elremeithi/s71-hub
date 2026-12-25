@@ -205,8 +205,19 @@ func TestGoogleIntoTheTimeline(t *testing.T) {
 	if r := keep(); r["added"] != 0.0 || count() != was {
 		t.Errorf("the same files again: %v, %d points and then %d", r, was, count())
 	}
-	// Left alone, it's forgotten.
+	// The dots are where the points are, also west of Greenwich.
 	tcall(srv, "POST", "/api/timeline/google/file?new=1", cookie, "", gglIPhone, nil)
+	v.Dots = nil
+	tcall(srv, "GET", "/api/timeline/google", cookie, "", "", &v)
+	for _, p := range v.Dots {
+		if tlDist(p[0], p[1], 27.720022, -97.347951) > 200 && tlDist(p[0], p[1], 27.701123, -97.362988) > 200 {
+			t.Errorf("a dot at %v", p)
+		}
+	}
+	if len(v.Dots) != 2 {
+		t.Errorf("%d dots", len(v.Dots))
+	}
+	// Left alone, it's forgotten.
 	tl.ggl.used = time.Now().Add(-time.Hour)
 	if w := tcall(srv, "GET", "/api/timeline/google", cookie, "", "", nil); w.Code != 404 {
 		t.Errorf("still waiting after an hour: %d", w.Code)

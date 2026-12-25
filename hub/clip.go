@@ -138,10 +138,11 @@ type Clipboard struct {
 	clients map[*clipClient]bool
 	now     func() time.Time
 	dir     string // images; "" until loadImages
+	ping    time.Duration
 }
 
 func newClipboard(h *Hub) *Clipboard {
-	return &Clipboard{h: h, clients: map[*clipClient]bool{}, now: time.Now}
+	return &Clipboard{h: h, clients: map[*clipClient]bool{}, now: time.Now, ping: 25 * time.Second}
 }
 
 // loadImages sets where images are kept and picks up those that are still current.
@@ -610,7 +611,14 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 	if !send(clipEvent{"hello", c.snapshot(s, r)}) {
 		return
 	}
-	ping := time.NewTicker(25 * time.Second) // keeps proxies (and Cloudflare's 100 s limit) from closing it
+	// Pings keep proxies from closing it: nginx after 60 s without a word, Cloudflare after 100. A phone
+	// that saves power (?slow=1) gets half as many, and no word of other devices coming and going.
+	slow := r.URL.Query().Get("slow") == "1"
+	every := c.ping
+	if slow {
+		every *= 2
+	}
+	ping := time.NewTicker(every)
 	defer ping.Stop()
 	for {
 		select {
@@ -619,6 +627,9 @@ func (c *Clipboard) stream(w http.ResponseWriter, r *http.Request, s *Session) {
 		case <-cl.kick:
 			return // signed out: it gets "not signed in" when it reconnects
 		case ev := <-cl.ch:
+			if slow && ev.name == "devices" {
+				continue
+			}
 			if !send(ev) {
 				return
 			}

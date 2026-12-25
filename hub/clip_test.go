@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -271,6 +272,42 @@ func TestClipSignOutEndsStream(t *testing.T) {
 	}
 	if len(h.clip.Devices()) != 0 {
 		t.Fatal("still listed as connected")
+	}
+}
+
+// A phone that saves power hears half as many pings and nothing of other devices, and a prompt or a
+// copy as soon as the others.
+func TestClipSlowStream(t *testing.T) {
+	h, mux := testClipHub(t)
+	h.clip.ping = 40 * time.Millisecond
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx, stop := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer stop()
+	var got [2]strings.Builder
+	var wg sync.WaitGroup
+	for i, q := range []string{"", "?slow=1"} {
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/clip/stream"+q, nil)
+		req.Header.Set("Authorization", "Bearer "+appLogin(t, srv.URL, "Phone "+q))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatal(err)
+		}
+		wg.Go(func() { _, _ = io.Copy(&got[i], res.Body); res.Body.Close() })
+	}
+	time.Sleep(200 * time.Millisecond)
+	h.clip.broadcast(clipEvent{"devices", h.clip.Devices()}, "")
+	h.clip.broadcast(clipEvent{"approval", map[string]string{"id": "p1"}}, "")
+	wg.Wait()
+	fast, slow := got[0].String(), got[1].String()
+	if a, b := strings.Count(fast, ": ping"), strings.Count(slow, ": ping"); b < 3 || a*3 < b*4 {
+		t.Errorf("%d pings, and %d to the one that saves power", a, b)
+	}
+	if !strings.Contains(fast, "event: devices") || strings.Contains(slow, "event: devices") {
+		t.Error("the phone that saves power is told of other devices, or the other isn't")
+	}
+	if !strings.Contains(slow, "event: approval") || !strings.Contains(slow, "event: hello") {
+		t.Errorf("a prompt didn't reach the phone that saves power: %s", slow)
 	}
 }
 
