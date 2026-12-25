@@ -179,6 +179,9 @@ func (p *People) Apply() {
 		if o != nil {
 			continue
 		}
+		if strings.EqualFold(x.User, p.h.cfg.User) {
+			L.Warnf("people", "%s can't sign in: the container settings give the owner the same username now", x.User)
+		}
 		o, err := p.open(x)
 		if err != nil {
 			L.Errorf("people", "%s can't sign in: %v", x.User, err)
@@ -268,6 +271,9 @@ func (p *People) byID(id string) *personHub {
 
 func (p *People) byUser(user string) *personHub {
 	user = strings.TrimSpace(user)
+	if p == nil || strings.EqualFold(user, p.h.cfg.User) { // the owner's, even if they took a name somebody had
+		return nil
+	}
 	for _, o := range p.each() {
 		if strings.EqualFold(o.cfg.User, user) {
 			return p.byID(o.person)

@@ -128,9 +128,20 @@ func totpSecret(s string) ([]byte, error) {
 	return k, nil
 }
 
+// failCount is an address's wrong tries. They add up over everybody it tried, and each person's
+// right password forgives only the tries for their own: or somebody with a sign-in here could go
+// on guessing the owner's password for ever, signing in as themselves now and then.
 type failCount struct {
-	n     int
+	by    map[string]int // by whose sign-in it was
 	until time.Time
+}
+
+func (f *failCount) n() int {
+	n := 0
+	for _, x := range f.by {
+		n += x
+	}
+	return n
 }
 
 func newAuth(cfg *Config, path string) (*Auth, error) {
@@ -294,10 +305,20 @@ func (a *Auth) throttled(r *http.Request, ok func() bool) error {
 	if !ok() {
 		return a.refuse(ip)
 	}
-	a.mu.Lock()
-	delete(a.fails, ip)
-	a.mu.Unlock()
+	a.passed(ip)
 	return nil
+}
+
+// passed forgives an address its wrong tries for this person.
+func (a *Auth) passed(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if f := a.fails[ip]; f != nil {
+		delete(f.by, a.person)
+		if len(f.by) == 0 {
+			delete(a.fails, ip)
+		}
+	}
 }
 
 // locked says how long an address has to wait, if it does.
@@ -310,22 +331,22 @@ func (a *signIns) locked(ip string) error {
 	return nil
 }
 
-func (a *signIns) failed(ip string) {
+func (a *Auth) failed(ip string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	f := a.fails[ip]
 	if f == nil {
-		f = &failCount{}
+		f = &failCount{by: map[string]int{}}
 		a.fails[ip] = f
 	}
-	f.n++
-	if f.n >= 5 {
-		d := 30 * time.Second << min(f.n-5, 7)
+	f.by[a.person]++
+	if n := f.n(); n >= 5 {
+		d := 30 * time.Second << min(n-5, 7)
 		f.until = time.Now().Add(min(d, time.Hour))
 	}
 }
 
-func (a *signIns) refuse(ip string) error {
+func (a *Auth) refuse(ip string) error {
 	a.failed(ip)
 	L.Warnf("auth", "failed sign-in from %s", ip)
 	time.Sleep(400 * time.Millisecond)

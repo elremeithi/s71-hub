@@ -884,3 +884,65 @@ func TestPeopleAtTheOwnersDoors(t *testing.T) {
 		t.Errorf("sara at ArrDeck: %d", w.Code)
 	}
 }
+
+// Signing in as yourself doesn't wipe out the wrong tries for somebody else's name, so nobody
+// with a sign-in here can go on guessing the owner's password.
+func TestPeopleCantGuessForEver(t *testing.T) {
+	h, mux, owner := pplEnv(t)
+	c := pplCase{t, mux}
+	_, key := c.invite(owner, "sara", "links")
+	c.join(key, pplPass)
+	locked := false
+	for i := range 8 {
+		if _, out, _ := c.login("admin", fmt.Sprintf("guess number %d", i), ""); strings.HasPrefix(fmt.Sprint(out["error"]), "too many") {
+			locked = true
+			break
+		}
+		if code, _, _ := c.login("sara", pplPass, ""); code != 200 && i < 4 {
+			t.Fatalf("sara, after %d wrong tries: %d", i+1, code)
+		}
+	}
+	if !locked {
+		t.Fatal("8 wrong passwords for the owner, and still no wait")
+	}
+	h.auth.mu.Lock()
+	clear(h.auth.fails)
+	h.auth.mu.Unlock()
+	// each one's own right password forgives their own tries
+	for range 3 {
+		for range 2 {
+			c.login("sara", "not the right one", "")
+			c.login("admin", "not the right one", "")
+		}
+		if a, _, _ := c.login("sara", pplPass, ""); a != 200 {
+			t.Fatalf("sara: %d", a)
+		}
+		if a, _, _ := c.login("admin", "testpass123", ""); a != 200 {
+			t.Fatalf("the owner: %d", a)
+		}
+	}
+	if len(h.auth.fails) != 0 {
+		t.Errorf("still counted: %v", h.auth.fails)
+	}
+}
+
+// The owner's username is the container's setting. If it's changed to one somebody has here, the
+// owner gets in, not them.
+func TestPeopleOwnerTakesTheirName(t *testing.T) {
+	h, mux, owner := pplEnv(t)
+	c := pplCase{t, mux}
+	_, key := c.invite(owner, "sara", "links")
+	c.join(key, pplPass)
+	h.cfg.User = "Sara"
+	h.people.Apply()
+	if code, _, _ := c.login("sara", pplPass, ""); code != 401 {
+		t.Errorf("the other sara: %d", code)
+	}
+	code, _, ck := c.login("sara", "testpass123", "")
+	if code != 200 {
+		t.Fatalf("the owner: %d", code)
+	}
+	if _, me := c.do(ck, "GET", "/api/me", nil); me["person"] == true || me["user"] != "Sara" {
+		t.Errorf("not the owner's: %v", me["user"])
+	}
+}

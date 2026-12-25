@@ -223,10 +223,12 @@ func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
 		var why error
 		var keyID string
 		var x *Hub
-		err := h.auth.throttled(r, func() bool {
-			x, keyID, why = h.passkeyLogin(r, c, in.Credential)
-			return why == nil
-		})
+		err := h.auth.locked(clientIP(r))
+		if err == nil {
+			if x, keyID, why = h.passkeyLogin(r, c, in.Credential); why != nil {
+				err = h.auth.refuse(clientIP(r))
+			}
+		}
 		if err != nil {
 			msg := err.Error()
 			if why != nil && !strings.HasPrefix(msg, "too many") {
@@ -237,6 +239,7 @@ func (h *Hub) passkeyRoutes(mux *http.ServeMux) {
 			jsonErr(w, 401, errors.New(msg))
 			return
 		}
+		x.auth.passed(clientIP(r))
 		name := ""
 		for _, p := range x.store.Get().Login.Passkeys {
 			if p.ID == keyID {
