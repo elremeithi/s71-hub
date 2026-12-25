@@ -42,6 +42,7 @@ jobs:
         with:
           node-version: "22"
       - run: cd apps/raidpilot && npm run check && npm test
+      - run: node --test apps/flowchat/test/*.test.js
 
   relay:
     needs: test

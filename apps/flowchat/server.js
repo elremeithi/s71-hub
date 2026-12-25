@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
+const { createNoteFiles } = require('./notefiles.js');
 
 const PORT = Number(process.env.PORT) || 8080;
 const DATA = path.resolve(process.env.DATA_DIR || '/data');
@@ -339,6 +340,23 @@ function noteFields(body) {
   if (text.length > 500000) throw Object.assign(new Error('Note is too long (500,000 characters at most)'), { status: 413 });
   return { title, body: text };
 }
+// Notes as files (notefiles.js): offered when NOTES_ROOT names the folder that holds Shelf's files,
+// and off until it's switched on. The encrypted notes above stay as they are either way.
+const noteFiles = process.env.NOTES_ROOT ? createNoteFiles({
+  root: process.env.NOTES_ROOT, data: DATA, readSealed, writeSealed,
+  readonly: /^(1|true|yes)$/i.test(process.env.SHELF_READONLY || ''),
+  trashDays: Number(process.env.TRASH_DAYS) || 0,
+  broadcast: (event, data) => broadcast(event, data),
+  store: {
+    all: () => [...notes.values()],
+    remove(ids) {
+      const old = ids.map((id) => notes.get(id));
+      for (const id of ids) notes.delete(id);
+      try { saveNotes(); } catch (e) { for (const n of old) notes.set(n.id, n); throw e; }
+      for (const id of ids) broadcast('noteDelete', { id });
+    },
+  },
+}) : null;
 
 // ---------- QR codes ----------
 // A code is either text (shown as a generated QR code) or an image the person imported
@@ -507,6 +525,7 @@ const cleanDevice = (d) => (typeof d === 'string' ? d.replace(/[\u0000-\u001f]/g
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/notefiles.js': ['notefiles.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
@@ -807,6 +826,12 @@ async function handle(req, res) {
   if ((mm = /^\/api\/notes\/([a-f0-9]{32})$/.exec(p)) && method === 'DELETE') {
     if (notes.delete(mm[1])) { saveNotes(); broadcast('noteDelete', { id: mm[1] }); }
     return json(res, 200, { ok: true });
+  }
+  if (noteFiles && p.startsWith('/api/notefiles')) {
+    // In the hub only its own page may switch it, change the folder or copy the encrypted notes out:
+    // Flowchat's own address has a sign-in of its own, which must not open other folders of the server.
+    const who = { device: sess.device, maySet: !HUB_SECRET || fromHub(req) };
+    if (await noteFiles.handle(req, res, url, who, { json, readJson, headers: BASE_HEADERS })) return;
   }
   if (p === '/api/codes' && method === 'GET') {
     return json(res, 200, { codes: liveCodes(), lock: CODES_LOCK });

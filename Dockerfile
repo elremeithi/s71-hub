@@ -66,7 +66,7 @@ RUN /opt/s71/radicale/bin/python3 -I -m radicale --version
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
-COPY apps/flowchat/server.js /opt/s71/apps/flowchat/server.js
+COPY apps/flowchat/server.js apps/flowchat/notefiles.js /opt/s71/apps/flowchat/
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
 COPY apps/dialdeck /opt/s71/apps/dialdeck
 ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
