@@ -224,6 +224,12 @@ func (p *Photos) immich(ctx context.Context) immichSeen {
 			s.Version = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 			err = p.ask(ctx, "GET", "/libraries", nil, &s.Libs)
 		}
+		if l := p.library(s); err == nil && l != nil { // the list itself always says 0
+			var n struct{ Total int }
+			if p.ask(ctx, "GET", "/libraries/"+url.PathEscape(l.ID)+"/statistics", nil, &n) == nil {
+				l.Assets = n.Total
+			}
+		}
 		if err != nil {
 			s.Err = err.Error()
 		}

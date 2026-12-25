@@ -396,7 +396,7 @@ func TestPhotosSorted(t *testing.T) {
 		"Library/2026/2026-12-25 Paris/clip.mp4",
 		"Library/2026/2026-12-26/late.mp4",
 		"Library/2026/2026-12-24/nowhere.jpg",
-		"Library/2026/2026-12-20/IMG-20261220-WA0001.jpg",
+		"Library/2026/2026-12-20/IMG-20261220-WA0001.jpg", "Library/2026/2026-12-20/IMG-20261220-WA0001.jpg.xmp",
 		"Needs a look/mystery.jpg", "Needs a look/notes.txt",
 		"Drop here/.DS_Store", "Drop here/half.jpg.part")
 	if b, _ := os.ReadFile(filepath.Join(e.base, "Library/2026/2026-12-25 Dubai/IMG_1234.jpg")); !bytes.Equal(b, jpegOf(dubaiPhoto)) {
@@ -566,6 +566,49 @@ func TestPhotosFromTimeline(t *testing.T) {
 	}
 }
 
+// Immich goes by the day the file was last changed when a photo doesn't have one, so it's told.
+func TestPhotoDayForImmich(t *testing.T) {
+	e := newPhotoTry(t)
+	at := func(name string, note string, when time.Time) {
+		e.drop(name, jpegOf(exifIn{note: note}))
+		if err := os.Chtimes(filepath.Join(e.base, photoDrop, name), when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	at("IMG-20261220-WA0001.jpg", "a", time.Date(2026, 12, 19, 21, 30, 0, 0, time.UTC)) // 1:30 on the 20th at home
+	at("IMG-20261221-WA0001.jpg", "b", old)
+	at("IMG_20261220_130511.jpg", "c", old)
+	at("PXL_20261220_210511123.jpg", "d", old) // UTC
+	at("grandma.jpg", "e", old)
+	e.drop("IMG_7.jpg", jpegOf(dubaiPhoto))
+	e.sort()
+	if _, err := e.p.sortLooked([]string{"grandma.jpg"}, "1961-04-09", ""); err != nil {
+		t.Fatal(err)
+	}
+	for photo, want := range map[string]string{
+		"2026/2026-12-20/IMG-20261220-WA0001.jpg":    "2026-12-20T01:30:00+04:00",
+		"2026/2026-12-21/IMG-20261221-WA0001.jpg":    "2026-12-21T12:00:00",
+		"2026/2026-12-20/IMG_20261220_130511.jpg":    "2026-12-20T13:05:11",
+		"2026/2026-12-21/PXL_20261220_210511123.jpg": "2026-12-21T01:05:11+04:00",
+		"1961/1961-04-09/grandma.jpg":                "1961-04-09T12:00:00",
+	} {
+		b, err := os.ReadFile(filepath.Join(e.base, photoLib, photo+".xmp"))
+		if err != nil || !strings.Contains(string(b), "<exif:DateTimeOriginal>"+want+"</exif:DateTimeOriginal>") || strings.Contains(string(b), "GPS") {
+			t.Errorf("%s: %v %s", photo, err, b)
+		}
+	}
+	if photoTaken(filepath.Join(e.base, photoLib, "2026/2026-12-25 Dubai/IMG_7.jpg.xmp")) {
+		t.Error("a photo that has its day and place got a file beside it")
+	}
+	e.choose("sidecar", false)
+	at("IMG-20261222-WA0001.jpg", "f", old)
+	e.sort()
+	if !photoTaken(filepath.Join(e.base, photoLib, "2026/2026-12-22/IMG-20261222-WA0001.jpg")) || photoTaken(filepath.Join(e.base, photoLib, "2026/2026-12-22/IMG-20261222-WA0001.jpg.xmp")) {
+		t.Errorf("with the switch off: %q", e.all())
+	}
+}
+
 func TestGoogleTakeout(t *testing.T) {
 	e := newPhotoTry(t)
 	note := `{"title":"x.jpg","photoTakenTime":{"timestamp":"1781340000","formatted":"13 Jun 2026"},"geoData":{"latitude":48.8584,"longitude":2.2945,"altitude":0}}`
@@ -574,7 +617,12 @@ func TestGoogleTakeout(t *testing.T) {
 	e.drop("Takeout/y.jpg", jpegOf(exifIn{note: "y"}))
 	e.drop("Takeout/y.jpg.json", []byte(note))
 	e.sort()
-	e.want("Google's export", "Library/2026/2026-06-13 Paris/x.jpg", "Library/2026/2026-06-13 Paris/x.jpg.supplemental-metadata.json", "Library/2026/2026-06-13 Paris/y.jpg", "Library/2026/2026-06-13 Paris/y.jpg.json")
+	e.want("Google's export", "Library/2026/2026-06-13 Paris/x.jpg", "Library/2026/2026-06-13 Paris/x.jpg.supplemental-metadata.json", "Library/2026/2026-06-13 Paris/x.jpg.xmp",
+		"Library/2026/2026-06-13 Paris/y.jpg", "Library/2026/2026-06-13 Paris/y.jpg.json", "Library/2026/2026-06-13 Paris/y.jpg.xmp")
+	b, _ := os.ReadFile(filepath.Join(e.base, "Library/2026/2026-06-13 Paris/x.jpg.xmp"))
+	if !strings.Contains(string(b), "<exif:DateTimeOriginal>2026-06-13T10:40:00+02:00</exif:DateTimeOriginal>") || !strings.Contains(string(b), "<exif:GPSLatitude>48,51.504000N</exif:GPSLatitude>") {
+		t.Errorf("Google's day and place for Immich: %s", b)
+	}
 }
 
 func TestPhotoFolderCare(t *testing.T) {
@@ -711,6 +759,9 @@ func newFakeImmich(t *testing.T) *fakeImmich {
 		}
 		l.Paths = in.ImportPaths
 		say(w, 200, l)
+	})
+	on("GET /api/libraries/{id}/statistics", func(w http.ResponseWriter, r *http.Request) {
+		say(w, 200, map[string]any{"photos": 40, "videos": 2, "total": 42, "usage": 1 << 30})
 	})
 	on("POST /api/libraries/{id}/scan", func(w http.ResponseWriter, r *http.Request) {
 		if f.noScan || lib(r) == nil {

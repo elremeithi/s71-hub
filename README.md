@@ -465,7 +465,7 @@ Photos/Immich backup/                             copies of Immich's database
 
 **What it never does:** change a photo, put a file over another one, or move a photo that's in the library. Immich would take a moved photo for a new one and forget its albums and faces. So a changed switch counts for new photos only.
 
-**The switches,** and how they start: a folder for each year (on), the place in the folder's name (on), the files' own names (on), finding the place with the Timeline (on), telling Immich that place in a small `.xmp` file beside the photo (on), the date in a file's name (on), deleting exact copies (on), copies of Immich's database (on), and letting Immich delete files (**off**).
+**The switches,** and how they start: a folder for each year (on), the place in the folder's name (on), the files' own names (on), finding the place with the Timeline (on), telling Immich the day and place that a photo itself doesn't have, in a small `.xmp` file beside it (on), the date in a file's name (on), deleting exact copies (on), copies of Immich's database (on), and letting Immich delete files (**off**).
 
 **When Immich may not delete,** its container gets the folder read-only. Then Immich can't write what you change there either: a new date, place, rating or description of such a photo can be lost when Immich reads the file again. Albums, favourites and faces are kept in its database and aren't affected.
 

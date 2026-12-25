@@ -154,11 +154,9 @@ for p, spot in want.items():
         continue
     e = a["exifInfo"]
     day = re.search(r"\d{4}-\d\d-\d\d", p).group(0)
+    ok("the day in Immich is the folder's: " + p, a["localDateTime"].startswith(day), a["localDateTime"])
     if spot:
-        ok("the day in Immich is the folder's: " + p, a["localDateTime"].startswith(day), a["localDateTime"])
         ok("the place in Immich: " + p, e["latitude"] is not None and abs(e["latitude"] - spot[0]) < .01 and abs(e["longitude"] - spot[1]) < .01, (e["latitude"], e["longitude"], e.get("city")))
-    else:
-        print("     without a day in the photo, Immich says", a["localDateTime"], "for", p)
 
 # ---- an album and a favourite, then a try to delete ----
 two = [seen["2026/2026-08-03 Monaco/beach.jpg"]["id"], seen["2023/2023-02-11 Abu Dhabi/IMG_0007.jpg"]["id"]]
@@ -184,6 +182,7 @@ size = os.path.getsize(os.path.join(BASE, "Immich backup", dump))
 ok("a copy of Immich's database is in the photo folder", size > 10_000, f"{dump}, {size:,} bytes")
 ok("with the guide", os.path.exists(os.path.join(BASE, "Immich backup", "Moving to another PC.txt")))
 v = hub("GET", "/api/immich")
+ok("the page counts Immich's photos", v["immich"]["library"]["assets"] in (len(want), len(want) - 1), v["immich"]["library"]["assets"])
 ok("the page shows no error", not (v["error"] or v["immich"]["error"] or v["immich"]["scanError"] or v["immich"]["dumpError"]), v["immich"])
 
 # ---- another PC: everything of Immich's is gone, only the photo folder is left ----

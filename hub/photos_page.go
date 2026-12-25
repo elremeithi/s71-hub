@@ -30,7 +30,7 @@ func photoChoices() []photoChoice {
 		{ID: "place", Title: "The place in the folder's name", Text: "2026-12-25 Dubai instead of 2026-12-25. The town comes from a list on your server; nobody is asked", off: func(s *PhotosState) *bool { return &s.NoPlace }},
 		{ID: "names", Title: "Keep the files' own names", Text: "IMG_1234.jpg. Off: 2026-12-25 13.05.11.jpg", off: func(s *PhotosState) *bool { return &s.NewNames }},
 		{ID: "timeline", Title: "Find the place with the Timeline", Text: "For photos without a place: where you were when it was taken", off: func(s *PhotosState) *bool { return &s.NoTimeline }},
-		{ID: "sidecar", Title: "Tell Immich that place", Text: "In a small file beside the photo (.xmp), so it shows on Immich's map. The photo itself isn't changed", off: func(s *PhotosState) *bool { return &s.NoSidecar }},
+		{ID: "sidecar", Title: "Tell Immich the day and place", Text: "When the photo itself doesn't have them: in a small file beside it (.xmp), so Immich shows it on the right day and on its map. The photo isn't changed", off: func(s *PhotosState) *bool { return &s.NoSidecar }},
 		{ID: "nameDate", Title: "Use the date in a file's name", Text: "When there's none in the photo, as with WhatsApp's IMG-20261225-WA0001.jpg. Off: those go to Needs a look", off: func(s *PhotosState) *bool { return &s.NoNameDate }},
 		{ID: "copies", Title: "Delete exact copies from Drop here", Text: "Only when every byte is in the library already. Off: they go to the folder Copies", off: func(s *PhotosState) *bool { return &s.KeepCopies }},
 		{ID: "dump", Title: "Keep copies of Immich's database here", Text: "The newest 7, in Immich backup, with a guide for moving to another PC. So there's one folder to copy", off: func(s *PhotosState) *bool { return &s.NoDump }},
@@ -172,7 +172,7 @@ func (p *Photos) sortLooked(names []string, date, place string) (int, error) {
 	st, n := p.state(), 0
 	for _, k := range order {
 		var media, rest []photoFile
-		s := photoSpot{photoFacts: photoFacts{Wall: day, From: "you"}, Place: strings.TrimSpace(place)}
+		s := photoSpot{photoFacts: photoFacts{Wall: day, From: "you"}, Place: strings.TrimSpace(place), NoDay: true}
 		for _, f := range groups[k] {
 			if !isPhoto(f.path) && !isVideo(f.path) {
 				rest = append(rest, f)

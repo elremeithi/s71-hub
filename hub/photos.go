@@ -536,8 +536,9 @@ func photoRank(name string) int {
 type photoSpot struct {
 	photoFacts
 	Place   string
-	Exact   bool // the Timeline knows the spot, not only the town
+	Exact   bool // the spot is known, not only the town, and the photo itself doesn't have it
 	Learned bool // the place is from the Timeline
+	NoDay   bool // the photo itself doesn't have the day
 }
 
 // settleFacts works out when and where, from the photo, its companions, its name and the Timeline.
@@ -552,14 +553,15 @@ func (p *Photos) settleFacts(st PhotosState, media []photoFile, all []photoFacts
 			s.Lat, s.Lon, s.Placed = x.Lat, x.Lon, true
 		}
 	}
-	if s.Wall.IsZero() && s.At.IsZero() || !s.Placed {
+	s.NoDay = s.Wall.IsZero() && s.At.IsZero()
+	if s.NoDay || !s.Placed {
 		if x, ok := p.takeout(rest); ok { // Google Photos' own file beside an exported photo
-			if s.Wall.IsZero() && s.At.IsZero() {
+			if s.NoDay {
 				s.At = x.At
 				how = append(how, "date from Google Photos")
 			}
 			if !s.Placed && x.Placed {
-				s.Lat, s.Lon, s.Placed = x.Lat, x.Lon, true
+				s.Lat, s.Lon, s.Placed, s.Exact = x.Lat, x.Lon, true, true
 			}
 		}
 	}
@@ -746,9 +748,9 @@ func (p *Photos) place(base string, st PhotosState, media, rest []photoFile, s p
 			}
 			if i < len(left) {
 				p.index.add(at, f.size)
-				if s.Learned && s.Exact && !st.NoSidecar && !slices.ContainsFunc(to, func(v string) bool { return strings.EqualFold(filepath.Ext(v), ".xmp") }) {
-					if err := photoSidecar(at+".xmp", s.Lat, s.Lon); err != nil {
-						L.Once("immich-sidecar", time.Hour, "immich", "warn", "can't write the place beside a photo: %v", err)
+				if (s.Exact || s.NoDay) && !st.NoSidecar && !slices.ContainsFunc(to, func(v string) bool { return strings.EqualFold(filepath.Ext(v), ".xmp") }) {
+					if err := photoSidecar(at, s, p.zone); err != nil {
+						L.Once("immich-sidecar", time.Hour, "immich", "warn", "can't write the day and place beside a photo: %v", err)
 					}
 				}
 			}
@@ -911,26 +913,41 @@ func photoSame(a, b string) (bool, error) {
 	}
 }
 
-// photoSidecar writes a place into a small file beside a photo, which Immich reads with it.
-func photoSidecar(at string, lat, lon float64) error {
+// photoSidecar writes the day and the place that a photo itself doesn't have into a small file beside
+// it, which Immich reads with it. Without the day, Immich goes by when the file was last changed.
+func photoSidecar(photo string, s photoSpot, home *time.Location) error {
 	deg := func(v float64, pos, neg string) string {
 		if v < 0 {
 			v, pos = -v, neg
 		}
 		return fmt.Sprintf("%d,%.6f%s", int(v), (v-float64(int(v)))*60, pos)
 	}
+	say := ""
+	if s.NoDay {
+		t, form := s.Wall, "2006-01-02T15:04:05"
+		if !s.At.IsZero() {
+			t, form = s.At.In(time.FixedZone("", int(s.Wall.Sub(s.At).Seconds()))), time.RFC3339
+		} else if !hasClock(s) { // only the day is known: the file's time when that's the same day, or noon
+			t = t.Add(12 * time.Hour)
+			if fi, err := os.Stat(photo); err == nil && fi.ModTime().In(home).Format(time.DateOnly) == s.Wall.Format(time.DateOnly) {
+				t, form = fi.ModTime().In(home), time.RFC3339
+			}
+		}
+		say += "\n   <exif:DateTimeOriginal>" + t.Format(form) + "</exif:DateTimeOriginal>"
+	}
+	if s.Exact {
+		say += "\n   <exif:GPSLatitude>" + deg(s.Lat, "N", "S") + "</exif:GPSLatitude>\n   <exif:GPSLongitude>" + deg(s.Lon, "E", "W") + "</exif:GPSLongitude>"
+	}
 	x := `<?xpacket begin="` + "\ufeff" + `" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="RaidPilot">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/">
-   <exif:GPSLatitude>` + deg(lat, "N", "S") + `</exif:GPSLatitude>
-   <exif:GPSLongitude>` + deg(lon, "E", "W") + `</exif:GPSLongitude>
+  <rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/">` + say + `
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>
 `
-	f, err := os.OpenFile(at, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o664)
+	f, err := os.OpenFile(photo+".xmp", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o664)
 	if err != nil {
 		return err
 	}
