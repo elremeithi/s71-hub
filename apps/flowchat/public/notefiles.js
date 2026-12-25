@@ -290,6 +290,7 @@ const fileNotes = (() => {
     const c = cur = [...unsaved].find((x) => x.p === p) || { p, t: n ? n.t : titleFrom(p), v: '', text: '', loading: true };
     showEditor(true);
     noteView.contentEditable = 'false';
+    noteTitle.readOnly = true;
     noteView.textContent = '';
     drawn = null; blocks = []; lead = tail = '';
     noteBody.value = '';
@@ -494,7 +495,7 @@ const fileNotes = (() => {
     const c = cur;
     if (!c || c.loading || c.saving || c.dirty || checking) return;
     const n = files.get(c.p);
-    if (state.problem || c.bad || c.lost || (n && (!n.v || n.v === c.v))) return;
+    if (state.problem || state.loading || c.bad || c.lost || (n && (!n.v || n.v === c.v))) return;
     checking = true;
     try {
       const got = await req('GET', `/note?p=${enc(c.p)}`);
@@ -542,10 +543,14 @@ const fileNotes = (() => {
     }
   }
   const used = () => { lastUse = Date.now(); };
-  let looking = false;
+  let looking = false, missed = false;
   async function look(again) {
-    if (!active() || !me || looking || tab !== 'notes' || document.visibilityState !== 'visible' || Date.now() - lastUse > AWAY_MS) return;
+    if (!active() || !me || looking) return;
+    // Not while nobody sees it, which in the hub is also when another app is in front.
+    if (!$('notesView').getClientRects().length || document.visibilityState !== 'visible' || Date.now() - lastUse > AWAY_MS) { missed = true; return; }
     looking = true;
+    again = again || missed;
+    missed = false;
     try {
       const r = await req('POST', '/look', { open: cur ? cur.p : undefined, fresh: again || undefined });
       if (r.rev !== rev) setTimeout(() => { if (r.rev > rev) load().catch(() => {}); }, 1500); // an event may still be on its way
@@ -596,7 +601,7 @@ const fileNotes = (() => {
       ul.append(li);
     }
     $('notesEmpty').hidden = true;
-    $('filesEmpty').hidden = files.size > 0 || !!state.problem;
+    $('filesEmpty').hidden = files.size > 0 || !!state.problem || state.loading;
     $('notesNoMatch').hidden = !files.size || some.length > 0;
     picker(all);
   }
@@ -641,6 +646,7 @@ const fileNotes = (() => {
       note.append(b);
     };
     if (state.problem) say(state.problem + '.', 'Settings');
+    else if (state.loading) note.append('Looking through the folder…');
     else if (state.more) say('There are more notes here than can be shown (10,000). Move some out of the folder.', 'Settings');
     else if (left > 0) say(`${plural(left, 'encrypted note')} ${left === 1 ? "isn't a file" : "aren't files"} yet.`, 'Copy to files');
     note.hidden = !note.firstChild;

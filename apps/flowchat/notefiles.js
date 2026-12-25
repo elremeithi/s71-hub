@@ -29,7 +29,7 @@ const MAX_NOTES = 10000;
 const MAX_FOLDERS = 2000;
 const MAX_DEPTH = 12;
 const TEXT_CACHE = 32 * 1024 * 1024; // characters kept for searching; past that, notes are read again
-const QUICK_MS = 20e3, FULL_MS = 180e3;
+const QUICK_MS = 20e3, FULL_MS = 180e3, FIRST_MS = 1500;
 const SHARE_TRASH = '.s71-trash'; // Shelf's and FastDAV's trash (apps/shelf/trash.go)
 const OWN_TRASH = '.notes-trash';
 
@@ -215,6 +215,7 @@ function createNoteFiles(opts) {
   let index = new Map();
   let folders = new Map(); // path -> its date when it was last read
   let ready = false, more = false;
+  let waited = false; // a page got its answer before the first look was done
   let rev = Date.now(); // goes up with every change; a page that missed one loads the list again
   let lastQuick = 0, lastFull = 0;
   let scanning = null;
@@ -497,7 +498,11 @@ function createNoteFiles(opts) {
     // Now the text of what is new: at once for a few files, bit by bit for many.
     const list = news.sort((a, b) => b.m - a.m).map((e) => e.p);
     const del = gone.map((e) => e.p);
-    if (first) { warm(base, list); return; }
+    if (first) {
+      if (waited) { waited = false; rev++; broadcast('notefiles', { rev, all: true }); }
+      warm(base, list);
+      return;
+    }
     if (list.length <= 60) {
       const before = new Map(list.map((p) => [p, index.get(p)?.v]));
       await pool(list, 4, (p) => take(base, p));
@@ -538,6 +543,7 @@ function createNoteFiles(opts) {
     if (scanning) return scanning;
     if (full) lastFull = Date.now(); else lastQuick = Date.now();
     scanning = scan(full).finally(() => { scanning = null; });
+    scanning.catch(() => {}); // told to whoever waits for it
     return scanning;
   }
   const quietly = (p) => p.catch((e) => { if (!e.missing) console.warn(`Notes: could not look through the folder: ${e.code || e.message}`); });
@@ -1079,9 +1085,14 @@ function createNoteFiles(opts) {
     if (!config.on) return out;
     try {
       await place();
-      if (!ready) await startScan(true); else if (Date.now() - lastFull > 10e3) quietly(startScan(true));
+      if (!ready) {
+        // Thousands of notes on a disk that has to wake up take a while: the page needn't wait for them.
+        const wait = new Promise((r) => { setTimeout(r, FIRST_MS).unref(); });
+        await Promise.race([startScan(true), wait]);
+        waited = waited || !ready;
+      } else if (Date.now() - lastFull > 10e3) quietly(startScan(true));
     } catch (e) { return { ...out, notes: [], folders: [], problem: friendly(e).message }; }
-    return { ...out, rev, notes: [...index.values()].map(card), folders: [...folders.keys()].filter(Boolean).sort(), more };
+    return { ...out, rev, loading: !ready, notes: [...index.values()].map(card), folders: [...folders.keys()].filter(Boolean).sort(), more };
   }
 
   /** Answers /api/notefiles…; false when the address isn't one of these. who: {device, maySet}. */
