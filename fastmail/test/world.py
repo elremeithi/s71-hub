@@ -1,9 +1,10 @@
 """The outside world for the tests of S71-Fastmail: a name server, and https sites that stand in for
 Fastmail's addresses and for others. Nothing here is Fastmail's: the "mail" is mail.html next to this.
-world.py <log> <folder with cert.pem and key.pem>. While that folder has a file "down", every connection is dropped."""
+world.py <log> <folder with cert.pem and key.pem> [address to listen on]. While that folder has a file "down", every connection is dropped."""
 import http.server, os, re, socket, socketserver, ssl, struct, sys, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 log = open(sys.argv[1], "a", buffering=1)
+LISTEN = sys.argv[3] if len(sys.argv) > 3 else "0.0.0.0"
 PUB, HOME = "93.184.215.14", "192.168.50.1"  # an address on the internet, and one at home
 SITES = ("app.fastmail.com", "api.fastmail.com", "www.fastmail.com", "attach.fastmailusercontent.com", "shop.example.com", "public.example.org")
 
@@ -16,7 +17,7 @@ def address(name):
 
 def dns():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("0.0.0.0", 53))
+    s.bind((LISTEN, 53))
     while True:
         q, who = s.recvfrom(512)
         i, labels = 12, []
@@ -104,7 +105,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def web(port, tls):
-    s = Server(("0.0.0.0", port), Site)
+    s = Server((LISTEN, port), Site)
     if tls:
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.load_cert_chain(sys.argv[2] + "/cert.pem", sys.argv[2] + "/key.pem")
