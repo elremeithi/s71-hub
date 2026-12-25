@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,7 @@ type tlVisit struct {
 type tlVisits struct {
 	ID     string   `json:"id,omitempty"` // the saved place's, or empty: a spot without a name
 	Name   string   `json:"name,omitempty"`
+	Kind   string   `json:"kind,omitempty"`
 	Lat    float64  `json:"lat"`
 	Lon    float64  `json:"lon"`
 	Count  int      `json:"visits"`
@@ -40,9 +42,12 @@ type tlFileStays struct {
 	untilLast bool
 }
 
-// allStaysLocked are the stays of every recorded day, oldest first. One that goes on over the end
-// of a day is one stay.
-func (t *Timeline) allStaysLocked() []tlStay {
+// allStaysLocked are the stays of every recorded day, oldest first.
+func (t *Timeline) allStaysLocked() []tlStay { return t.staysLocked(t.dates()) }
+
+// staysLocked are the stays of some recorded days, in order. One that goes on over the end of a day
+// is one stay.
+func (t *Timeline) staysLocked(dates []string) []tlStay {
 	st := t.settings()
 	if key := [2]float64{st.radius(), st.minStay().Minutes()}; t.stays == nil || t.staysFor != key {
 		t.stays, t.staysFor = map[string]*tlFileStays{}, key
@@ -50,7 +55,7 @@ func (t *Timeline) allStaysLocked() []tlStay {
 	var out []tlStay
 	open := false // the last stay lasted until its day's last point
 	var before string
-	for _, d := range t.dates() {
+	for _, d := range dates {
 		f := t.stays[d]
 		if f == nil {
 			pts := tlUsable(t.readDayLocked(d))
@@ -84,8 +89,9 @@ func nextDate(d string) string {
 	return t.AddDate(0, 0, 1).Format(time.DateOnly)
 }
 
-// visitsLocked gathers the stays: the saved places in their order, then the spots without a name,
-// the most visited first.
+// visitsLocked gathers the stays: the saved places in their order, then the other spots, the most
+// visited first. The stays you gave a name are gathered by that name, so two shops in one building
+// stay apart.
 func (t *Timeline) visitsLocked() (places, spots []*tlVisits) {
 	radius := t.settings().radius()
 	byID := map[string]*tlVisits{}
@@ -97,11 +103,25 @@ func (t *Timeline) visitsLocked() (places, spots []*tlVisits) {
 	// Spots are looked up by the square they're in, so years of days stay quick.
 	const cell = 0.01 // about 1 km; a stay's size is 500 m at most
 	grid := map[[2]int][]*tlVisits{}
+	named := map[string][]*tlVisits{}
 	at := func(lat, lon float64) [2]int { return [2]int{int((lat + 90) / cell), int((lon + 180) / cell)} }
 	for _, s := range t.allStaysLocked() {
 		var v *tlVisits
 		if p := matchPlace(s.Lat, s.Lon, t.places); p != nil {
 			v = byID[p.ID]
+		} else if a := t.answerLocked(s.Start, s.End, s.Lat, s.Lon); a != nil && !a.None {
+			k := strings.ToLower(a.Name)
+			for _, x := range named[k] {
+				if tlDist(x.Lat, x.Lon, s.Lat, s.Lon) <= tlFarReach {
+					v = x
+					break
+				}
+			}
+			if v == nil { // two branches of one shop are two places
+				v = &tlVisits{Name: a.Name, Kind: a.Kind, Lat: cmp.Or(a.PLat, s.Lat), Lon: cmp.Or(a.PLon, s.Lon)}
+				named[k] = append(named[k], v)
+				spots = append(spots, v)
+			}
 		} else {
 			c, near := at(s.Lat, s.Lon), radius
 			for dy := -1; dy <= 1; dy++ {
@@ -137,29 +157,41 @@ func (t *Timeline) visitsLocked() (places, spots []*tlVisits) {
 	return places, spots
 }
 
-// visitsView is what the page shows: every place's numbers, and the spots visited more than once.
-func (t *Timeline) visitsView() map[string]any {
+// visitsView is what the page shows: every place's numbers, the spots you gave a name, and the ones
+// visited more than once without one.
+func (t *Timeline) visitsView(loc *time.Location) map[string]any {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	places, all := t.visitsLocked()
-	t.mu.Unlock()
-	spots := []*tlVisits{}
+	spots, named := []*tlVisits{}, []*tlVisits{}
 	once := 0
 	for _, s := range all {
-		if s.Count < 2 {
+		switch {
+		case s.Name != "":
+			if len(named) < 300 {
+				named = append(named, s)
+			}
+		case s.Count < 2:
 			once++
-		} else if len(spots) < 100 {
-			s.Guess = t.guesses(s.Lat, s.Lon, 3)
+		case len(spots) < 100:
+			spot := tlSpot{lat: s.Lat, lon: s.Lon}
+			var nights []tlStay
+			for _, v := range s.visits {
+				nights = append(nights, tlStay{Start: v.Start, End: v.End, Lat: s.Lat, Lon: s.Lon})
+			}
+			spot.sleepsAt(nights, 1, loc)
+			s.Guess, _ = t.namesLocked(spot, 3)
 			spots = append(spots, s)
 		}
 	}
 	if places == nil {
 		places = []*tlVisits{}
 	}
-	return map[string]any{"places": places, "spots": spots, "once": once}
+	return map[string]any{"places": places, "named": named, "spots": spots, "once": once}
 }
 
-// visitsTo lists the times at one place, or at the spot around a point.
-func (t *Timeline) visitsTo(id string, lat, lon float64) (map[string]any, error) {
+// visitsTo lists the times at one place, or at the spot around a point: the one you gave this name.
+func (t *Timeline) visitsTo(id, name string, lat, lon float64) (map[string]any, error) {
 	t.mu.Lock()
 	places, spots := t.visitsLocked()
 	radius := t.settings().radius()
@@ -171,7 +203,7 @@ func (t *Timeline) visitsTo(id string, lat, lon float64) (map[string]any, error)
 		}
 	} else {
 		for _, s := range spots {
-			if d := tlDist(s.Lat, s.Lon, lat, lon); d <= radius {
+			if d := tlDist(s.Lat, s.Lon, lat, lon); d <= radius && s.Name == name {
 				v, radius = s, d
 			}
 		}

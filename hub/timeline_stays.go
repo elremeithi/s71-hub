@@ -26,7 +26,10 @@ type tlStay struct {
 	Lon    float64 `json:"lon"`
 	Points int     `json:"points"`
 	Place  *tlRef  `json:"place,omitempty"`
-	// Guess: what may be there, while it has no name (timeline_names.go).
+	Acc    float64 `json:"acc"` // how exact its points are, in metres: the middle one
+	// Named: the name you gave this stay, or the likeliest one (timeline_ask.go).
+	Named *tlNamed `json:"named,omitempty"`
+	// Guess: what may be there, the likeliest first, while you haven't said.
 	Guess []tlName `json:"guess,omitempty"`
 	// Before and After: the stay goes on past the start or the end of the day.
 	Before bool `json:"before,omitempty"`
@@ -119,6 +122,12 @@ func detectStays(pts []tlPoint, radius float64, minDur time.Duration) []tlStay {
 	}
 	for i := range out {
 		out[i].ID = itoa64(out[i].Start)
+		acc := make([]float64, 0, out[i].last-out[i].first+1)
+		for _, p := range pts[out[i].first : out[i].last+1] {
+			acc = append(acc, p.Acc)
+		}
+		slices.Sort(acc)
+		out[i].Acc = math.Round(acc[len(acc)/2])
 	}
 	return out
 }

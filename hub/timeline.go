@@ -61,6 +61,8 @@ type TimelineState struct {
 	StayMinutes int    `json:"stayMinutes,omitempty"` // 10 unless set
 	// Names: the countries whose place names are kept here (timeline_names.go).
 	Names []string `json:"names,omitempty"`
+	// NoAuto: a stay without an answer is only offered names, and gets none by itself.
+	NoAuto bool `json:"noAuto,omitempty"`
 }
 
 var tlKeepChoices = []int{0, 30, 90, 180, 365, 730, 1825}
@@ -158,6 +160,8 @@ type Timeline struct {
 	hints  []tlHint
 	names  *placeNames
 
+	answers []tlAnswer // by time (timeline_ask.go)
+
 	stays    map[string]*tlFileStays // by UTC date, for the visits (timeline_visits.go)
 	staysFor [2]float64              // the size and length of a stay they were found with
 }
@@ -204,8 +208,9 @@ func (t *Timeline) reload() {
 	if b, err := os.ReadFile(t.hintsFile()); err == nil {
 		_ = json.Unmarshal(b, &sg)
 	}
+	answers := t.loadAnswers()
 	t.mu.Lock()
-	t.places, t.status, t.hints, t.cache, t.stays = pl.Places, st, sg.Places, map[string]*tlDay{}, nil
+	t.places, t.status, t.hints, t.answers, t.cache, t.stays = pl.Places, st, sg.Places, answers, map[string]*tlDay{}, nil
 	t.mu.Unlock()
 }
 
@@ -467,12 +472,16 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 	all, dates := t.pointsBetweenLocked(from, to)
 	pts := tlUsable(all)
 	stays := detectStays(pts, st.radius(), st.minStay())
+	var whole []tlStay
 	for i := range stays {
 		s := &stays[i]
 		if p := matchPlace(s.Lat, s.Lon, t.places); p != nil {
 			s.Place = &tlRef{ID: p.ID, Name: p.Name}
 		} else {
-			s.Guess = t.guessesLocked(s.Lat, s.Lon, 1)
+			if whole == nil {
+				whole = t.staysAroundLocked(from, to, tlNightsBack)
+			}
+			t.nameStayLocked(s, whole, loc)
 		}
 		s.Lat, s.Lon = round6(s.Lat), round6(s.Lon)
 		// a stay at the very start or end of the day likely goes on past it
@@ -542,7 +551,7 @@ func (t *Timeline) deleteBetween(from, to time.Time) (int, error) {
 			return n, err
 		}
 	}
-	return n, nil
+	return n, t.dropAnswersLocked(from.UnixMilli(), to.UnixMilli())
 }
 
 // deleteAll drops every point and every place.
@@ -556,10 +565,11 @@ func (t *Timeline) deleteAll() error {
 	t.places = nil
 	t.hints = nil
 	t.stays = nil
+	t.answers = nil
 	t.status = tlStatus{}
 	_ = os.Remove(filepath.Join(t.dir, "status.json"))
 	_ = os.Remove(t.hintsFile())
-	return t.savePlacesLocked()
+	return errors.Join(t.saveAnswersLocked(), t.savePlacesLocked())
 }
 
 // prune drops days older than the time set to keep them; days are kept forever unless set.
@@ -575,6 +585,11 @@ func (t *Timeline) prune(now time.Time) int {
 	for _, d := range t.dates() {
 		if d < cut && t.writeDayLocked(d, nil) == nil {
 			n++
+		}
+	}
+	if day, err := time.Parse(time.DateOnly, cut); err == nil {
+		if err := t.dropAnswersLocked(0, day.UnixMilli()); err != nil {
+			L.Warnf("timeline", "couldn't drop old answers: %v", err)
 		}
 	}
 	return n
@@ -846,7 +861,7 @@ func (t *Timeline) settingsView() map[string]any {
 	dates := t.dates()
 	out := map[string]any{"tileUrl": cmp.Or(st.TileURL, tlDefaultTiles), "attribution": cmp.Or(st.Attribution, tlDefaultAttr),
 		"customTiles": st.TileURL != "", "keepDays": st.KeepDays, "keepChoices": tlKeepChoices,
-		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates), "suggestions": hints, "names": len(st.Names)}
+		"stayRadius": int(st.radius()), "stayMinutes": int(st.minStay() / time.Minute), "status": status, "days": len(dates), "suggestions": hints, "names": len(st.Names), "noAuto": st.NoAuto}
 	if len(dates) > 0 {
 		out["first"], out["last"] = dates[0], dates[len(dates)-1]
 	}
@@ -862,10 +877,10 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 				jsonErr(w, 404, errors.New("Timeline is switched off"))
 				return
 			}
-			// Apps (the phone, the browser extension) only send points and names of places: where
-			// you've been is shown and deleted on the web page alone, so a lost app token doesn't
-			// give it away.
-			if s.App && !(r.Method == http.MethodPost && (r.URL.Path == "/api/timeline/points" || r.URL.Path == "/api/timeline/suggestions")) {
+			// Apps (the phone, the browser extension) only send points, names of places and what you
+			// said about a stay, and get public names near a point: where you've been is shown and
+			// deleted on the web page alone, so a lost app token doesn't give it away.
+			if s.App && !(r.Method == http.MethodPost && slices.Contains([]string{"/api/timeline/points", "/api/timeline/suggestions", "/api/timeline/near", "/api/timeline/answers"}, r.URL.Path)) {
 				jsonErr(w, 403, errors.New("apps can only send points and names of places to the timeline"))
 				return
 			}
@@ -1036,6 +1051,9 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			jsonErr(w, 500, err)
 			return
 		}
+		t.mu.Lock()
+		t.cache = map[string]*tlDay{} // whether stays get names by themselves
+		t.mu.Unlock()
 		if in.KeepDays > 0 {
 			go t.prune(time.Now())
 		}

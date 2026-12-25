@@ -20,7 +20,7 @@ func timelineEnv(t *testing.T) (*Hub, http.Handler, string, string) {
 	if h.auth, err = newAuth(h.cfg, filepath.Join(h.cfg.ConfigDir, "sessions.json")); err != nil {
 		t.Fatal(err)
 	}
-	h.approvals = newApprovals(h)
+	h.approvals, h.logins = newApprovals(h), newLogins(h)
 	mux := http.NewServeMux()
 	h.timeline.routes(mux)
 	rec := httptest.NewRecorder()

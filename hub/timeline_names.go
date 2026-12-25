@@ -48,6 +48,7 @@ type tlName struct {
 	Lon    float64 `json:"lon"`
 	Metres int     `json:"m"`
 	From   string  `json:"from,omitempty"` // the map app it was sent from; empty: Overture Maps
+	Sure   int     `json:"sure,omitempty"` // how likely it is, of 100 (timeline_ask.go)
 }
 
 // nameIndex is the list of countries there are files for.
@@ -166,7 +167,7 @@ func (f *nameFile) near(lat, lon, reach float64) []tlName {
 	return out
 }
 
-func (n *placeNames) near(lat, lon float64) []tlName {
+func (n *placeNames) within(lat, lon, reach float64) []tlName {
 	n.mu.Lock()
 	files := make([]*nameFile, 0, len(n.files))
 	for _, f := range n.files {
@@ -175,7 +176,7 @@ func (n *placeNames) near(lat, lon float64) []tlName {
 	n.mu.Unlock()
 	var out []tlName
 	for _, f := range files {
-		out = append(out, f.near(lat, lon, namesReach)...)
+		out = append(out, f.near(lat, lon, reach)...)
 	}
 	slices.SortStableFunc(out, func(a, b tlName) int { return cmp.Compare(a.Metres, b.Metres) })
 	return out
@@ -426,33 +427,6 @@ func (t *Timeline) addHints(in []tlHint) (int, error) {
 	return used, writeFileAtomic(t.hintsFile(), mustJSON(map[string]any{"places": t.hints}), 0o600)
 }
 
-// guesses are names for a spot: first what your own map app says is there, then what the open
-// collection has, nearest first. They stay suggestions until you pick one.
-func (t *Timeline) guesses(lat, lon float64, most int) []tlName {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.guessesLocked(lat, lon, most)
-}
-
-func (t *Timeline) guessesLocked(lat, lon float64, most int) []tlName {
-	var own []tlName
-	for _, h := range t.hints {
-		if d := tlDist(lat, lon, h.Lat, h.Lon); d <= namesReach {
-			own = append(own, tlName{Name: h.Name, Lat: h.Lat, Lon: h.Lon, Metres: int(math.Round(d)), From: cmp.Or(h.From, "your phone")})
-		}
-	}
-	slices.SortStableFunc(own, func(a, b tlName) int { return cmp.Compare(a.Metres, b.Metres) })
-	out := []tlName{}
-	seen := map[string]bool{}
-	for _, v := range append(own, t.names.near(lat, lon)...) {
-		if k := strings.ToLower(v.Name); !seen[k] && len(out) < most {
-			seen[k] = true
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
 // ---------- to the map app ----------
 
 // placesVela is a list in the form Vela Maps itself writes, with your visits in each place's note.
@@ -500,9 +474,9 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 		return lat, lon, nil
 	}
 	mux.HandleFunc("GET /api/timeline/visits", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
-		writeJSON(w, 200, t.visitsView())
+		writeJSON(w, 200, t.visitsView(tlZone(r.URL.Query().Get("tz"))))
 	}))
-	// The times at one place (?id=) or at a spot without a name (?lat=&lon=).
+	// The times at one place (?id=), or at a spot (?lat=&lon=, and &name= when you gave it one).
 	mux.HandleFunc("GET /api/timeline/visits/at", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		id := r.URL.Query().Get("id")
 		var lat, lon float64
@@ -513,7 +487,7 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 				return
 			}
 		}
-		res, err := t.visitsTo(id, lat, lon)
+		res, err := t.visitsTo(id, r.URL.Query().Get("name"), lat, lon)
 		if err != nil {
 			jsonErr(w, 404, err)
 			return
@@ -526,8 +500,23 @@ func (t *Timeline) namesRoutes(mux *http.ServeMux, api func(func(http.ResponseWr
 			jsonErr(w, 400, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"names": t.guesses(lat, lon, 15), "countries": len(t.settings().Names)})
+		// with ?from=&to=&tz= and &acc=, for that stay
+		q := r.URL.Query()
+		spot := tlSpot{lat: lat, lon: lon}
+		spot.acc, _ = strconv.ParseFloat(q.Get("acc"), 64)
+		loc := tlZone(q.Get("tz"))
+		from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
+		to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
+		t.mu.Lock()
+		if from > 0 && to > from {
+			spot.from, spot.to = inZone(from, loc), inZone(to, loc)
+			spot.sleepsAt(t.staysAroundLocked(spot.from, spot.to, tlNightsBack), t.settings().radius(), loc)
+		}
+		names, _ := t.namesLocked(spot, 15)
+		t.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"names": names, "countries": len(t.settings().Names)})
 	}))
+	t.askRoutes(mux, api)
 	mux.HandleFunc("GET /api/timeline/names/countries", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		writeJSON(w, 200, t.names.view(r.Context()))
 	}))

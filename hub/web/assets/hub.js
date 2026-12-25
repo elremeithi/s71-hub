@@ -1581,6 +1581,7 @@ function loadLeaflet() {
   return leafletLoad;
 }
 const TL_OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+const TL_NIGHT = "you're often here at night"; // tlNightKind in timeline_ask.go
 const tlTimes = (n) => n + (n === 1 ? ' visit' : ' visits');
 const tlDate = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const tlCountry = (id) => { try { return new Intl.DisplayNames([navigator.language, 'en'], { type: 'region' }).of(id); } catch { return id; } };
@@ -1605,7 +1606,7 @@ async function pageTimeline(el, pg, sub) {
   const loadCfg = async () => {
     cfg = await api('GET', '/api/timeline');
     const no = ++vNo;
-    api('GET', '/api/timeline/visits').then((v) => { if (no === vNo && !pg.dead) { visits = v; showVisits?.(); } }).catch(() => {});
+    api('GET', '/api/timeline/visits?tz=' + encodeURIComponent(tz)).then((v) => { if (no === vNo && !pg.dead) { visits = v; showVisits?.(); } }).catch(() => {});
   };
   let showVisits = null;
   const visitsOf = (id) => visits?.places.find((v) => v.id === id);
@@ -1629,7 +1630,7 @@ async function pageTimeline(el, pg, sub) {
 
   // All the times at a saved place, or at a spot without a name.
   const showTimes = async (at) => {
-    const r = await api('GET', '/api/timeline/visits/at?' + (at.id ? 'id=' + at.id : `lat=${at.lat}&lon=${at.lon}`)).catch((e) => { toast(e.message, 'bad'); return null; });
+    const r = await api('GET', '/api/timeline/visits/at?' + (at.id ? 'id=' + at.id : `lat=${at.lat}&lon=${at.lon}` + (at.name ? '&name=' + encodeURIComponent(at.name) : ''))).catch((e) => { toast(e.message, 'bad'); return null; });
     if (!r) return;
     const v = r.place;
     const d = dialog(`<div class="body"><h3>${esc(v.name || 'A place without a name')}</h3>
@@ -1672,7 +1673,53 @@ async function pageTimeline(el, pg, sub) {
     $('#tpN', d.el).onkeydown = (e) => { if (e.key === 'Enter') $('#tpSave', d.el).click(); };
   };
 
+  // Which place a stay was at: what you say here goes before anything the hub works out.
+  const say = async (s, a) => {
+    try { await api('POST', '/api/timeline/answers', { from: s.start, to: s.end, lat: s.lat, lon: s.lon, ...a }); } catch (e) { toast(e.message, 'bad'); return; }
+    day = null; await loadCfg(); await refresh();
+  };
+  const picked = (n) => ({ name: n.name, kind: n.kind === TL_NIGHT ? '' : n.kind, ...(n.m > 0 && !n.from ? { plat: n.lat, plon: n.lon } : {}) });
+  const whichPlace = (s) => {
+    const mine = s.named && !s.named.auto;
+    const d = dialog(`<div class="body"><h3>Where were you?</h3>
+      <p class="muted small" style="margin-top:0">${s.before && s.after ? 'All day' : `${tlTime(s.start)} – ${tlTime(s.end)}`} · ${tlDur(s.end - s.start)}</p>
+      <div id="twN"><p class="small muted">Looking…</p></div>
+      <label class="f"><span>Or write it</span><input class="inp" id="twT" maxlength="100" value="${esc(mine && s.named.name || '')}" placeholder="Dad's office"></label>
+      <p class="small muted" style="margin-bottom:0">This names this one stay, and later ones here are likely to get the same name.</p>
+      <div class="row" style="margin-top:12px"><button class="btn sm" id="twPlace">Save as a place, for every stay here…</button>${mine ? '<button class="btn sm" id="twBack">Forget my answer</button>' : ''}</div></div>
+      <div class="foot"><button class="btn primary" id="twOk">Save</button><button class="btn" id="twNone">Not a place</button><button class="btn" data-close>Cancel</button></div>`);
+    const name = $('#twT', d.el);
+    let pick = null;
+    name.oninput = () => { pick = null; $$('[data-n]', d.el).forEach((x) => x.classList.remove('on')); };
+    const ok = async () => {
+      if (!pick && !name.value.trim()) return name.focus();
+      d.close(); await say(s, pick ? picked(pick) : { name: name.value });
+    };
+    api('GET', `/api/timeline/names?lat=${s.lat}&lon=${s.lon}&acc=${s.acc}&from=${s.start}&to=${s.end}&tz=${encodeURIComponent(tz)}`).then((r) => {
+      const box = $('#twN', d.el);
+      if (!box) return;
+      if (!r.names.length) { box.innerHTML = r.countries ? '<p class="small muted">No names are known here.</p>' : '<p class="small muted">Under Settings you can bring in the names of shops, offices and other places, to pick from here.</p>'; return; }
+      box.innerHTML = `<div class="tl-names">${r.names.map((n, i) => `<button class="tl-item" data-n="${i}"><span class="tl-txt"><b>${esc(n.name)}</b>
+        <span class="small muted">${[n.other, n.kind, n.m && n.m + ' m away', n.from && 'from ' + n.from].filter(Boolean).map(esc).join(' · ')}</span></span></button>`).join('')}</div>`;
+      $$('[data-n]', box).forEach((b) => {
+        b.onclick = () => { pick = r.names[+b.dataset.n]; name.value = pick.name; $$('[data-n]', box).forEach((x) => x.classList.toggle('on', x === b)); };
+        b.ondblclick = ok;
+      });
+    }).catch((e) => { const box = $('#twN', d.el); if (box) box.innerHTML = `<p class="small muted">${esc(e.message)}</p>`; });
+    $('#twOk', d.el).onclick = ok;
+    name.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    $('#twNone', d.el).onclick = () => { d.close(); say(s, { none: true }); };
+    $('#twPlace', d.el).onclick = () => { const n = name.value; d.close(); savePlace({ lat: s.lat, lon: s.lon, name: n }, () => { day = null; refresh(); }); };
+    if (mine) $('#twBack', d.el).onclick = async () => {
+      d.close();
+      try { await api('DELETE', `/api/timeline/answers?from=${s.start}&to=${s.end}`); } catch (e) { return toast(e.message, 'bad'); }
+      day = null; await loadCfg(); await refresh();
+    };
+  };
+
   // ---------- one day ----------
+  const stayName = (s) => (s.place ? s.place.name : s.named?.name ? (s.named.auto && s.named.sure < 50 ? 'Maybe ' : '') + s.named.name : !s.named && s.guess?.length ? `Maybe ${s.guess[0].name}` : 'A place');
+  const stayMark = (s) => (s.place || !s.named?.name ? '' : s.named.auto ? ' · <span title="Worked out by RaidPilot: you haven\'t said">automatic</span>' : ' · <span class="tl-said">you said so</span>');
   const items = () => {
     const out = [];
     day.stays.forEach((s, i) => out.push({ kind: 'stay', at: s.start, i, s }));
@@ -1684,9 +1731,10 @@ async function pageTimeline(el, pg, sub) {
     const has = (iso) => month[iso] ? ' has' : '';
     const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the RaidPilot app on your phone.';
     const rows = list.map((x, n) => x.kind === 'stay'
-      ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${x.s.place ? esc(x.s.place.name) : x.s.guess ? `Maybe ${esc(x.s.guess[0].name)}` : 'A place'}</b>
-          <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}</span></span>
-          ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : `<span class="btn sm" data-save="${x.i}" role="button">Name it</span>`}</button>`
+      ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${esc(stayName(x.s))}</b>
+          <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}${stayMark(x.s)}</span></span>
+          ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : x.s.named && !x.s.named.auto ? `<span class="btn sm" data-ask="${x.i}" role="button">Change</span>` : !x.s.guess?.length ? `<span class="btn sm" data-ask="${x.i}" role="button">Name it</span>`
+            : `<span class="tl-ask"><span class="btn sm primary" data-yes="${x.i}" role="button" title="Yes, I was there">Yes</span><span class="btn sm" data-ask="${x.i}" role="button" title="Somewhere else, or not a place">No…</span></span>`}</button>`
       : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}${x.t.via ? ` · with ${esc(x.t.via)}` : ''}</span>
           <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}</span></span></button>`).join('');
     const empty = !day.path.length ? (day.recorded ? 'Only imprecise points this day (less precise than 200 m), so nothing to show.' : 'Nothing recorded this day.') : 'No stays or trips: too few points.';
@@ -1720,7 +1768,8 @@ async function pageTimeline(el, pg, sub) {
     showVisits = () => $$('[data-times]', el).forEach((b) => { const v = visitsOf(b.dataset.times); b.hidden = !v?.visits; if (v) b.textContent = tlTimes(v.visits); });
     showVisits();
     $$('[data-times]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); showTimes({ id: b.dataset.times }); }; });
-    $$('[data-save]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const s = day.stays[+b.dataset.save]; savePlace({ lat: s.lat, lon: s.lon }, () => { day = null; refresh(); }); }; });
+    $$('[data-ask]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); whichPlace(day.stays[+b.dataset.ask]); }; });
+    $$('[data-yes]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const s = day.stays[+b.dataset.yes]; say(s, picked(s.guess[0])); }; });
     $$('[data-pick]', el).forEach((b) => { b.onclick = () => { pick = pick === +b.dataset.pick ? -1 : +b.dataset.pick; $$('[data-pick]', el).forEach((x) => x.classList.toggle('on', +x.dataset.pick === pick)); focusPick(list); }; });
     await drawDayMap(list);
   };
@@ -1733,8 +1782,8 @@ async function pageTimeline(el, pg, sub) {
     for (const p of cfg.places) L.circle([p.lat, p.lon], { radius: p.radius, color: '#6ccb5f', weight: 1, fillOpacity: 0.08 }).bindTooltip(esc(p.name)).addTo(layers.all);
     list.forEach((x, n) => {
       if (x.kind !== 'stay') return;
-      L.circleMarker([x.s.lat, x.s.lon], { radius: 8, color: '#003a50', weight: 2, fillColor: x.s.place ? '#6ccb5f' : '#fce100', fillOpacity: 1 })
-        .bindTooltip(`${esc(x.s.place?.name || 'A place')} · ${tlTime(x.s.start)}–${tlTime(x.s.end)}`)
+      L.circleMarker([x.s.lat, x.s.lon], { radius: 8, color: '#003a50', weight: 2, fillColor: x.s.place || x.s.named?.name && !x.s.named.auto ? '#6ccb5f' : '#fce100', fillOpacity: 1 })
+        .bindTooltip(`${esc(stayName(x.s))} · ${tlTime(x.s.start)}–${tlTime(x.s.end)}`)
         .on('click', () => { pick = n; $$('[data-pick]', el).forEach((b) => b.classList.toggle('on', +b.dataset.pick === n)); $(`[data-pick="${n}"]`, el)?.scrollIntoView({ block: 'nearest' }); focusPick(list); })
         .addTo(layers.all);
     });
@@ -1765,7 +1814,7 @@ async function pageTimeline(el, pg, sub) {
     el.innerHTML = head + tabs() + `
       <div class="tl-grid tl-pgrid">
         <div class="card tl-mapbox"><div id="tlMap" class="tl-map"></div></div>
-        <div><div class="card lk-list">${rows || '<div class="empty">No places yet. On the Days tab, tap "Name it" next to a stay, or add one here.</div>'}</div>
+        <div><div class="card lk-list">${rows || '<div class="empty">No places yet. On the Days tab, tap <b>No…</b> or <b>Name it</b> next to a stay and save it as a place, or add one here.</div>'}</div>
           <div class="row" style="margin-top:10px"><button class="btn primary" id="tlAdd">Add a place</button></div></div>
       </div>
       <div id="tlSpots"></div>
@@ -1782,12 +1831,19 @@ async function pageTimeline(el, pg, sub) {
       $$('[data-seen]', el).forEach((s) => { const v = visitsOf(s.dataset.seen); s.textContent = v?.visits ? `${tlTimes(v.visits)} · ${tlDur(v.total)} in all · last on ${tlDate(v.last)}` : 'No visits recorded'; });
       $$('[data-times]', el).forEach((b) => { b.hidden = !visitsOf(b.dataset.times)?.visits; b.onclick = () => showTimes({ id: b.dataset.times }); });
       const box = $('#tlSpots', el);
-      if (!box || !visits.spots.length) { if (box) box.innerHTML = ''; return; }
-      box.innerHTML = `<h2>Visited more than once, without a name</h2><div class="card lk-list">${visits.spots.map((v, i) => `<div class="lk-link tl-place">
+      if (!box) return;
+      const said = visits.named || [];
+      box.innerHTML = (said.length ? `<h2>Where you said you were</h2><div class="card lk-list">${said.map((v, i) => `<div class="lk-link tl-place">
+        <div class="lk-txt"><b>${esc(v.name)}</b><span class="small muted">${v.kind ? esc(v.kind) + ' · ' : ''}${tlTimes(v.visits)} · ${tlDur(v.total)} in all · last on ${tlDate(v.last)}</span></div>
+        <div class="lk-acts"><button class="btn sm primary" data-keep="${i}">Save as a place</button><button class="btn sm" data-said="${i}">Visits</button>
+          <a class="btn sm" href="geo:${v.lat},${v.lon}?q=${v.lat},${v.lon}(${encodeURIComponent(v.name)})" title="Opens in the map app you choose">Open in map app</a></div></div>`).join('')}</div>` : '')
+        + (!visits.spots.length ? '' : `<h2>Visited more than once, without a name</h2><div class="card lk-list">${visits.spots.map((v, i) => `<div class="lk-link tl-place">
         <div class="lk-txt"><b>${v.guess ? 'Maybe ' + esc(v.guess[0].name) : 'A place'}</b><span class="small muted">${tlTimes(v.visits)} · ${tlDur(v.total)} in all · last on ${tlDate(v.last)}</span>
           ${v.guess?.length > 1 ? `<span class="small dim">or ${v.guess.slice(1).map((g) => esc(g.name)).join(', ')}</span>` : ''}</div>
         <div class="lk-acts"><button class="btn sm primary" data-name="${i}">Name it</button><button class="btn sm" data-spot="${i}">Visits</button>
-          <a class="btn sm" href="geo:${v.lat},${v.lon}?z=18" title="Opens in the map app you choose">Open in map app</a><a class="btn sm" href="https://waze.com/ul?ll=${v.lat}%2C${v.lon}&navigate=yes" target="_blank" rel="noopener noreferrer" title="Drive there with Waze">Waze</a><a class="btn sm" href="https://www.openstreetmap.org/?mlat=${v.lat}&mlon=${v.lon}#map=18/${v.lat}/${v.lon}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>`).join('')}</div>`;
+          <a class="btn sm" href="geo:${v.lat},${v.lon}?z=18" title="Opens in the map app you choose">Open in map app</a><a class="btn sm" href="https://waze.com/ul?ll=${v.lat}%2C${v.lon}&navigate=yes" target="_blank" rel="noopener noreferrer" title="Drive there with Waze">Waze</a><a class="btn sm" href="https://www.openstreetmap.org/?mlat=${v.lat}&mlon=${v.lon}#map=18/${v.lat}/${v.lon}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>`).join('')}</div>`);
+      $$('[data-keep]', box).forEach((b) => { b.onclick = () => { const v = said[+b.dataset.keep]; savePlace({ lat: v.lat, lon: v.lon, name: v.name }, () => { day = null; drawPlaces(); }); }; });
+      $$('[data-said]', box).forEach((b) => { b.onclick = () => showTimes(said[+b.dataset.said]); });
       $$('[data-name]', box).forEach((b) => { b.onclick = () => { const v = visits.spots[+b.dataset.name]; savePlace({ lat: v.lat, lon: v.lon }, () => { day = null; drawPlaces(); }); }; });
       $$('[data-spot]', box).forEach((b) => { b.onclick = () => showTimes(visits.spots[+b.dataset.spot]); });
     };
@@ -1869,7 +1925,9 @@ async function pageTimeline(el, pg, sub) {
       <p class="muted" style="margin-top:0">${S.me.person ? '' : 'Pick the countries you go to. '}RaidPilot keeps the whole list for each here and looks a stay up in it, so nobody is asked about where you've been.</p>
       <div id="tsNames"><p class="muted">Loading…</p></div>
       ${cfg.suggestions ? `<div class="setting"><div class="txt"><b>From the map app on your phone</b><span>${cfg.suggestions.toLocaleString()} place${cfg.suggestions === 1 ? '' : 's'} sent, offered as names for stays nearby.</span></div><button class="btn" id="tsForget">Forget them</button></div>` : ''}
-      <p class="small muted">Place names © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a> and its contributors. They can be out of date or a few doors off, so they're only offered.</p>
+      <p class="small muted">Place names © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a> and its contributors. They can be out of date or a few doors off.</p>
+      <div class="setting"><div class="txt"><b>Name stays by itself</b><span>A stay you haven't answered gets the likeliest name: by how close it is, what kind of place it is, how long and when you were there, and what you said before. It's marked Automatic. Off: names are only offered.</span></div>
+        <label class="switch"><input type="checkbox" id="tsAuto" ${cfg.noAuto ? '' : 'checked'}></label></div>
       <h2>Drives from Waze</h2>
       <div class="setting"><div class="txt"><b>Bring in your past drives</b><span>Waze shows no other app where you've driven, but it lets many people <a href="https://support.google.com/waze/answer/9002354" target="_blank" rel="noopener noreferrer">download their data</a>, with the drives of about the last 3 months. It depends on the privacy law where you live. Unpack the ZIP with the password Waze gives you, then choose the files whose names begin with <b>account_activity</b>.</span></div>
         <label class="btn"><input type="file" id="tsWaze" class="hidden" accept=".csv,text/csv,text/plain" multiple>Choose files…</label></div>
@@ -1887,7 +1945,7 @@ async function pageTimeline(el, pg, sub) {
     wireTabs();
     $('#tsSave').onclick = async () => {
       try {
-        const r = await api('PUT', '/api/timeline/settings', { tileUrl: $('#tsT').value.trim(), attribution: $('#tsA').value.trim(), keepDays: +$('#tsK').value, stayRadius: +$('#tsR').value, stayMinutes: +$('#tsM').value });
+        const r = await api('PUT', '/api/timeline/settings', { tileUrl: $('#tsT').value.trim(), attribution: $('#tsA').value.trim(), keepDays: +$('#tsK').value, stayRadius: +$('#tsR').value, stayMinutes: +$('#tsM').value, noAuto: !$('#tsAuto').checked });
         Object.assign(cfg, r); day = null; toast('Saved'); drawSettings();
       } catch (e) { toast(e.message, 'bad'); }
     };

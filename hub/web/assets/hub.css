@@ -572,6 +572,9 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-names, .tl-times { max-height: 260px; overflow-y: auto; margin-bottom: 10px; border: 1px solid var(--line, #ffffff14); border-radius: 6px; padding: 4px; }
 .tl-pgrid .lk-list { max-height: min(62vh, 560px); overflow-y: auto; }
 .tl-place { flex-wrap: wrap; }
+.tl-stay .tl-txt b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tl-said { color: #6ccb5f; }
+.tl-ask { flex: none; display: flex; gap: 6px; }
 .tl-place .lk-acts { width: 100%; justify-content: flex-start; }
 .leaflet-container { font: inherit; font-size: 12px; }
 .leaflet-container a { color: #0078a8; }

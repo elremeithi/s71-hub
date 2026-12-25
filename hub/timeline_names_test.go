@@ -180,7 +180,7 @@ func TestTimelinePlaceNames(t *testing.T) {
 	tcall(srv, "POST", "/api/timeline/points", "", tok, pointsJSON(pts), nil)
 	var day struct{ Stays []tlStay }
 	tcall(srv, "GET", "/api/timeline/day?date=2026-11-01&tz=UTC", cookie, "", "", &day)
-	if len(day.Stays) != 1 || len(day.Stays[0].Guess) != 1 || day.Stays[0].Guess[0].Name != "Bean & Co" {
+	if len(day.Stays) != 1 || len(day.Stays[0].Guess) != 3 || day.Stays[0].Guess[0].Name != "Bean & Co" {
 		t.Fatalf("%+v", day.Stays)
 	}
 	tcall(srv, "DELETE", "/api/timeline/suggestions", cookie, "", "", nil)
@@ -209,7 +209,7 @@ func TestTimelinePlaceNames(t *testing.T) {
 	}
 	_ = h.store.Update(func(s *State) error { s.Timeline.Names = nil; return nil })
 	n.update(context.Background())
-	if _, err := os.Stat(n.file("AE")); err == nil || len(n.near(25.1, 55.2)) != 0 {
+	if _, err := os.Stat(n.file("AE")); err == nil || len(n.within(25.1, 55.2, namesReach)) != 0 {
 		t.Fatal("a country no longer chosen is still here")
 	}
 }
