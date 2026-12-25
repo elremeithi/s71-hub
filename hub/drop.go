@@ -295,7 +295,7 @@ func (d *Drop) Apply() {
 	}
 	if err != nil {
 		d.problem = err.Error()
-		L.Errorf(dropApp, "port %s can't be opened, so guests' links don't work: %v", portOf(dropListen()), err)
+		L.Once("drop-port", time.Hour, dropApp, "error", "port %s can't be opened, so guests' links don't work: %v", portOf(dropListen()), err)
 		return
 	}
 	d.problem = ""
@@ -309,6 +309,11 @@ func (d *Drop) Apply() {
 	go func() {
 		if err := srv.Serve(limitDropConns(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			L.Errorf(dropApp, "port %s: %v", portOf(dropListen()), err)
+			d.mu.Lock()
+			if d.srv == srv {
+				d.srv, d.problem = nil, err.Error() // Run tries again
+			}
+			d.mu.Unlock()
 		}
 	}()
 }
@@ -349,12 +354,19 @@ func (d *Drop) reload() {
 // Stop is for the hub's own end.
 func (d *Drop) Stop() { d.pause() }
 
-// Run cleans up: uploads nobody finishes, and those of links that ended.
+// trouble says why the port isn't open though Drop is on, or "".
+func (d *Drop) trouble() string { d.mu.Lock(); defer d.mu.Unlock(); return d.problem }
+
+// Run cleans up uploads nobody finishes and those of links that ended, and tries a port that couldn't
+// be opened again.
 func (d *Drop) Run(ctx context.Context) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for {
 		d.guest.tidy(true) // also while it's off
+		if d.trouble() != "" {
+			d.Apply()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -641,7 +653,8 @@ func (d *Drop) remove(id string) error {
 // ---------- the owner's page ----------
 
 func (d *Drop) view(r *http.Request) map[string]any {
-	st := d.h.store.Get().Drop
+	all := d.h.store.Get()
+	st := all.Drop
 	d.mu.Lock()
 	up, problem := d.srv != nil, d.problem
 	d.mu.Unlock()
@@ -673,14 +686,16 @@ func (d *Drop) view(r *http.Request) map[string]any {
 		if st.Address != "" {
 			m["url"] = l.url(st.Address)
 		}
-		if err := d.folder(l.Folder, func(dropDir) error { return nil }); err != nil {
-			m["problem"] = err.Error()
+		if l.open() {
+			if err := d.folder(l.Folder, func(dropDir) error { return nil }); err != nil {
+				m["problem"] = err.Error()
+			}
 		}
 		out = append(out, m)
 	}
 	hub := d.h.dialdeck.origin(r)
 	res := map[string]any{"on": d.Enabled(), "up": up, "problem": problem, "port": portOf(dropListen()), "address": st.Address, "links": out, "today": time.Now().Format("2006-01-02"),
-		"trustProxy": envBool("HUB_TRUST_PROXY", false), "shelf": d.h.appOn("shelf")}
+		"trustProxy": envBool("HUB_TRUST_PROXY", false), "shelf": d.h.appOn("shelf"), "someCountries": all.Firewall.Mode == "allow"}
 	if u, err := url.Parse(st.Address); err == nil && st.Address != "" {
 		hu, _ := url.Parse(hub)
 		res["open"] = u.Scheme != "https"

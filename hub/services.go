@@ -185,6 +185,9 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		if id == dropApp && in.On && h.store.Get().Drop.Address == "" {
 			out["note"] = "Switched on. Now set it up: Drop, in the menu."
 		}
+		if p := h.drop.trouble(); id == dropApp && in.On && p != "" {
+			out["note"] = "Switched on, but its port can't be opened: " + p
+		}
 		if id == calendarsApp && in.On && len(h.store.Get().Calendars.Passwords) == 0 {
 			out["note"] = "Switched on. Now add your calendars and your phone: Set up, next to it."
 		}

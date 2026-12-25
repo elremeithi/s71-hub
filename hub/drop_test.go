@@ -1395,6 +1395,23 @@ func TestDropSlots(t *testing.T) {
 	}
 }
 
+// The country firewall and its neutral page are in front of the guests' port too.
+func TestDropFirewall(t *testing.T) {
+	fw, _ := testFirewall(t)
+	fw.apply(FirewallState{Mode: "block", Countries: []string{"RU"}})
+	srv := testHub(t).drop.guest.server(fw)
+	for from, want := range map[string]int{"5.1.2.3": 403, "94.200.1.1": 200, "192.168.1.20": 200} {
+		r := preq("GET", from, "/", "")
+		w := pcall(srv.Handler, r)
+		if w.Code != want {
+			t.Errorf("a guest from %s: %d", from, w.Code)
+		}
+		if b := strings.ToLower(w.Body.String()); strings.Contains(b, "s71") || strings.Contains(b, "unraid") {
+			t.Errorf("the page says what runs here: %s", b)
+		}
+	}
+}
+
 func TestDropServerLimits(t *testing.T) {
 	e := newDropEnv(t)
 	srv := e.h.drop.guest.server(nil)

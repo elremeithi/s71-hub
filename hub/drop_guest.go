@@ -107,7 +107,7 @@ func dropRequests(next http.Handler) http.Handler {
 		next.ServeHTTP(sw, r)
 		code := cmp.Or(sw.code, 200)
 		L.Add(dropApp, map[bool]string{true: "error", false: "debug"}[code >= 500 && code != http.StatusServiceUnavailable && code != http.StatusInsufficientStorage],
-			fmt.Sprintf("%s %s %d %s %s %s", r.Method, clipLine(r.URL.Path, 80), code, time.Since(start).Round(time.Millisecond), sizeText(sw.bytes), clientIP(r)))
+			fmt.Sprintf("%s %s %d %s %s %s", r.Method, clipLine(r.URL.EscapedPath(), 80), code, time.Since(start).Round(time.Millisecond), sizeText(sw.bytes), clientIP(r)))
 	})
 }
 
@@ -428,7 +428,18 @@ func (g *dropGuest) body(w http.ResponseWriter, l *dropLink) *dropBody {
 	return &dropBody{ResponseWriter: w, rc: http.NewResponseController(w), live: func() bool { return g.store.live(l.ID) }, end: time.Now().Add(dropSendIn)}
 }
 
-func (b *dropBody) Write(p []byte) (int, error) {
+func (b *dropBody) Write(p []byte) (n int, err error) {
+	for first := true; err == nil && (first || len(p) > 0); first = false { // in parts, so that a slow phone gets its time for each
+		part := p[:min(len(p), 64<<10)]
+		p = p[len(part):]
+		var m int
+		m, err = b.write(part)
+		n += m
+	}
+	return n, err
+}
+
+func (b *dropBody) write(p []byte) (int, error) {
 	if now := time.Now(); now.After(b.next) {
 		if !b.live() || now.After(b.end) {
 			_ = b.rc.SetWriteDeadline(now) // cut, so that a part doesn't pass for the whole
@@ -498,27 +509,38 @@ func (g *dropGuest) preview(w http.ResponseWriter, r *http.Request, v dropVisit)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	select {
-	case g.drawing <- struct{}{}:
-		defer func() { <-g.drawing }()
-	case <-ctx.Done():
+	b, err := g.draw(ctx, v.link.Folder+"/"+strings.Join(parts, "/"), r.URL.Query().Get("l") == "1")
+	if errors.Is(err, context.DeadlineExceeded) {
 		dropBusy(w)
 		return
 	}
-	res, err := g.thumb(ctx, v.link.Folder+"/"+strings.Join(parts, "/"), r.URL.Query().Get("l") == "1")
 	if err != nil {
-		dropGone(w)
-		return
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-	if err != nil || res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/jpeg" {
 		dropGone(w)
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	_, _ = g.body(w, &v.link).Write(b)
+}
+
+// draw gets a small picture from Shelf, a few at once: making one takes time and memory. Sending it to
+// the guest comes after, so that a slow phone holds up nobody else.
+func (g *dropGuest) draw(ctx context.Context, rel string, large bool) ([]byte, error) {
+	select {
+	case g.drawing <- struct{}{}:
+		defer func() { <-g.drawing }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	res, err := g.thumb(ctx, rel, large)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/jpeg" {
+		return nil, errDropGone
+	}
+	return io.ReadAll(io.LimitReader(res.Body, 32<<20))
 }
 
 // zip sends the folder, or one inside it, as one file.

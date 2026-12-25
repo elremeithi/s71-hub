@@ -52,7 +52,7 @@ const dead = () => say('This link doesn’t work', 'It may have ended, or a part
 const again = () => el('button', { className: 'main', onclick: () => location.reload() }, 'Try again');
 
 async function start() {
-  if (!key) return dead();
+  if (!key) return say('Open your link', 'This page needs the whole link that someone sent you. Open it from their message, or scan their code.');
   let r = await ask('GET', '/info');
   if (r.code === 200) return enter(r);
   if (r.code === 404) r = await ask('POST', '/open', { key: key[2] });
@@ -213,7 +213,7 @@ async function send(j) {
     if (j.state !== 'on') return;
     // where are we?
     const a = j.id ? await ask('GET', '/add/' + j.id) : await ask('POST', '/add', { name: f.name, size: f.size, time: f.lastModified });
-    if (j.state !== 'on') { if (!j.known && a.id) ask('DELETE', '/add/' + a.id); return; }
+    if (j.state !== 'on') { if (a.id) ask('DELETE', '/add/' + a.id); return; }
     if (a.done) return done(j, a.name);
     if (a.code === 404) {
       // The upload is gone (or the whole link). Start this file again, but not for ever.
@@ -241,7 +241,8 @@ async function send(j) {
       if (j.state !== 'on') return;
       if (p.done) return done(j, p.name);
       if (p.code === 200) { j.at = p.at; tries = 0; store.set(note, { id: j.id, t: Date.now(), name: f.name }); continue; }
-      if (p.code === 507 || p.code === 500 || p.code === 400) throw new Error(sentence(p.error) || 'The server didn’t take this file.');
+      if (p.code === 413) throw new Error('Something between you and the server refuses pieces of 8 MB. Tell the person who sent you the link.');
+      if ([400, 401, 403, 500, 507].includes(p.code)) throw new Error(sentence(p.error) || 'The server didn’t take this file.');
       if (p.lost) throw new Error('This file can’t be read any more. Pick it again.');
       if (p.code === 0) set(j, 'No connection. This goes on by itself.');
       await patience(j, p.wait || Math.min(30, 2 ** Math.min(tries++, 5)));
