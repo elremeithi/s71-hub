@@ -937,6 +937,11 @@ func TestPhotosPage(t *testing.T) {
 	if code != 200 || d["folder"] != "Photos" || len(d["choices"].([]any)) != len(photoChoices()) {
 		t.Fatalf("%d %v", code, d)
 	}
+	for _, k := range []string{"recent", "look"} {
+		if _, ok := d[k].([]any); !ok {
+			t.Errorf("a new folder's %s is %v, not an empty list", k, d[k])
+		}
+	}
 	if code, d = ask("PUT", "/api/immich/choices", map[string]bool{"year": false, "nonsense": true}); code != 200 || !e.p.state().NoYear {
 		t.Errorf("a choice: %d %v", code, d)
 	}

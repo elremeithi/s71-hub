@@ -68,7 +68,7 @@ func (p *Photos) view(ctx context.Context) map[string]any {
 	im := p.immich(ctx)
 	look := p.looks()
 	p.mu.Lock()
-	recent := slices.Clone(p.mem.Recent)
+	recent := append([]photoDone{}, p.mem.Recent...) // an empty list, never null
 	slices.Reverse(recent)
 	out["waiting"], out["doing"], out["todo"], out["error"] = p.wait, p.doing, p.todo, p.err
 	out["sorted"], out["copies"], out["recent"] = p.mem.Sorted, p.mem.Copies, recent

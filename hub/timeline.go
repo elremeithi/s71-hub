@@ -163,6 +163,10 @@ type Timeline struct {
 	answers []tlAnswer // by time (timeline_ask.go)
 	away    []tlAway   // by time (timeline_away.go)
 
+	gglMu   sync.Mutex // timeline_google.go
+	gglRead sync.Mutex // one file at a time
+	ggl     *gglImport // what was read and waits for a yes
+
 	stays    map[string]*tlFileStays // by UTC date, for the visits (timeline_visits.go)
 	staysFor [2]float64              // the size and length of a stay they were found with
 }
@@ -170,6 +174,7 @@ type Timeline struct {
 func newTimeline(h *Hub) *Timeline {
 	t := &Timeline{h: h, dir: filepath.Join(h.cfg.ConfigDir, "timeline"), cache: map[string]*tlDay{}}
 	_ = os.MkdirAll(filepath.Join(t.dir, "days"), 0o700) // so backups find the folder
+	gglLeftovers(t.dir)
 	t.reload()
 	if h.main != nil { // the names of places are one collection for everybody
 		t.names = h.main.timeline.names
@@ -936,6 +941,7 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 		res.Away = t.awayOn()
 		writeJSON(w, 200, res)
 	}))
+	t.googleRoutes(mux, api)
 	// Waze's own data: with ?check=1 it only says what's in the file.
 	mux.HandleFunc("POST /api/timeline/waze", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, wazeMaxBody))

@@ -1938,13 +1938,14 @@ async function pageTimeline(el, pg, sub) {
       <h2>Names of shops, offices and other places</h2>
       <p class="muted" style="margin-top:0">${S.me.person ? '' : 'Pick the countries you go to. '}RaidPilot keeps the whole list for each here and looks a stay up in it, so nobody is asked about where you've been.</p>
       <div id="tsNames"><p class="muted">Loading…</p></div>
-      ${cfg.suggestions ? `<div class="setting"><div class="txt"><b>From the map app on your phone</b><span>${cfg.suggestions.toLocaleString()} place${cfg.suggestions === 1 ? '' : 's'} sent, offered as names for stays nearby.</span></div><button class="btn" id="tsForget">Forget them</button></div>` : ''}
+      ${cfg.suggestions ? `<div class="setting"><div class="txt"><b>Names from your map apps</b><span>${cfg.suggestions.toLocaleString()} place${cfg.suggestions === 1 ? '' : 's'} from the map app on your phone or from Google, offered as names for stays nearby.</span></div><button class="btn" id="tsForget">Forget them</button></div>` : ''}
       <p class="small muted">Place names © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a> and its contributors. They can be out of date or a few doors off.</p>
       <div class="setting"><div class="txt"><b>Name stays by itself</b><span>A stay you haven't answered gets the likeliest name: by how close it is, what kind of place it is, how long and when you were there, and what you said before. It's marked Automatic. Off: names are only offered.</span></div>
         <label class="switch"><input type="checkbox" id="tsAuto" ${cfg.noAuto ? '' : 'checked'}></label></div>
       <h2>Drives from Waze</h2>
       <div class="setting"><div class="txt"><b>Bring in your past drives</b><span>Waze shows no other app where you've driven, but it lets many people <a href="https://support.google.com/waze/answer/9002354" target="_blank" rel="noopener noreferrer">download their data</a>, with the drives of about the last 3 months. It depends on the privacy law where you live. Unpack the ZIP with the password Waze gives you, then choose the files whose names begin with <b>account_activity</b>.</span></div>
         <label class="btn"><input type="file" id="tsWaze" class="hidden" accept=".csv,text/csv,text/plain" multiple>Choose files…</label></div>
+      ${gglCard()}
       <h2>Privacy</h2>
       <div class="setting"><div class="txt"><b>Keep days for</b><span>Older days are deleted for good. Places are kept.</span></div>
         <select class="inp" id="tsK" style="flex:0 1 160px">${cfg.keepChoices.map((d) => `<option value="${d}" ${d === cfg.keepDays ? 'selected' : ''}>${keepName(d)}</option>`).join('')}</select></div>
@@ -1966,6 +1967,7 @@ async function pageTimeline(el, pg, sub) {
     };
     drawNames();
     $('#tsWaze').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await wazeFiles(fs); };
+    $('#tsGoogle').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await gglFiles(fs, newMap, async () => { day = null; monthKey = ''; await loadCfg(); if (!pg.dead && tab === 'settings') drawSettings(); }); };
     if ($('#tsForget')) $('#tsForget').onclick = async () => { await api('DELETE', '/api/timeline/suggestions'); day = null; await loadCfg(); drawSettings(); };
     $('#tsAll').onclick = async () => {
       if (!(await confirmBox('Delete the whole timeline?', 'Every recorded day and every saved place is deleted from the hub. This can\'t be undone, except from a backup.', 'Delete everything', true))) return;

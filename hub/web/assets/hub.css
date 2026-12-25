@@ -885,3 +885,4 @@ label.f > .ng-suf { display: flex; align-items: center; gap: 6px; min-width: 0; 
 .ph-bad { color: var(--bad); }
 .ph-choices .setting { cursor: pointer; }
 .ph-phone p:first-child { margin-top: 0; } .ph-phone p:last-child { margin-bottom: 0; }
+.gg-years { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; } .gg-year { background: #ffffff12; border-radius: 4px; padding: 3px 10px; font-size: 12px; color: var(--muted); } .gg-year b { color: var(--text); font-weight: 600; }
