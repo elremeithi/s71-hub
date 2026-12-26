@@ -76,6 +76,7 @@ func (h *Hub) services() []Service {
 	out = append(out, Service{ID: isolatedBrowser, Name: "Isolated browser", On: h.browser.Enabled(), Locked: !h.browser.allowed()})
 	out = append(out, Service{ID: offsiteCopy, Name: "Off-site copy", On: h.offsite.Enabled(), Locked: !h.offsite.allowed()})
 	out = append(out, Service{ID: dropApp, Name: "Drop", On: h.drop.Enabled(), Locked: !h.drop.allowed()})
+	out = append(out, Service{ID: apkCleaner, Name: "App cleaner", On: h.apk.Enabled(), Locked: !h.apk.allowed(), Note: "Takes trackers out of Android apps you upload."})
 	return append(out, Service{ID: "assistant", Name: "Assistant", On: h.store.Get().AI.On})
 }
 
@@ -100,7 +101,7 @@ func (h *Hub) setService(id string, on bool) error {
 		id = "mail"
 	}
 	p := h.apps.Get(id)
-	if p == nil && id != isolatedBrowser && id != offsiteCopy && id != dropApp && !slices.Contains(nativeServices, id) {
+	if p == nil && id != isolatedBrowser && id != offsiteCopy && id != dropApp && id != apkCleaner && !slices.Contains(nativeServices, id) {
 		return errNoService
 	}
 	if on && !envOn(id) {
@@ -127,6 +128,9 @@ func (h *Hub) setService(id string, on bool) error {
 	}
 	if id == dropApp {
 		return h.drop.Switch(on)
+	}
+	if id == apkCleaner {
+		return h.apk.Switch(on)
 	}
 	if err := h.store.Update(func(st *State) error {
 		st.Off = slices.DeleteFunc(st.Off, func(x string) bool { return x == id })
@@ -192,6 +196,10 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, errAppDrop)
 			return
 		}
+		if id == apkCleaner && s.App {
+			jsonErr(w, 403, errAppApk)
+			return
+		}
 		if err := h.setService(id, in.On); err != nil {
 			code := 409
 			if errors.Is(err, errNoService) {
@@ -223,6 +231,9 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 		}
 		if id == dropApp && in.On && h.store.Get().Drop.Address == "" {
 			out["note"] = "Switched on. Now set it up: Drop, in the menu."
+		}
+		if id == apkCleaner && in.On {
+			out["note"] = "Switched on. It's in the menu now, as App cleaner."
 		}
 		if p := h.drop.trouble(); id == dropApp && in.On && p != "" {
 			out["note"] = "Switched on, but its port can't be opened: " + p

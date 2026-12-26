@@ -181,6 +181,7 @@ type State struct {
 	Offsite    OffsiteState    `json:"offsite"`
 	Check      CheckState      `json:"check,omitzero"` // the nightly check (nightcheck.go)
 	Drop       DropState       `json:"drop"`
+	ApkClean   ApkCleanState   `json:"apkclean,omitzero"`
 	Calendars  CalendarsState  `json:"calendars"`
 	People     []Person        `json:"people,omitempty"` // everyone but the owner (people.go)
 }
@@ -293,6 +294,7 @@ type Hub struct {
 	browser    *Browser
 	offsite    *Offsite
 	drop       *Drop
+	apk        *ApkClean
 	check      *NightCheck
 
 	// Another person's own small hub (people.go) has these: the owner's hub, their id, and what the
@@ -371,6 +373,7 @@ func main() {
 	h.browser = newBrowser(h)
 	h.offsite = newOffsite(h)
 	h.drop = newDrop(h)
+	h.apk = newApkClean(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
@@ -429,6 +432,7 @@ func main() {
 	go h.offsite.Run(context.Background())
 	h.drop.Apply()
 	go h.drop.Run(context.Background())
+	go h.apk.Run(context.Background())
 	go h.check.Run(context.Background())
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,

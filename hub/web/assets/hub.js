@@ -106,6 +106,7 @@ const IC = {
   calendars: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
   phoneprivacy: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M8.5 11.5s1.3-2.3 3.5-2.3 3.5 2.3 3.5 2.3-1.3 2.3-3.5 2.3-3.5-2.3-3.5-2.3z"/><path d="M12 11.5h.01M11 18.5h2"/>',
+  apkclean: '<path d="M6 10v7a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 17v-7zM6 10a6 6 0 0 1 12 0M8.3 5.2 7 3.2M15.7 5.2 17 3.2"/><path d="m9.5 14 1.8 1.8 3.2-3.4"/>',
   pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
@@ -113,7 +114,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -155,6 +156,7 @@ function route() {
   if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
   if (kind === 'phoneprivacy' && S.me.phoneprivacy?.enabled) return showPage('phoneprivacy', pagePrivacy); // phoneprivacy.js
   if (kind === 'drop' && S.me.drop?.enabled) return showPage('drop', pageDrop); // drop.js
+  if (kind === 'apkclean' && S.me.apkclean?.enabled) return showPage('apkclean', (el, pg) => pageApkClean(el, pg, id)); // apkclean.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
   if (kind === 'backup') return showPage('backup', pageBackup);
@@ -223,7 +225,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'PC tools', phoneprivacy: 'Phone privacy', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'PC tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -999,7 +1001,7 @@ async function pageSettings(el, pg) {
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : v.id === 'apkclean' && v.on ? '<a class="btn sm" href="#/apkclean">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       ${me.checkup ? ckRow(me.checkup) : ''}
       <h2>Apps</h2>

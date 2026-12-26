@@ -82,6 +82,7 @@ func (b *Backups) parts() []Part {
 	ps = append(ps, Part{ID: "links", Name: "Reader & Links", Dir: cd("links")})
 	ps = append(ps, Part{ID: "timeline", Name: "Timeline (location history and places)", Dir: cd("timeline")})
 	ps = append(ps, Part{ID: dropApp, Name: "Drop (links for guests)", Dir: cd("drop"), Skip: []string{"uploads.json"}})
+	ps = append(ps, Part{ID: apkCleaner, Name: "App cleaner (what it signs apps with)", Dir: cd(apkCleaner), Skip: []string{"work", "lists", "apps.json"}})
 	ps = append(ps, Part{ID: "pctools", Name: "PC tools", Dir: cd("pctools")})
 	ps = append(ps, Part{ID: "pctools-files", Name: "PC tools: installer files", Dir: cd("pctools-files"), Big: true, InFull: b.h.pctools.filesInBackup()})
 	ps = append(ps, Part{ID: "office", Name: "Office (earlier versions of documents)", Dir: cd("office"), Skip: []string{"apps", "office-apps.tar.gz", "office-apps.tar.gz.installed"}})
@@ -1227,6 +1228,9 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		}
 		if id == "timeline" {
 			b.h.timeline.reload()
+		}
+		if id == apkCleaner {
+			b.h.apk.reload()
 		}
 		if id == "pctools" {
 			b.h.pctools.reload()

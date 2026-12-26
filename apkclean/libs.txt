@@ -1,0 +1,5 @@
+0cc95b160ba4c731a5cadb455f32b79f4e64b4160bc5ec3e5183ea3676b385ce io/github/reandroid/ARSCLib/1.4.0/ARSCLib-1.4.0.jar
+7ae2e5980c77d853e3513074ee7c822bbdcdcde1668889d17faa7fe8bc8aa821 com/android/tools/build/apksig/9.5.3/apksig-9.5.3.jar
+2c3e41d1b380f2044d257947a3aa82dabf3ae4b978622745254aa18b6cf89ab0 com/google/guava/guava/33.3.1-android/guava-33.3.1-android.jar
+688dee6a46962a4dd1774b64be926534b0b6504bfd5d5c9f89c0f5af284f50c1 com/android/tools/smali/smali-dexlib2/3.0.10/smali-dexlib2-3.0.10.jar
+1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac com/android/tools/r8/9.6.3/r8-9.6.3.jar

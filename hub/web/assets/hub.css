@@ -923,3 +923,25 @@ label.f > .ng-suf { display: flex; align-items: center; gap: 6px; min-width: 0; 
   .pv-cell .small { margin: 0; }
   .pv-dl { grid-template-columns: 1fr; gap: 2px; } .pv-dl dd { margin-bottom: 8px; }
 }
+
+/* app cleaner (apkclean.js) */
+.apc-pick { border: 1px dashed var(--stroke2); } .apc-pick.over { border-color: var(--accent); background: #ff8c2f14; }
+.apc-help h4 { margin: 14px 0 4px; color: var(--text); font-size: 13px; } .apc-help p { margin: 0; } .apc-help ul, .apc-help ol { margin: 0; padding-left: 20px; line-height: 1.6; }
+.apc-up { margin: 10px 0; } .apc-up .bar { margin-top: 10px; }
+.apc-pic { flex: none; border-radius: 22%; object-fit: contain; display: grid; place-items: center; background: #ffffff12; color: var(--muted); font-weight: 600; }
+img.apc-pic { background: none; }
+.apc-app a:not(.btn) { color: inherit; text-decoration: none; } .apc-app a:not(.btn):hover { text-decoration: underline; }
+.apc-go { margin-top: 6px; max-width: 460px; } .apc-go .bar { margin-top: 4px; }
+.apc-top { gap: 16px; margin-bottom: 16px; } .apc-top h1 { margin: 0; overflow-wrap: anywhere; } .apc-top .mono { overflow-wrap: anywhere; }
+.apc-signs ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.6; color: var(--muted); } .apc-signs li > b { color: var(--text); font-weight: 600; } .apc-signs li.apc-bad > b { color: var(--bad); }
+.apc-bad { color: var(--bad); }
+.apc-ts { padding: 4px 18px; }
+.apc-t { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; cursor: pointer; } .apc-ts .apc-t + .apc-t { border-top: 1px solid var(--stroke); }
+.apc-t input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); } .apc-t > span { min-width: 0; } .apc-t b { font-weight: 400; overflow-wrap: anywhere; }
+.apc-t small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } .apc-t small.apc-n { color: var(--warn); }
+.apc-rest { margin-top: 24px; } .apc-rest summary { cursor: pointer; } .apc-cols { columns: 280px 3; column-gap: 24px; } .apc-cols .apc-t { padding: 5px 0; break-inside: avoid; }
+.apc-sure { margin: 20px 0 0; gap: 10px; flex-wrap: nowrap; align-items: flex-start; }
+.apc-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 14px 0; margin-top: 14px; background: var(--bg); }
+.apc-steps { margin: 0; padding-left: 20px; line-height: 1.6; } .apc-steps li + li { margin-top: 8px; }
+.apc-lists { gap: 10px 14px; flex-wrap: wrap; } .apc-src { margin-top: 10px; } .apc-src summary { cursor: pointer; color: var(--muted); } .apc-src table { margin-top: 8px; }
+@media (max-width: 700px) { .apc-foot .btn { flex: 1 1 100%; } .apc-done .btn { flex: 1 1 100%; } .apc-pick .btn { flex: 1 1 100%; } .apc-pick .row, .apc-done .row { flex-wrap: wrap; } }

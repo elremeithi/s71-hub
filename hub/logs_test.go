@@ -241,6 +241,7 @@ func testHub(t testing.TB) *Hub {
 	h.browser = newBrowser(h)
 	h.offsite = newOffsite(h)
 	h.drop = newDrop(h)
+	h.apk = newApkClean(h)
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)

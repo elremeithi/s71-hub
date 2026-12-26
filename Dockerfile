@@ -57,6 +57,12 @@ FROM vaultwarden/server:1.38.0-alpine@sha256:2a74f1a9c84a5c51a516e506628b0ceadc4
 # maps from the scripts back to their source, for debugging: half of its size
 RUN find /web-vault -name '*.map' -delete
 
+# The app cleaner (hub/apkclean.go): a small Java program that takes trackers out of Android apps, with
+# a Java of only the parts it uses. The libraries in it, with their checksums: apkclean/libs.txt.
+FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS apkclean
+COPY apkclean /src
+RUN /src/build.sh /out && rm -r /out/build && /out/java/bin/java --version
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
@@ -70,9 +76,10 @@ COPY --from=go /out/syncking /out/syncking-server /opt/s71/apps/syncking/
 COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
 COPY --from=radicale /opt/s71/radicale /opt/s71/radicale
+COPY --from=apkclean /out /opt/s71/apkclean
 COPY --from=vaultwarden /vaultwarden /opt/s71/apps/vaultwarden/vaultwarden
 COPY --from=vaultwarden /web-vault /opt/s71/apps/vaultwarden/web-vault
-RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version
+RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version && /opt/s71/apkclean/java/bin/java --version
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
