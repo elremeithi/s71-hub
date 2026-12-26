@@ -225,7 +225,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'PC tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -632,7 +632,7 @@ async function pageClipboard(el, pg) {
     const others = devices().filter((x) => x.id !== d.you);
     el.innerHTML = `
       <div class="pb-head"><h1>Clipboard</h1><span class="pill ${live ? 'ok' : 'warn'}">${live ? 'Live' : 'Connecting…'}</span></div>
-      <p class="sub">Copy on one device, paste on another. One-time codes from your phone show up on the PC with a Copy button, and the other way round. Text is kept only in the hub's memory, never on disk or in backups, and is dropped after ${r.keep === 10 ? '10 minutes' : r.keep === 1440 ? 'a day' : 'an hour'} (codes after 10 minutes). Images, like screenshots, are kept for ${keepLabel(r.imageKeep)}${r.imagesOff ? ' (image sync is off)' : ''}, outside backups.</p>
+      <p class="sub">Copy on one device, paste on another. One-time codes from your phone show up on the PC with a Copy button, and the other way round. The RaidPilot app on the phone copies them there too, the moment they arrive. Text is kept only in the hub's memory, never on disk or in backups, and is dropped after ${r.keep === 10 ? '10 minutes' : r.keep === 1440 ? 'a day' : 'an hour'} (codes after 10 minutes). Images, like screenshots, are kept for ${keepLabel(r.imageKeep)}${r.imagesOff ? ' (image sync is off)' : ''}, outside backups.</p>
       ${d.rules.off ? '<div class="note" style="border-color:#fce10055">Clipboard sync is turned off below. Devices can\'t send or receive.</div>' : ''}
       <div class="clip-send card">
         <textarea class="inp" id="cbText" rows="2" placeholder="Type or paste text or an image to send to your other devices">${esc(typed)}</textarea>
@@ -676,7 +676,7 @@ async function pageClipboard(el, pg) {
         <div class="setting"><div class="txt"><b>Sync images</b><span>Screenshots and copied pictures (PrintScreen, Snipping Tool, “Copy image”). Copied files are not synced.</span></div><label class="switch"><input type="checkbox" id="cbImg" ${r.imagesOff ? '' : 'checked'}></label></div>
         <div class="setting"><div class="txt"><b>Keep images for</b><span>Then they are deleted from the hub and from every device's history. Up to 25 MB each, 1 GB in all.</span></div>
           <select class="inp" id="cbImgKeep" style="width:160px" ${r.imagesOff ? 'disabled' : ''}>${[[1, '1 hour'], [6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days']].map(([v, t]) => `<option value="${v}" ${r.imageKeep === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="setting"><div class="txt"><b>Spot one-time codes</b><span>A message with a word like “code”, “OTP”, “verification” or “رمز” and a 4–8 digit number is shown as a code, with a Copy button. Amounts, phone numbers and years are skipped.</span></div><label class="switch"><input type="checkbox" id="cbOtp" ${r.otpOff ? '' : 'checked'}></label></div>
+        <div class="setting"><div class="txt"><b>Spot one-time codes</b><span>A message that brings you a code, in some 30 languages, is shown as a code, with a Copy button. Amounts, phone numbers, order numbers and years are skipped.</span></div><label class="switch"><input type="checkbox" id="cbOtp" ${r.otpOff ? '' : 'checked'}></label></div>
         <div class="setting" style="align-items:flex-start"><div class="txt"><b>More code words</b><span>Extra words that mark a code message, one per line. For example your bank's wording.</span></div>
           <textarea class="inp" id="cbKw" rows="3" style="width:280px;max-width:100%;height:auto;padding:8px 11px" placeholder="kod&#10;Your bank login">${esc((r.keywords || []).join('\n'))}</textarea></div>
         <div class="setting" style="align-items:flex-start"><div class="txt"><b>Never sync</b><span>Text containing any of these is never sent, one per line. Use /…/ for a pattern, for example /\\bAE\\d{21}\\b/ for an IBAN.</span></div>
@@ -1998,7 +1998,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'PC tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
+const LOG_NAMES = { phoneapps: 'Phone apps', hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'Tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {

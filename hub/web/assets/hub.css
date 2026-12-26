@@ -610,7 +610,21 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .uk-t th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px 6px 0; }
 .uk-t td { padding: 6px 8px 6px 0; border-top: 1px solid var(--stroke); }
 
-/* PC tools (pctools.js) */
+/* Tools, Android (phoneapps.js) */
+.pt-kind { margin: 0 0 16px; }
+.pa-phones, .pa-apps { display: grid; gap: 4px; }
+.pa-how { margin: 10px 0 0; padding-left: 22px; } .pa-how li { margin: 6px 0; }
+.pa-find { margin: 0 0 10px; gap: 10px; } .pa-find .inp { width: auto; flex: 0 1 260px; min-width: 0; }
+.pa-ic { color: var(--muted); display: inline-flex; }
+.pa-app { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 6px; padding: 10px 14px; }
+.pa-app > img, .pa-none { width: 36px; height: 36px; flex: none; border-radius: 9px; } .pa-none { display: grid; place-items: center; background: #ffffff12; color: var(--muted); }
+.pa-app .tx { flex: 1; min-width: 0; } .pa-app .tx > b { display: block; font-weight: 400; overflow-wrap: anywhere; } .pa-app .tx > span { overflow-wrap: anywhere; }
+.pa-app summary { cursor: pointer; color: var(--accent); margin-top: 4px; }
+.pa-old { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; } .pa-old > span { flex: 1; min-width: 140px; color: var(--muted); }
+.pa-do { flex: none; gap: 6px; }
+@media (max-width: 700px) { .pa-app { flex-wrap: wrap; } .pa-app .tx { flex-basis: calc(100% - 60px); } .pa-app > .pa-do { flex-basis: 100%; padding-left: 50px; } .pa-find .inp { flex: 1 1 100%; } .pa-do .btn { height: 32px; } }
+
+/* Tools, Windows & Linux (pctools.js) */
 .pt-head { margin: 0 0 12px; }
 .pt-head select.inp { width: auto; flex: 0 1 230px; min-width: 0; }
 .pt-seg { display: inline-flex; border: 1px solid var(--stroke2); border-radius: 5px; overflow: hidden; }

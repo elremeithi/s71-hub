@@ -52,7 +52,7 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. [Notes kept as files](#notes-as-files) are the exception: they are in every full backup. PC tools' installer files are left out too, until you turn them on there.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. [Notes kept as files](#notes-as-files) are the exception: they are in every full backup. The installer files under Tools are left out too, until you turn them on there, and so are the phones' apps, which are in Shelf's folder.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`. Notes kept as files stay in their folder: one that has changed since the backup is kept beside the restored one, as `<name> (before restore <time>)`.
 - **Nightly backups** are optional. They keep the newest N copies.
@@ -216,9 +216,9 @@ but not what it looks up. If a name gets out, remove the phone and add it again.
 While the server or your internet at home is off, and after the panic button, a phone with Private
 DNS finds nothing. Set it to Automatic until they're back.
 
-## PC tools
+## Tools
 
-**PC tools** in the menu has what you need to set up a new Windows or Linux PC. Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.
+**Tools** in the menu has what you need to set up a new PC, under **Windows & Linux**, and a new phone, under [**Android**](#tools-for-android). Nothing needs setting up first; `ENABLE_PCTOOLS=false` takes the page away.
 
 - **Apps.** Tick what you want and pick **See the script**. Windows uses winget. Linux uses apt, dnf or pacman, whichever fits the distribution you choose, and Flathub for what that doesn't have. The script skips what's installed, carries on when one fails, and lists what failed at the end. Add, change, hide and group apps with **Edit** and **Add an app**, and keep what's ticked as a named set, such as "Work laptop".
 - **Settings.** Common preferences for Windows and Linux (GNOME), and scripts of your own. Each says what it changes and shows its script. The PC notes the old value first, so **Undo the settings**, next to the script, can put it back. A few can't be undone, and say so.
@@ -227,9 +227,24 @@ DNS finds nothing. Set it to Automatic until they're back.
 
 **Running the script on the new PC.** Download it, paste it, or pick **Make a one-time link** for a short line to type there. The script lists what it will do and asks before it starts. For settings marked *administrator*, run it in an administrator window. A one-time link works once, within 10 minutes, over https or on your home network only, and holds that script and nothing else. The scripts never contain the hub's passwords or keys.
 
-**Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use this page. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
+**Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use the PC side. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
 
 **Where the installer files are.** In `/config/pctools-files`. To keep them on a share, add a path to the container with that as its container path. Files you copy in yourself are listed too. Full backups leave them out unless you switch that on under Installer files; Backup & restore can always back them up on their own.
+
+### Tools for Android
+
+**A new phone with your apps on it, in one go.** The RaidPilot app sends the apps you installed to the server, and installs them on another phone. It needs [Shizuku](https://shizuku.rikka.app) running on both, which lets an app do what otherwise takes a cable and a computer.
+
+1. On the old phone: the RaidPilot app → menu → **Phone apps** → **Back up**. Apps that are there already aren't sent again. Switch on **Back up by itself** and new ones and updates follow once a day, on Wi-Fi while charging.
+2. On the new phone: sign in to the RaidPilot app, open **Phone apps** → **Install**, tick all or a few, and tap **Install**.
+
+- **Only the apps,** not what's in them: no accounts, settings, messages or game progress. Android keeps those to the app itself.
+- **Where they are.** In Shelf's folder, under `Phone apps`: a folder for each app, one in it for each version, with ordinary APK files. The Android tab changes the folder, and how many versions it keeps. A version that one of your phones still has always stays.
+- **Another kind of phone.** Many apps come in parts made for one kind of processor and screen. The app looks at that before it installs, and says which ones don't fit.
+- **Checked twice.** RaidPilot takes the checksum of each file when it arrives. If a file in the folder is changed afterwards, it isn't handed out any more. The phone checks it again, and that the same maker signed it, before it installs anything. The phone's sign-in can add apps and fetch them, not delete or replace any.
+- **What doesn't come along.** An app you paid for asks Google Play whether you did. Banking apps may want to be installed from the Play Store. System apps aren't backed up: the new phone has its own.
+
+**Keep apps awake.** Mail or messages come late because the phone puts the app to sleep? In the RaidPilot app: menu → **Keep apps awake**, and tick it. With Shizuku this takes the app out of battery saving, the limits on work in the background and Android's groups of rarely used apps, and it's put back when the phone undoes it. On a Samsung, also add the app under Settings → Battery → Background usage limits → **Never sleeping apps**: only you can change that list.
 
 ## App cleaner
 
@@ -598,7 +613,7 @@ Photos/Immich backup/                             copies of Immich's database
 
 ## RaidPilot app for Android
 
-One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
+One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, keeping apps awake, backing up its apps, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
 
 1. Install it from **Settings → Apps → Shelf → Android app**, or update Shelf the way you did before.
 2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.
@@ -995,7 +1010,9 @@ Give family or friends a sign-in of their own: **Settings → People → Add som
 - **Phone:** the RaidPilot app for Android (called Shelf before version 2.0).
 - **Any browser:** the Clipboard page itself.
 
-**One-time codes:** a message with a word like "code", "OTP", "verification" or "رمز" and a 4–8 digit number shows up as a code with a Copy button. Amounts, phone numbers and years are skipped.
+**One-time codes:** a message that brings you a code shows up as a code with a Copy button. RaidPilot reads the message the way a person would: what the number is called, what stands around it, and what else it could be. It knows how some 30 languages write it, and skips amounts, phone numbers, order numbers, dates and years. No program finds every code: if one is missed, or something else is taken for one, add a word under Rules, or on the phone.
+
+**On the phone** (the RaidPilot app, menu → **One-time codes**): a code in a text message, an email or an app's notification is put on the phone's clipboard the moment it arrives, also without a connection, and goes to your PC. With Shizuku one tap allows all it needs, including the codes that Android 15 and later hide from apps in notifications. **Check that it works** sends a real notification through Android's own shell. You can have it say the code, remove the notification or mark the message as read, leave a sender or an app alone, and add words of your own. Android sometimes stops passing notifications on without telling anyone; the app checks every quarter of an hour and when you unlock the phone, and puts it back. For an email the phone sees what the mail app's notification shows, so a code far down in a long email isn't in it.
 
 **Pop-ups:** a code from another device pops up at once on every hub page (bottom right; across the bottom on a phone) as "One-time code delivered", with **Copy code**. It stays until copied or closed. Once the browser's notifications are allowed (Clipboard page), a code also shows as a desktop notification when the hub is in the background or installed as an app. On a PC where the RaidPilot app for Windows is running, the browser skips its own notification, since the app already shows one. Text and pictures don't pop up: they stay in the list on the Clipboard page. Each browser chooses for itself, under "Pop-ups in this browser": a switch each for codes, text and pictures, with Show all and Hide all. The Windows app has the same switches.
 

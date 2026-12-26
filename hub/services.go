@@ -62,7 +62,7 @@ func (h *Hub) services() []Service {
 		}
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: on, Locked: d.Locked})
 	}
-	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", photosService: "Immich", "pctools": "PC tools", phonePrivacy: "Phone privacy"}
+	names := map[string]string{"dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", photosService: "Immich", "pctools": "Tools", phonePrivacy: "Phone privacy"}
 	for _, id := range nativeServices {
 		if id == "mail" {
 			for _, app := range mailServices {

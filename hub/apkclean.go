@@ -900,30 +900,9 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 		case in.Size > apkMost:
 			return fmt.Errorf("this is too big: apps of up to %s can be cleaned", sizeText(apkMost))
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if len(c.apps) >= apkMaxApps {
-			return codeErr{409, fmt.Errorf("there are %d apps here: delete some first", apkMaxApps)}
-		}
-		// the work needs room too: the file itself, a joined one, and the cleaned one
-		if room := c.free(); in.Size*3 > room {
-			return codeErr{507, fmt.Errorf("there isn't room for it: %s is needed for the work and %s is free (1 GB is always kept free)", sizeText(in.Size*3), sizeText(max(0, room)))}
-		}
-		a := &apkApp{ID: randHex(8), File: name, Size: in.Size, By: who(s), At: time.Now(), State: "uploading"}
-		if err := c.folder(a.ID); err != nil {
-			return codeErr{500, err}
-		}
-		root, err := os.OpenRoot(c.work(a.ID))
+		a, err := c.start(name, in.Size, who(s))
 		if err != nil {
-			return codeErr{500, err}
-		}
-		defer root.Close()
-		if err := c.put(root, "in.apk", nil); err != nil {
-			return codeErr{500, err}
-		}
-		c.apps = append(c.apps, a)
-		if err := c.save(); err != nil {
-			return codeErr{500, err}
+			return err
 		}
 		writeJSON(w, 200, map[string]any{"id": a.ID, "offset": 0, "piece": apkPiece})
 		return nil
@@ -1101,6 +1080,83 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 		writeJSON(w, 200, c.view())
 		return nil
 	})
+}
+
+// start makes room for an app that's about to arrive.
+func (c *ApkClean) start(name string, size int64, by string) (*apkApp, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.apps) >= apkMaxApps {
+		return nil, codeErr{409, fmt.Errorf("there are %d apps here: delete some first", apkMaxApps)}
+	}
+	// the work needs room too: the file itself, a joined one, and the cleaned one
+	if room := c.free(); size*3 > room {
+		return nil, codeErr{507, fmt.Errorf("there isn't room for it: %s is needed for the work and %s is free (1 GB is always kept free)", sizeText(size*3), sizeText(max(0, room)))}
+	}
+	a := &apkApp{ID: randHex(8), File: name, Size: size, By: by, At: time.Now(), State: "uploading"}
+	if err := c.folder(a.ID); err != nil {
+		return nil, codeErr{500, err}
+	}
+	root, err := os.OpenRoot(c.work(a.ID))
+	if err != nil {
+		return nil, codeErr{500, err}
+	}
+	defer root.Close()
+	if err := c.put(root, "in.apk", nil); err != nil {
+		return nil, codeErr{500, err}
+	}
+	c.apps = append(c.apps, a)
+	if err := c.save(); err != nil {
+		return nil, codeErr{500, err}
+	}
+	return a, nil
+}
+
+// take gets an app from the backup of the phones' apps (phoneapps.go), and starts looking through it.
+func (c *ApkClean) take(name, by string, size int64, write func(io.Writer) error) (string, error) {
+	if size > apkMost {
+		return "", fmt.Errorf("this is too big: apps of up to %s can be cleaned", sizeText(apkMost))
+	}
+	a, err := c.start(name, size, by)
+	if err != nil {
+		return "", err
+	}
+	a.busy.Lock()
+	defer a.busy.Unlock()
+	err = func() error {
+		root, err := os.OpenRoot(c.work(a.ID))
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		f, err := root.OpenFile("in.apk", os.O_WRONLY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		if err := write(f); err != nil {
+			_ = f.Close()
+			return err
+		}
+		fi, err := f.Stat()
+		if err == nil {
+			size = fi.Size()
+		}
+		return cmp.Or(err, f.Close())
+	}()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil && c.find(a.ID) != a {
+		err = errApkGone
+	}
+	if err != nil {
+		_ = os.RemoveAll(c.work(a.ID))
+		c.apps = slices.DeleteFunc(c.apps, func(x *apkApp) bool { return x == a })
+		return "", cmp.Or(err, c.save())
+	}
+	a.Size, a.State, a.At, a.Original = size, "scan", time.Now(), true
+	L.Infof(apkCleaner, "%s passed %s (%s) on from the phones' apps", by, a.File, sizeText(a.Size))
+	c.wake()
+	return a.ID, c.save()
 }
 
 // send hands out a file of an app: what gives its name, its type and the name to save it under.

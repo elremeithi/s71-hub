@@ -469,6 +469,10 @@ var appCalls = func() *http.ServeMux {
 		"POST /api/timeline/near", "POST /api/timeline/answers", // public names near a point, and what you said
 		"POST /api/timeline/away", // vacation mode
 		"POST /api/phoneprivacy",  // the phone's privacy check
+		// the phones' apps (phoneapps.go): what's there, adding to it, and fetching it. Nothing is
+		// deleted or replaced from an app.
+		"GET /api/phoneapps", "POST /api/phoneapps/phones", "POST /api/phoneapps/uploads", "PUT /api/phoneapps/uploads/{id}", "POST /api/phoneapps/uploads/{id}/done",
+		"GET /api/phoneapps/apps/{id}/parts/{n}", "GET /api/phoneapps/icons/{pkg}",
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

@@ -190,7 +190,7 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("opening: %d %v", code, out)
 	}
-	for _, p := range []string{"/api/people", "/api/transfers", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/nginx", "/api/nginx/history", "/api/containers", "/api/vaultwarden", "/api/vaultwarden/old", "/api/checkup", "/api/checkup/x", "/api/torrents/settings", "/api/pctools", "/api/phoneprivacy", "/api/drop", "/api/immich",
+	for _, p := range []string{"/api/people", "/api/transfers", "/api/server", "/api/backups", "/api/firewall", "/api/logs", "/api/ai", "/api/panic", "/api/pihole", "/api/nginx", "/api/nginx/history", "/api/containers", "/api/vaultwarden", "/api/vaultwarden/old", "/api/checkup", "/api/checkup/x", "/api/torrents/settings", "/api/pctools", "/api/phoneapps", "/api/phoneprivacy", "/api/drop", "/api/immich",
 		"/api/arrdeck", "/api/activity", "/api/public", "/api/gateway", "/api/services", "/app/raidpilot/", "/app/arrdeck/api/arrdeck/backup-files", "/app/syncking/", "/app/fastdav/", "/app/calendars/"} {
 		if code, out := c.do(sara, "GET", p, nil); code != 403 {
 			t.Errorf("%s with everything open: %d %v", p, code, out)

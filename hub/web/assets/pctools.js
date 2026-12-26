@@ -1,6 +1,6 @@
 'use strict';
-// PC tools (pctools.go): apps, settings, a checklist and installer files for setting up a new
-// Windows or Linux PC. Shown by hub.js, whose helpers it uses.
+// Tools, Windows & Linux (pctools.go): apps, settings, a checklist and installer files for setting
+// up a new PC. The Android side is in phoneapps.js. Shown by hub.js, whose helpers it uses.
 
 // What is ticked, for the next script. This browser remembers it.
 const PT = {
@@ -72,14 +72,21 @@ function ptForm(title, html, onSave, { ok = 'Save', more = '', wide = false } = 
 // ---------- the page ----------
 
 async function pagePCTools(el, pg, sub) {
+  const android = sub === 'android';
+  el.innerHTML = `<h1>Tools</h1><p class="sub">Set up a new PC, or a new phone, from one place.</p>
+    <div class="pt-seg pt-kind" role="tablist" aria-label="Tools for">${[['', 'Windows & Linux'], ['android', 'Android']].map(([k, n]) => `<button role="tab" data-kind="${k}" aria-selected="${(k === 'android') === android}" class="${(k === 'android') === android ? 'on' : ''}">${esc(n)}</button>`).join('')}</div><div id="ptSide"></div>`;
+  $$('[data-kind]', el).forEach((b) => { b.onclick = () => { location.hash = b.dataset.kind ? '#/pctools/android' : '#/pctools'; }; });
+  return (android ? pageAndroidTools : pagePCSetup)($('#ptSide', el), pg, sub);
+}
+
+async function pagePCSetup(el, pg, sub) {
   const tabs = { apps: 'Apps', settings: 'Settings', checklist: 'Checklist', files: 'Installer files' };
   const tab = tabs[sub] ? sub : 'apps';
   const load = async () => { PT.d = await api('GET', '/api/pctools'); };
   await load();
   if (pg.dead) return;
   if (PT.pick.set && !PT.d.sets.some((s) => s.id === PT.pick.set)) PT.pick.set = '';
-  el.innerHTML = `<h1>PC tools</h1><p class="sub">Set up a new Windows or Linux PC from one place.</p>
-    <div class="lg-tabs" role="tablist">${Object.entries(tabs).map(([k, n]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div><div id="ptBody"></div>`;
+  el.innerHTML = `<div class="lg-tabs" role="tablist">${Object.entries(tabs).map(([k, n]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div><div id="ptBody"></div>`;
   $$('[data-tab]', el).forEach((b) => { b.onclick = () => { location.hash = '#/pctools/' + b.dataset.tab; }; });
   const body = $('#ptBody', el);
   const again = async () => { await load(); if (!pg.dead) draw(); };

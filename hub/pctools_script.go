@@ -1,6 +1,6 @@
 package main
 
-// PC tools: the scripts it makes. What you ticked becomes one PowerShell or shell script that
+// Tools, Windows & Linux: the scripts it makes. What you ticked becomes one PowerShell or shell script that
 // says at the top, and again before it starts, what it will do; asks first; skips what is
 // already there; carries on after a failure and ends with a list of what failed.
 //
@@ -463,7 +463,7 @@ func fileWord(s string) string {
 
 // top is the comment every script starts with.
 func (j *pcJob) top(b *strings.Builder, s *pcScript) {
-	fmt.Fprintf(b, "# RaidPilot, PC tools: %s\n# Made on %s. It asks before it starts. It will:\n", cleanLine(cmp.Or(j.title, "set up this PC")), j.now.Format("2 January 2006, 15:04"))
+	fmt.Fprintf(b, "# RaidPilot, Tools: %s\n# Made on %s. It asks before it starts. It will:\n", cleanLine(cmp.Or(j.title, "set up this PC")), j.now.Format("2 January 2006, 15:04"))
 	for _, p := range s.Plan {
 		b.WriteString("#   - " + cleanLine(p) + "\n")
 	}
@@ -859,7 +859,7 @@ func (j *pcJob) shell(s *pcScript) string {
 	b.WriteString("\nmain() {" + shStart)
 	if native != "" {
 		m := shManagers[native]
-		fmt.Fprintf(&b, "  if ! command -v %s >/dev/null; then echo \"This script is for %s: this PC has no %s. Pick your distribution on the PC tools page.\"; exit 1; fi\n", m.cmd, m.name, m.cmd)
+		fmt.Fprintf(&b, "  if ! command -v %s >/dev/null; then echo \"This script is for %s: this PC has no %s. Pick your distribution on the Tools page.\"; exit 1; fi\n", m.cmd, m.name, m.cmd)
 	}
 	b.WriteString("  echo \"This will change the PC $(uname -n), for the user $(id -un):\"\n  cat <<'PLAN'\n")
 	for _, p := range s.Plan {

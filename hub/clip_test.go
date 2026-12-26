@@ -39,7 +39,7 @@ func TestDetectOTP(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", c.text, got, c.want)
 		}
 	}
-	if detectOTP("Kod: 991122", nil) != "" || detectOTP("Kod: 991122", []string{"kod"}) != "991122" {
+	if detectOTP("Zylo: 991122", nil) != "" || detectOTP("Zylo: 991122", []string{"zylo"}) != "991122" {
 		t.Error("extra keywords not used")
 	}
 }
@@ -236,8 +236,8 @@ func TestClipExpiry(t *testing.T) {
 	now := time.Now()
 	h.clip.now = func() time.Time { return now }
 	s := &Session{ID: "a", Device: "PC"}
-	h.clip.Add(s, "plain text", "copy", "")
-	h.clip.Add(s, "Your code is 123456", "copy", "")
+	h.clip.Add(s, "plain text", "copy", "", "")
+	h.clip.Add(s, "Your code is 123456", "copy", "", "")
 	now = now.Add(11 * time.Minute) // codes go after 10 minutes, text after the hour
 	if it := h.clip.Items(); len(it) != 1 || it[0].Kind != "text" {
 		t.Fatalf("after 11 min: %+v", it)
@@ -389,5 +389,27 @@ func TestClipImages(t *testing.T) {
 	_ = h.store.Update(func(s *State) error { s.Clip.ImagesOff = true; return nil })
 	if _, out = post(pc, png.Bytes()); out["skipped"] != "images are turned off on the hub" {
 		t.Fatalf("images off: %v", out)
+	}
+}
+
+// The phone's app can know the code better than the text says, from a button "Copy 482913".
+func TestClipCodeFromThePhone(t *testing.T) {
+	h, _ := testClipHub(t)
+	s := &Session{ID: "a", Device: "Phone"}
+	for _, c := range []struct{ text, found, want string }{
+		{"Zylo 48-29-13", "482913", "482913"},
+		{"Zylo 482913", "", ""},
+		{"Zylo 482913", "111222", ""}, // not in the message
+		{"Zylo abcdef", "abcdef", ""}, // no figure in it
+		{"Your code is 482913 for order 77123", "482913", "482913"},
+	} {
+		it, _, err := h.clip.Add(s, c.text, "notification", "otp", c.found)
+		got := ""
+		if it != nil {
+			got = it.Code
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%q with %q: %q, want %q (%v)", c.text, c.found, got, c.want, err)
+		}
 	}
 }

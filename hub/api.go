@@ -244,6 +244,7 @@ func (h *Hub) routes() http.Handler {
 	h.links.routes(mux)
 	h.timeline.routes(mux)
 	h.pctools.routes(mux)
+	h.phoneApps.routes(mux)
 	h.privacy.routes(mux)
 	h.phones.routes(mux)
 	h.dns.routes(mux)
@@ -459,7 +460,7 @@ func (h *Hub) menu() []MenuItem {
 		}
 		if id == "pctools" {
 			if h.pctools.Enabled() {
-				out = append(out, MenuItem{ID: id, Name: "PC tools"})
+				out = append(out, MenuItem{ID: id, Name: "Tools"})
 			}
 			continue
 		}

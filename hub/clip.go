@@ -201,63 +201,6 @@ var otpKeywords = []string{"code", "otp", "one-time", "one time", "passcode", "v
 	"security", "authentication", "pin", "login", "log in", "sign in", "sign-in", "2fa", "token",
 	"رمز", "كود", "التحقق", "تحقق", "كلمة المرور"}
 
-var (
-	otpCand  = regexp.MustCompile(`(?:^|[^\p{L}\p{N}+/.:,_-])((?:[A-Z]{1,3}-)?\d{4,8}|\d{3}[ -]\d{3})(?:$|[^\p{L}\p{N}%/:_-])`)
-	otpMoney = regexp.MustCompile(`(?i)(aed|usd|eur|sar|\$|€|£|درهم|ريال)\s*$`)
-)
-
-// detectOTP returns the one-time code in text, or "". A message counts when it has a code
-// keyword and a 4-8 digit number (or 123-456, or G-123456) that isn't an amount, a year among
-// other numbers, a phone number or part of a longer number.
-func detectOTP(text string, extra []string) string {
-	if len(text) > 1000 {
-		return ""
-	}
-	low := strings.ToLower(text)
-	kw := false
-	for _, k := range append(append([]string{}, otpKeywords...), extra...) {
-		if k != "" && strings.Contains(low, strings.ToLower(k)) {
-			kw = true
-			break
-		}
-	}
-	if !kw {
-		return ""
-	}
-	type cand struct {
-		code string
-		pos  int
-	}
-	var cs []cand
-	for _, m := range otpCand.FindAllStringSubmatchIndex(text, -1) {
-		raw := text[m[2]:m[3]]
-		if otpMoney.MatchString(text[:m[2]]) {
-			continue
-		}
-		code := strings.NewReplacer(" ", "", "-", "").Replace(raw)
-		if i := strings.LastIndex(raw, "-"); i > 0 && raw[0] >= 'A' && raw[0] <= 'Z' {
-			code = raw[i+1:] // G-123456: the code is the digits
-		}
-		cs = append(cs, cand{code, m[2]})
-	}
-	if len(cs) == 0 {
-		return ""
-	}
-	// Prefer 6 digits, then the one closest to the keyword's side, i.e. the first found.
-	for _, c := range cs {
-		if len(c.code) == 6 {
-			return c.code
-		}
-	}
-	for _, c := range cs {
-		if len(cs) > 1 && len(c.code) == 4 && (strings.HasPrefix(c.code, "19") || strings.HasPrefix(c.code, "20")) {
-			continue // probably a year
-		}
-		return c.code
-	}
-	return cs[0].code
-}
-
 // blocked reports whether text matches a never-sync rule.
 func blocked(text string, rules []string) bool {
 	low := strings.ToLower(text)
@@ -334,11 +277,19 @@ func (c *Clipboard) Items() []ClipItem {
 	return out
 }
 
+var clipCodeRe = regexp.MustCompile(`^[A-Za-z0-9]{3,12}$`)
+
+// codeInText says whether a code is one, and stands in the text, with or without the gaps in it.
+func codeInText(text, code string) bool {
+	return clipCodeRe.MatchString(code) && strings.ContainsAny(code, "0123456789") && (strings.Contains(text, code) || strings.Contains(strings.NewReplacer(" ", "", "-", "", "\u00a0", "").Replace(text), code))
+}
+
 var errClipOff = errors.New("clipboard sync is turned off on the hub")
 
 // Add takes text from a device, applies the rules and sends it to the other devices.
-// It returns the item, or a reason it was skipped.
-func (c *Clipboard) Add(s *Session, text, source, kind string) (*ClipItem, string, error) {
+// It returns the item, or a reason it was skipped. found is the code that the phone's app saw in a
+// message; it knows more than the text, such as a button "Copy 482913".
+func (c *Clipboard) Add(s *Session, text, source, kind, found string) (*ClipItem, string, error) {
 	rules := c.rules()
 	if rules.Off {
 		return nil, "", errClipOff
@@ -362,7 +313,11 @@ func (c *Clipboard) Add(s *Session, text, source, kind string) (*ClipItem, strin
 	it := ClipItem{ID: randHex(8), Text: text, Kind: "text", From: s.Device, FromID: s.ID, Source: source, At: now,
 		Expires: now.Add(time.Duration(rules.Keep) * time.Minute)}
 	if !rules.OTPOff {
-		if code := detectOTP(text, rules.Keywords); code != "" {
+		code := detectOTP(text, rules.Keywords)
+		if source == "notification" && codeInText(text, found) {
+			code = found
+		}
+		if code != "" {
 			it.Kind, it.Code = "otp", code
 		} else if kind == "otp" && source == "notification" {
 			return nil, "no code found", nil
@@ -667,12 +622,12 @@ func (h *Hub) clipRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /api/clip/stream", h.api(c.stream))
 	mux.HandleFunc("POST /api/clip", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var in struct{ Text, Source, Kind string }
+		var in struct{ Text, Source, Kind, Code string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, clipMaxBytes*2)).Decode(&in); err != nil {
 			jsonErr(w, 400, errors.New("bad request or text too long"))
 			return
 		}
-		it, skipped, err := c.Add(s, in.Text, in.Source, in.Kind)
+		it, skipped, err := c.Add(s, in.Text, in.Source, in.Kind, in.Code)
 		if err != nil {
 			jsonErr(w, 409, err)
 			return

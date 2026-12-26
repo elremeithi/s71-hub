@@ -1,6 +1,6 @@
 package main
 
-// PC tools: everything for setting up a new Windows or Linux PC, on one page. Tick apps and
+// Tools, Windows & Linux: everything for setting up a new Windows or Linux PC, on one page. Tick apps and
 // settings, and get one script that does it all (pctools_script.go, pctools_tweaks.go); follow
 // a checklist of your own, ticked off per PC; keep installers, drivers and licensed apps on the
 // server (pctools_files.go).
@@ -407,7 +407,7 @@ func (t *PCTools) serveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.Contains(r.Header.Get("Accept"), "text/html") {
-		linkPage(w, http.StatusOK, "One-time link", "This address is for the command on the PC tools page: run it in PowerShell or a terminal on the new PC. Opening it here did nothing.")
+		linkPage(w, http.StatusOK, "One-time link", "This address is for the command on the Tools page: run it in PowerShell or a terminal on the new PC. Opening it here did nothing.")
 		return
 	}
 	if !isHTTPS(r) && !(nearby(r) && homeHost(hostOnly(r.Host))) {
@@ -436,7 +436,7 @@ func (t *PCTools) serveLink(w http.ResponseWriter, r *http.Request) {
 		if late {
 			L.Warnf("pctools", "the one-time link for %s was asked for again by %s, and refused", title, clientIP(r))
 		}
-		http.Error(w, "This link was used already or has expired. Make a new one on the PC tools page.", http.StatusNotFound)
+		http.Error(w, "This link was used already or has expired. Make a new one on the Tools page.", http.StatusNotFound)
 		return
 	}
 	L.Infof("pctools", "the one-time link for %s was used by %s", title, clientIP(r))
@@ -478,7 +478,7 @@ func (t *PCTools) mayRestore(w http.ResponseWriter, s *Session, parts []string) 
 		return true
 	}
 	if s.App {
-		jsonErr(w, 403, errors.New("the backup has PC tools in it: restore that in a browser signed in to the hub"))
+		jsonErr(w, 403, errors.New("the backup has Tools for PCs in it: restore that in a browser signed in to the hub"))
 		return false
 	}
 	if t.unlocked(s) == 0 {
@@ -496,11 +496,11 @@ func (t *PCTools) routes(mux *http.ServeMux) {
 	on := func(route string, fn handler) {
 		mux.HandleFunc(route, t.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 			if !t.Enabled() && !strings.HasSuffix(route, "/unlock") { // restoring a backup needs the code even then
-				jsonErr(w, 404, errors.New("PC tools is switched off"))
+				jsonErr(w, 404, errors.New("Tools is switched off"))
 				return
 			}
 			if s.App {
-				jsonErr(w, 403, errors.New("PC tools only works in a browser signed in to the hub, not for apps"))
+				jsonErr(w, 403, errors.New("Tools for PCs only works in a browser signed in to the hub, not for apps"))
 				return
 			}
 			if err := fn(w, r, s); err != nil {

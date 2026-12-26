@@ -1,6 +1,6 @@
 package main
 
-// PC tools: the built-in settings. Each says exactly what it changes, and has a way back where
+// Tools, Windows & Linux: the built-in settings. Each says exactly what it changes, and has a way back where
 // there is one: what was there before is noted on the PC (Save-Old, note) and put back by the
 // undo script; without a note it goes back to the system's own value.
 //
@@ -52,7 +52,7 @@ func pcBuiltIn() []pcTweak {
 		{ID: "win-restore-point", OS: "windows", Cat: catSys, Name: "Make a restore point first", Admin: true, First: true,
 			What:   "Saves a System Restore point before anything else, so Windows can go back to it. Fails if System Protection is off; Windows makes at most one a day.",
 			NoUndo: "it only adds a restore point",
-			Do:     `powershell.exe -NoProfile -Command "Checkpoint-Computer -Description 'Before RaidPilot PC tools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop"`},
+			Do:     `powershell.exe -NoProfile -Command "Checkpoint-Computer -Description 'Before RaidPilot' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop"`},
 		winReg(pcTweak{ID: "win-extensions", Cat: catLooks, Name: "Show file extensions", Explorer: true,
 			What: "Explorer shows .exe, .pdf and other endings (HideFileExt = 0)."}, winAdvanced+"|HideFileExt|0|1"),
 		winReg(pcTweak{ID: "win-hidden-files", Cat: catLooks, Name: "Show hidden files", Explorer: true,
@@ -240,7 +240,7 @@ if id -nG "$(id -un)" | tr ' ' '\n' | grep -qx docker; then echo "   Already in 
 note docker-group added
 $SUDO usermod -aG docker "$(id -un)"
 `,
-			Undo: `noted docker-group >/dev/null || { echo "   This PC wasn't changed by PC tools: left as it is."; return 0; }
+			Undo: `noted docker-group >/dev/null || { echo "   This PC wasn't changed by RaidPilot: left as it is."; return 0; }
 $SUDO gpasswd -d "$(id -un)" docker
 unnote docker-group
 `},

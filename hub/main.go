@@ -282,6 +282,7 @@ type Hub struct {
 	links     *Links
 	timeline  *Timeline
 	pctools   *PCTools
+	phoneApps *PhoneApps
 	privacy   *PhonePrivacy
 	phones    *Phones
 	dns       *PhoneDNS
@@ -378,6 +379,7 @@ func main() {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.pctools = newPCTools(h)
+	h.phoneApps = newPhoneApps(h)
 	h.privacy = newPhonePrivacy(h, hubDir)
 	h.phones = newPhones(h)
 	h.dns = newPhoneDNS(h, hubDir)

@@ -1,6 +1,6 @@
 package main
 
-// PC tools: installer files kept on the server: drivers, licensed apps, tools. They are uploaded
+// Tools, Windows & Linux: installer files kept on the server: drivers, licensed apps, tools. They are uploaded
 // from the page in pieces, each written straight to disk, so a large file never sits in memory
 // and one that stopped halfway carries on where it was, also after a restart of the hub. Pieces
 // of 8 MB also fit through proxies that refuse large requests. Files copied into the folder over
@@ -230,7 +230,7 @@ func (t *PCTools) sumFiles(ctx context.Context) {
 		}
 		if f.SHA256 != "" && f.SHA256 != sum {
 			f.Was = cmp.Or(f.Was, f.SHA256)
-			L.Warnf("pctools", "%s was changed outside the PC tools page: its SHA-256 was %s and is %s now", name, f.SHA256, sum)
+			L.Warnf("pctools", "%s was changed outside the Tools page: its SHA-256 was %s and is %s now", name, f.SHA256, sum)
 		}
 		if f.Was == sum {
 			f.Was = ""
