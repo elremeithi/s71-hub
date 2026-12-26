@@ -198,7 +198,7 @@ const GUIDES = [
     need: ['For an Android phone: the app <b>DAVx⁵</b>'],
     steps: [
       { id: 'bring', opt: true, by: 'me', t: 'Bring in what you have', go: ['settings/calendars', 'Open its settings'], h: '<ol><li>Save your calendar elsewhere as a file (<code>.ics</code>), and your contacts too (<code>.vcf</code>). In Google: Calendar → Settings → Import & export, and Contacts → Export.</li><li>On the page here, bring in both files.</li></ol>' },
-      { id: 'device', t: 'Connect your phone or computer', go: ['settings/calendars', 'Open its settings'], no: 'No device is connected yet.', h: '<ol><li>On the page here, go to <b>Your devices</b> and press the button to add one.</li><li>On the phone, open <b>DAVx⁵</b>, tap <b>+</b> and scan the code it shows.</li><li>In DAVx⁵, tick the calendars and contacts you want on the phone.</li></ol>' },
+      { id: 'device', t: 'Connect your phone or computer', go: ['settings/calendars', 'Open its settings'], no: 'No device is connected yet.', h: '<ol><li>On the page here, go to <b>Your devices</b> and press the button to add one.</li><li>Scan the code it shows with the phone\'s camera. DAVx⁵ opens with everything filled in.</li><li>In DAVx⁵, tick the calendars and contacts you want on the phone.</li></ol>' },
       { id: 'holidays', opt: true, t: 'Holidays and Hijri dates', go: ['calendars', 'Open the calendar'], no: 'None chosen yet.', h: '<p>In the calendar, press <b>Public holidays…</b> and choose your countries. There\'s also a switch for <b>Hijri dates</b>, which brings the Islamic holidays.</p>' },
     ] },
 
@@ -228,7 +228,7 @@ const GUIDES = [
     what: 'Keep your addresses here once. On any of your phones, tap Navigate, and Vela, Ungoogled Maps or Waze starts at once.',
     steps: [
       { id: 'one', t: 'Add your first place', go: ['places', 'Open Places'], no: 'The list is still empty.', h: '<p>Press <b>Add a place</b>. Paste a link from Google Maps, Waze or another map, or type the address. A description, photos and files can go with it.</p>' },
-      { id: 'map', opt: true, by: 'me', t: 'Let Vela start by itself', h: '<p>If you use <b>Vela Maps</b>: in its settings, under <b>Links from other apps</b>, choose <b>Start navigation</b>. Otherwise it only shows the place.</p>' },
+      { id: 'map', opt: true, by: 'me', t: 'Let Vela start by itself', h: '<p>If you use <b>Vela Maps</b>: go to <b>Settings → Navigation → Links from other apps</b> and choose <b>Start navigation</b>. Otherwise it only shows the place.</p>' },
     ] },
 
   { id: 'immich', name: 'Immich', page: 'immich', go: 'immich', group: 'life', svc: 'immich',
@@ -250,7 +250,7 @@ const GUIDES = [
         h: () => (S.me.services?.find((s) => s.id === 'fastmail')?.locked ? '<p>Mail is switched off in the container settings (<code>ENABLE_MAIL</code>). Set it to <code>true</code> in Unraid first.</p>'
           : '<ul class="gd-pick"><li><button class="btn" type="button" data-mail="fastmail">Fastmail</button> if your mail is at Fastmail</li><li><button class="btn" type="button" data-mail="thunderbird">Thunderbird</button> for any other mail account</li></ul>'),
         wire: (box, { say }) => $$('[data-mail]', box).forEach((b) => { b.onclick = async () => { try { await api('PUT', '/api/services/' + b.dataset.mail, { on: true }); await loadMe(); renderNav(); Guide.show(Guide.find('mail'), 'address'); } catch (e) { say(esc(e.message)); } }; }) },
-      { id: 'address', t: 'Install its container', go: ['mail/settings', 'Open the Mail page'], no: 'The mail program isn\'t connected yet.', h: '<ol><li>The Mail page shows one command. Copy it into Unraid\'s terminal (the <b>&gt;_</b> at the top right in Unraid).</li><li>Then in Unraid: <b>Docker → Add Container</b>, choose the new template, set a password, press <b>Apply</b>.</li><li>Back on the Mail page, RaidPilot has found it. Press <b>Use it</b>.</li></ol>' },
+      { id: 'address', t: 'Install its container', go: ['mail/settings', 'Open the Mail page'], no: 'The mail program isn\'t connected yet.', h: '<ol><li>The Mail page shows one command. Copy it into Unraid\'s terminal (the <b>&gt;_</b> at the top right in Unraid).</li><li>Then in Unraid: <b>Docker → Add Container</b>, choose the new template, set a password of at least 8 characters, press <b>Apply</b>.</li><li>Back on the Mail page, RaidPilot has found it. Press <b>Use it</b>.</li></ol>' },
       { id: 'account', by: 'me', t: 'Sign in to your mail', go: ['mail/here', 'Open your mail'], h: '<p>First the password you gave the container, then your mail account\'s own sign-in. For Fastmail, tick <b>Keep me logged in</b>.</p>' },
     ] },
 
@@ -283,7 +283,7 @@ const GUIDES = [
     steps: [
       { id: 'one', t: 'Subscribe to a podcast', h: '<p>Enter the address of its feed. If you have many already, bring them in as a file (<b>OPML</b>) on the page, under <b>Apps, sync & import</b>.</p>', go: ['podcasts/sync', 'Bring in a file instead'],
         f: [{ id: 'url', label: 'Feed address', ph: 'https://example.com/podcast.xml' }], ok: 'Subscribe', save: async (v) => 'Subscribed to ' + (await api('POST', '/api/podcasts/subscribe', { url: v.url })).title },
-      { id: 'app', opt: true, by: 'me', t: 'Connect AntennaPod', go: ['podcasts/sync', 'Open the page'], h: '<p>The page shows the address, name and password to enter in AntennaPod, under <b>Settings → Synchronization → gpodder.net</b>.</p>' },
+      { id: 'app', opt: true, by: 'me', t: 'Connect AntennaPod', go: ['podcasts/sync', 'Open the page'], h: '<ol><li>In AntennaPod: <b>Settings → Synchronization</b>, and choose <b>Nextcloud</b> as the provider. RaidPilot answers in its place.</li><li>Enter the address that the page here shows.</li><li>A browser page opens: allow it there.</li></ol>' },
     ] },
 
   { id: 'links', name: 'Reader & Links', page: 'links', go: 'links', group: 'media', svc: 'links',
@@ -348,7 +348,7 @@ const GUIDES = [
   { id: 'browser', name: 'Isolated browser', page: 'browser', go: 'browser/settings', group: 'net', svc: 'browser',
     short: 'Open links you don\'t trust, away from your computer.',
     what: 'A suspicious link opens in a browser on the server, in a container of its own. Nothing of it reaches your computer, and it forgets everything afterwards.',
-    steps: [{ id: 'connect', t: 'Install its container', go: ['browser/settings', 'Open its page'], no: 'The browser isn\'t connected yet.', h: '<ol><li>The page shows one command. Copy it into Unraid\'s terminal (the <b>&gt;_</b> at the top right in Unraid).</li><li>Then in Unraid: <b>Docker → Add Container</b>, choose the new template, set a password, press <b>Apply</b>.</li><li>Back on the page, RaidPilot has found it: type that password and press <b>Use it</b>.</li></ol>' }] },
+    steps: [{ id: 'connect', t: 'Install its container', go: ['browser/settings', 'Open its page'], no: 'The browser isn\'t connected yet.', h: '<ol><li>The page shows one command. Copy it into Unraid\'s terminal (the <b>&gt;_</b> at the top right in Unraid).</li><li>Then in Unraid: <b>Docker → Add Container</b>, choose the new template, set a password of at least 8 characters, press <b>Apply</b>.</li><li>Back on the page, RaidPilot has found it. Type that password there and save.</li></ol>' }] },
 
   { id: 'offsite', name: 'Off-site copy', icon: 'offsite', go: 'backup', group: 'net', svc: 'offsite',
     short: 'An encrypted copy of your files outside your home.',
