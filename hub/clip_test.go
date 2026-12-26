@@ -231,6 +231,13 @@ func TestClipSyncBetweenDevices(t *testing.T) {
 	}
 }
 
+func TestClipNothingIsAList(t *testing.T) {
+	h, _ := testClipHub(t)
+	if b, _ := json.Marshal(h.clip.Items()); string(b) != "[]" {
+		t.Errorf("an empty clipboard is %s", b)
+	}
+}
+
 func TestClipExpiry(t *testing.T) {
 	h, _ := testClipHub(t)
 	now := time.Now()

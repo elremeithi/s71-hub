@@ -272,8 +272,8 @@ func (c *Clipboard) Items() []ClipItem {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.expireLocked()
-	out := slices.Clone(c.items)
-	slices.Reverse(out) // newest first
+	out := append([]ClipItem{}, c.items...) // never nil: whoever asks gets a list, also of nothing
+	slices.Reverse(out)                     // newest first
 	return out
 }
 
