@@ -298,14 +298,14 @@ async function find() {
 const unsaved = new Set(); // notes with something to save, the open one or not
 const stateText = (t, bad) => { $('state').textContent = t; $('state').classList.toggle('bad', !!bad); };
 const draftKey = (p) => 'unsaved:' + p;
-async function openNote(p, { line, find: word, fresh } = {}) {
+async function openNote(p, { line, find: word, fresh, back } = {}) { // back: the Back key brought it
   if (cur && cur.p === p && app.dataset.open === 'note') { app.dataset.pane = 'note'; if (line !== undefined) jump(line, word); return; }
   leave();
   const c = cur = { p, base: '', loading: true };
   app.dataset.open = 'note'; app.dataset.pane = 'note';
   $('page').hidden = true;
   $('warn').hidden = true;
-  if (phone() && !fresh) history.pushState({ p }, '', '#' + enc(p)); else history.replaceState({ p }, '', '#' + enc(p));
+  if (phone() && !back) history.pushState({ p }, '', '#' + enc(p)); else history.replaceState({ p }, '', '#' + enc(p));
   ed.open('', true);
   $('reading').replaceChildren();
   $('title').value = titleOf(p); $('title').readOnly = true;
@@ -363,7 +363,11 @@ function closeNote() {
   history.replaceState({}, '', location.pathname + location.search);
   drawList();
 }
-addEventListener('popstate', (e) => { const p = e.state && e.state.p; if (p) openNote(p); else if (cur || app.dataset.pane === 'note') { leave(); app.dataset.open = ''; app.dataset.pane = 'list'; drawList(); } });
+addEventListener('popstate', (e) => {
+  const d = [...document.querySelectorAll('dialog[open]')].pop(), p = e.state && e.state.p;
+  if (d) { history.pushState(cur ? { p: cur.p } : {}, '', cur ? '#' + enc(cur.p) : location.pathname + location.search); d.dispatchEvent(new Event('cancel', { cancelable: true })); return; } // Back closes what is over the page first
+  if (p) openNote(p, { back: true }); else if (cur || app.dataset.pane === 'note') { leave(); app.dataset.open = ''; app.dataset.pane = 'list'; drawList(); }
+});
 $('back').addEventListener('click', () => { if (history.state && history.state.p && phone() && history.length > 1 && cur) history.back(); else { closeNote(); if (view.kind === 'todos' || view.kind === 'trash') go({ kind: 'all' }); } });
 
 function head() {
