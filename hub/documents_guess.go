@@ -477,6 +477,7 @@ func dcAmount(lines []dcLine) string {
 	for _, re := range dcSums {
 		var got string
 		var most float64
+		sure := false // it has cents, or its currency beside it; a bare figure may be anything
 		for i, l := range lines {
 			m := re.FindStringIndex(l.low)
 			if m == nil {
@@ -495,10 +496,11 @@ func dcAmount(lines []dcLine) string {
 					s = ""
 				}
 			}
-			if money = cmp.Or(money, usual); s == "" || money == "" || v < most {
+			now := strings.Contains(s, ".") || money != ""
+			if money = cmp.Or(money, usual); s == "" || money == "" || sure && !now || sure == now && v < most {
 				continue
 			}
-			got, most = money+" "+s, v
+			got, most, sure = money+" "+s, v, now
 		}
 		if got != "" {
 			return got

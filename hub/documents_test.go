@@ -386,6 +386,12 @@ func TestDocumentsOffice(t *testing.T) {
 			t.Errorf("%q: %q, not %q", in, got, want)
 		}
 	}
+	// Next to Arabic the first look made "5 0" of the amount, and the second one has it below its label.
+	if got := addWords("Electricity 412.50\n5 0 المبلغ المستحق Total amount due\n", "Electricity\n412.80\nالمبلغ المستحق\nTotal amount due\n\nAED 758.75\n"); got != "Electricity 412.50\n5 0 المبلغ المستحق Total amount due\n\n412.80\nTotal amount due\nAED 758.75" {
+		t.Fatalf("%q", got)
+	} else if g := guessPaper("Tax invoice for water\n"+got, "a.pdf", nil, time.Now()); g.Amount != "AED 758.75" {
+		t.Fatalf("%+v", g)
+	}
 	if got := addWords("Harbour Water\nDue date 24/12/2026\n", "Harbour\nAED 758.75\n412.50\nDue date\n|\n"); got != "Harbour Water\nDue date 24/12/2026\n\nAED 758.75\n412.50" {
 		t.Errorf("a second look: %q", got)
 	}

@@ -450,7 +450,11 @@ func (j *dcJob) unrule(img string) string {
 	return name
 }
 
-// addWords puts the lines of a second look below the first, those with words that weren't there.
+var reDcCents = regexp.MustCompile(`\d[.,]\d\d(?:\D|$)`)
+
+// addWords puts the lines of a second look below the first, those with words that weren't there. An
+// amount comes with the line before it, such as "Total amount due", unless the first look has an amount
+// for that already: next to Arabic, Tesseract often makes a stray figure of it.
 func addWords(first, more string) string {
 	have := map[string]bool{}
 	words := func(s string) []string {
@@ -461,9 +465,31 @@ func addWords(first, more string) string {
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(first, " \n"))
-	gap := "\n\n"
+	known := func(label string) bool {
+		ws := words(label)
+		for l := range strings.Lines(first) {
+			if !reDcCents.MatchString(foldText(l)) {
+				continue
+			}
+			have := words(l)
+			if !slices.ContainsFunc(ws, func(w string) bool { return !slices.Contains(have, w) }) {
+				return true
+			}
+		}
+		return false
+	}
+	isSum := func(label string) bool {
+		low := foldText(label)
+		return slices.ContainsFunc(dcSums, func(re *regexp.Regexp) bool { return re.MatchString(low) })
+	}
+	gap, label := "\n\n", ""
 	for l := range strings.Lines(more) {
 		ws, fresh, n := words(l), 0, 0
+		if len(ws) == 0 {
+			continue
+		}
+		before := label
+		label = strings.TrimSpace(l)
 		for _, w := range ws {
 			if utf8.RuneCountInString(w) < 2 {
 				continue
@@ -477,6 +503,11 @@ func addWords(first, more string) string {
 		}
 		for _, w := range ws {
 			have[w] = true
+		}
+		label = "" // it's in there now
+		if isSum(before) && reDcCents.MatchString(foldText(l)) && !known(before) {
+			b.WriteString(gap + before)
+			gap = "\n"
 		}
 		b.WriteString(gap + strings.TrimSpace(l))
 		gap = "\n"
