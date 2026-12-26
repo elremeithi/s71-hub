@@ -553,6 +553,29 @@ Under **Timeline → Settings → I'm on vacation**, or in the phone's app under
 
 What you answer on the page still goes before any name worked out by RaidPilot. Switching it on the phone needs app 2.4 or newer; older versions don't ask anything.
 
+## Places
+
+One list of the places you drive to, for all your phones: home, work, the school, a clinic. Each can have an address, a description (the gate's code, "ring twice"), a group, an emoji, files such as a picture of the entrance, and the way you go there: by car, on foot or by bicycle. Nothing needs setting up; `ENABLE_PLACES=false` takes it out of the menu.
+
+**Starting the way there**
+
+- **In the RaidPilot app** (2.7 or newer), **Places** shows the list with the icons of the map apps on that phone. A tap on an icon starts the way there. It finds Vela Maps, Ungoogled Maps, Waze, Google Maps, Organic Maps, CoMaps, OsmAnd, HERE, Magic Earth and any other app that opens places. **Start with** sets one for that phone, and a place can always open in one of its own.
+- **Put it on the home screen** makes a button for a place: one tap, and the map app starts.
+- The list, the descriptions and files up to 10 MB are kept on the phone, so they're there without a connection too.
+- **In a browser**, **Navigate** opens a map app or its website. A browser can't see which map apps a phone has, so it asks which one to use.
+- **Vela Maps** shows the route first. To make it start at once: in Vela, **Settings → Navigation → Links from other apps → Start navigation**.
+- Organic Maps, CoMaps, HERE and Magic Earth take only "show this place" from other apps, so there it's one more tap.
+
+**Adding places**
+
+- Paste a link from a map app, or the numbers. RaidPilot reads links from Google Maps, Waze, OpenStreetMap, Apple Maps, Organic Maps, CoMaps and HERE, plus codes, and positions written in any of the usual ways. Links that carry the position are read on your server. Google's short ones (`maps.app.goo.gl`) say nothing by themselves, so your server asks Google where they lead.
+- On the phone, share a place from a map app to RaidPilot and choose **Places: add it to the list**.
+- Search by name: first in the lists of place names on your server (the ones the [Timeline](#timeline) uses). OpenStreetMap is asked only when you press its button.
+- Bring in a file: GPX, KML, KMZ, GeoJSON or CSV, which is what Organic Maps, OsmAnd, Google My Maps and Google Takeout (**Saved**) give you. You can also copy the Timeline's own places. Places that are there already are left out.
+- The list can leave again as GPX, KML or GeoJSON.
+
+It is in `/config/places` and in your backups (part **Places**), files included. A phone's own sign-in can read the list and add to it. It can't change or delete anything. [People](#people) you add can have a list of their own.
+
 ## Phone privacy
 
 What Google can get from your Android phone, next to the same phone with Google's own Android and with GrapheneOS. The RaidPilot app (2.5 or newer) looks, and **Phone privacy** in the menu shows it:
@@ -613,7 +636,7 @@ Photos/Immich backup/                             copies of Immich's database
 
 ## RaidPilot app for Android
 
-One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, keeping apps awake, backing up its apps, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
+One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, the list of [places](#places), keeping apps awake, backing up its apps, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
 
 1. Install it from **Settings → Apps → Shelf → Android app**, or update Shelf the way you did before.
 2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.

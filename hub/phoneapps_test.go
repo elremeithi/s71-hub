@@ -329,3 +329,14 @@ func need(t *testing.T, e *paEnv, a map[string]any) string {
 	}
 	return l[0].(string)
 }
+
+// The phone's app works the number out by itself (PhoneAppsTest.java in shelf): both must agree.
+func TestPhoneAppsNumber(t *testing.T) {
+	a := &paApp{Pkg: "com.example.reader", Code: 30, Signer: strings.Repeat("b", 64), Parts: []paPart{{Name: "split_config.xxhdpi.apk", Size: 1000}, {Name: "base.apk", Size: 1001}, {Name: "split_config.arm64_v8a.apk", Size: 1002}}}
+	if err := a.check(); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.id(); got != "1b05d01f824830e9386b" {
+		t.Errorf("the number is %s", got)
+	}
+}

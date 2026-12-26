@@ -281,6 +281,7 @@ type Hub struct {
 	torrents  *Torrents
 	links     *Links
 	timeline  *Timeline
+	places    *Places
 	pctools   *PCTools
 	phoneApps *PhoneApps
 	privacy   *PhonePrivacy
@@ -378,6 +379,7 @@ func main() {
 	h.torrents = newTorrents(h)
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
+	h.places = newPlaces(h)
 	h.pctools = newPCTools(h)
 	h.phoneApps = newPhoneApps(h)
 	h.privacy = newPhonePrivacy(h, hubDir)
