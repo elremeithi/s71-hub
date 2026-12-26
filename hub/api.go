@@ -124,6 +124,7 @@ func (h *Hub) routes() http.Handler {
 			"pctools":         map[string]any{"enabled": h.pctools.Enabled()},
 			placesApp:         map[string]any{"enabled": h.places.Enabled()},
 			documentsApp:      map[string]any{"enabled": h.documents.Enabled()},
+			homenetApp:        map[string]any{"enabled": h.homenet.Enabled()},
 			phonePrivacy:      map[string]any{"enabled": h.privacy.Enabled()},
 			apkCleaner:        map[string]any{"enabled": h.apk.Enabled()},
 			"calendars":       map[string]any{"enabled": h.calendars.Enabled()},
@@ -248,6 +249,7 @@ func (h *Hub) routes() http.Handler {
 	h.pctools.routes(mux)
 	h.places.routes(mux)
 	h.documents.routes(mux)
+	h.homenet.routes(mux)
 	h.search.routes(mux)
 	h.phoneApps.routes(mux)
 	h.privacy.routes(mux)
@@ -357,7 +359,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, notesApp, documentsApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
+	return append(ids, notesApp, documentsApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, homenetApp, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -466,6 +468,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == documentsApp {
 			if h.documents.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Documents"})
+			}
+			continue
+		}
+		if id == homenetApp {
+			if h.homenet.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "Home network"})
 			}
 			continue
 		}

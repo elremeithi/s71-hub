@@ -48,6 +48,8 @@ func init() { // the links' actions refer back to this list
 			Ask:   []string{"Add these movies: Dune (2021), Arrival, Blade Runner 2049", "What's downloading right now?"}, Tools: arrTools, Quick: arrQuick},
 		{ID: "ha", Name: "Home Assistant", Needs: "HA_URL and HA_TOKEN in the container settings",
 			On: func(*Hub) bool { return haOn() }, Ask: []string{"Which lights are on?"}},
+		{ID: homenetApp, Name: "Home network", Needs: "Home network, under Settings, Services", On: func(h *Hub) bool { return h.homenet.Enabled() },
+			Tools: homenetTools, Quick: homenetQuick, Ask: []string{"How is the internet?"}},
 	}
 }
 

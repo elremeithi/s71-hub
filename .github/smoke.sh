@@ -72,6 +72,13 @@ for q in 'total%20amount%20due' '%D8%A7%D9%84%D9%83%D9%87%D8%B1%D8%A8%D8%A7%D8%A
 done
 [ "$(stat -c %u:%g "$RUNNER_TEMP"/data/Papers/*/IMG_1.pdf)" = 99:100 ] || { echo "::error::the document belongs to somebody else"; exit 1; }
 echo "Documents ok (read in ${i}s)"
+# Home network: the line is watched, and its speed is measured with the real thing. That can be busy or away: only a warning.
+api PUT /api/homenet/settings '{"speedMost":25}' >/dev/null
+api POST /api/homenet/speed '{}' >/dev/null
+for i in $(seq 60); do [ "$(api GET /api/homenet/speed | jq .measuring)" = null ] && break; sleep 1; done
+api GET /api/homenet | jq -c '[.line.up, .line.ms, .speeds]'
+api GET /api/homenet | jq -e '.line.up and .speeds[0].down > 1 and .speeds[0].up > 1' >/dev/null || echo "::warning::Home network couldn't measure the line"
+echo "Home network ok"
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
 echo "Windows app download ok ($(stat -c %s win.exe) bytes)"

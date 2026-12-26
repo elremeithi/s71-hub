@@ -654,6 +654,32 @@ RaidPilot proposes a title, what the paper is, whom it's from, its number, its a
 
 One paper is read at a time, with low priority: about 3 seconds for a scanned page on an older 4-core processor, and next to nothing for a PDF that has its text in it. What RaidPilot knows about the papers is in `/config/documents` and in your backups (part **Documents**). The files themselves are in Shelf, which backups leave out unless you add it. The phone app's own sign-in can add papers. It can't see, change or delete any.
 
+## Home network
+
+Your line to the internet, what is on your network, and the UPS, on one page. `ENABLE_HOMENET=false` takes it out of the menu.
+
+**The internet**
+
+- Every 30 seconds RaidPilot knocks at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (Cloudflare, Google, Quad9), one after the other, and sends nothing. When none answers, it writes down from when until when. With [Pi-hole](#pi-hole-and-your-phones) connected it also knows your router, and tells the provider's line from trouble at home, and both from Pi-hole not finding names. After 2 minutes or more, a notice follows once it's back.
+- **Measure now** finds the download and upload speed with Cloudflare's speed test, and how long answers take while the line is busy. It can also measure by itself, from once a day to every hour; that is off at first, because each time uses up to 300 MB (you choose). Say what you pay for, and it tells you when three measurements in a row are far below.
+
+**Devices**
+
+- Who is on the network comes from Pi-hole, and from the [RaidPilot helper](#server-controls) on Unraid (version 4), which knows the hardware addresses of what your server speaks with. A container can't look around at home by itself.
+- What is there the first time counts as known. After that, a new device gives a notice. Give devices names of your own. Phones make up a new address now and then: the notice says so when the name is one you know.
+- **Wake** sends a sleeping computer the Wake-on-LAN signal and tells you when it answers. It takes the helper, version 4: paste its script again if yours is older. The computer needs a network cable, and Wake on LAN switched on in its BIOS and in Windows.
+
+**The UPS**
+
+The UPS is plugged into one machine, and that one tells the others over the network with [NUT](https://networkupstools.org). On a Synology: Control Panel → Hardware & Power → UPS, tick **Enable network UPS server** and add Unraid's address to the permitted devices. Then give RaidPilot the Synology's address.
+
+- It shows the charge, how long it lasts and the load, keeps a list of the power cuts, and gives a notice when the power goes, when the battery is nearly empty, when the power is back, and when the UPS asks for a new battery.
+- **Does Unraid shut down in time?** looks whether Unraid is signed in at the UPS server, and gives the steps if it isn't: Unraid's NUT plugin as a slave, UPS name `ups`, user `monuser`, password `secret` (a Synology has these built in).
+- Without the plugin, RaidPilot can shut Unraid down itself, through the helper: after so many minutes on battery, below a charge you choose, and at once when the battery is nearly empty, when the machine with the UPS tells everyone to shut down, or when it goes away during a power cut. This is off until you switch it on. The plugin is the better way, since it also works while Docker is stopped.
+- Put the switch and the router between the two on the UPS as well, and try it once: pull the UPS's plug out of the wall for a minute.
+
+The assistant knows it too: "how is the internet?", "wake the office PC". Everything is in `/config/homenet` and in your backups. Only you see this page, not other [people](#people), and the phone app's own sign-in can't read it.
+
 ## Phone privacy
 
 What Google can get from your Android phone, next to the same phone with Google's own Android and with GrapheneOS. The RaidPilot app (2.5 or newer) looks, and **Phone privacy** in the menu shows it:

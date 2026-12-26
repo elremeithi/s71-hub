@@ -1030,3 +1030,23 @@ img.apc-pic { background: none; }
 .sr-s { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr-hint { padding: 14px 8px; margin: 0; } .sr-bad { margin: 14px 8px 0; } .sr-bad p { margin: 2px 0; }
 @media (max-width: 860px) { .sr-page h1 { display: none; } .sr-page .sr-top { position: sticky; top: 0; z-index: 5; } .sr-hit { padding: 10px 8px; } .sr-t { white-space: normal; overflow-wrap: anywhere; } }
+
+/* Home network */
+.hn-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.hn-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; } .hn-tile b { font-size: 22px; font-weight: 600; line-height: 1.3; }
+.hn-tile b.ok { color: var(--ok); } .hn-tile b.warn, .warn-t { color: var(--warn); } .hn-tile b.bad { color: var(--bad); }
+#hnBox > .card { margin-bottom: 12px; } select.inp.hn-days { width: auto; }
+.hn-chart { margin-top: 12px; } .hn-plot { position: relative; outline: none; touch-action: pan-y; } .hn-plot:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
+.hn-plot svg { display: block; } .hn-plot text { fill: var(--dim); font-size: 11px; }
+.hn-key { display: flex; gap: 16px; margin-bottom: 6px; } .hn-key i, .hn-tip i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-inline-end: 6px; vertical-align: middle; }
+.hn-tip { position: absolute; top: 4px; background: #1c1c1c; border: 1px solid var(--stroke2); border-radius: 6px; padding: 6px 10px; font-size: 12px; pointer-events: none; white-space: nowrap; }
+.hn-chart summary, #hnBox summary { cursor: pointer; padding: 6px 0; } .hn-scroll { max-height: 260px; overflow: auto; }
+.setting select.inp.hn-pick { width: 170px; } .hn-num { display: inline-flex; align-items: center; gap: 6px; } .hn-num .inp { height: 34px; }
+.hn-steps { padding-inline-start: 20px; margin: 6px 0 12px; } .hn-steps li { margin: 7px 0; } .hn-when { margin: 4px 0 8px 52px; }
+.hn-wake { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.hn-wake .card { display: flex; flex-direction: column; align-items: center; gap: 6px; color: inherit; font: inherit; cursor: pointer; text-align: center; overflow-wrap: anywhere; } .hn-wake .card:hover, .hn-dev:hover { background: var(--card2); }
+.hn-dev { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.hn-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1.5px solid var(--dim); } .hn-dot.on { background: var(--ok); border-color: var(--ok); }
+.hn-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; } .hn-txt b { font-weight: 400; } .hn-txt > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hn-end { display: flex; align-items: center; gap: 8px; flex: none; } .hn-facts { display: grid; grid-template-columns: minmax(100px, 38%) 1fr; gap: 7px 12px; margin: 4px 0 12px; } .hn-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .hn-tiles { grid-template-columns: 1fr 1fr; } .hn-tile { padding: 10px 12px; } .hn-tile b { font-size: 18px; } .hn-dev { padding: 12px; } .hn-dev .hn-end { flex-direction: column; align-items: flex-end; gap: 4px; } .setting select.inp.hn-pick { width: 100%; } .hn-num .inp { height: 42px; } .hn-when { margin-left: 0; } }

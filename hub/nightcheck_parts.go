@@ -710,6 +710,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 		{2, "timeline", "Timeline", "timeline", "/api/timeline", svc("timeline")},
 		{2, notesApp, "Notes", "app/" + notesApp, "/app/flowchat/api/notefiles", (*Hub).notesOn},
 		{2, documentsApp, "Documents", documentsApp, "/api/documents", svc(documentsApp)},
+		{2, homenetApp, "Home network", homenetApp, "/api/homenet", svc(homenetApp)},
 		{2, placesApp, "Places", placesApp, "/api/places", svc(placesApp)},
 		{2, "links", "Reader & Links", "links", "/api/links", svc("links")},
 		{2, "reader", "Reader", "links", "/api/reader", svc("links")},

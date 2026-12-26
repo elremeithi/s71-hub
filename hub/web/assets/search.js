@@ -9,6 +9,7 @@ const SR_WORDS = {
   fastdav: 'webdav network drive', arrdeck: 'sonarr radarr lidarr prowlarr movies shows series music requests downloads', dialdeck: 'speed dial bookmarks new tab', immich: 'photos pictures camera backup',
   notes: 'markdown write to-do journal', documents: 'papers scan bills contracts invoices warranty reminders ocr', places: 'locations addresses navigate map waze vela', calendars: 'events appointments contacts phone numbers birthdays tasks holidays',
   podcasts: 'episodes antennapod listen', links: 'rss feeds reader short links qr codes', timeline: 'location history where was i map drives', office: 'word excel powerpoint documents spreadsheets', mail: 'email fastmail thunderbird',
+  homenet: 'internet speed test wake on lan wol ups power cut battery devices router wifi outage nut',
   torrents: 'magnet qbittorrent prowlarr download', pihole: 'dns blocking lists domains', nginx: 'proxy hosts certificates domains ssl', vaultwarden: 'passwords bitwarden', browser: 'isolated web links safe', pctools: 'windows android apps apk backup install tweaks debloat',
   phoneprivacy: 'google audit trackers grapheneos', apkclean: 'apk trackers repack', drop: 'upload files from others share link', clipboard: 'copy paste codes otp', assistant: 'ai chat ask model',
 };
@@ -23,6 +24,7 @@ const SR_PAGES = [ // name, address, other words, the heading to go to, the menu
   ['Calendars, contacts and their devices', 'settings/calendars', 'caldav carddav davx5 thunderbird address book holidays hijri password'], ['Syncking server', 'settings/syncserver', 'relay discovery'],
   ['Windows app', 'settings', 'raidpilot for windows tray pc download', 'Apps'],
   ['Tasks', 'calendars/tasks', 'to-do list', '', 'calendars'], ['Contacts', 'calendars/contacts', 'people phone numbers address book', '', 'calendars'],
+  ['Devices on your network, wake a computer', 'homenet/devices', 'wake on lan wol unknown new device mac address', '', 'homenet'], ['UPS and power cuts', 'homenet/ups', 'battery nut synology shutdown', '', 'homenet'], ['Internet speed', 'homenet', 'speed test outage provider', '', 'homenet'],
   ['QR codes', 'links/qr', 'make a qr code', '', 'links'], ['Short links', 'links/links', 'shorten url', '', 'links'], ['Reader', 'links/reader', 'rss feeds articles news', '', 'links'],
   ['Podcast apps, sync and import', 'podcasts/sync', 'antennapod opml', '', 'podcasts'], ['Timeline settings', 'timeline/settings', 'google history import waze keep days countries', '', 'timeline'], ['Saved places', 'timeline/places', 'home work', '', 'timeline'],
   ['Pi-hole lists', 'pihole/lists', 'blocklists allow block domain', '', 'pihole'], ['Pi-hole insights', 'pihole/insights', 'analytics top domains', '', 'pihole'], ['Pi-hole lookups', 'pihole/lookups', 'queries dns log', '', 'pihole'], ['Pi-hole on phones, private DNS', 'pihole/phones', 'vpn wireguard dns over tls', '', 'pihole'],
