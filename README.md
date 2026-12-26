@@ -618,6 +618,7 @@ Good to know:
 - English and Arabic, with or without accents and vowel marks. Several words may be in any order. If nothing has exactly your words, it shows what comes close, so a typing mistake isn't the end.
 - Results come as they're found, so a slow part doesn't hold up the rest. **Show all** lists up to 100 of one kind.
 - A result opens in its place: the file marked in its folder, the message in its chat, the day in the calendar.
+- The first search for a while goes through your folders, as browsing them in Shelf would, so sleeping disks wake up. Everything else shows at once meanwhile.
 - Nothing is stored and nothing leaves your server. File names are kept in memory for up to 15 minutes after a search, so the next one is quick.
 - Other people in RaidPilot find only what is theirs or shared with them.
 - **DialDeck** and **Vaultwarden** aren't searched. They are encrypted, and the server can't read them.

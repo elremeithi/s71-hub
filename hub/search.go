@@ -492,6 +492,9 @@ func (x *OneSearch) movies(ctx context.Context, a *srAsk, put func(srFound)) err
 	x.arrMu.Lock()
 	defer x.arrMu.Unlock()
 	if x.arr == nil || time.Since(x.arrAt) > 5*time.Minute {
+		// Goes on when the asker has typed another letter meanwhile: that search waits for the same list.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), srTime)
+		defer cancel()
 		var all []*arrTitle
 		for _, p := range x.h.arrEach("", "") {
 			lib, err := arrLibrary(ctx, p.svc, p.c)
