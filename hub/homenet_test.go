@@ -287,6 +287,23 @@ func TestHomeNetLine(t *testing.T) {
 		t.Fatalf("%+v", n.st)
 	}
 
+	for _, x := range []struct{ home, gw, want string }{
+		{"192.168.1.10", "192.168.1.254 172.18.0.1", "192.168.1.254 192.168.1.1"}, {"192.168.1.10", "172.17.0.1", "192.168.1.1"}, {"", "10.0.0.1 172.17.0.1 8.8.8.8 fe80::1 x", "10.0.0.1"},
+		{"172.16.5.2", "172.16.5.1", "172.16.5.1"}, {"tower.local", "192.168.0.1", "192.168.0.1"}, {"192.168.1.1", "192.168.1.1", ""}, {"203.0.113.5", "", ""},
+	} {
+		if got := strings.Join(maybeRouter(x.home, strings.Fields(x.gw)), " "); got != x.want {
+			t.Errorf("%s with %s: %q, not %q", x.home, x.gw, got, x.want)
+		}
+	}
+	// A server that starts may have its network a moment later: that's no outage.
+	n.line, n.st.Aways = hnLine{dial: n.line.dial}, nil
+	for range 5 {
+		step(5*time.Second, false, nil, "")
+	}
+	if step(5*time.Second, true, nil, ""); len(n.st.Aways) != 0 {
+		t.Fatalf("%+v", n.st.Aways)
+	}
+
 	// The real looking: one address that answers is enough, and a machine that refuses is there.
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer l.Close()

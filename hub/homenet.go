@@ -366,6 +366,11 @@ func (n *HomeNet) routes(mux *http.ServeMux) {
 			n.st.Settings = was
 		} else if was.UPS != next.UPS || was.UPSName != next.UPSName {
 			n.ups.reset()
+			if c := n.openCut(); c != nil { // nobody looks at that one any more
+				now := n.now()
+				c.To = &now
+				_ = n.save()
+			}
 		}
 		n.mu.Unlock()
 		if err != nil {

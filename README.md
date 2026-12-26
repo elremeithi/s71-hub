@@ -660,7 +660,7 @@ Your line to the internet, what is on your network, and the UPS, on one page. `E
 
 **The internet**
 
-- Every 30 seconds RaidPilot knocks at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (Cloudflare, Google, Quad9), one after the other, and sends nothing. When none answers, it writes down from when until when. With [Pi-hole](#pi-hole-and-your-phones) connected it also knows your router, and tells the provider's line from trouble at home, and both from Pi-hole not finding names. After 2 minutes or more, a notice follows once it's back.
+- Every 30 seconds RaidPilot knocks at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (Cloudflare, Google, Quad9), one after the other, and sends nothing. When none answers, it writes down from when until when. It asks your router as well, if that answers, and so tells the provider's line from trouble at home. With [Pi-hole](#pi-hole-and-your-phones) connected, it also notices when only names aren't found. After 2 minutes or more, a notice follows once it's back.
 - **Measure now** finds the download and upload speed with Cloudflare's speed test, and how long answers take while the line is busy. It can also measure by itself, from once a day to every hour; that is off at first, because each time uses up to 300 MB (you choose). Say what you pay for, and it tells you when three measurements in a row are far below.
 
 **Devices**

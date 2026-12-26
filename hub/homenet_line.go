@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,12 +33,11 @@ const (
 	hnSayFrom = 2 * time.Minute // shorter ones are in the list, without a notice
 )
 
-// hnLine is what is known about the line right now. Its fields are under HomeNet.mu, except the first four.
+// hnLine is what is known about the line right now. Its fields are under HomeNet.mu, except the first three.
 type hnLine struct {
-	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
-	to     []string // answer everywhere, and have done so for years
-	router func(ctx context.Context) string
-	names  func(ctx context.Context) error // nil: there is no Pi-hole to ask
+	dial  func(ctx context.Context, network, addr string) (net.Conn, error)
+	to    []string                        // answer everywhere, and have done so for years
+	names func(ctx context.Context) error // for tests
 
 	turn     int
 	bad      int       // so many times in a row nothing answered
@@ -47,6 +47,8 @@ type hnLine struct {
 	namesAt  time.Time
 	up       bool
 	looked   time.Time
+	began    time.Time // the first look since RaidPilot started
+	hadUp    bool
 	ms       int
 	recent   []int // the last answers, in ms; -1: none
 	hour     hnHour
@@ -104,26 +106,49 @@ func (n *HomeNet) answers(ctx context.Context) (time.Duration, bool) {
 	return 0, false
 }
 
-// findRouter is the router's address: Pi-hole knows it.
+// findRouter is the router's address, if it answers there while all is well: one that never answers
+// couldn't say anything later either.
 func (n *HomeNet) findRouter(ctx context.Context) string {
-	if n.line.router != nil {
-		return n.line.router(ctx)
-	}
-	if n.h.pihole == nil || !n.h.pihole.Enabled() {
-		return ""
-	}
 	var g struct {
 		Gateway []struct{ Family, Address string }
 	}
-	if n.h.pihole.call(ctx, http.MethodGet, "/network/gateway", nil, &g) != nil {
-		return ""
+	var all []string
+	if n.h.pihole != nil && n.h.pihole.Enabled() && n.h.pihole.call(ctx, http.MethodGet, "/network/gateway", nil, &g) == nil {
+		for _, x := range g.Gateway {
+			all = append(all, x.Address)
+		}
 	}
-	for _, x := range g.Gateway {
-		if ip := net.ParseIP(x.Address); ip != nil && ip.To4() != nil && ip.IsPrivate() && !strings.HasPrefix(x.Address, "172.17.") {
-			return x.Address
+	for _, ip := range maybeRouter(unraidAddr(), all) {
+		if n.routerThere(ctx, ip) {
+			return ip
 		}
 	}
 	return ""
+}
+
+// maybeRouter is where the router may be: where Pi-hole sends what goes out, unless that's Docker's own
+// network, and else the first address at home, which it nearly always has.
+func maybeRouter(home string, gateways []string) (out []string) {
+	at, err := netip.ParseAddr(home)
+	known := err == nil && at.Is4() && at.IsPrivate()
+	docker := netip.MustParsePrefix("172.16.0.0/12")
+	for _, g := range gateways {
+		ip, err := netip.ParseAddr(g)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() || ip == at {
+			continue
+		}
+		if known && ip.As4()[0] == at.As4()[0] && ip.As4()[1] == at.As4()[1] || !known && !docker.Contains(ip) {
+			out = append(out, g)
+		}
+	}
+	if known {
+		b := at.As4()
+		b[3] = 1
+		if first := netip.AddrFrom4(b); first != at && !slices.Contains(out, first.String()) {
+			out = append(out, first.String())
+		}
+	}
+	return out
 }
 
 // routerThere asks the router itself: whether it's the line or something at home.
@@ -177,10 +202,8 @@ func (n *HomeNet) lookLine(ctx context.Context) time.Duration {
 	n.mu.Lock()
 	routerAt, routerIP, namesAt := n.line.routerAt, n.line.routerIP, n.line.namesAt
 	n.mu.Unlock()
-	if ok && now.Sub(routerAt) > 6*time.Hour {
-		if ip := n.findRouter(ctx); ip != "" {
-			routerIP = ip
-		}
+	if ok && (now.Sub(routerAt) > 6*time.Hour || routerIP == "" && now.Sub(routerAt) > 10*time.Minute) {
+		routerIP = n.findRouter(ctx)
 		n.mu.Lock()
 		n.line.routerIP, n.line.routerAt = routerIP, now
 		n.mu.Unlock()
@@ -217,7 +240,10 @@ func (n *HomeNet) lineStep(now time.Time, ok bool, took time.Duration, names err
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.line
-	l.looked, l.up = now, ok
+	l.looked, l.up, l.hadUp = now, ok, l.hadUp || ok
+	if l.began.IsZero() {
+		l.began = now
+	}
 	ms := max(1, int(took.Milliseconds()))
 	if !ok {
 		ms = -1
@@ -229,7 +255,8 @@ func (n *HomeNet) lineStep(now time.Time, ok bool, took time.Duration, names err
 		if l.bad++; l.bad == 1 {
 			l.badFrom = now
 		}
-		if l.bad >= 2 { // once can be anything
+		// Once can be anything, and while the server starts the network may need a moment.
+		if l.bad >= 2 && (l.hadUp || now.Sub(l.began) > 2*time.Minute) {
 			if open != nil && open.What == "names" { // now it's all gone
 				n.endAway(l.badFrom, true)
 				open = nil
