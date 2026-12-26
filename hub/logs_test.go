@@ -246,6 +246,7 @@ func testHub(t testing.TB) *Hub {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
+	h.documents = newDocuments(h)
 	h.photos = newPhotos(h)
 	h.pctools = newPCTools(h)
 	h.phoneApps = newPhoneApps(h)

@@ -475,6 +475,8 @@ var appCalls = func() *http.ServeMux {
 		"GET /api/phoneapps/apps/{id}/parts/{n}", "GET /api/phoneapps/icons/{pkg}",
 		// the list of places (places.go): to read, and to add to. Nothing is changed or deleted from an app.
 		"GET /api/places", "POST /api/places", "POST /api/places/read", "GET /api/places/{id}/files/{file}",
+		// a paper for Documents (documents.go): only to add one
+		"POST /api/documents",
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

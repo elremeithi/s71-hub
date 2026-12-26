@@ -106,6 +106,7 @@ const IC = {
   calendars: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
   notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 11h7M9 14.5h7M9 18h4"/>',
+  documents: '<path d="M7 3h7l4 4v11H7z"/><path d="M14 3v4h4M10 11h5M10 14h5"/><path d="M4 7v14h11"/>',
   places: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><path d="m12 6.8 1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3z"/>',
   phoneprivacy: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M8.5 11.5s1.3-2.3 3.5-2.3 3.5 2.3 3.5 2.3-1.3 2.3-3.5 2.3-3.5-2.3-3.5-2.3z"/><path d="M12 11.5h.01M11 18.5h2"/>',
   apkclean: '<path d="M6 10v7a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 17v-7zM6 10a6 6 0 0 1 12 0M8.3 5.2 7 3.2M15.7 5.2 17 3.2"/><path d="m9.5 14 1.8 1.8 3.2-3.4"/>',
@@ -116,7 +117,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -155,6 +156,7 @@ function route() {
   if (kind === 'nginx' && S.me.nginx?.enabled) return showPage('nginx', (el, pg) => pageNginx(el, pg, id)); // nginx.js
   if (kind === 'timeline' && S.me.timeline?.enabled) return showPage('timeline', (el, pg) => pageTimeline(el, pg, id));
   if (kind === 'places' && S.me.places?.enabled) return showPage('places', (el, pg) => pagePlaces(el, pg, id)); // places.js
+  if (kind === 'documents' && S.me.documents?.enabled) return showPage('documents', (el, pg) => pageDocuments(el, pg, id)); // documents.js
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
   if (kind === 'phoneprivacy' && S.me.phoneprivacy?.enabled) return showPage('phoneprivacy', pagePrivacy); // phoneprivacy.js
@@ -228,7 +230,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -2001,7 +2003,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { places: 'Places', phoneapps: 'Phone apps', hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'Tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
+const LOG_NAMES = { documents: 'Documents', places: 'Places', phoneapps: 'Phone apps', hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'Tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {

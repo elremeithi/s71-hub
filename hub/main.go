@@ -282,6 +282,7 @@ type Hub struct {
 	links     *Links
 	timeline  *Timeline
 	places    *Places
+	documents *Documents
 	pctools   *PCTools
 	phoneApps *PhoneApps
 	privacy   *PhonePrivacy
@@ -380,6 +381,7 @@ func main() {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
+	h.documents = newDocuments(h)
 	h.pctools = newPCTools(h)
 	h.phoneApps = newPhoneApps(h)
 	h.privacy = newPhonePrivacy(h, hubDir)
@@ -428,6 +430,7 @@ func main() {
 	go h.links.Run(context.Background())
 	go h.calendars.hol.run(context.Background())
 	go h.timeline.Run(context.Background())
+	go h.documents.Run(context.Background())
 	go h.nginx.Run(context.Background())
 	go h.photos.Run(context.Background())
 	go h.pctools.Run(context.Background())

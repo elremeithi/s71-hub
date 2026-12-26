@@ -4,8 +4,8 @@ package main
 // was in, and removed for good after some days. A move within a share is instant and needs no
 // space, however large the folder is.
 //
-// Shelf and FastDAV hold the same copy of this file (a test in FastDAV compares them), so both
-// see one trash where they serve the same share. On disk:
+// Shelf, FastDAV and the hub hold the same copy of this file (a test in FastDAV compares them), so
+// all three see one trash where they serve the same share. On disk:
 //
 //	<share>/.s71-trash/20261224-195601-1f2e3d4c/holiday.jpg    what was deleted
 //	<share>/.s71-trash/20261224-195601-1f2e3d4c.json           where it was, from the share's top

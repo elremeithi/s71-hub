@@ -61,6 +61,17 @@ guest PUT "/add/$up?at=0" hello >/dev/null
 [ "$(stat -c %u:%g "$RUNNER_TEMP/data/Guests/hello.txt")" = 99:100 ] || { echo "::error::a guest's file belongs to $(stat -c %u:%g "$RUNNER_TEMP/data/Guests/hello.txt")"; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b jar $G/api/me)" = 404 ] || { echo "::error::the hub answers on the guests' port"; exit 1; }
 echo "Drop ok"
+# Documents: a scanned bill in English and Arabic is read, and found by words of both.
+api PUT /api/documents/settings '{"folder":"Papers"}' >/dev/null
+curl -fs -b jar -H 'X-S71: 1' --data-binary @hub/testdata/documents/scan.pdf "$B/api/documents?name=IMG_1.pdf" >/dev/null
+for i in $(seq 60); do [ "$(api GET /api/documents | jq -r '.documents[0].state')" = "" ] || break; sleep 1; done
+api GET /api/documents | jq -c '[.ready, .problem, (.documents[] | .state, .error, .title, .kind, .until, .amount, .thumb)]'
+[ "$(api GET /api/documents | jq -r '.documents[0] | .kind + " " + .until + " " + .amount')" = "bill 2026-12-24 AED 758.75" ] || { echo "::error::Documents misread the bill"; exit 1; }
+for q in 'total%20amount%20due' '%D8%A7%D9%84%D9%83%D9%87%D8%B1%D8%A8%D8%A7%D8%A1' 2045118776; do
+  [ "$(api GET "/api/documents/find?q=$q" | jq '.found | length')" = 1 ] || { echo "::error::Documents doesn't find $q"; exit 1; }
+done
+[ "$(stat -c %u:%g "$RUNNER_TEMP"/data/Papers/*/IMG_1.pdf)" = 99:100 ] || { echo "::error::the document belongs to somebody else"; exit 1; }
+echo "Documents ok (read in ${i}s)"
 code=$(curl -s -o win.exe -w '%{http_code}' -b jar $B/api/clip/download/windows)
 [ "$code" = 200 ] && [ "$(head -c2 win.exe)" = MZ ] || { echo "::error::Windows app download failed ($code)"; exit 1; }
 echo "Windows app download ok ($(stat -c %s win.exe) bytes)"

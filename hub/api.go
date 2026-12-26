@@ -123,6 +123,7 @@ func (h *Hub) routes() http.Handler {
 			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "nginx": map[string]any{"enabled": h.nginx.Enabled()}, photosService: map[string]any{"enabled": h.photos.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "app": h.store.Get().Mail.app(), "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "browser": map[string]any{"enabled": h.browser.Enabled()}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "drop": map[string]any{"enabled": h.drop.Enabled()}, "services": h.services(),
 			"pctools":         map[string]any{"enabled": h.pctools.Enabled()},
 			placesApp:         map[string]any{"enabled": h.places.Enabled()},
+			documentsApp:      map[string]any{"enabled": h.documents.Enabled()},
 			phonePrivacy:      map[string]any{"enabled": h.privacy.Enabled()},
 			apkCleaner:        map[string]any{"enabled": h.apk.Enabled()},
 			"calendars":       map[string]any{"enabled": h.calendars.Enabled()},
@@ -246,6 +247,7 @@ func (h *Hub) routes() http.Handler {
 	h.timeline.routes(mux)
 	h.pctools.routes(mux)
 	h.places.routes(mux)
+	h.documents.routes(mux)
 	h.phoneApps.routes(mux)
 	h.privacy.routes(mux)
 	h.phones.routes(mux)
@@ -354,7 +356,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, notesApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
+	return append(ids, notesApp, documentsApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -457,6 +459,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == notesApp {
 			if h.notesOn() {
 				out = append(out, notesItem())
+			}
+			continue
+		}
+		if id == documentsApp {
+			if h.documents.Enabled() {
+				out = append(out, MenuItem{ID: id, Name: "Documents"})
 			}
 			continue
 		}

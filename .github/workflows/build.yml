@@ -30,6 +30,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/radicale"
           "$RUNNER_TEMP/radicale/bin/pip" install -q --require-hashes --only-binary :all: -r calendars/requirements.txt
           echo "RADICALE_PYTHON=$RUNNER_TEMP/radicale/bin/python3" >> "$GITHUB_ENV"
+      # what Documents reads papers with, as in the image
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ara tesseract-ocr-osd poppler-utils ffmpeg
       # the hub's tests start the real Flowchat
       - uses: actions/setup-node@v4
         with:

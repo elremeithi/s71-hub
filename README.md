@@ -13,6 +13,7 @@ RaidPilot was called S71 Hub until December 2026, and its Dashboard was called R
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
+| Documents | Papers found by any word on them, with a reminder before one runs out | Menu (built into the hub) |
 | App cleaner | Takes the trackers out of an Android app | Menu, once switched on (built into the hub) |
 | Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
 
@@ -600,6 +601,36 @@ One list of the places you drive to, for all your phones: home, work, the school
 
 It is in `/config/places` and in your backups (part **Places**), files included. A phone's own sign-in can read the list and add to it. It can't change or delete anything. [People](#people) you add can have a list of their own.
 
+## Documents
+
+Bills, contracts, the passport, a warranty: papers you can find again by any word on them, in English and Arabic, with a reminder before one runs out. Open **Documents** in the menu and choose a folder of Shelf. That's all the setting up there is. `ENABLE_DOCUMENTS=false` takes it out of the menu.
+
+**Adding papers**
+
+- **Scan** takes a photo, finds the edges of the paper (drag the corners if it got them wrong), pulls it straight, takes the shadows off, and makes one PDF of all the pages. This happens in the browser or the phone app; only the finished PDF is sent.
+- **Upload**, or drop files onto the page.
+- **Put files into the folder** yourself, with Shelf, over SMB or by syncing. The page looks when you open it, and by itself twice a day. Folders inside are read too.
+- It reads PDF, photos and scans (JPG, PNG, HEIC, WebP, TIFF), Word, Excel, PowerPoint, OpenDocument and text files. A paper you have already isn't taken twice.
+
+**Finding them**
+
+- Type any words, a name or a number. Every word has to be on the paper; words between quotes have to follow each other. Capitals, Arabic vowel signs and the different forms of alef make no difference, and `2045118776` also finds `2045 118 776`.
+- If nothing has exactly that, papers with words that are a letter or two off are shown, since scans are sometimes misread.
+- Filter by what it is, from whom, your own tags, or **Runs out soon**.
+
+**What it fills in by itself**
+
+RaidPilot proposes a title, what the paper is, whom it's from, its number, its amount, its date, and the date it runs out or has to be paid. These are guesses made with rules, on your server, without the assistant's AI model. **Check the dates**, then press **Save**: what you saved isn't guessed again. Handwriting isn't read, and the digits ٠١٢٣ are often misread on a scan.
+
+**Reminders**
+
+- At 9 in the morning, through Unraid's own notifications. Each kind has its own days: a bill 3 days before, a passport 7 months, 2 months and 2 weeks before. A paper can have other days, or none. **Paid** or **Renewed** ends them.
+- **More… → Dates in my calendar** also puts the dates into a calendar called Documents, with alarms, for phones that have [your calendars](#calendars-and-contacts). [People](#people) you add get their reminders this way.
+
+**Your files stay as they are.** They are ordinary files in your folder. RaidPilot renames one only if you tick that when saving, and **Delete** moves it to [the trash](#trash). If you move or rename a file yourself, RaidPilot recognises it by what's in it. If the folder can't be reached, nothing is taken off the list.
+
+One paper is read at a time, with low priority: about 3 seconds for a scanned page on an older 4-core processor, and next to nothing for a PDF that has its text in it. What RaidPilot knows about the papers is in `/config/documents` and in your backups (part **Documents**). The files themselves are in Shelf, which backups leave out unless you add it. The phone app's own sign-in can add papers. It can't see, change or delete any.
+
 ## Phone privacy
 
 What Google can get from your Android phone, next to the same phone with Google's own Android and with GrapheneOS. The RaidPilot app (2.5 or newer) looks, and **Phone privacy** in the menu shows it:
@@ -1035,7 +1066,7 @@ Radarr, Sonarr, Prowlarr, qBittorrent, Nginx Proxy Manager and Unraid can't sign
 
 Give family or friends a sign-in of their own: **Settings → People → Add someone**. You pick what's open to them and get a link (and a QR code) to send. They choose their own password with it; it works once, for 7 days.
 
-- **Their own data.** Everyone has their own clipboard, Shelf, Flowchat, Office documents, calendars and contacts, podcasts, reader and short links, timeline and DialDeck. They never see yours, and your pages don't show theirs. The data is on your server, in `/config/people`, and in your backups (part **People**), so whoever has the server can read it there. Their files are in Shelf's share: see below.
+- **Their own data.** Everyone has their own clipboard, Shelf, Flowchat, Office documents, calendars and contacts, documents, podcasts, reader and short links, timeline and DialDeck. They never see yours, and your pages don't show theirs. The data is on your server, in `/config/people`, and in your backups (part **People**), so whoever has the server can read it there. Their files are in Shelf's share: see below.
 - **Only what you open.** Someone new has nothing open until you tick it. Your own Shelf, Flowchat and documents, Pi-hole, Dashboard, backups, logs and every setting of the server stay yours alone. What a page fetches for them (feeds, pictures) can come from the internet only, never from your home network.
 - **Their files.** Shelf and Office show them one folder of your Shelf and nothing outside it, also not through a link inside it. It's `People/` and their username, unless you pick another (**Change** → **Their folder in your Shelf**). RaidPilot makes the folder; you see it in your own Shelf. Two people can't have the same folder, or one inside the other. If you pick another folder later, the files in the old one stay where they are.
 - **Shelf and Flowchat start when they open them** and stop after 20 minutes without use, so people who aren't there cost no memory. The first page then takes a second or so longer. With both, they get [Notes](#notes) too, in their own folder. Office uses the apps you installed; only you can install or update them.

@@ -15,15 +15,18 @@ import (
 	"golang.org/x/net/webdav"
 )
 
-// Shelf and FastDAV share one trash on disk, so they must agree on how it works.
+// Shelf, FastDAV and the hub share one trash on disk, so they must agree on how it works.
 func TestTrashIsTheSameAsShelfs(t *testing.T) {
 	ours, err1 := os.ReadFile("trash.go")
-	shelfs, err2 := os.ReadFile("../shelf/trash.go")
-	if err1 != nil || err2 != nil {
-		t.Fatal(err1, err2)
+	if err1 != nil {
+		t.Fatal(err1)
 	}
-	if !bytes.Equal(ours, shelfs) {
-		t.Error("apps/fastdav/trash.go and apps/shelf/trash.go differ: change both the same way")
+	for _, name := range []string{"../shelf/trash.go", "../../hub/trash.go"} {
+		if b, err := os.ReadFile(name); err != nil {
+			t.Error(err)
+		} else if !bytes.Equal(ours, b) {
+			t.Errorf("apps/fastdav/trash.go and %s differ: change all of them the same way", name)
+		}
 	}
 }
 

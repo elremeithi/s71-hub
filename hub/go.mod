@@ -14,6 +14,8 @@ require (
 	rsc.io/qr v0.2.0
 )
 
+require golang.org/x/text v0.45.0
+
 require (
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/go-webauthn/x v0.3.1 // indirect

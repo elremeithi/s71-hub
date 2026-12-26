@@ -81,6 +81,7 @@ var personServices = []personService{
 	{"arrdeck", "ArrDeck", "Your movies and shows. They can look, add titles and have them searched for. They can't delete anything, or see manga, indexers and settings."},
 	{"torrents", "Torrents", "They search with your indexers and download with your qBittorrent, into a folder of their own. They see and remove only what they added."},
 	{calendarsApp, "Calendar & contacts", ""},
+	{documentsApp, "Documents", ""},
 	{"podcasts", "Podcasts", ""},
 	{"links", "Reader & Links", ""},
 	{"timeline", "Timeline", ""},
@@ -407,6 +408,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
+	h.documents = newDocuments(h)
 	h.clip = newClipboard(h)
 	if err := h.clip.loadImages(filepath.Join(dir, "clip-images")); err != nil {
 		L.Warnf("people", "%s: clipboard images: %v", x.User, err)
@@ -428,6 +430,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	part("links", h.links.routes)
 	part("timeline", h.timeline.routes)
 	part(placesApp, h.places.routes)
+	part(documentsApp, h.documents.routes)
 	part("dialdeck", h.dialdeck.routes)
 	o.own = http.NewServeMux()
 	o.routes(o.own)
@@ -437,6 +440,7 @@ func (p *People) open(x Person) (*personHub, error) {
 func (o *personHub) start() {
 	go o.links.Run(o.life)
 	go o.timeline.Run(o.life)
+	go o.documents.Run(o.life)
 	go o.calendars.hol.run(o.life)
 	go o.restApps()
 }
@@ -580,7 +584,7 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
 			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
-			"doors": h.main.doorsOf(x), "clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), placesApp: on(placesApp), "dialdeck": on("dialdeck"),
+			"doors": h.main.doorsOf(x), "clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), placesApp: on(placesApp), documentsApp: on(documentsApp), "dialdeck": on("dialdeck"),
 		})
 	}))
 	h.menuRoute(mux)

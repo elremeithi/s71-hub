@@ -344,5 +344,8 @@ func (p *People) shelfDevice(r *http.Request) *personHub {
 // keepPeople leaves the pictures Shelf made out of a backup: it makes them again.
 func keepPeople(rel string, _ os.FileInfo) bool {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) > 2 && parts[1] == documentsApp && slices.Contains(dcLeaveOut, parts[2]) {
+		return false
+	}
 	return len(parts) < 2 || parts[1] != "shelf"
 }
