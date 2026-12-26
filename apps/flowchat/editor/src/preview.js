@@ -2,6 +2,7 @@
 // tables, formulas and diagrams are drawn, except where the cursor is.
 import { Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
+import { RAW_FILE, isRaw, rawSrc } from './syntax.js';
 import { syntaxTree } from '@codemirror/language';
 import { TableWidget } from './table.js';
 import { mediaFor, formula, diagram, kindOf, KINDS } from './render.js';
@@ -159,8 +160,9 @@ function drawLines(view) {
           case 'InlineMath': if (!inside(state, n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new Maths(state.sliceDoc(n.from + 1, n.to - 1), false) })); return false;
           case 'Image': {
             const s = state.sliceDoc(n.from, n.to), m = /^!\[((?:\\.|[^\]\\])*)\]\((<[^>\n]*>|(?:\\.|[^\s()\\]|\([^\s()]*\))+)/.exec(s);
-            if (!m || doc.lineAt(n.from).to < n.to) return undefined;
-            const widget = new Media(unlink(m[2]), m[1].replace(/\\(.)/g, '$1'), host);
+            const r = RAW_FILE.exec(s), raw = isRaw(r);
+            if (!(m || raw) || doc.lineAt(n.from).to < n.to) return undefined;
+            const widget = new Media(raw ? rawSrc(r) : unlink(m[2]), (raw ? r : m)[1].replace(/\\(.)/g, '$1'), host);
             if (inside(state, n.from, n.to)) out.push(Decoration.widget({ widget, side: 1 }).range(n.to)); else add(n.from, n.to, Decoration.replace({ widget }));
             return false;
           }
@@ -185,7 +187,8 @@ function drawLines(view) {
             if (!url || marks.length < 2) return undefined;
             const open = inside(state, n.from, n.to), a = marks[0], b = marks[1];
             if (b.to <= a.to || b.from === a.to) return undefined;
-            add(a.to, b.from, Decoration.mark({ class: 'cm-go', attributes: { 'data-href': unlink(state.sliceDoc(url.from, url.to)) } }));
+            const r = RAW_FILE.exec(state.sliceDoc(n.from, n.to));
+            add(a.to, b.from, Decoration.mark({ class: 'cm-go', attributes: { 'data-href': isRaw(r) ? rawSrc(r) : unlink(state.sliceDoc(url.from, url.to)) } }));
             if (!open) { add(a.from, a.to, hide); add(b.from, n.to, hide); }
             return undefined;
           }

@@ -289,6 +289,20 @@ test('only the owner brings notes in, and nothing works while it is off', async 
   for (const [m, p] of [['GET', '/find?q=a'], ['GET', '/todos'], ['GET', '/trash'], ['GET', '/export'], ['PUT', '/fav'], ['POST', '/folder'], ['DELETE', '/folder?p=a'], ['POST', '/trash']]) assert.equal((await guest.call(m, p, m === 'GET' || m === 'DELETE' ? undefined : { p: 'a' })).status, 409, `${m} ${p}`);
 });
 
+test('files as Nextcloud\'s plain editor names them, with their spaces', async (t) => {
+  const box = '.attachments.80/';
+  const text = `![](${box}my pic (1).png) and [the list](${box}a list.pdf), ![x](${box}plain.png)\n\n(not one](${box}no\n`;
+  const r = await rig(t, { files: { 'Notes/Work/a.md': text, 'Notes/Work/.attachments.80/my pic (1).png': PNG, 'Notes/Work/.attachments.80/plain.png': PNG } });
+  await r.look({ fresh: true });
+  assert.equal((await r.call('GET', `/picture?p=${r.q('Work/a.md')}&src=${r.q(box + 'my%20pic%20%281%29.png')}`)).status, 200);
+  // in another folder the note still finds them
+  const cur = await r.open('Work/a.md');
+  assert.equal((await r.save({ p: 'Work/a.md', base: cur.note.v, body: cur.body, folder: 'Home' })).status, 200);
+  assert.ok(r.has('Home/a.md'));
+  const now = r.text('Home/a.md'), src = /^!\[\]\((.+?\.png)\)/.exec(now)[1];
+  assert.equal((await r.call('GET', `/picture?p=${r.q('Home/a.md')}&src=${r.q(src)}`)).status, 200, now);
+});
+
 test('a ZIP file that was left behind goes at the next start', async (t) => {
   const r = await rig(t);
   const left = path.join(r.data, 'import-0123456789ab.zip'), other = path.join(r.data, 'mine.zip');

@@ -718,6 +718,7 @@ function more(it) {
     }
     let list;
     try { list = JSON.parse((await ask('/index.php/apps/notes/api/v1/notes', 512 * 1024 * 1024)).toString('utf8')); if (!Array.isArray(list)) throw new Error('no list'); } catch (e) {
+      if (e instanceof SyntaxError || e.message === 'no list') e.http = 404; // another page answered
       j.running = false; job = null;
       if (e.http === 401) throw fail(400, "Nextcloud doesn't take this user name and password. Make an app password under Settings → Security in Nextcloud");
       if (e.http === 404) throw fail(400, "There is no Notes app at this address. Check the address, and that Notes is switched on in Nextcloud");

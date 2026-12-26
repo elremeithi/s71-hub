@@ -10,6 +10,12 @@ const WIKI = /^!?\[\[([^[\]\n|]{1,300})(?:\|([^[\]\n]{0,300}))?\]\]/;
 const HASH = /^#(?=[\p{L}\p{M}\p{N}_/-]*\p{L})[\p{L}\p{M}\p{N}_/-]{1,60}/u;
 const colour = (s) => /^#[0-9a-f]{3,8}$/i.test(s) && /\d/.test(s);
 
+// A file attached in Nextcloud's plain editor: its name is written as it is, spaces and all, which
+// common Markdown doesn't take for a link.
+export const RAW_FILE = /^!?\[([^[\]\n]{0,300})\]\((\.attachments\.[\w-]{1,64}\/)([^\n/<>"()]*(?:\([^\n()]*\)[^\n/<>"()]*)*\.[A-Za-z0-9]{1,8})\)/;
+export const isRaw = (m) => !!m && /\s/.test(m[3]) && !/\s["']/.test(m[3]);
+export const rawSrc = (m) => { let n = m[3]; try { n = decodeURIComponent(n); } catch { /* a plain % */ } return m[2] + encodeURIComponent(n).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')); };
+
 export const noteSyntax = {
   remove: ['Subscript', 'Superscript', 'Emoji'],
   defineNodes: [
@@ -36,6 +42,16 @@ export const noteSyntax = {
         if (!m) return -1;
         const start = pos + (next === 33 ? 3 : 2), end = pos + m[0].length, bar = m[2] === undefined ? [] : [cx.elt('WikiMark', start + m[1].length, start + m[1].length + 1)];
         return cx.addElement(cx.elt('WikiLink', pos, end, [cx.elt('WikiMark', pos, start), ...bar, cx.elt('WikiMark', end - 2, end)]));
+      },
+    },
+    {
+      name: 'RawFile', before: 'Link',
+      parse(cx, next, pos) {
+        if (next !== 91 && !(next === 33 && cx.char(pos + 1) === 91)) return -1;
+        const m = RAW_FILE.exec(cx.slice(pos, Math.min(cx.end, pos + 700)));
+        if (!isRaw(m)) return -1;
+        const a = pos + (next === 33 ? 2 : 1), b = a + m[1].length, end = pos + m[0].length;
+        return cx.addElement(cx.elt(next === 33 ? 'Image' : 'Link', pos, end, [cx.elt('LinkMark', pos, a), cx.elt('LinkMark', b, b + 1), cx.elt('LinkMark', b + 1, b + 2), cx.elt('URL', b + 2, end - 1), cx.elt('LinkMark', end - 1, end)]));
       },
     },
     {

@@ -7,7 +7,7 @@ import DOMPurify from 'dompurify';
 import { highlightCode } from '@lezer/highlight';
 import { LanguageDescription } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { names } from './syntax.js';
+import { names, RAW_FILE, isRaw, rawSrc } from './syntax.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, breaks: true });
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
@@ -31,6 +31,8 @@ for (const n of ['th_open', 'td_open']) md.renderer.rules[n] = (tokens, i, o, _,
 md.renderer.rules.note_leaf = (tokens, i, o, env, self) => `<${tokens[i].tag}${self.renderAttrs(tokens[i])}>${md.utils.escapeHtml(tokens[i].content)}</${tokens[i].tag}>`;
 inline('wiki', 'link', /^\[\[([^[\]\n|]{1,300})(?:\|([^[\]\n]{0,300}))?\]\]/, 91, (s, m) => { if (s) leaf(s, 'a', { class: 'wiki', 'data-wiki': m[1].trim() }, m[2] || m[1]); });
 inline('embed', 'image', /^!\[\[([^[\]\n|]{1,300})(?:\|([^[\]\n]{0,300}))?\]\]/, 33, (s, m) => { if (s) { if (/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(m[1])) leaf(s, 'img', { 'data-pic': m[1].trim(), alt: m[2] || m[1] }, ''); else leaf(s, 'a', { class: 'wiki', 'data-wiki': m[1].trim() }, m[2] || m[1]); } });
+inline('rawlink', 'link', RAW_FILE, 91, (s, m) => { if (!isRaw(m)) return false; if (s) leaf(s, 'a', { href: rawSrc(m) }, m[1] || m[3]); });
+inline('rawpic', 'image', RAW_FILE, 33, (s, m) => { if (!isRaw(m)) return false; if (s) leaf(s, 'img', { src: rawSrc(m), alt: m[1] }, ''); });
 inline('math', 'escape', /^\$((?:\\.|[^$\\\n])*[^\s$\\]|(?:\\.|[^$\\\n])*\\[^\n])\$(?!\d)/, 36, (s, m) => { if (/^\s/.test(m[1])) return false; if (s) leaf(s, 'span', { class: 'math' }, m[1]); });
 inline('hashtag', 'emphasis', /^#((?=[\p{L}\p{M}\p{N}_/-]*\p{L})[\p{L}\p{M}\p{N}_/-]{1,60})/u, 35, (s, m, at) => {
   if ((at.pos && !/[\s(,;]/.test(at.src[at.pos - 1])) || (/^[0-9a-f]{3,8}$/i.test(m[1]) && /\d/.test(m[1]))) return false;

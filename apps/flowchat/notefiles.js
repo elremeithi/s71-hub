@@ -164,13 +164,14 @@ function pictureType(b) {
   if (b[0] === 0x42 && b[1] === 0x4d) return 'bmp';
   return '';
 }
-const LINK_TARGET = /\]\((<[^>\n]*>|(?:\\.|[^\s()\\]|\([^\s()]*\))+)/g;
+// Nextcloud's plain editor writes the name of an attached file as it is, with its spaces.
+const LINK_TARGET = /\]\((<[^>\n]*>|\.attachments\.[\w-]{1,64}\/[^\n\/<>"()]*(?:\([^\n()]*\)[^\n\/<>"()]*)*\.[A-Za-z0-9]{1,8}(?=\))|(?:\\.|[^\s()\\]|\([^\s()]*\))+)/g;
 // The path a link in a note points at, from the top of the notes folder; null when it isn't a file in it.
 function linkedPath(note, src) {
   let s = String(src).replace(/^<|>$/g, '').replace(/\\([!-/:-@[-`{-~])/g, '$1');
   const old = /^text:\/\/image\?(?:.*&)?imageFileName=([^&#]+)/.exec(s); // how Nextcloud 22 to 24 wrote a picture
   if (!old && (/^[a-z][a-z0-9+.-]*:/i.test(s) || /^[/#?]/.test(s))) return null;
-  s = old ? old[1] : s.replace(/[?#].*$/, '');
+  s = old ? old[1] : /^\.attachments\..*\s/.test(s) ? s : s.replace(/[?#].*$/, '');
   try { s = decodeURIComponent(s); } catch { /* a plain % in a name */ }
   if (!s || s.length > 1024 || /[\0\\]/.test(s)) return null;
   if (old) return s.includes('/') ? null : { old: s };
