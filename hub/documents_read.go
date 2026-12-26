@@ -65,14 +65,19 @@ var dcTurn = make(chan struct{}, 1)
 
 // dcTools are the programs. In tests they're others.
 type dcTools struct {
-	tesseract, pdftotext, pdftoppm, pdfinfo, ffmpeg string
-	once                                            sync.Once
-	langs                                           string
-	osd                                             bool
+	tesseract, pdftotext, pdftoppm, pdfinfo, ffmpeg, heif string
+
+	once  sync.Once
+	langs string
+	osd   bool
 }
 
 func newDcTools() *dcTools {
-	return &dcTools{tesseract: "tesseract", pdftotext: "pdftotext", pdftoppm: "pdftoppm", pdfinfo: "pdfinfo", ffmpeg: "ffmpeg"}
+	heif := "heif-dec"
+	if _, err := exec.LookPath(heif); err != nil {
+		heif = "heif-convert" // its name until 2024
+	}
+	return &dcTools{tesseract: "tesseract", pdftotext: "pdftotext", pdftoppm: "pdftoppm", pdfinfo: "pdfinfo", ffmpeg: "ffmpeg", heif: heif}
 }
 
 func (t *dcTools) ready() bool {
@@ -263,10 +268,34 @@ func (j *dcJob) read(ctx context.Context) (pages []string, count int, err error)
 	return nil, 0, errDcBroken
 }
 
+// dcSafe: ffmpeg goes by what's in a file, not by its name, and some kinds of file point to others. So
+// only pictures, and nothing over the network.
+var dcSafe = []string{"-v", "error", "-nostdin", "-y", "-threads", "1", "-protocol_whitelist", "file", "-format_whitelist", "image2,jpeg_pipe,png_pipe,webp_pipe,bmp_pipe,tiff_pipe,mov", "-i"}
+
+// photo gives the name of a picture that ffmpeg can open. HEIC, what iPhones and some others make, isn't
+// one: libheif's own program puts its pieces together, and turns it upright.
+func (j *dcJob) photo(ctx context.Context) (string, error) {
+	if e := path.Ext(j.in); e != ".heic" && e != ".heif" {
+		return j.in, nil
+	}
+	if _, err := j.run(ctx, time.Minute, j.t.heif, "-q", "92", j.in, "photo.jpg"); err != nil {
+		return "", err
+	}
+	for _, n := range []string{"photo.jpg", "photo-1.jpg"} { // a file with several has them numbered
+		if fi, err := os.Lstat(filepath.Join(j.dir, n)); err == nil && fi.Mode().IsRegular() {
+			return n, nil
+		}
+	}
+	return "", errDcBroken
+}
+
 // picture makes a grey picture of a photo, upright, of a size that Tesseract reads well.
 func (j *dcJob) picture(ctx context.Context) error {
-	_, err := j.run(ctx, time.Minute, j.t.ffmpeg, "-v", "error", "-nostdin", "-y", "-threads", "1", "-i", j.in, "-frames:v", "1",
-		"-vf", "scale=w='if(gt(max(iw,ih),3400),iw*3400/max(iw,ih),if(lt(max(iw,ih),1700),iw*2,iw))':h=-1,format=gray", "page.pgm")
+	in, err := j.photo(ctx)
+	if err == nil {
+		_, err = j.run(ctx, time.Minute, slices.Concat([]string{j.t.ffmpeg}, dcSafe, []string{in, "-frames:v", "1",
+			"-vf", "scale=w='if(gt(max(iw,ih),3400),iw*3400/max(iw,ih),if(lt(max(iw,ih),1700),iw*2,iw))':h=-1,format=gray", "page.pgm"})...)
+	}
 	return err
 }
 
@@ -654,8 +683,11 @@ func (j *dcJob) show(ctx context.Context, n, size int) ([]byte, error) {
 		if n != 1 {
 			return nil, errDcBroken
 		}
-		_, err = j.run(ctx, time.Minute, j.t.ffmpeg, "-v", "error", "-nostdin", "-y", "-threads", "1", "-i", j.in, "-frames:v", "1",
-			"-vf", "scale=w='if(gt(iw,ih),min(iw,"+long+"),-2)':h='if(gt(iw,ih),-2,min(ih,"+long+"))'", "-q:v", "4", name)
+		var in string
+		if in, err = j.photo(ctx); err == nil {
+			_, err = j.run(ctx, time.Minute, slices.Concat([]string{j.t.ffmpeg}, dcSafe, []string{in, "-frames:v", "1",
+				"-vf", "scale=w='if(gt(iw,ih),min(iw," + long + "),-2)':h='if(gt(iw,ih),-2,min(ih," + long + "))'", "-q:v", "4", name})...)
+		}
 	default:
 		return nil, errDcBroken
 	}

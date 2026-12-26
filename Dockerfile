@@ -72,9 +72,9 @@ RUN cd /src && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs /o
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
-# tesseract and poppler: Documents reads papers with them, in English and Arabic (hub/documents_read.go).
+# tesseract, poppler and libheif: Documents reads papers with them, in English and Arabic (hub/documents_read.go).
 RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp python3 \
-      tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-ara tesseract-ocr-data-osd poppler-utils \
+      tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-ara tesseract-ocr-data-osd poppler-utils libheif-tools \
  && mkdir -p /config /backups /data/shelf /data/sync /data/dav /opt/s71/apps
 COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf

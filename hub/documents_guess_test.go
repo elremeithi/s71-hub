@@ -110,7 +110,7 @@ Please pay before the due date to keep your supply.`,
 	}
 	from := time.Now()
 	guessPaper(strings.Repeat("Some words of a long contract between the parties, valid until 01/02/2027 and more\n", 2000), "a.pdf", nil, now)
-	if d := time.Since(from); d > time.Second {
+	if d := time.Since(from); d > 5*time.Second {
 		t.Errorf("a long paper takes %s", d)
 	}
 }

@@ -400,7 +400,7 @@ func TestDocumentsWithTheRealPrograms(t *testing.T) {
 	if l, _ := e.d.tools.languages(); l != "ara+eng" {
 		t.Skip("Tesseract has no Arabic here: ", l)
 	}
-	for _, n := range []string{"bill.pdf", "scan.pdf", "photo.jpg", "locked.pdf"} {
+	for _, n := range []string{"bill.pdf", "scan.pdf", "photo.jpg", "photo.heic", "locked.pdf"} {
 		b, err := os.ReadFile("testdata/documents/" + n)
 		if err != nil {
 			t.Fatal(err)
@@ -408,12 +408,14 @@ func TestDocumentsWithTheRealPrograms(t *testing.T) {
 		e.put("Papers/"+n, string(b))
 	}
 	e.put("Papers/broken one.pdf", "%PDF-1.4 but nothing more")
+	e.put("Papers/broken three.png", "ffconcat version 1.0\nfile in.png\nfile bill.pdf\n")
 	e.put("Papers/broken two.jpg", "\xff\xd8 but nothing more")
 	e.do(e.owner, "PUT", "/api/documents/settings", map[string]any{"folder": "Papers"}, 200)
-	docs := e.round(true)
+	e.round(true)
+	docs := e.do(e.owner, "GET", "/api/documents", nil, 200)["documents"].([]any)
 	by := func(p string) map[string]any {
 		for _, x := range docs {
-			if x["path"] == p {
+			if x := x.(map[string]any); x["path"] == p {
 				return x
 			}
 		}
@@ -425,8 +427,19 @@ func TestDocumentsWithTheRealPrograms(t *testing.T) {
 			t.Errorf("%s: %v", n, x)
 		}
 	}
-	if x := by("photo.jpg"); x["kind"] != "warranty" || x["until"] != "2027-03-14" || x["state"] != "ok" || x["thumb"] != true {
-		t.Errorf("the photo: %v", x)
+	for _, n := range []string{"photo.jpg", "photo.heic"} {
+		if _, err := exec.LookPath(e.d.tools.heif); err != nil && n == "photo.heic" {
+			t.Log("without libheif's program")
+			continue
+		}
+		if x := by(n); x["kind"] != "warranty" || x["until"] != "2027-03-14" || x["state"] != "ok" || x["thumb"] != true {
+			t.Errorf("%s: %v", n, x)
+		}
+	}
+	for _, p := range []string{"broken three.png"} { // a playlist that says it's a picture
+		if x := by(p); x["state"] != "failed" {
+			t.Errorf("%s: %v", p, x)
+		}
 	}
 	if x := by("locked.pdf"); x["state"] != "locked" {
 		t.Errorf("locked: %v", x)
