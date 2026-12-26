@@ -63,6 +63,12 @@ FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f22
 COPY apkclean /src
 RUN /src/build.sh /out && rm -r /out/build && /out/java/bin/java --version
 
+# The editor of the Notes page (apps/flowchat/editor): it's put together from its libraries, whose versions
+# and checksums are in package-lock.json. Their licences come along, in licences.txt.
+FROM node:22-alpine AS notes
+COPY apps/flowchat/editor /src
+RUN cd /src && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs /out
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
@@ -83,8 +89,9 @@ RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaul
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
-COPY apps/flowchat/server.js apps/flowchat/notefiles.js /opt/s71/apps/flowchat/
+COPY apps/flowchat/server.js apps/flowchat/notefiles.js apps/flowchat/notemore.js /opt/s71/apps/flowchat/
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
+COPY --from=notes /out /opt/s71/apps/flowchat/public/notes/vendor
 COPY apps/dialdeck /opt/s71/apps/dialdeck
 ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
 EXPOSE 8080 8443 38400 38401 8180 8181 8182 8183 8184 8185 8186 853 51820/udp

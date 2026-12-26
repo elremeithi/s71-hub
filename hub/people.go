@@ -76,7 +76,7 @@ const (
 var personServices = []personService{
 	{clipApp, "Clipboard", ""},
 	{"shelf", "Shelf", ""},
-	{"flowchat", "Flowchat", ""},
+	{"flowchat", "Flowchat", "Together with Shelf they get Notes too: files in a folder of their own."},
 	{"office", "Office", ""},
 	{"arrdeck", "ArrDeck", "Your movies and shows. They can look, add titles and have them searched for. They can't delete anything, or see manga, indexers and settings."},
 	{"torrents", "Torrents", "They search with your indexers and download with your qBittorrent, into a folder of their own. They see and remove only what they added."},
@@ -160,6 +160,7 @@ type personHub struct {
 	p     Person // under People.mu
 	slot  int    // which two ports their apps have
 	shelf string // what their Shelf was started with, under People.mu
+	notes string // the folder their Flowchat was told to keep notes in, "-" for none, under People.mu
 	own   *http.ServeMux
 	parts []personPart
 	stop  context.CancelFunc
@@ -610,6 +611,12 @@ func (o *personHub) open(id string) bool {
 func (h *Hub) personMenu() []MenuItem {
 	out := []MenuItem{}
 	for _, id := range h.menuOrder() {
+		if id == notesApp {
+			if h.notesOn() {
+				out = append(out, notesItem())
+			}
+			continue
+		}
 		on := h.serviceOn(id)
 		if id == calendarsApp {
 			on = h.calendars.Enabled()
@@ -631,6 +638,9 @@ func personMenuIDs() []string {
 	for _, s := range personServices {
 		if s.id != clipApp { // it's among the settings, as for the owner
 			out = append(out, s.id)
+		}
+		if s.id == "flowchat" {
+			out = append(out, notesApp)
 		}
 	}
 	return out

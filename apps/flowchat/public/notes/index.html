@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<title>Notes</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="notes.css">
+<script type="module" src="notes.js"></script>
+</head>
+<body>
+<div id="app" data-pane="list">
+  <aside id="nav" aria-label="Folders">
+    <div class="navtop">
+      <button id="newNote" class="main" type="button">New note</button>
+      <button id="newMore" class="icon" type="button" title="Today's note, templates, a folder" aria-label="More ways to start"></button>
+    </div>
+    <div id="views"></div>
+    <div class="head"><span>Folders</span><button id="newFolder" class="icon" type="button" title="New folder" aria-label="New folder"></button></div>
+    <div id="folders"></div>
+    <div class="head" id="tagHead"><span>Tags</span></div>
+    <div id="tags"></div>
+    <div class="fill"></div>
+    <button id="bring" class="row" type="button"><i data-ic="bring"></i><span>Bring in, take out</span></button>
+    <button id="prefs" class="row" type="button"><i data-ic="gear"></i><span>Settings and help</span></button>
+  </aside>
+  <section id="listPane" aria-label="Notes">
+    <div class="bar">
+      <button id="navOpen" class="icon" type="button" title="Folders" aria-label="Folders"></button>
+      <h1 id="listName">All notes</h1>
+      <button id="folderMenu" class="icon" type="button" title="Rename, move or delete this folder" aria-label="This folder" hidden></button>
+      <button id="sort" class="icon" type="button" title="Order" aria-label="Order"></button>
+      <button id="quickNew" class="icon main" type="button" title="New note" aria-label="New note"></button>
+    </div>
+    <label class="find"><span data-ic="find"></span><input id="q" type="search" placeholder="Search all notes" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
+    <div id="note" class="tell" hidden></div>
+    <div id="picked" hidden></div>
+    <div id="list" role="list"></div>
+  </section>
+  <main id="editPane">
+    <div class="bar" id="editBar">
+      <button id="back" class="icon" type="button" title="Back to the list" aria-label="Back to the list"></button>
+      <button id="where" class="where" type="button" title="Move to another folder"></button>
+      <span id="state" role="status"></span>
+      <div id="looks" role="group" aria-label="View">
+        <button data-look="live" type="button" title="Write, with the formatting shown">Edit</button>
+        <button data-look="source" type="button" title="The Markdown as it is written">Source</button>
+        <button data-look="split" type="button" title="Markdown and the finished page side by side">Both</button>
+        <button data-look="read" type="button" title="The finished page">Read</button>
+      </div>
+      <button id="star" class="icon" type="button" title="Favourite" aria-label="Favourite" aria-pressed="false"></button>
+      <button id="sideOpen" class="icon" type="button" title="Contents and links" aria-label="Contents and links"></button>
+      <button id="more" class="icon" type="button" title="More" aria-label="More"></button>
+    </div>
+    <div id="tools" role="toolbar" aria-label="Formatting"></div>
+    <div id="warn" class="tell" hidden></div>
+    <div id="work">
+      <div id="paper">
+        <input id="title" dir="auto" aria-label="Title" placeholder="Title" autocomplete="off" maxlength="200" enterkeyhint="next">
+        <div id="both"><div id="editor"></div><div id="reading" class="md"></div></div>
+      </div>
+      <aside id="side" hidden aria-label="Contents and links"></aside>
+    </div>
+    <div id="foot"><span id="count"></span><span class="fill"></span><span id="when"></span></div>
+    <div id="blank"><div>
+      <p class="big">Choose a note, or start one</p>
+      <p>Type <b>/</b> in a note for headings, lists, tables, pictures and more. <kbd>Ctrl</kbd> <kbd>P</kbd> finds a note by its name.</p>
+    </div></div>
+    <div id="page" hidden></div>
+  </main>
+</div>
+<div id="start" hidden></div>
+<div id="print" class="md"></div>
+<input id="files" type="file" multiple hidden>
+<div id="toasts" role="status"></div>
+<noscript>Notes needs JavaScript.</noscript>
+</body>
+</html>

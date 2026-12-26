@@ -4,3 +4,6 @@ README.md
 docker-compose.yml
 flowchat-image.tar.gz
 android
+editor/node_modules
+node_modules
+public/notes/vendor

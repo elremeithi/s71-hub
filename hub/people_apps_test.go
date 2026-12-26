@@ -212,6 +212,29 @@ func TestPeopleOwnApps(t *testing.T) {
 	if out := chat(sara); !strings.Contains(out, "from sara") || strings.Contains(out, "from omar") {
 		t.Errorf("sara's chat: %s", out)
 	}
+	// their notes are files in their own folder
+	if js := plainJSON(me); !strings.Contains(js, `"path":"/app/flowchat/notes/"`) {
+		t.Errorf("no Notes in her menu: %s", js)
+	}
+	if code, out := c.app(appAsk{sara, "PUT", "/app/flowchat/api/notefiles", "", `{"on":true,"folder":"Notes"}`}); code != 200 {
+		t.Errorf("switching notes on: %d %s", code, out)
+	}
+	if _, out := c.app(appAsk{sara, "GET", "/app/flowchat/api/notefiles", "", ""}); !strings.Contains(out, `"cloud":false`) {
+		t.Errorf("she's offered to fetch notes from a Nextcloud: %s", out)
+	}
+	if code, out := c.app(appAsk{sara, "POST", "/app/flowchat/api/notefiles/note", "", `{"title":"Mine","folder":"","body":"a thought"}`}); code/100 != 2 {
+		t.Errorf("a note: %d %s", code, out)
+	}
+	has("People/sara/Notes/Mine.md", "a thought")
+	if code, out := c.app(appAsk{sara, "POST", "/app/flowchat/api/notefiles/nextcloud", "", `{"url":"http://127.0.0.1:1","user":"a","pass":"b"}`}); code != 403 {
+		t.Errorf("she can have the server ask around the network: %d %s", code, out)
+	}
+	if code, out := c.app(appAsk{omar, "GET", "/app/flowchat/api/notefiles/note?p=Mine.md", "", ""}); code == 200 {
+		t.Errorf("omar reads her note: %s", out)
+	}
+	if code, out := c.app(appAsk{omar, "PUT", "/app/flowchat/api/notefiles", "", `{"on":true,"folder":"../sara/Notes"}`}); code == 200 {
+		t.Errorf("omar keeps his notes in her folder: %s", out)
+	}
 	_, lg := c.do(nil, "POST", "/api/app/login", map[string]any{"user": "sara", "password": pplPass, "device": "Her phone", "kind": "android"})
 	tok, _ := lg["token"].(string)
 	if _, out := c.app(appAsk{method: "GET", path: "/api/share/targets", bearer: tok}); out != `{"flowchat":true,"shelf":true}`+"\n" {
@@ -386,8 +409,18 @@ func TestPeopleOwnApps(t *testing.T) {
 	if code, _ := put(s.person, map[string]any{"may": []string{"flowchat"}}); code != 200 {
 		t.Fatal(code)
 	}
-	if code, _ := c.app(appAsk{sara, "GET", "/app/shelf/api/ls?p=/", "", ""}); code != 403 || appState(s, "shelf") != "stopped" || appState(s, "flowchat") != "running" {
-		t.Errorf("Shelf closed to her: %d, %s; Flowchat %s", code, appState(s, "shelf"), appState(s, "flowchat"))
+	if code, _ := c.app(appAsk{sara, "GET", "/app/shelf/api/ls?p=/", "", ""}); code != 403 || appState(s, "shelf") != "stopped" {
+		t.Errorf("Shelf closed to her: %d, %s", code, appState(s, "shelf"))
+	}
+	// Flowchat goes on, without the notes: they were in what Shelf showed her
+	if out := chat(sara); !strings.Contains(out, "from sara") {
+		t.Errorf("her chat went with Shelf: %s", out)
+	}
+	if code, out := c.app(appAsk{sara, "GET", "/app/flowchat/api/notefiles/note?p=Mine.md", "", ""}); code != 404 {
+		t.Errorf("her notes are still there: %d %s", code, out)
+	}
+	if _, me := c.do(sara, "GET", "/api/me", nil); strings.Contains(plainJSON(me), "flowchat/notes") {
+		t.Error("Notes is still in her menu")
 	}
 	if code, _ := c.shelfLogin("sara", pplPass+" now"); code == 200 || code == 403 {
 		t.Errorf("Shelf's sign-in tells that she's somebody here: %d", code)

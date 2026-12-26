@@ -1,0 +1,29 @@
+{
+  "name": "notes-editor",
+  "private": true,
+  "description": "The libraries of the Notes page (public/notes), put together by build.mjs",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/language-data": "6.5.2",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "@lezer/common": "1.5.7",
+    "@lezer/highlight": "1.2.5",
+    "@lezer/markdown": "1.8.3",
+    "dompurify": "3.5.2",
+    "esbuild": "0.28.2",
+    "katex": "0.19.2",
+    "markdown-it": "15.2.1",
+    "markdown-it-footnote": "4.1.0",
+    "mermaid": "13.0.0",
+    "turndown": "7.2.5"
+  }
+}

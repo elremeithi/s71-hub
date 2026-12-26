@@ -31,7 +31,7 @@ func TestServicesSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor("off")
-	if p.def.On() || inMenu("flowchat") {
+	if p.def.On() || inMenu("flowchat") || inMenu(notesApp) {
 		t.Fatal("flowchat still on")
 	}
 	// Still off after a restart of the hub.
@@ -46,6 +46,17 @@ func TestServicesSwitch(t *testing.T) {
 		t.Fatal("flowchat not back on")
 	}
 	h.apps.Stop("flowchat")
+
+	// Notes is a page of Flowchat's with a switch of its own.
+	if i := slices.IndexFunc(h.menu(), func(m MenuItem) bool { return m.ID == notesApp }); i < 0 || h.menu()[i].Path != "/app/flowchat/notes/" {
+		t.Fatal("Notes isn't in the menu, or without its address")
+	}
+	if err := h.setService(notesApp, false); err != nil || inMenu(notesApp) || !inMenu("flowchat") {
+		t.Fatalf("Notes switched off: %v", err)
+	}
+	if err := h.setService(notesApp, true); err != nil || !inMenu(notesApp) {
+		t.Fatalf("Notes switched on: %v", err)
+	}
 
 	// A service the hub runs itself.
 	if !h.office.Enabled() || !inMenu("office") {

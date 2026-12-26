@@ -55,16 +55,20 @@ Inside RaidPilot, notes can be Markdown files in a folder of Shelf instead of on
 encrypted store. It is off until you switch it on under **Settings** → **Notes as
 files…**, and the encrypted notes stay as they are. The files are **not** encrypted
 on the server's disk. The steps are in
-[RaidPilot's README](../../README.md#notes-as-files).
+[RaidPilot's README](../../README.md#notes).
 
 Outside the hub the choice isn't shown, unless you set `NOTES_ROOT` to a folder the
 container can write to.
 
 - `notefiles.js` is the server side and `public/notefiles.js` the page. Without
   `NOTES_ROOT` neither does anything.
+- `/notes/` is a page of its own with the full editor: `public/notes/` is the page,
+  `notemore.js` its server side (versions, to-dos, moving from Nextcloud), and
+  `editor/` builds the editor from CodeMirror and others into `public/notes/vendor/`:
+  `npm ci --ignore-scripts && node build.mjs`. The images build it by themselves.
 - Only what you change in a note is written: every other line stays as another
   editor wrote it.
-- HTML in a note is shown as text and never runs.
+- HTML in a note never runs.
 - Tests: `node --test test/*.test.js`
 
 ## Install on Unraid

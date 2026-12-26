@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { createNoteFiles } = require('./notefiles.js');
@@ -23,7 +24,7 @@ const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.
 const RETENTION_MS = (Number(process.env.RETENTION_DAYS) || 0) * 86400e3;
 const PUBLIC = path.join(__dirname, 'public');
 // Shown in Settings (browser and app) so it is easy to tell whether a server is up to date.
-const SERVER_VERSION = '1.14.0';
+const SERVER_VERSION = '1.15.0';
 
 // `node server.js --totp-new` prints a fresh two-step sign-in secret and exits.
 if (process.argv.includes('--totp-new')) {
@@ -346,6 +347,7 @@ const noteFiles = process.env.NOTES_ROOT ? createNoteFiles({
   root: process.env.NOTES_ROOT, data: DATA, readSealed, writeSealed,
   readonly: /^(1|true|yes)$/i.test(process.env.SHELF_READONLY || ''),
   trashDays: Number(process.env.TRASH_DAYS) || 0,
+  cloud: process.env.NOTES_FROM_CLOUD !== 'false', // whether notes may be fetched from a Nextcloud
   broadcast: (event, data) => broadcast(event, data),
   store: {
     all: () => [...notes.values()],
@@ -554,6 +556,38 @@ async function indexPage() {
 }
 const PAGE_CSP = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
+// ---------- the Notes page ----------
+// public/notes: the page, and in vendor/ its editor, which editor/build.mjs makes. The names in it with
+// a fingerprint never change what they hold, so a browser keeps them; the rest it asks for each time,
+// and gets again only when it changed.
+const NOTES_CSP = PAGE_CSP + "; style-src 'self' 'unsafe-inline'; font-src 'self' data:"; // formulas and the editor set styles
+const NOTES_TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', txt: 'text/plain; charset=utf-8', woff2: 'font/woff2' };
+const notesFiles = new Map(); // address -> {file, type, fixed, body, etag, small}
+for (const dir of ['', 'vendor/']) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(PUBLIC, 'notes', dir)); } catch { /* the editor wasn't built */ }
+  for (const n of names) {
+    const type = NOTES_TYPES[(/\.(\w+)$/.exec(n) || [])[1]];
+    if (type) notesFiles.set('/notes/' + dir + (n === 'index.html' ? '' : n), { file: path.join(PUBLIC, 'notes', dir, n), type, fixed: dir !== '' && /-[A-Z0-9]{8}\.(js|woff2)$/.test(n) });
+  }
+}
+async function sendNotesPage(req, res, f) {
+  if (!f.body) {
+    const body = await fsp.readFile(f.file);
+    f.etag = `"${sha(body).toString('hex').slice(0, 20)}"`;
+    if (!f.type.startsWith('font/')) f.small = await new Promise((ok, no) => zlib.gzip(body, { level: 9 }, (e, b) => (e ? no(e) : ok(b))));
+    f.body = body;
+  }
+  const headers = { ...BASE_HEADERS, 'Content-Type': f.type, 'Cache-Control': f.fixed ? 'public, max-age=31536000, immutable' : 'no-cache', ETag: f.etag, Vary: 'Accept-Encoding', 'Content-Security-Policy': NOTES_CSP };
+  if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).includes(f.etag)) { res.writeHead(304, headers); return res.end(); }
+  const zip = f.small && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  if (zip) headers['Content-Encoding'] = 'gzip';
+  const body = zip ? f.small : f.body;
+  headers['Content-Length'] = body.length;
+  res.writeHead(200, headers);
+  return res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 // Types a browser may display in place. Everything else downloads.
 const INLINE = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/(mp4|webm|ogg|quicktime)|audio\/[\w.+-]+|application\/pdf|text\/plain)$/;
 
@@ -654,6 +688,8 @@ async function handle(req, res) {
     res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_CSP });
     return res.end(method === 'HEAD' ? undefined : body);
   }
+  if (p === '/notes') { res.writeHead(308, { ...BASE_HEADERS, Location: 'notes/' }); return res.end(); }
+  if ((method === 'GET' || method === 'HEAD') && notesFiles.has(p)) return sendNotesPage(req, res, notesFiles.get(p));
   let hm;
   if ((hm = /^\/hook\/([A-Za-z0-9_-]{20,})$/.exec(p))) {
     if (method !== 'POST') return json(res, 405, { error: 'Send a POST request' }, { Allow: 'POST' });

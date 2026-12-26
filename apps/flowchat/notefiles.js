@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { more: createMore, facts } = require('./notemore.js'); // what the Notes page has on top
 
 const NOTE = /\.(md|markdown|txt|note)$/i; // what Nextcloud Notes reads, without .org
 const ATTACH = /^\.attachments\.[\w-]{1,64}$/;
@@ -149,6 +150,8 @@ function merge3(base, mine, theirs) {
 
 // ---------- pictures ----------
 const PICTURES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml' };
+// What else a note can play or show in place.
+const MEDIA = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', pdf: 'application/pdf' };
 const extOf = (name) => (/\.([a-z0-9]{1,8})$/i.exec(name) || ['', ''])[1].toLowerCase();
 // What a picture really is, whatever its name says. SVG isn't taken: it's a page that can hold scripts.
 function pictureType(b) {
@@ -390,7 +393,7 @@ function createNoteFiles(opts) {
   }
 
   // ---------- what the page is told ----------
-  const card = (e) => ({ p: e.p, t: titleOf(nameOf(e.p)), f: dirOf(e.p), m: Math.round(e.m), s: e.s, v: e.v, snip: e.snip, bad: e.bad, by: e.by });
+  const card = (e) => ({ p: e.p, t: titleOf(nameOf(e.p)), f: dirOf(e.p), m: Math.round(e.m), s: e.s, v: e.v, snip: e.snip, bad: e.bad, by: e.by, g: e.g, l: e.l, k: e.k, fav: plus.isFav(e.p) || undefined });
   function tell({ set = [], del = [], gone = [], both }) {
     if (!set.length && !del.length && !gone.length && !both) return;
     rev++;
@@ -400,7 +403,7 @@ function createNoteFiles(opts) {
   // Puts one file this program wrote in the index.
   async function learn(at, text, by) {
     const st = await fsp.lstat(at.abs);
-    const e = { p: at.p, sig: signature(st), m: st.mtimeMs, s: st.size, ino: st.ino, v: hash(text), snip: firstLines(text), by };
+    const e = { p: at.p, sig: signature(st), m: st.mtimeMs, s: st.size, ino: st.ino, v: hash(text), snip: firstLines(text), by, ...facts(text) };
     index.set(at.p, e);
     const dir = dirOf(at.p);
     for (let d = dir; ; d = dirOf(d)) { if (!folders.has(d)) folders.set(d, 0); if (!d) break; }
@@ -487,7 +490,7 @@ function createNoteFiles(opts) {
     const first = !ready;
     for (const e of gone) { index.delete(e.p); keepText(e.p); }
     for (const [from, to] of moves) follow(from, to);
-    for (const e of news) { const old = index.get(e.p); index.set(e.p, { v: old && old.v, snip: old && old.snip, by: old && old.by, ...e, fresh: undefined }); }
+    for (const e of news) { const old = index.get(e.p); index.set(e.p, { ...(old || {}), ...e, fresh: undefined }); }
     folders = new Map([...[...folders].filter(([d]) => touchedUnder(d, began) && !dates.has(d)), ...dates]);
     more = tooMany;
     ready = true;
@@ -526,6 +529,7 @@ function createNoteFiles(opts) {
     if (got.v !== e.v) e.by = undefined; // somebody else wrote it
     e.v = got.v; e.bad = got.bad;
     e.snip = got.bad ? '' : firstLines(got.text);
+    Object.assign(e, facts(got.bad ? '' : got.text));
     e.m = got.st.mtimeMs; e.s = got.st.size;
     keepText(p, got.sig, got.bad ? undefined : got.text);
   }
@@ -579,6 +583,8 @@ function createNoteFiles(opts) {
     if (moved.size > 2000) moved.delete(moved.keys().next().value);
     const kept = beside.get(from);
     if (kept) { beside.delete(from); beside.set(to, kept); }
+    plus.renamed(from, to);
+    plus.moveHistory(from, to);
   }
   // The place of a note a page asks for: it may have been renamed since.
   async function find(base, p) {
@@ -659,6 +665,7 @@ function createNoteFiles(opts) {
           else { next = merged; out.merged = true; }
         }
         touch(at.p);
+        await plus.before(base, at, cur, next);
         if (cur && cur.text === next) {
           e = index.get(at.p);
           if (!e || e.v !== cur.v) e = await learn(at, next);
@@ -673,8 +680,9 @@ function createNoteFiles(opts) {
       }
       const from = at.p;
       if (input.title !== undefined || input.folder !== undefined) {
+        const linked = plus.linkers(at.p);
         const to = await rename(base, at, input, out);
-        if (to) { at = to; e = index.get(at.p); }
+        if (to) { at = to; e = index.get(at.p); if (linked.length) out.relinked = await plus.relink(linked, from, at.p) || undefined; e = index.get(at.p); }
       }
       e = e || index.get(at.p);
       if (!e) { const cur = await readIfThere(at); if (!cur || cur.bad) throw fail(404, 'This note is no longer in the folder', { gone: true }); e = await learn(at, cur.text, by); }
@@ -792,7 +800,7 @@ function createNoteFiles(opts) {
     }
     if (!p) throw fail(404, 'There is no such picture');
     const at = await locate(base, p, true);
-    if (NOTE.test(at.name)) throw fail(404, 'There is no such picture');
+    if (NOTE.test(at.name) && !ATTACH.test(path.basename(at.dir))) throw fail(404, 'There is no such picture');
     return at;
   }
   async function sendPicture(req, res, headers, note, src) {
@@ -804,18 +812,46 @@ function createNoteFiles(opts) {
     // Asked for every time, but only sent again when the file changed.
     const etag = `"${hash(signature(st))}"`;
     if (req.headers['if-none-match'] === etag) { await fh.close(); res.writeHead(304, { ...headers, ETag: etag, 'Cache-Control': 'private, no-cache' }).end(); return; }
-    const type = PICTURES[extOf(at.name)];
+    const type = PICTURES[extOf(at.name)] || MEDIA[extOf(at.name)];
+    // a player asks for the part it's at
+    let start = 0, end = Math.max(0, st.size - 1), status = 200;
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (r && (r[1] || r[2]) && st.size > 0) {
+      if (r[1]) { start = Number(r[1]); if (r[2]) end = Math.min(Number(r[2]), end); } else start = Math.max(0, st.size - Number(r[2]));
+      if (start > end) { await fh.close(); res.writeHead(416, { ...headers, 'Content-Range': `bytes */${st.size}` }).end(); return; }
+      status = 206;
+    }
     const ascii = at.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-    res.writeHead(200, {
+    res.writeHead(status, {
       ...headers,
+      ...(status === 206 ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}),
+      'Accept-Ranges': 'bytes',
       'Content-Type': type || 'application/octet-stream',
       // Opened on its own an SVG would be a page, so it downloads; in a note it still shows as a picture.
       'Content-Disposition': `${type && type !== PICTURES.svg ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(at.name)}`,
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      // the browser's own PDF viewer doesn't start inside a sandbox
+      ...(type === MEDIA.pdf ? {} : { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; sandbox" }),
       'Cache-Control': 'private, no-cache', ETag: etag,
-      'Content-Length': st.size,
+      'Content-Length': st.size ? end - start + 1 : 0,
     });
-    fh.createReadStream({ start: 0, end: Math.max(0, st.size - 1) }).on('error', () => res.destroy()).pipe(res);
+    fh.createReadStream({ start, end }).on('error', () => res.destroy()).pipe(res);
+  }
+  // The folder a note's other pictures are in, or a new one with a number, as Nextcloud numbers them. One
+  // that was made a moment ago is used again: several pictures come before the note's text names it.
+  const lately = new Map(); // note -> the name of its folder
+  async function attachments(at, text) {
+    let box = (/\]\(<?(\.attachments\.[\w-]{1,64})\//.exec(text) || [])[1];
+    if (!box && fs.existsSync(path.join(at.dir, lately.get(at.abs) || '?/?'))) box = lately.get(at.abs);
+    while (!box) {
+      const n = `.attachments.${crypto.randomInt(1e9, 1e10)}`;
+      if (!fs.existsSync(path.join(at.dir, n))) box = n;
+    }
+    const dir = path.join(at.dir, box);
+    try { await fsp.mkdir(dir); await own(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    if (!(await fsp.lstat(dir)).isDirectory()) throw fail(409, `"${box}" is not a folder`);
+    if (lately.size > 200) lately.clear();
+    lately.set(at.abs, box);
+    return [box, dir];
   }
   async function addPicture(note, name, req) {
     mayWrite();
@@ -835,15 +871,7 @@ function createNoteFiles(opts) {
       const at = await find(base, note);
       const cur = await readIfThere(at);
       if (!cur || cur.bad) throw fail(404, 'This note is no longer in the folder', { gone: true });
-      // The folder its other pictures are in, or a new one with a number, as Nextcloud numbers them.
-      let box = (/\]\(<?(\.attachments\.[\w-]{1,64})\//.exec(cur.text) || [])[1];
-      while (!box) {
-        const n = `.attachments.${crypto.randomInt(1e9, 1e10)}`;
-        if (!fs.existsSync(path.join(at.dir, n))) box = n;
-      }
-      const dir = path.join(at.dir, box);
-      try { await fsp.mkdir(dir); await own(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-      if (!(await fsp.lstat(dir)).isDirectory()) throw fail(409, `"${box}" is not a folder`);
+      const [box, dir] = await attachments(at, cur.text);
       for (let i = 0; i < 20; i++) {
         const file = await freeName(dir, stem, '.' + ext);
         if (await write({ dir, abs: path.join(dir, file) }, data, null)) return { name: file, src: `${box}/${encodeURIComponent(file).replace(/[()]/g, (c) => '%' + c.charCodeAt(0).toString(16))}` };
@@ -1062,6 +1090,7 @@ function createNoteFiles(opts) {
         for (const [id, c] of copied) if (!(await isFile(base, c.p))) copied.delete(id);
         saveCopied();
         job = null;
+        plus.forgetAll();
       }
       console.log(`Notes as files: ${config.on ? `on, in "${folder}"` : 'off'}`);
       broadcast('notefilesSet', { on: config.on });
@@ -1079,7 +1108,7 @@ function createNoteFiles(opts) {
 
   async function state(session) {
     const out = {
-      on: config.on, folder: config.folder, rev, maySet: session.maySet, readonly: !!opts.readonly,
+      on: config.on, folder: config.folder, rev, maySet: session.maySet, readonly: !!opts.readonly, cloud: opts.cloud !== false,
       shares: newShare(), trashDays: opts.trashDays || 30, store: storeState(),
     };
     if (!config.on) return out;
@@ -1092,8 +1121,31 @@ function createNoteFiles(opts) {
         waited = waited || !ready;
       } else if (Date.now() - lastFull > 10e3) quietly(startScan(true));
     } catch (e) { return { ...out, notes: [], folders: [], problem: friendly(e).message }; }
+    plus.sweep();
     return { ...out, rev, loading: !ready, notes: [...index.values()].map(card), folders: [...folders.keys()].filter(Boolean).sort(), more };
   }
+
+  // ---------- for the Notes page (notemore.js) ----------
+  const addFolders = (f) => { for (let d = f; ; d = dirOf(d)) { if (!folders.has(d)) folders.set(d, 0); if (!d) break; } };
+  const plus = createMore({
+    fail, opts, NOTE, ATTACH, MAX_NOTE, MAX_NOTES, LINK_TARGET, SHARE_TRASH, OWN_TRASH,
+    cleanName, cleanFolder, partsOf, linkedPath, encode, decode, hash,
+    get index() { return index; }, on: () => config.on, ready: () => ready,
+    place, locate, find, get, save, makeFolder, own, read, readIfThere, write, reserve, freeName, writeNew, attachments,
+    learn, forget, tell, touch, serial, pool, textFor, mayWrite, friendly, toTrash, shareTop, addFolders,
+    tellAll() { rev++; broadcast('notefiles', { rev, all: true }); },
+    /** Looks through the folder now; what is under p came back a moment ago, so it isn't skipped as our own doing. */
+    lookAgain(p) { if (p) for (const x of [...touched.keys()]) if (below(x, p)) touched.delete(x); quietly(startScan(true)); },
+    dropFolder(f) { for (const d of [...folders.keys()]) if (below(d, f)) folders.delete(d); },
+    moveEntry(from, to) {
+      const e = index.get(from), text = texts.get(from);
+      forget(from);
+      index.set(to, { ...e, p: to });
+      if (text) keepText(to, text.sig, text.text);
+      follow(from, to);
+      movedCopy(from, to);
+    },
+  });
 
   /** Answers /api/notefiles…; false when the address isn't one of these. who: {device, maySet}. */
   async function handle(req, res, url, who, { json, readJson, headers }) {
@@ -1114,12 +1166,12 @@ function createNoteFiles(opts) {
         case 'POST /picture': json(res, 201, await addPicture(q.get('p') || '', q.get('name') || '', req)); return true;
         case 'POST /copy': ownerOnly(); json(res, 200, copyStore()); return true;
         case 'POST /clear': ownerOnly(); json(res, 200, await clearStore()); return true;
-        default: return false;
+        default: return (await plus.handle(req, res, url, who, { json, body, headers })) || false;
       }
     } catch (e) {
       const x = friendly(e);
       if (res.headersSent) { res.destroy(); return true; }
-      json(res, x.status, { error: x.message, ...(x.gone || e.code === 'ENOENT' ? { gone: true } : {}) });
+      json(res, x.status, { error: x.message, ...(x.gone || e.code === 'ENOENT' ? { gone: true } : {}), ...(x.full ? { full: true, notes: x.notes, others: x.others } : {}) });
       return true;
     }
   }

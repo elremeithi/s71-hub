@@ -105,6 +105,7 @@ const IC = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4"/>',
   calendars: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   syncserver: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+  notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 11h7M9 14.5h7M9 18h4"/>',
   places: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><path d="m12 6.8 1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3z"/>',
   phoneprivacy: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M8.5 11.5s1.3-2.3 3.5-2.3 3.5 2.3 3.5 2.3-1.3 2.3-3.5 2.3-3.5-2.3-3.5-2.3z"/><path d="M12 11.5h.01M11 18.5h2"/>',
   apkclean: '<path d="M6 10v7a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 17v-7zM6 10a6 6 0 0 1 12 0M8.3 5.2 7 3.2M15.7 5.2 17 3.2"/><path d="m9.5 14 1.8 1.8 3.2-3.4"/>',
@@ -121,7 +122,7 @@ async function loadMe() {
   S.me = await api('GET', '/api/me');
   return S.me;
 }
-const appStatus = (id) => S.me.apps.find((a) => a.id === id);
+const appStatus = (id) => S.me.apps.find((a) => a.id === (id === 'notes' ? 'flowchat' : id)); // Notes is a page of Flowchat's
 const homeApp = () => { const a = appStatus('raidpilot'); return a && a.enabled ? a : null; };
 
 function route() {
@@ -181,7 +182,7 @@ function route() {
 }
 const currentKey = () => { const h = location.hash.replace(/^#\/?/, '') || 'home'; return h.startsWith('app/') ? h.slice(4) : h.split('/')[0]; };
 
-// An on-screen keyboard covers the page. Fastmail and the isolated browser get smaller in their frame
+// An on-screen keyboard covers the page. Fastmail, Notes and the isolated browser get smaller in their frame
 // instead, so that what is being written stays in view.
 function roomForKeys(on) {
   const m = $('meta[name=viewport]'), add = ', interactive-widget=resizes-content', now = m.content.replace(add, '') + (on ? add : '');
@@ -203,7 +204,7 @@ function showFrame(id, src) {
     S.frames[id] = f;
   }
   for (const [k, f] of Object.entries(S.frames)) f.classList.toggle('hidden', k !== id);
-  roomForKeys(id === 'browser' || (id === 'mail' && S.me.mail?.app === 'fastmail'));
+  roomForKeys(id === 'browser' || id === 'notes' || (id === 'mail' && S.me.mail?.app === 'fastmail'));
   setTitle(id === 'raidpilot' ? 'Dashboard' : S.me.menu.find((m) => m.id === id)?.name);
   renderNav();
 }

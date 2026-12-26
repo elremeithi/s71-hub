@@ -25,6 +25,7 @@ import (
 
 const (
 	notesPart = "notes"
+	notesApp  = "notes"   // the menu entry: a page of Flowchat's own, /app/flowchat/notes/
 	notesMax  = 512 << 20 // a larger "note" is a log or a dump with a .txt name
 )
 
@@ -234,6 +235,19 @@ func sameFile(a, b string) bool {
 			return err1 != nil && err2 != nil
 		}
 	}
+}
+
+// notesOn says whether Notes is in the menu. Flowchat keeps the notes, so it has to be on; somebody
+// else needs Shelf too, because theirs are files in their own folder.
+func (h *Hub) notesOn() bool {
+	if h.main != nil {
+		return h.main.serviceOn(notesApp) && h.appOn("flowchat") && h.appOn("shelf")
+	}
+	return h.serviceOn(notesApp) && h.appOn("flowchat")
+}
+
+func notesItem() MenuItem {
+	return MenuItem{ID: notesApp, Name: "Notes", Path: "/app/flowchat/notes/"}
 }
 
 // notesEnv tells Flowchat where Shelf's files are, so it can offer to keep notes there

@@ -708,6 +708,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 		{1, "vaultwarden", "Vaultwarden", "vaultwarden/settings", "/api/vaultwarden", func(h *Hub) bool { return h.vault.Enabled() }},
 		{2, "office", "Office", "office", "/api/office", svc("office")},
 		{2, "timeline", "Timeline", "timeline", "/api/timeline", svc("timeline")},
+		{2, notesApp, "Notes", "app/" + notesApp, "/app/flowchat/api/notefiles", (*Hub).notesOn},
 		{2, placesApp, "Places", placesApp, "/api/places", svc(placesApp)},
 		{2, "links", "Reader & Links", "links", "/api/links", svc("links")},
 		{2, "reader", "Reader", "links", "/api/reader", svc("links")},

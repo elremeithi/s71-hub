@@ -5,6 +5,7 @@ node_modules/
 /apkclean/test/sample/build/
 /apkclean/test/sample/.gradle/
 .env
+/apps/flowchat/public/notes/vendor/
 /hub/hub
 /hub/s71hub
 /dist/

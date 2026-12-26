@@ -70,7 +70,7 @@ func (o *personHub) setApps() {
 			ID: "flowchat", Name: "Flowchat", Port: port + 1, Config: cd("flowchat"), Cmd: []string{"node", ad("flowchat/server.js")}, Dir: ad("flowchat"),
 			// the password locks their data, and comes from a key kept next to it: nobody types it
 			Env: append([]string{"PORT=" + chat, "HOST=127.0.0.1", "DATA_DIR=" + cd("flowchat"), "NODE_ENV=production", "APP_PASSWORD=" + internalPass(cfg, "flowchat")},
-				passEnv("SESSION_DAYS", "RETENTION_DAYS", "MAX_UPLOAD_MB")...),
+				passEnv("SESSION_DAYS", "RETENTION_DAYS", "MAX_UPLOAD_MB", "SHELF_READONLY", "TRASH_DAYS")...),
 		},
 	}
 	for _, d := range defs {
@@ -89,6 +89,17 @@ func (o *personHub) setApps() {
 		return nil
 	}
 	s.Extra = func(id string) map[string]string {
+		if id == "flowchat" {
+			root := o.notesRoot()
+			o.main.people.mu.Lock()
+			o.notes = cmp.Or(root, "-")
+			o.main.people.mu.Unlock()
+			if root == "" || o.filesReady() != nil {
+				return nil
+			}
+			// notes can't be fetched from a Nextcloud: that would let them ask around the home network
+			return map[string]string{"NOTES_ROOT": root, "NOTES_FROM_CLOUD": "false"}
+		}
 		if id != "shelf" {
 			return nil
 		}
@@ -99,6 +110,14 @@ func (o *personHub) setApps() {
 		return env
 	}
 	o.apps = s
+}
+
+// notesRoot is the folder their notes can be in: what their Shelf shows, when they have both.
+func (o *personHub) notesRoot() string {
+	if !envOn(notesApp) || !o.appOn("shelf") {
+		return ""
+	}
+	return o.shelfRoot()
 }
 
 // shelfPass is the password their Shelf takes from the hub. The sign-ins it gives to their phones
@@ -127,6 +146,12 @@ func (o *personHub) followApps() {
 			was := o.shelf
 			o.main.people.mu.Unlock()
 			stop = was != "" && was != o.shelfRoot()+"\n"+o.shelfPass()
+		}
+		if id == "flowchat" && !stop {
+			o.main.people.mu.Lock()
+			was := o.notes
+			o.main.people.mu.Unlock()
+			stop = was != "" && was != cmp.Or(o.notesRoot(), "-")
 		}
 		if stop {
 			o.apps.halt(id)

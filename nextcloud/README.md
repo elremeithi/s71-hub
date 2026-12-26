@@ -160,7 +160,7 @@ bash move.sh notes
 
 Your notes came along with the files already. This puts them in a folder of their own, with their pictures. They're ordinary `.md` files, and categories are folders.
 
-To go on writing in them, copy what is in `from-nextcloud/notes/<user>` to the folder you use for [notes as files](../README.md#notes-as-files) in Flowchat, or pick that folder itself there. Do that after step 8, because `compare` looks at this copy too.
+To go on writing in them, copy what is in `from-nextcloud/notes/<user>` to the folder you use for [Notes](../README.md#notes) in RaidPilot, or pick that folder itself there. Do that after step 8, because `compare` looks at this copy too.
 
 ### 8. Compare
 

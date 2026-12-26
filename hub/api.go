@@ -354,7 +354,7 @@ func (h *Hub) allMenuIDs() []string {
 			ids = append(ids, d.ID)
 		}
 	}
-	return append(ids, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
+	return append(ids, notesApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", calendarsApp, vaultApp, "torrents", "links", "timeline", placesApp, photosService, isolatedBrowser, "pctools", phonePrivacy, dropApp, apkCleaner)
 }
 
 // menu returns the enabled apps in the saved order: the order set in the hub wins, then the
@@ -451,6 +451,12 @@ func (h *Hub) menu() []MenuItem {
 		if id == "timeline" {
 			if h.timeline.Enabled() {
 				out = append(out, MenuItem{ID: id, Name: "Timeline"})
+			}
+			continue
+		}
+		if id == notesApp {
+			if h.notesOn() {
+				out = append(out, notesItem())
 			}
 			continue
 		}

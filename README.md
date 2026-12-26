@@ -52,7 +52,7 @@ Go to **Backup & restore** in the menu.
 
   To move to a new Unraid server: install the container, sign in with the password from the template, and restore the zip.
 - **Per-app backups.** Each app has its own backup and restore. Restoring one app leaves the others alone.
-- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. [Notes kept as files](#notes-as-files) are the exception: they are in every full backup. The installer files under Tools are left out too, until you turn them on there, and so are the phones' apps, which are in Shelf's folder.
+- **Shared folders.** Shelf, Syncking and FastDAV folders are left out by default, because those shares are usually backed up elsewhere. You can turn them on. Their trash is never in a backup. [Notes](#notes) are the exception: they are in every full backup. The installer files under Tools are left out too, until you turn them on there, and so are the phones' apps, which are in Shelf's folder.
 - **Format.** Backups use ZIP64, so there's no 4 GB limit. Each new zip is read back to check it before it's kept.
 - **Restore safety.** Before a restore, the current data is moved to `/config/.before-restore-<time>`. Notes kept as files stay in their folder: one that has changed since the backup is kept beside the restored one, as `<name> (before restore <time>)`.
 - **Nightly backups** are optional. They keep the newest N copies.
@@ -474,30 +474,54 @@ A vault in MySQL, MariaDB or PostgreSQL can't move in: RaidPilot keeps it in SQL
 
 `ENABLE_VAULTWARDEN=false` keeps it off for good.
 
-## Notes as files
+## Notes
 
-Flowchat can keep each note as a Markdown file (`.md`) in a folder of Shelf, so Shelf, phone sync and other editors open the same notes. It's off until you switch it on.
+**Notes** in the menu is a full Markdown editor. Every note is a plain text file (`.md`) in a folder of Shelf, so Shelf, phone sync and other editors open the same notes. Flowchat keeps them, so it has to be on, and its own Notes tab shows the same ones.
 
-**The files are not encrypted on the server's disk.** Whoever can read that folder can read the notes. The notes Flowchat has now are encrypted, and they stay as they are.
+**The files are not encrypted on the server's disk.** Whoever can read that folder can read the notes.
 
-1. **Switch it on.** Open Flowchat inside the hub, then **Settings** → **Notes as files…**. Type a folder and press **Switch on**. With Shelf showing all of Unraid's shares, start with a share you have, such as `documents/Notes`.
-2. **Copy the notes you have.** In the same window, press **Copy to files**. The encrypted ones stay until you press **Remove the encrypted ones…**, which leaves any without an up-to-date copy.
-3. **Bring in Nextcloud Notes.** Copy the *contents* of its `Notes` folder into the new one, with dates: `cp -a "<nextcloud data>/<user>/files/Notes/." /mnt/user/documents/Notes/`, then `chown -R 99:100 /mnt/user/documents/Notes`. File names become titles, subfolders become folders, and the `.attachments.…` folders are the pictures. Favourites aren't carried over.
+**Start.** Open **Notes**, type a folder and press **Start**. With Shelf showing all of Unraid's shares, start with a share you have, such as `documents/Notes`. Notes that are in it already show up.
+
+### Moving over from Nextcloud
+
+1. In Nextcloud, open **Settings** → **Security** and make an **app password**.
+2. In RaidPilot, open **Notes** → **Bring in, take out** → **From Nextcloud**. Type Nextcloud's address, your user name and the app password.
+3. RaidPilot fetches every note with its folder, date, favourite mark and pictures. The password is used once and isn't kept. Nothing changes in Nextcloud, and doing it again brings only what is new.
+
+Without Nextcloud running, copy the *contents* of its `Notes` folder: `cp -a "<nextcloud data>/<user>/files/Notes/." /mnt/user/documents/Notes/`, then `chown -R 99:100 /mnt/user/documents/Notes`. Favourites don't come along that way.
+
+**Other apps:** **From a ZIP file** takes Markdown and text files, such as an export from Joplin, Obsidian or Notion, and Google Keep's from Google Takeout.
+
+### What it can do
+
+- **Write** with the marks shown as what they mean: headings, lists, boxes to tick, tables you edit in place, code in colours, formulas, diagrams (Mermaid), callouts, folded parts, footnotes. **Edit**, **Source**, **Both** and **Read** switch the view. Type `/` for everything there is, `[[` to link another note, `#` for a tag and `:` for an emoji.
+- **Files.** Drop or paste pictures, PDFs, sound and video into a note. They go into a hidden folder beside it, as Nextcloud does it. Text copied from a web page keeps its headings, lists, links and tables.
+- **Order.** Folders, tags, favourites and sorting. Select several notes to move or delete them together.
+- **Find** words in all notes, or a note by its name with **Ctrl P**. Links to a note follow when it's renamed, and a note lists the ones that link to it.
+- **To-dos** of all notes on one page, to tick there.
+- **Earlier versions** of a note, with what changed, to look at or to put back. Deleted notes are under **Recently deleted**.
+- **Templates**: a few come with it, and the notes in a folder named `Templates` are yours. **Today's note** goes into `Journal`.
+- **Take them out** as a ZIP with folders and pictures, or one note as Markdown, a web page or a PDF (print).
+
+Writing goes on while the connection is gone, and the text is sent when it's back.
+
+### Good to know
 
 - **Changes from outside** show up within about 20 seconds for new, renamed and deleted notes, 5 seconds for the note you have open, and 3 minutes for the text of the others. Nothing is read while no page shows Notes, so the disks can sleep. File-change events aren't used, because they don't always arrive on Unraid's user shares.
 - **Changed in two places.** If the two changes are clearly apart, they are put together. If not, both versions are kept, the other one beside yours as `<name> (other version, <time>).md`, and the page says so.
-- **Deleting** moves the note to Shelf's [trash](#trash), and you can restore it in Shelf. Its pictures stay.
-- **Limits:** 10,000 notes, 2 MB for a note, 25 MB for a picture. Pictures on other websites are shown as a name, not loaded.
-- **Stop using files** goes back to the encrypted notes. The files stay.
-- **Backup.** A full backup holds both: **Flowchat** has the encrypted notes, and **Flowchat: notes as files** has the files and their pictures. The off-site copy covers the files only if their share is one it copies.
-- **On Flowchat's own port** you can read and edit these notes, but not switch this on or off or change the folder.
+- **Deleting** moves the note to Shelf's [trash](#trash). Its pictures stay.
+- **Limits:** 10,000 notes, 2 MB for a note, 100 MB for a file in it. Pictures on other websites are shown as a link and not loaded, because loading them tells that website that you read the note.
+- **Backup.** A full backup holds the files and their pictures under **Flowchat: notes as files**. The off-site copy covers them only if their share is one it copies.
+- **People.** Somebody you give both Flowchat and Shelf gets Notes too, as files in their own folder. They bring notes in from a ZIP; only you can have the server fetch from a Nextcloud.
+- **The notes Flowchat had before** are encrypted and stay as they are. **Flowchat** → **Settings** → **Notes as files…** → **Copy to files** brings them along, and **Stop using files** goes back to them. The files stay.
+- **On Flowchat's own port** you can read and edit these notes, but not switch this on or off, change the folder or bring notes in.
 
-**Notes on the phone without a connection.** In the RaidPilot app, add the notes folder as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
+**On the phone** Notes opens in the RaidPilot app. To have the notes without a connection, add their folder there as a **two-way** sync folder, and open the phone's copy in [Markor](https://github.com/gsantner/markor).
 
 - **Deletions** stay on their side, unless you tick **Also pass on deletions** for the folder (app 2.6 or newer). A note deleted on the phone then goes to Shelf's [trash](#trash), and one deleted on the server goes from the phone for good. When many are gone at once, it asks first. In an older app, delete or rename a note in both places.
 - **Pictures of notes** come along from app 2.6 on.
 
-`ENABLE_NOTES=false` takes the choice away. The files stay.
+**Settings** → **Services** → **Notes** takes the page out of the menu. `ENABLE_NOTES=false` takes the notes as files away altogether. The files stay either way.
 
 ## Drop (links for guests)
 
@@ -1014,7 +1038,7 @@ Give family or friends a sign-in of their own: **Settings → People → Add som
 - **Their own data.** Everyone has their own clipboard, Shelf, Flowchat, Office documents, calendars and contacts, podcasts, reader and short links, timeline and DialDeck. They never see yours, and your pages don't show theirs. The data is on your server, in `/config/people`, and in your backups (part **People**), so whoever has the server can read it there. Their files are in Shelf's share: see below.
 - **Only what you open.** Someone new has nothing open until you tick it. Your own Shelf, Flowchat and documents, Pi-hole, Dashboard, backups, logs and every setting of the server stay yours alone. What a page fetches for them (feeds, pictures) can come from the internet only, never from your home network.
 - **Their files.** Shelf and Office show them one folder of your Shelf and nothing outside it, also not through a link inside it. It's `People/` and their username, unless you pick another (**Change** → **Their folder in your Shelf**). RaidPilot makes the folder; you see it in your own Shelf. Two people can't have the same folder, or one inside the other. If you pick another folder later, the files in the old one stay where they are.
-- **Shelf and Flowchat start when they open them** and stop after 20 minutes without use, so people who aren't there cost no memory. The first page then takes a second or so longer. Notes as files stays a part of your own Flowchat. Office uses the apps you installed; only you can install or update them.
+- **Shelf and Flowchat start when they open them** and stop after 20 minutes without use, so people who aren't there cost no memory. The first page then takes a second or so longer. With both, they get [Notes](#notes) too, in their own folder. Office uses the apps you installed; only you can install or update them.
 - **Shelf's folder sync on their phone:** the server's address is RaidPilot's own with `/app/shelf` behind it, and they sign in with their username and password. With an authenticator app, folder sync needs a password of its own: **Settings → Password for Shelf's folder sync**. It opens their Shelf and nothing else.
 - **ArrDeck and Torrents are yours, shared.** Open them only to people you'd let use your server for downloading:
   - **ArrDeck** shows them your movies and shows, what's coming and what's downloading. They can add a title, with one of your quality profiles and folders, and have it searched for. They can't delete or change anything, pick a release by hand, or see manga, indexers, settings, addresses and paths.

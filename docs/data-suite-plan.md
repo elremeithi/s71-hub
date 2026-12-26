@@ -1,6 +1,6 @@
 # Leaving Nextcloud: a plan for the data suite
 
-Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), step 2, [calendars and contacts](../README.md#calendars-and-contacts), with a page of its own in the hub, step 3, [Drop](../README.md#drop-links-for-guests), step 4, [notes as files](../README.md#notes-as-files), and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). Drop has been tried behind a real Nginx Proxy Manager, not yet through Cloudflare. The rest is a plan. "Today" comes from the code in this repository and Shelf on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
+Built so far: step 1, the trash and the [off-site copy](../backrest/README.md), step 2, [calendars and contacts](../README.md#calendars-and-contacts), with a page of its own in the hub, step 3, [Drop](../README.md#drop-links-for-guests), step 4, [Notes](../README.md#notes), with a page and an editor of its own, and the kit and guide for step 5, [Leaving Nextcloud](../nextcloud/README.md). Drop has been tried behind a real Nginx Proxy Manager, not yet through Cloudflare. The rest is a plan. "Today" comes from the code in this repository and Shelf on 24 December 2026. Outside projects were checked the same day, in their own repositories; the Cloudflare and Collabora memory figures come from search results, because those sites could not be opened from here.
 
 ## Recommendation
 
@@ -18,7 +18,7 @@ Sizes: **S** is a change to one app, **M** a new hub page or service like Reader
 | Phone photos | Shelf for Android syncs any folder by itself, and can free the phone once each file is checked | No faces or map | None needed | – |
 | File drop with guests | Nothing. Flowchat's file drop is for your own devices | All of it | Drop: a link to one folder | M |
 | Sharing without an account | Only 24-hour, one-file links for TVs | All of it | The same Drop page | – |
-| Notes | Flowchat → Notes: a rich editor that reads and writes Nextcloud's Markdown, live on all devices | Was one encrypted file, without folders, pictures or import | Built: the same editor, with one `.md` file per note in a Shelf folder if you choose it | M |
+| Notes | Flowchat → Notes: a rich editor that reads and writes Nextcloud's Markdown, live on all devices | Was one encrypted file, without folders, pictures or import | Built: **Notes** in the menu, with one `.md` file per note in a Shelf folder, and it fetches them from Nextcloud by itself | M |
 | Calendars, contacts | Nothing of the hub's own | A server for DAVx5 | Radicale, run by the hub | M |
 | …in the browser | Thunderbird, in its container | It's a mail app for one person at a time | A page in the hub itself, so it doesn't depend on a mail app | M |
 | Documents, sheets, slides | Office page: WordCraft, GridCraft, DeckCraft on Shelf's files. Warns if a file is open elsewhere | WordCraft and GridCraft call themselves alpha, DeckCraft early; no live co-editing | Test with your own files first | – |
@@ -70,11 +70,11 @@ Each step is useful even if you stop there.
 - **Drop runs inside the hub, not as a program of its own.** The country firewall, the panic button and Shelf's small pictures work without handing the hub's secret to another program. In exchange, every step in a guest folder is done with the rights of `PUID`, not the hub's.
 - **Shelf's top folder, `appdata` and the hub's own folders can't be shared**, because Shelf often shows the whole server.
 
-**Step 4.** Built, and off until you switch it on in Flowchat's Settings. The encrypted notes stay until you remove them. On the phone, use the hub's page. For offline notes, sync the folder with the RaidPilot app and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). From app 2.6 on, a sync folder can pass on deletions (off until you tick it), into Shelf's trash on the server, and brings the pictures in Nextcloud's `.attachments.…` folders along.
+**Step 4.** Built: **Notes** in the menu asks for a folder the first time. The encrypted notes in Flowchat stay until you remove them. On the phone, use the hub's page. For offline notes, sync the folder with the RaidPilot app and open it in [Markor](https://github.com/gsantner/markor) (Apache-2.0, October 2026). From app 2.6 on, a sync folder can pass on deletions (off until you tick it), into Shelf's trash on the server, and brings the pictures in Nextcloud's `.attachments.…` folders along.
 
 **Step 5.** A script for Unraid's terminal and a [guide](../nextcloud/README.md). It copies and never changes anything in Nextcloud. If people still use your links, send them new ones from Drop first, because the old ones stop working with Nextcloud.
 
-**Switches.** Radicale and Drop each get a row under Settings → Services and an `ENABLE_…` setting. Notes have an `ENABLE_NOTES` setting, but their switch is in Flowchat's own Settings, next to the folder and the button that copies the encrypted notes: nothing is started or stopped for them. Off means stopped, data kept. Backrest and Collabora are containers the hub can start and stop, as it does for Mail; Backrest must be on for its schedule to run. Drop and Notes live inside programs you already run, so they add little.
+**Switches.** Radicale and Drop each get a row under Settings → Services and an `ENABLE_…` setting. Notes has a row there too, with `ENABLE_NOTES`. It only hides the page, because nothing is started or stopped for it. Off means stopped, data kept. Backrest and Collabora are containers the hub can start and stop, as it does for Mail; Backrest must be on for its schedule to run. Drop and Notes live inside programs you already run, so they add little.
 
 ## Moving the data
 
@@ -90,7 +90,7 @@ First [back up Nextcloud](https://github.com/nextcloud/documentation/blob/master
 | Calendars and tasks | `occ calendar:export` or the `?export` address for each, then **Bring in a file** in the hub | Number of events, and a few repeating ones | The Calendar page's import, or `occ calendar:import` from 32 | Sharing, subscriptions (add them again), birthdays, trash |
 | Contacts | The `?export` address of each address book, then **Bring in a file** | Number of contacts, photos, groups | Import the `.vcf` | Sharing |
 | Phone | Add the hub as a second DAVx5 account. Once the counts match, turn off sync on the old one | New event appears both ways | Turn the old account on again | – |
-| Notes | Switch on [notes as files](../README.md#notes-as-files), then copy what is in the `Notes` folder into the new one with `cp -a`. Categories are folders; pictures are in `.attachments.…` | Number of files | Copy back, then `occ files:scan` | Favourites |
+| Notes | [Notes](../README.md#moving-over-from-nextcloud) fetches them, with folders, dates, favourites and pictures. Or copy what is in the `Notes` folder into the new one with `cp -a` | Number of files | Copy back, then `occ files:scan` | Favourites, with `cp` |
 | Files | If encryption is or was on, decrypt first. Then copy `data/<user>/files` with dates to a normal share | Compare both sides by checksum | Copy changed files back, then `occ files:scan` | Old versions, trash, comments, tags |
 | Shares | List your links, make new ones in Drop for those still used, and send them | Open each while signed out | Old links work while Nextcloud runs | The old addresses |
 

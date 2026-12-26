@@ -393,7 +393,7 @@ func TestNightCheckLeadsSomewhere(t *testing.T) {
 		want := "kind === '" + kind + "'"
 		switch {
 		case kind == "app":
-			if e.h.apps.Get(id) == nil {
+			if e.h.apps.Get(id) == nil && id != notesApp { // a page of Flowchat's own
 				t.Errorf("%s leads to an app there isn't: %s", c.id, id)
 			}
 			continue
@@ -413,13 +413,13 @@ func TestNightCheckAsksWhatPagesAsk(t *testing.T) {
 	files, _ := filepath.Glob("web/assets/*.js")
 	more, _ := filepath.Glob("../apps/arrdeck/web/*.js")
 	arr, _ := filepath.Glob("web/arrdeck/*")
-	for _, f := range slices.Concat(files, more, arr) {
+	for _, f := range slices.Concat(files, more, arr, []string{"../apps/flowchat/public/notes/notes.js"}) {
 		b, _ := os.ReadFile(f)
 		js.Write(b)
 	}
 	for _, p := range e.h.check.pageCalls() {
 		path, _, _ := strings.Cut(p.path, "?")
-		if !strings.Contains(js.String(), strings.TrimPrefix(path, "/app/arrdeck")) {
+		if !strings.Contains(js.String(), strings.TrimPrefix(strings.TrimPrefix(path, "/app/arrdeck"), "/app/flowchat")) {
 			t.Errorf("no page asks for %s", path)
 		}
 	}
