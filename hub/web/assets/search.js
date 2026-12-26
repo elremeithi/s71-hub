@@ -15,7 +15,7 @@ const SR_WORDS = {
 };
 const SR_PAGES = [ // name, address, other words, the heading to go to, the menu entry it needs
   ['Backup & restore', 'backup', 'zip copy schedule offsite cloud restic'], ['Public page', 'public', 'status page visitors'], ['Server', 'server', 'restart reboot shut down turn off smb nfs shares power'],
-  ['Firewall', 'firewall', 'countries block vpn wireguard cloudflare panic lock'], ['Logs', 'logs', 'errors problems history'], ['Settings', 'settings', 'options preferences'],
+  ['Firewall', 'firewall', 'countries block vpn wireguard cloudflare panic lock'], ['Logs', 'logs', 'errors problems history'], ['Settings', 'settings', 'options preferences'], ['Setup guides', 'guides', 'help how to set up first time wizard start tutorial steps install connect'],
   ['Services: switch apps on and off', 'settings', 'enable disable turn off memory', 'Services'], ['Versions', 'settings', 'updates version number', 'Versions'],
   ['Sign-in', 'settings', 'login password authenticator two factor 2fa qr approve phone', 'Sign-in'], ['Passkeys', 'settings', 'fingerprint face login security key', 'Passkeys'],
   ['Signed-in devices', 'settings', 'sessions sign out phones browsers', 'Signed-in devices'], ['Recent sign-ins', 'settings', 'login history', 'Recent sign-ins'],

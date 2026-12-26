@@ -24,7 +24,7 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
 1. GitHub builds the image on every push: `ghcr.io/elremeithi/s71-hub:latest`. The first time, make the package public or sign Unraid in to ghcr.io (see [RELEASING.md](RELEASING.md)).
 2. Add the template under **Apps → Private Apps** (two commands, in [RELEASING.md](RELEASING.md#2-unraid-the-app-under-private-apps)), then **Install**. Or copy `hub/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-S71-Hub.xml`, go to **Docker → Add container** and choose **S71-Hub**.
 3. Set at least **Password**. Every app has its own settings in the template: an on/off switch, plus its addresses, keys, users and ports. To change any of them later, go to **Docker → S71-Hub → Edit**.
-4. Open `http://<server>:8080`.
+4. Open `http://<server>:8080`. A [setup guide](#setup-guides) opens and takes you through the first steps.
 
 ### Settings to know about
 
@@ -41,6 +41,20 @@ You can reorder the menu items: click **Edit order** in the menu, then drag them
 - **Unraid templates path (`/unraid-templates`).** Mount `/boot/config/plugins/dockerMan/templates-user` here, read-only, so backups include your exact container template. Without it, the backup includes a template rebuilt from the current settings.
 - **Trash (`TRASH_DAYS`).** What you delete in Shelf, on its phone app or through FastDAV stays in a trash for 30 days. See [Trash](#trash). `0` turns it off.
 - **PUID/PGID/UMASK.** The apps run as this user (default `99:100`, Unraid's nobody:users), so files on your shares keep normal owners.
+
+## Setup guides
+
+Every service that needs something the first time has a guide: one small step per screen, in plain words. The first time you open such a service, its guide opens by itself. Later it's behind **Setup guide** at the top of the page. **Setup guides** in the menu lists all of them, and says which are ready, which have steps left, and which services are off.
+
+- **RaidPilot ticks what's done.** A guide starts at the first step that's still open. What you do elsewhere, in Unraid or on your phone, is ticked within a few seconds. Only steps that RaidPilot can't see, such as a port in your router, you tick yourself.
+- **Connecting happens in the guide.** You type the address and the key or password there, and RaidPilot tries them at once and says what's wrong. **What do I write here?** under an address looks for the program on your server.
+- **Some steps are on another page.** The guide takes you there, and a strip at the bottom brings you back to where you were.
+- **You can stop at any time.** Steps marked "if you like" can be left out. If you don't want guides to open by themselves, switch that off at the bottom of the list.
+- **A service that's off** can be switched on in its guide.
+
+The guide **A safe sign-in** makes the secret for your authenticator app and lets you try its code before you put it into the container settings, so a mistake can't lock you out. RaidPilot doesn't keep it.
+
+Guides are for the owner, in a browser or the RaidPilot app. For a new service, add its steps to `hub/web/assets/guides_list.js` and what's done to `hub/guides.go`; a test checks that both know the same steps.
 
 ## Backup and restore
 

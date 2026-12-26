@@ -56,6 +56,8 @@ document.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- icons
 const IC = {
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  guides: '<circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 1 1 4 2.4c-.9.5-1.4 1-1.4 2.1M12 17h.01"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   raidpilot: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   shelf: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -184,6 +186,7 @@ function route() {
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
   if (kind === 'assistant') { if (id === 'setup' || !S.me.assistant?.on) { location.replace('#/settings/assistant'); return; } return showPage('assistant', (el, pg) => pageAssistant(el, pg, 'chat')); }
+  if (kind === 'guides') return showPage('guides', pageGuides); // guides.js
   if (kind === 'logs') return showPage('logs', (el, pg) => pageLogs(el, pg, id ? decodeURIComponent(id) : ''));
   return homeApp() ? showFrame('raidpilot') : showPage('home', pageHomeFallback);
 }
@@ -236,7 +239,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ search: 'Search', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -316,7 +319,8 @@ function renderNav() {
     <button class="nv ${cur === 'public' ? 'active' : ''}" data-go="public">${icon('globe')}Public page</button>
     <button class="nv ${cur === 'server' ? 'active' : ''}" data-go="server">${icon('power')}Server</button>
     <button class="nv ${cur === 'firewall' ? 'active' : ''}" data-go="firewall">${icon('shield')}Firewall</button>
-    <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>` : ''}
+    <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>
+    <button class="nv ${cur === 'guides' ? 'active' : ''}" data-go="guides">${icon('guides')}Setup guides</button>` : ''}
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   $('#navSearch').onclick = () => Search.open();
@@ -1003,7 +1007,7 @@ async function pageSettings(el, pg) {
     const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
-      <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up.</p>
+      <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up. New to one of them? The <a href="#/guides">setup guides</a> go through each one step by step.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
         <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : v.id === 'apkclean' && v.on ? '<a class="btn sm" href="#/apkclean">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
@@ -2314,6 +2318,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   route();
   Codes.start();
   Signins.start();
+  Guide.start(); // guides.js
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); if (S.me.person) { Codes.start(); closeGoneFrames(); } } catch {} }, 20000); // their clipboard may have been opened since
 })();

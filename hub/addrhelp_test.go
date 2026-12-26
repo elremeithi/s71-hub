@@ -25,6 +25,16 @@ func TestAddressExplanations(t *testing.T) {
 		t.Fatalf("only %d explanations read", len(have))
 	}
 	inline := map[string][]string{"svc": {"radarr", "sonarr", "prowlarr", "mangarr", "mangaharbor"}, "m.app": {"fastmail", "thunderbird"}}
+	// the setup guides (guides.js) take their fields from a list
+	list, _ := os.ReadFile("web/assets/guides_list.js")
+	for _, m := range regexp.MustCompile(`\bah: '(\w+)'`).FindAllStringSubmatch(string(list), -1) {
+		inline["f.ah"] = append(inline["f.ah"], m[1])
+	}
+	for _, m := range regexp.MustCompile(`\{ id: '\w+', label: [^}]*ph: 'https?://192\.168[^}]*\}`).FindAllString(string(list), -1) {
+		if !strings.Contains(m, " ah: ") {
+			t.Errorf("guides_list.js: a field for an address has no explanation (ah): %s", m)
+		}
+	}
 	files, _ := fs.Glob(os.DirFS("web/assets"), "*.js")
 	for _, f := range files {
 		if f == "addrhelp.js" {

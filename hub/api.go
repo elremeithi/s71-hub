@@ -236,6 +236,7 @@ func (h *Hub) routes() http.Handler {
 	h.podcasts.routes(mux)
 	h.office.routes(mux)
 	h.serviceRoutes(mux)
+	h.guideRoutes(mux)
 	h.pihole.routes(mux)
 	h.nginx.routes(mux)
 	h.photos.routes(mux)

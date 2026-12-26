@@ -183,6 +183,7 @@ type State struct {
 	Drop       DropState       `json:"drop"`
 	ApkClean   ApkCleanState   `json:"apkclean,omitzero"`
 	Calendars  CalendarsState  `json:"calendars"`
+	Guides     GuidesState     `json:"guides,omitzero"`  // the setup guides (guides.go)
 	People     []Person        `json:"people,omitempty"` // everyone but the owner (people.go)
 }
 

@@ -692,6 +692,7 @@ func (n *NightCheck) pageCalls() []pageCall {
 	app := func(id string) func(*Hub) bool { return func(h *Hub) bool { return h.appOn(id) } }
 	return []pageCall{
 		{1, "home", "Menu and settings", "settings", "/api/me", nil},
+		{1, "guides", "Setup guides", "guides", "/api/guides", nil},
 		{1, "server", "Server", "server", "/api/server", nil},
 		{1, "backups", "Backups", "backup", "/api/backups", nil},
 		{1, "logs", "Logs", "logs", "/api/logs?limit=50", nil},
