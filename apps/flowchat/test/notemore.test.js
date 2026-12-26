@@ -316,7 +316,7 @@ test('the Notes page is served whole, small, and once', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notespage-'));
   const port = 20000 + Math.floor(Math.random() * 12000);
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir, APP_PASSWORD: 'page-test-password' }, stdio: 'ignore' });
-  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { const gone = new Promise((r) => child.once('exit', r)); child.kill('SIGKILL'); await gone; fs.rmSync(dir, { recursive: true, force: true }); });
   const at = `http://127.0.0.1:${port}`;
   let res;
   for (let i = 0; i < 100 && !res; i++) res = await fetch(at + '/notes', { redirect: 'manual' }).catch(() => wait(50));
