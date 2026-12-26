@@ -63,7 +63,7 @@ async function pagePhotos(el, pg) {
   function immich() {
     const m = d.immich, deletes = d.choices.find((c) => c.id === 'deletes').on;
     const step = (n, done, title, body) => `<li class="${done ? 'done' : ''}"><span class="ph-step">${done ? '✓' : n}</span><div><b>${title}</b>${body}</div></li>`;
-    const connect = `<form id="phConn" class="ph-form"><label class="f"><span>Immich's address at home</span><input class="inp" id="phUrl" value="${esc(m.url)}" placeholder="http://192.168.1.10:2283" autocapitalize="off" spellcheck="false" required></label>
+    const connect = `<form id="phConn" class="ph-form"><label class="f"><span>Immich's address at home</span><input class="inp" id="phUrl" data-ah="immich" value="${esc(m.url)}" placeholder="http://192.168.1.10:2283" autocapitalize="off" spellcheck="false" required></label>
         <label class="f"><span>API key</span><input class="inp" id="phKey" type="password" autocomplete="off" ${m.url ? 'placeholder="as it is"' : 'required'}></label>
         <details><summary>How to make the key</summary><p class="small">In Immich, signed in as its administrator: your picture, Account Settings, API Keys, New API Key. The photos will belong to that account. Tick only these rights:</p><p class="ph-rights">${d.rights.map((r) => `<code class="mono">${esc(r)}</code>`).join(' ')}</p></details>
         <div class="row"><button class="btn primary">Connect</button>${m.url ? '<button class="btn" type="button" id="phCancel">Cancel</button><button class="btn danger" type="button" id="phForget">Disconnect</button>' : ''}</div></form>`;

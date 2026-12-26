@@ -1,0 +1,80 @@
+# The app cleaner (hub/apkclean.go) on an emulated phone: real apps and one full of common trackers,
+# before and after it. Do they still start, and what do they still ask the internet for? Publishes nothing.
+name: app cleaner test
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [apkclean/**, hub/apk_trackers.json, .github/workflows/apkclean.yml]
+permissions:
+  contents: read
+concurrency:
+  group: apkclean-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  phone:
+    strategy:
+      fail-fast: false
+      matrix: { part: [sample, apps, parts] }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env: { API: "35" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: Build the cleaner, and start the phone
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dnsmasq-base imagemagick >/dev/null
+          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/apps"
+          apkclean/build.sh "$RUNNER_TEMP/tool"
+          # a name server of its own, which writes down every question
+          sudo dnsmasq --no-daemon --listen-address=127.0.0.1 --bind-interfaces --port=53 --no-resolv --server=1.1.1.1 --server=8.8.8.8 --log-queries=extra --log-facility="$RUNNER_TEMP/dns.log" >/dev/null 2>&1 &
+          sleep 2; sudo chmod a+r "$RUNNER_TEMP/dns.log"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sm="$ANDROID_HOME/cmdline-tools/latest/bin"; img="system-images;android-$API;google_apis;x86_64"
+          yes | "$sm/sdkmanager" --licenses >/dev/null || true
+          "$sm/sdkmanager" emulator platform-tools "$img" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sm/avdmanager" create avd -n phone -k "$img" -d pixel_6
+          sed -i 's/^disk.dataPartition.size.*/disk.dataPartition.size=8G/' "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 3 -dns-server 127.0.0.1 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: The apps
+        env: { GH_TOKEN: "${{ github.token }}", PART: "${{ matrix.part }}" }
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/apps"
+          get() { # repository, a pattern for the file; whatever is missing is left out
+            local n; n=$(gh release view -R "$1" --json assets --jq '.assets[].name' | grep -E "$2" | head -1)
+            [ -n "$n" ] && gh release download -R "$1" -p "$n" -O "$3.apk" && echo "$1: $n" || { echo "$1 has nothing like $2:"; gh release view -R "$1" --json assets --jq '.assets[].name' | head -20; }
+          }
+          case $PART in
+          sample) (cd "$GITHUB_WORKSPACE/apkclean/test/sample" && gradle -q --no-daemon assembleRelease) && cp "$GITHUB_WORKSPACE"/apkclean/test/sample/build/outputs/apk/release/*.apk sample.apk ;;
+          apps)
+            get mihonapp/mihon 'x86_64.*\.apk$' mihon
+            get home-assistant/android 'app-full-release\.apk$' ha
+            get element-hq/element-x-android 'gplay.*x86_64.*\.apk$' elementx
+            get Automattic/pocket-casts-android '\.apk$' pocketcasts
+            get thunderbird/thunderbird-android '\.apk$' thunderbird ;;
+          parts)
+            (cd "$GITHUB_WORKSPACE/apkclean/test/sample" && gradle -q --no-daemon bundleRelease)
+            gh release download -R google/bundletool -p 'bundletool-all-*.jar' -O bundletool.jar
+            java -jar bundletool.jar build-apks --bundle="$(ls "$GITHUB_WORKSPACE"/apkclean/test/sample/build/outputs/bundle/release/*.aab)" --output=parts.apks ;;
+          esac
+          ls -l
+      - name: Before and after
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell settings put global private_dns_mode off; adb shell settings put global package_verifier_user_consent -1; adb shell settings put global verifier_verify_adb_installs 0
+          sleep 10
+          python3 apkclean/test/phone.py "$RUNNER_TEMP/tool" hub/apk_trackers.json "$RUNNER_TEMP/dns.log" "$RUNNER_TEMP/work" $(ls "$RUNNER_TEMP"/apps/*.apk "$RUNNER_TEMP"/apps/*.apks 2>/dev/null)
+      - name: Pictures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/work" && montage *.png -resize 300x -tile 6x -geometry +8+8 -background '#444' -quality 60 all.jpg && ls -l *.png all.jpg
+          echo "PICTURES"; base64 -w 4000 all.jpg; echo "END OF PICTURES"

@@ -97,7 +97,7 @@ func serveArrDeckPage(w http.ResponseWriter, prefix string) {
 func serveArrDeckAsset(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 	switch file {
-	case "hub.css", "arrdeck.css", "arrdeck.js", "arrdeck-import.js", "arrdeck-app.js", "icon.svg", "icon.png":
+	case "hub.css", "arrdeck.css", "addrhelp.js", "arrdeck.js", "arrdeck-import.js", "arrdeck-app.js", "icon.svg", "icon.png":
 	default:
 		http.NotFound(w, r)
 		return
@@ -155,7 +155,7 @@ var (
 func arrDeckAssetsVersion(fsys fs.FS) string {
 	arrDeckVerOnce.Do(func() {
 		h := sha256.New()
-		for _, f := range []string{"hub.css", "arrdeck.css", "arrdeck-app.js", "arrdeck-import.js", "arrdeck.js"} {
+		for _, f := range []string{"hub.css", "arrdeck.css", "arrdeck-app.js", "arrdeck-import.js", "addrhelp.js", "arrdeck.js"} {
 			b, _ := fs.ReadFile(fsys, f)
 			h.Write(b)
 		}
@@ -186,6 +186,7 @@ const arrDeckPage = `<!DOCTYPE html>
 <script>window.ArrDeckBase = __BASE__;</script>
 <script src="assets/arrdeck-app.js?v=__V__"></script>
 <script src="assets/arrdeck-import.js?v=__V__"></script>
+<script src="assets/addrhelp.js?v=__V__"></script>
 <script src="assets/arrdeck.js?v=__V__"></script>
 <script>window.arrDeckStart();</script>
 </body>

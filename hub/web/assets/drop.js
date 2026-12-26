@@ -33,7 +33,7 @@ async function pageDrop(el, pg) {
       <ol class="drop-steps"><li>In Unraid, edit the S71-Hub container and check that <b>Drop port</b> is set.</li>
         <li>In your reverse proxy or Cloudflare Tunnel, send a name like <span class="mono">share.example.com</span> to that port, with https.</li>
         <li>Enter that address here.</li></ol>
-      <label class="f"><span>Address</span><input class="inp" id="drAddr" value="${esc(d.address)}" placeholder="https://share.example.com" autocomplete="off" spellcheck="false" inputmode="url"></label>
+      <label class="f"><span>Address</span><input class="inp" id="drAddr" data-ah="drop" value="${esc(d.address)}" placeholder="https://share.example.com" autocomplete="off" spellcheck="false" inputmode="url"></label>
       ${d.trustProxy ? '' : '<p class="muted small">If guests come through a proxy or Cloudflare, also set <span class="mono">HUB_TRUST_PROXY</span> to true in the container settings. Otherwise the hub sees them all at one address: the proxy\'s.</p>'}`, 'Save',
     (f) => run('PUT', '/address', { address: $('#drAddr', f).value }, 'Saved'));
     $('#drAddr', x.el).focus();

@@ -1409,6 +1409,10 @@ function serverSheet(id) {
     <form id="sf" autocomplete="off" style="margin-top:12px">
       <label class="field"><span>Name</span><input name="name" required value="${esc(s.name || '')}" placeholder="Tower"></label>
       <label class="field"><span>Server URL</span><input name="url" required ${s.fixed ? 'readonly' : ''} value="${esc(s.url || '')}" placeholder="https://tower.example.com or http://192.168.1.10" inputmode="url"></label>
+      ${s.fixed ? '' : `<details class="muted small" style="margin:-4px 0 12px"><summary>What do I write here?</summary>
+        <p>The address of Unraid's own page. Open Unraid at home as you always do, and copy what stands at the top of the browser, up to the first single /. It's usually your server's number, such as <span class="mono">http://192.168.1.10</span>. If there's a number behind it, such as <span class="mono">:8008</span>, that belongs to it too.</p>
+        <p><span class="mono">localhost</span> doesn't work: to Dashboard that's its own container and not your server.</p>
+        <p><b>Next, the key</b>, which lets Dashboard ask Unraid things: in Unraid, <b>Settings → Management Access → API Keys → Create</b>. Name it Dashboard, give it the role <b>Viewer</b>, and copy the long text it shows into the field below. Then press <b>Test connection</b>.</p></details>`}
       ${s.fixed ? '<p class="muted small">The keys come from the container settings: <span class="mono">UNRAID_API_KEY</span> to show things and <span class="mono">UNRAID_ACTION_API_KEY</span> for changes.</p>' : `
       <label class="field"><span>API key${id ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="apiKey" type="password" ${id ? '' : 'required'} placeholder="Paste the key from Settings → Management Access → API Keys"></label>
       <label class="field"><span>Key for changes, optional${s.hasActionKey ? ` <span class="muted">(saved; leave empty to keep)</span>` : ''}</span><input name="actionKey" type="password" placeholder="Empty: the key above does everything"></label>

@@ -108,6 +108,15 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", h.loginPassword)
 	h.sessionRoutes(mux)
 	h.menuRoute(mux)
+	// for "What do I write here?" next to an address (web/assets/addrhelp.js)
+	mux.HandleFunc("GET /api/containers", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		list, err := h.containersAt(r.Context(), h.nginx.defaults().Host)
+		if err != nil {
+			jsonErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"containers": list})
+	}))
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
 			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": h.menu(),

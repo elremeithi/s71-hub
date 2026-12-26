@@ -52,7 +52,7 @@ async function pageSignInApps(el, pg) {
       <p class="sub">Apps such as Immich or Jellyfin can take your RaidPilot sign-in instead of a password of their own: they get a <b>Sign in with RaidPilot</b> button. It works with apps that support OpenID Connect, also called OIDC, OAuth or SSO. For sites that can't do that, use the <a href="#/settings/gateway">Gateway</a>.</p>
       <h2>RaidPilot, as the apps see it</h2>
       <div class="card"><div class="row gw-addr">
-        <label class="f grow"><span>Its own https address, where you sign in</span><input class="inp" id="saIssuer" value="${esc(d.issuer || d.suggest)}" placeholder="https://hub.example.com" autocapitalize="off" spellcheck="false"></label>
+        <label class="f grow"><span>Its own https address, where you sign in</span><input class="inp" id="saIssuer" data-ah="hubPublic" value="${esc(d.issuer || d.suggest)}" placeholder="https://hub.example.com" autocapitalize="off" spellcheck="false"></label>
         <label class="f grow"><span>Your e-mail address in the apps</span><input class="inp" id="saMail" type="email" value="${esc(d.mail)}" placeholder="you@example.com" autocapitalize="off" spellcheck="false"></label>
         <button class="btn ${ready ? '' : 'primary'}" id="saSave">Save</button></div>
         <p class="dim small" style="margin:0">Many apps find your account by its e-mail address, so enter the one you use there. Only the apps you add below get to see it.${d.apps.length ? ' If you change the first address, set it in each app again.' : ''}</p>

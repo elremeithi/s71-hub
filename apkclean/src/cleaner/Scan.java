@@ -190,6 +190,10 @@ final class Scan {
                 default -> { }
             }
         }
+        for (String tag : new String[]{"activity", "service", "receiver", "provider"}) for (ResXmlElement e : App.children(app, tag)) {
+            String n = App.name(e);
+            if (n != null) for (Trackers.Tracker t : list.all) if (t.seen.contains(n.replace('.', '/'))) classes.merge(t.id, 1, Integer::sum);
+        }
         for (InputSource s : m.getInputSources()) {
             String n = s.getName();
             if (!n.startsWith("lib/")) { if (n.startsWith("assets/") && LOCKED.matcher(n).find()) signs.add("locked"); continue; }

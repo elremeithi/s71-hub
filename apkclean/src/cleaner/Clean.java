@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 
 import com.android.apksig.ApkSigner;
 import com.android.apksig.ApkVerifier;
+import com.android.apksig.KeyConfig;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.reandroid.apk.ApkModule;
 import com.reandroid.app.AndroidManifest;
@@ -213,7 +214,7 @@ final class Clean {
     }
 
     private void sign(File bare, int min) throws Exception {
-        ApkSigner.SignerConfig who = new ApkSigner.SignerConfig.Builder("RAIDPILOT", key, List.of(cert)).build();
+        ApkSigner.SignerConfig who = new ApkSigner.SignerConfig.Builder("RAIDPILOT", new KeyConfig.Jca(key), List.of(cert)).build();
         new ApkSigner.Builder(List.of(who)).setInputApk(bare).setOutputApk(out).setMinSdkVersion(min).setCreatedBy("RaidPilot")
                 .setV1SigningEnabled(min < 24).setV2SigningEnabled(true).setV3SigningEnabled(true).setV4SigningEnabled(false)
                 .setDebuggableApkPermitted(true).build().sign();

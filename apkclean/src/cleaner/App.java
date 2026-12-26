@@ -70,7 +70,10 @@ final class App {
         for (String n : all) if (n.equals("universal.apk")) return List.of(n);
         List<String> splits = new ArrayList<>();
         for (String n : all) if (n.startsWith("splits/")) splits.add(n);
-        return splits.isEmpty() ? all : splits;
+        if (splits.isEmpty()) return all;
+        // base-en_2.apk is base-en.apk for newer versions of Android, which take the first one too (_64 is a processor)
+        splits.removeIf(n -> n.matches(".*_([2-9]|1[0-9])\\.apk") && all.contains(n.replaceFirst("_[0-9]+\\.apk$", ".apk")));
+        return splits;
     }
 
     private static File join(ZipFile z, List<String> names, File dir) throws Exception {
@@ -121,7 +124,7 @@ final class App {
         }
         ResXmlElement app = man.getApplicationElement();
         if (app != null) app.removeElementsIf(o -> {
-            ResXmlElement e = (ResXmlElement) o;
+            ResXmlElement e = o;
             String n = name(e);
             return "meta-data".equals(e.getName()) && n != null && (n.startsWith("com.android.vending.splits") || n.equals("com.android.vending.derived.apk.id"));
         });

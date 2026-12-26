@@ -46,6 +46,7 @@ type apkTracker struct {
 	Note  string            `json:"note,omitempty"`
 	Off   bool              `json:"off,omitempty"`
 	Pkgs  []string          `json:"pkgs,omitempty"`
+	Seen  []string          `json:"seen,omitempty"` // names in the manifest that stay when an app's maker renames the rest
 	Keep  []string          `json:"keep,omitempty"`
 	Hosts []string          `json:"hosts,omitempty"`
 	Meta  map[string]string `json:"meta,omitempty"`

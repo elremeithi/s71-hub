@@ -1,5 +1,9 @@
 node_modules/
 *.apk
+*.apks
+*.aab
+/apkclean/test/sample/build/
+/apkclean/test/sample/.gradle/
 .env
 /hub/hub
 /hub/s71hub

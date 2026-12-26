@@ -34,8 +34,8 @@ async function pageGateway(el, pg) {
       ${d.enabled ? '' : '<div class="err">Switched off in the container settings (ENABLE_GATEWAY=false). Every site below stays closed until it\'s on again, or its text is taken out of nginx.</div>'}
       <h2>Addresses</h2>
       <div class="card"><div class="row gw-addr">
-        <label class="f grow"><span>The hub's own address, where people sign in</span><input class="inp" id="gwHub" value="${esc(d.hubUrl || d.suggestHub)}" placeholder="https://hub.example.com" autocapitalize="off" spellcheck="false"></label>
-        <label class="f grow"><span>Where nginx reaches the hub, on your network</span><input class="inp" id="gwLocal" value="${esc(d.local || d.suggestLocal)}" placeholder="http://192.168.1.10:8080" autocapitalize="off" spellcheck="false"></label>
+        <label class="f grow"><span>The hub's own address, where people sign in</span><input class="inp" id="gwHub" data-ah="hubPublic" value="${esc(d.hubUrl || d.suggestHub)}" placeholder="https://hub.example.com" autocapitalize="off" spellcheck="false"></label>
+        <label class="f grow"><span>Where nginx reaches the hub, on your network</span><input class="inp" id="gwLocal" data-ah="hubLocal" value="${esc(d.local || d.suggestLocal)}" placeholder="http://192.168.1.10:8080" autocapitalize="off" spellcheck="false"></label>
         <button class="btn ${ready ? '' : 'primary'}" id="gwSave">Save</button></div>
         <p class="dim small" style="margin:0">${d.nginx ? 'RaidPilot puts a change into your sites in nginx by itself.' : 'After changing the second one, paste each site\'s nginx text again.'}</p></div>
       <div class="row" style="margin:22px 0 8px"><h2 style="margin:0;flex:1">Sites</h2>${d.sites.some((s) => s.kind === 'unraid') ? '' : `<button class="btn" id="gwUnraid" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add Unraid's own pages</button> `}<button class="btn ${ready ? 'primary' : ''}" id="gwAdd" ${ready ? '' : 'disabled title="Save the addresses first"'}>Add a site</button></div>
@@ -61,9 +61,9 @@ async function pageGateway(el, pg) {
     const totp = d.codeKind === 'totp';
     const dl = dialog(`<div class="body"><h3>${s ? 'Edit ' + esc(s.label) : unraid ? 'Add Unraid\'s own pages' : 'Add a site'}</h3>
       ${unraid ? '<p class="muted small" style="margin-top:0">These pages have full control of the server: its files, a terminal as root, every setting. Unraid\'s own login still comes after this one, so keep a strong root password.</p>' : ''}
-      <label class="f"><span>${unraid ? 'Its name outside your home, which goes through nginx' : 'Host name'}</span><input class="inp" id="gsHost" value="${esc(v.host)}" placeholder="unraid.example.com" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>${unraid ? 'Its name outside your home, which goes through nginx' : 'Host name'}</span><input class="inp" id="gsHost" data-ah="siteName" value="${esc(v.host)}" placeholder="unraid.example.com" autocapitalize="off" spellcheck="false"></label>
       <label class="f"><span>Name</span><input class="inp" id="gsLabel" value="${esc(v.label)}" placeholder="Unraid" maxlength="40"></label>
-      ${unraid ? `<label class="f"><span>Unraid's own address at home</span><input class="inp" id="gsDirect" value="${esc(v.direct || '')}" placeholder="http://192.168.1.10" autocapitalize="off" spellcheck="false"></label>` : ''}
+      ${unraid ? `<label class="f"><span>Unraid's own address at home</span><input class="inp" id="gsDirect" data-ah="unraid" value="${esc(v.direct || '')}" placeholder="http://192.168.1.10" autocapitalize="off" spellcheck="false"></label>` : ''}
       <label class="f"><span>A sign-in lasts</span><select class="inp" id="gsMin">${lasts.map(([m, t]) => `<option value="${m}" ${m === v.minutes ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="switch" style="margin:4px 0 14px"><input type="checkbox" id="gsAgain" ${v.again ? 'checked' : ''}><span>Ask again<br><span class="muted small">Being signed in to the hub isn't enough: each new sign-in here takes your phone's prompt, a passkey or your password. For sites that can do harm, such as Unraid.</span></span></label>
       <label class="switch" style="margin:4px 0 14px"><input type="checkbox" id="gsStrong" ${v.strong ? 'checked' : ''}><span>Not with the password<br><span class="muted small">Only your phone's prompt (fingerprint, face or PIN) or a passkey opens it, so a stolen password doesn't.</span></span></label>

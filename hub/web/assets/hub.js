@@ -44,7 +44,7 @@ function confirmBox(title, text, ok = 'OK', danger = false) {
     d.el.parentNode.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === d.el.parentNode) res(false); });
   });
 }
-window.hubDialog = dialog; window.hubConfirm = confirmBox;
+window.hubDialog = dialog; window.hubConfirm = confirmBox; window.hubHasNginx = () => S.me?.nginx?.enabled;
 // Escape closes the top dialog, as its Cancel button would
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -394,7 +394,7 @@ async function pageDialDeck(el, pg) {
           <label class="radio"><input type="radio" name="sto" value="webdav" ${d.storage === 'webdav' ? 'checked' : ''}> Use another WebDAV server (Nextcloud, FastDAV…)</label>
         </div>
         <div id="davBox" class="${d.storage === 'webdav' ? '' : 'hidden'}">
-          <label class="f"><span>WebDAV address</span><input class="inp" id="davUrl" value="${esc(d.davUrl || '')}" placeholder="https://cloud.example.com/remote.php/dav/files/USERNAME/"></label>
+          <label class="f"><span>WebDAV address</span><input class="inp" id="davUrl" data-ah="webdav" value="${esc(d.davUrl || '')}" placeholder="https://cloud.example.com/remote.php/dav/files/USERNAME/"></label>
           <div class="row"><label class="f grow"><span>Username</span><input class="inp" id="davUser" value="${esc(d.davUser || '')}" autocomplete="off"></label>
           <label class="f grow"><span>App password</span><input class="inp" id="davPass" type="password" placeholder="${d.davPassSet ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password"></label></div>
           <label class="f"><span>Folder</span><input class="inp" id="davFolder" value="${esc(d.folder || 'DialDeck')}"></label>
@@ -412,7 +412,7 @@ async function pageDialDeck(el, pg) {
           <option value="cdp" ${d.shotsMode === 'cdp' ? 'selected' : ''}>Any headless Chrome (DevTools endpoint)</option>
         </select></label>
         <div id="shBox" class="${shotsOn ? '' : 'hidden'}">
-          <label class="f"><span id="shUrlLbl">Address</span><input class="inp" id="shUrl" value="${esc(d.shotsUrl || '')}"></label>
+          <label class="f"><span id="shUrlLbl">Address</span><input class="inp" id="shUrl" data-ah="shots" placeholder="http://192.168.1.10:3000" value="${esc(d.shotsUrl || '')}"></label>
           <label class="f"><span>Token (if the service has one)</span><input class="inp" id="shTok" type="password" placeholder="${d.shotsTokenSet ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password"></label>
           <label class="f"><span>DialDeck encryption passphrase</span><input class="inp" id="pass" type="password" placeholder="${d.passphraseSet ? '•••••••• (saved, leave empty to keep)' : 'Needed when sync is end-to-end encrypted'}" autocomplete="new-password"></label>
           <p class="muted small">The passphrase lets the hub add screenshots to your encrypted data. It is stored in the hub's settings (and its backups, which you can protect with BACKUP_PASSWORD). Leave sync unencrypted or screenshots off if you do not want the hub to hold it.</p>
@@ -815,7 +815,7 @@ async function pagePublic(el, pg) {
         <div class="setting"><div class="txt"><b>Address</b><span>The country firewall applies here too.${d.publicUrl ? '' : ' Set HUB_PUBLIC_URL in the container settings to show the internet address here.'}</span></div>
           <code class="mono" style="color:var(--text)">${esc(addr)}</code><button class="btn sm" id="pbCopy">Copy</button></div>
         <div class="setting"><div class="txt"><b>Its own domain</b><span>Optional. Point a domain such as status.example.com at the hub (in your reverse proxy or Cloudflare) and enter it here: that domain then shows only this page, never the sign-in or the apps.</span></div>
-          <input class="inp" id="pbHost" style="width:280px;max-width:100%" placeholder="status.example.com" value="${esc(st.host || '')}"></div>
+          <input class="inp" id="pbHost" data-ah="statusName" style="width:280px;max-width:100%" placeholder="status.example.com" value="${esc(st.host || '')}"></div>
         <div class="setting" style="align-items:flex-start"><div class="txt"><b>Title and message</b><span>The message shows at the top, for example planned maintenance. Leave it empty to hide it.</span></div>
           <div style="width:420px;max-width:100%;display:flex;flex-direction:column;gap:8px"><input class="inp" id="pbTitle" maxlength="80" placeholder="Title (empty: the server's name)" value="${esc(st.title || '')}"><textarea class="inp" id="pbMsg" rows="2" maxlength="400" style="height:auto;padding:8px 11px" placeholder="Message (optional)">${esc(st.message || '')}</textarea></div></div>
       </div>
@@ -1385,7 +1385,7 @@ async function pagePodcasts(el, pg, sub) {
       <div class="card">
         <p class="muted small" style="margin-top:0">Copy your subscriptions and what you've played (and where) from your current server. Nothing is changed there.</p>
         <div class="row"><label class="f" style="flex:0 0 220px"><span>From</span><select class="inp" id="imKind"><option value="nextcloud">Nextcloud (gPodder Sync app)</option><option value="gpodder">A gPodder server (gpodder.net, oPodSync…)</option></select></label>
-          <label class="f grow"><span>Server address</span><input class="inp" id="imUrl" placeholder="https://cloud.example.com"></label></div>
+          <label class="f grow"><span>Server address</span><input class="inp" id="imUrl" data-ah="podMove" placeholder="https://cloud.example.com"></label></div>
         <div class="row"><label class="f grow"><span>Username</span><input class="inp" id="imUser" autocomplete="off"></label>
           <label class="f grow"><span>Password (for Nextcloud, an app password)</span><input class="inp" id="imPass" type="password" autocomplete="new-password"></label>
           <button class="btn primary" id="imGo" style="align-self:flex-end">Move in</button></div>
@@ -1526,7 +1526,7 @@ async function pageLinks(el, pg, sub) {
       <div class="card lk-list">${rows || '<div class="empty">No short links yet.</div>'}</div>
       ${lk.hostFixed ? '' : `<h2>Short domain</h2>
       <div class="setting"><div class="txt"><b>Domain for short links</b><span>A short domain of its own, such as go.example.com, pointed at this hub (for example through your Cloudflare tunnel). Only short links answer there. Without one, links start with ${esc(location.origin)}/s/.</span></div>
-        <input class="inp" id="lnHost" placeholder="go.example.com" value="${esc(lk.host)}" style="flex:0 1 260px"></div>`}
+        <input class="inp" id="lnHost" data-ah="linkName" placeholder="go.example.com" value="${esc(lk.host)}" style="flex:0 1 260px"></div>`}
       <div class="setting"><label class="switch txt" style="flex:1"><span style="flex:1"><b style="display:block;font-weight:400">Anyone can open short links</b><span>Off: only you, signed in to the hub, can open them.</span></span><input type="checkbox" id="lnPub" ${lk.public ? 'checked' : ''}></label></div>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="lnSaveSet">Save</button></div>`;
     wireTabs(); wireCopy();
@@ -2446,7 +2446,7 @@ async function pageAssistant(el, pg, tab) {
           <label class="small muted">Load the model <select class="inp" id="aiStart" style="width:auto">${[['', 'At your first message, then stays loaded'], ['hub', 'When the hub starts']].map(([k, t]) => `<option value="${k}" ${(s.start === 'first' ? '' : (s.start || '')) === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <p class="dim small">The engine runs at low priority, so the mover, parity checks and transfers always come first. Once loaded, it stays running in the background, with every conversation kept, whichever page you're on. With <b>Never</b>, it never unloads; otherwise the next message after it frees the memory takes a few seconds longer.</p>
       </div>
-      <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
+      <div id="aiExternal" class="${ext ? '' : 'hidden'}"><div class="row"><input class="inp grow" id="aiUrl" data-ah="ai" placeholder="http://192.168.1.10:11434" value="${esc(s.url || '')}"><input class="inp" id="aiExtModel" placeholder="Model name, e.g. qwen3:1.7b" value="${esc(s.extModel || '')}" style="width:240px"></div>
         <p class="dim small">Only addresses on this server or your local network are accepted. Handy for a graphics card: run Ollama from Unraid's apps with the GPU, then put its address here.</p></div>
       <h2>What it may do</h2>
       <p class="muted small">Every action waits for your approval unless you choose otherwise. The approval card shows exactly what the hub will do. ${v.on.ha ? 'Unlocking doors, disarming alarms and forcing' : 'Stopping the array and forcing'} a VM off always need your ${v.d.codeKind === 'totp' ? 'authenticator code' : 'password'}.</p>
@@ -2629,7 +2629,7 @@ async function pageImport(el, pg) {
     return `<h2>Old addresses</h2>
       <p class="muted small">If your phones and PCs reach an app at its own address, like <code class="mono">shelf.example.com</code>, enter it here. Then, in your reverse proxy (nginx), point that address at the hub's address and port instead of the old container's. The hub serves the app there exactly as before, with its own sign-in, so devices keep their address and stay signed in.</p>
       <div class="cards">${apps.map((id) => `<div class="setting"><div class="txt"><b>${name[id] || id}</b><span>Addresses, separated by commas</span></div>
-        <input class="inp" data-host="${id}" placeholder="${id}.example.com" value="${esc((d.hosts[id] || []).join(', '))}" style="max-width:340px"></div>`).join('')}</div>
+        <input class="inp" data-ah="appName" data-host="${id}" placeholder="${id}.example.com" value="${esc((d.hosts[id] || []).join(', '))}" style="max-width:340px"></div>`).join('')}</div>
       <div class="row" style="margin-top:10px"><button class="btn" id="impHosts">Save addresses</button></div>`;
   };
   const draw = () => {
@@ -3169,12 +3169,12 @@ async function pageTorrents(el, pg, sub) {
   const drawSettings = () => {
     el.innerHTML = head + tabs() + `<h2 style="margin-top:8px">Prowlarr</h2>
       <div class="cards">
-        <div class="setting"><div class="txt"><b>Address</b><span>Where the hub reaches Prowlarr on your network.</span></div><input class="inp" id="trPu" style="max-width:340px" placeholder="http://192.168.1.10:9696" value="${esc(cfg.prowlarrUrl)}"></div>
+        <div class="setting"><div class="txt"><b>Address</b><span>Where the hub reaches Prowlarr on your network.</span></div><input class="inp" id="trPu" data-ah="prowlarr" style="max-width:340px" placeholder="http://192.168.1.10:9696" value="${esc(cfg.prowlarrUrl)}"></div>
         <div class="setting"><div class="txt"><b>API key</b><span>Prowlarr: Settings, General, API Key.${cfg.prowlarrKeySet ? ' Saved; leave empty to keep it.' : ''}</span></div><input class="inp" id="trPk" type="password" autocomplete="off" style="max-width:340px" placeholder="${cfg.prowlarrKeySet ? '••••••••' : ''}"></div>
       </div>
       <h2>qBittorrent</h2>
       <div class="cards">
-        <div class="setting"><div class="txt"><b>Address</b><span>Its Web UI (qBittorrent: Tools, Options, Web UI).</span></div><input class="inp" id="trQu" style="max-width:340px" placeholder="http://192.168.1.10:8080" value="${esc(cfg.qbitUrl)}"></div>
+        <div class="setting"><div class="txt"><b>Address</b><span>Its Web UI (qBittorrent: Tools, Options, Web UI).</span></div><input class="inp" id="trQu" data-ah="qbit" style="max-width:340px" placeholder="http://192.168.1.10:8080" value="${esc(cfg.qbitUrl)}"></div>
         <div class="setting"><div class="txt"><b>User name</b><span>The Web UI's user name.</span></div><input class="inp" id="trQn" autocomplete="off" style="max-width:340px" value="${esc(cfg.qbitUser)}"></div>
         <div class="setting"><div class="txt"><b>Password</b><span>${cfg.qbitPassSet ? 'Saved; leave empty to keep it.' : 'The Web UI\'s password.'}</span></div><input class="inp" id="trQp" type="password" autocomplete="off" style="max-width:340px" placeholder="${cfg.qbitPassSet ? '••••••••' : ''}"></div>
         <div class="setting"><div class="txt"><b>Category</b><span>Optional. What the hub adds goes in this qBittorrent category.</span></div><input class="inp" id="trCatSet" style="max-width:340px" placeholder="e.g. hub" value="${esc(cfg.category)}"></div>
@@ -3292,10 +3292,10 @@ async function pageMail(el, pg) {
       <div class="cards">
         <div class="setting"><div class="txt"><b>Mail app</b><span>Changing it starts the chosen app's container and stops the other one. Accounts and settings aren't shared: each has its own.</span></div>
           <select class="inp" id="mlApp" style="max-width:340px" aria-label="Mail app">${Object.entries(MAILS).map(([v, x]) => `<option value="${v}" ${v === id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
-        <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches ${name} on your network.</span></div><input class="inp" id="mlUrl" style="max-width:340px" placeholder="http://192.168.1.10:${a.port}" value="${esc(url)}"></div>
+        <div class="setting"><div class="txt"><b>Address from the hub</b><span>Where the hub reaches ${name} on your network.</span></div><input class="inp" id="mlUrl" data-ah="${m.app}" style="max-width:340px" placeholder="http://192.168.1.10:${a.port}" value="${esc(url)}"></div>
         <div class="setting"><div class="txt"><b>When I pick Mail in the menu</b><span>${m.openAs === 'frame' || m.openAs === 'full' ? 'This page stays at <span class="mono">#/mail/settings</span>.' : 'Show this page, with the ways to open it.'}</span></div>
           <select class="inp" id="mlAs" style="max-width:340px">${[['', 'Show this page'], ['frame', `Open ${name} here, in the hub`], ['full', `Open ${name} full page`]].map(([v, t]) => `<option value="${v}" ${(m.openAs || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" style="max-width:340px" placeholder="https://${a.host}.example.com" value="${esc(pub)}"></div>
+        <div class="setting"><div class="txt"><b>Address in the browser</b><span>Where you open it, if that's different, e.g. through Nginx Proxy Manager or Cloudflare. Empty: the address above.</span></div><input class="inp" id="mlPub" data-ah="mailPub" style="max-width:340px" placeholder="https://${a.host}.example.com" value="${esc(pub)}"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="mlSave">Save</button></div>
       ${set && m.up && !m.frames?.includes(location.origin) ? `<div class="note" style="margin-top:16px"><b>Open here ${m.frames ? 'won\'t' : 'may not'} work yet.</b> ${a.box} ${m.frames ? 'doesn\'t know' : 'has to know'} this page's address. In Unraid, edit the container and set <b>Shown inside the hub</b> (<span class="mono">${a.frame}</span>) to <span class="mono">${esc([...(m.frames || []), location.origin].join(' '))}</span>. Full page always works.</div>` : ''}
@@ -3337,7 +3337,7 @@ const privateDNS = (p) => {
         ${p.on && !p.problem ? `<span>${p.heard ? `Last reached ${ago(p.heardAt)}. Lookups answered: ${fmtNum(answered)}.` : '<b>Nothing has reached it yet.</b>'}</span>` : ''}</div>
       <label class="switch"><input type="checkbox" id="pdOn" ${p.on ? 'checked' : ''} ${d ? '' : 'disabled'} aria-label="Private DNS"></label></div>
     <div class="card" style="margin:8px 0">
-      <div class="row"><label class="grow"><span class="dim small">The phones' names end in</span><input class="inp" id="pdDomain" value="${esc(d)}" placeholder="dns.example.com" autocapitalize="off" spellcheck="false"></label>
+      <div class="row"><label class="grow"><span class="dim small">The phones' names end in</span><input class="inp" id="pdDomain" data-ah="dnsName" value="${esc(d)}" placeholder="dns.example.com" autocapitalize="off" spellcheck="false"></label>
         <button class="btn" id="pdSave" style="align-self:flex-end">Save</button></div>
       <p class="muted small" style="margin-bottom:0;line-height:1.6">It takes three things, once:<br>
         1. <b>A record</b> for ${star} at your domain's DNS, that leads to your home's address. In Cloudflare, set it to <b>DNS only</b> (the grey cloud).<br>
@@ -3646,7 +3646,7 @@ async function pagePihole(el, pg, sub) {
           <span>${ph.error ? esc(ph.error) : `WireGuard on UDP port ${ph.listenPort} of the hub container. Phones' lookups go to Pi-hole at ${esc(ph.dns || 'its address')}.`}</span>
           ${ph.running ? `<span>${ph.heard && ph.heard.count ? `Last packet reached the hub ${ago(ph.heard.at)}, from ${esc(ph.heard.from)} (${fmtNum(ph.heard.count)} so far). Lookups from phones: ${fmtNum(ph.lookups.OK)} answered, ${fmtNum(ph.lookups.Failed)} failed.${ph.lookups.lastError ? ` <b>Last failure ${ago(ph.lookups.lastErrorAt)}:</b> ${esc(ph.lookups.lastError)}` : ''}` : '<b>No packets have reached the hub yet.</b> When a phone tries to connect and this stays, the router or the container isn’t passing UDP ' + (ph.port || ph.listenPort) + ' through.'}</span>` : ''}</div></div>
         <div class="card" style="margin:8px 0">
-          <div class="row"><label class="grow"><span class="dim small">Name or address phones reach S71 at</span><input class="inp" id="wgEnd" value="${esc(ph.endpoint || '')}" placeholder="vpn.example.com"></label>
+          <div class="row"><label class="grow"><span class="dim small">Name or address phones reach S71 at</span><input class="inp" id="wgEnd" data-ah="vpnName" value="${esc(ph.endpoint || '')}" placeholder="vpn.example.com"></label>
           <label style="width:150px"><span class="dim small">Port on your router</span><input class="inp" id="wgPort" type="number" min="1" max="65535" value="${ph.port || ''}" placeholder="${ph.listenPort}"></label>
           <button class="btn" id="wgSave" style="align-self:flex-end">Save</button></div>
           <p class="dim small" style="margin-bottom:0">On your router, forward UDP port ${ph.port || ph.listenPort} to the Unraid server. The container setting “WireGuard port” must map it to port ${ph.listenPort}.</p></div>
@@ -3686,9 +3686,9 @@ async function pagePihole(el, pg, sub) {
     // settings
     el.innerHTML = head + tabs() + `<div class="card">
       <p class="muted" style="margin-top:0">The hub manages Pi-hole 6 through its API. In Pi-hole: Settings → Web interface / API → <b>Configure app password</b>, copy it, and press Enable.</p>
-      <label><span class="dim small">Pi-hole's web address</span><input class="inp" id="phUrl" value="${esc(ov.url || '')}" placeholder="http://192.168.1.53"></label>
+      <label><span class="dim small">Pi-hole's web address</span><input class="inp" id="phUrl" data-ah="pihole" value="${esc(ov.url || '')}" placeholder="http://192.168.1.53"></label>
       <label style="margin-top:10px;display:block"><span class="dim small">App password${ov.passwordSet ? ' (saved; leave empty to keep it)' : ''}</span><input class="inp" id="phPass" type="password" autocomplete="off"></label>
-      <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups: only if that's not the web address's host, port 53</span><input class="inp" id="phDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="Leave empty to use the web address's host"></label>
+      <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups: only if that's not the web address's host, port 53</span><input class="inp" id="phDns" data-ah="piholeDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="Leave empty to use the web address's host"></label>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="phSave">Connect</button></div>
       <p class="dim small">For phones' lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
     wireTabs();

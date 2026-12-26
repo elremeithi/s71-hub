@@ -1,0 +1,4 @@
+// A small app with trackers in it that many apps have, for apkclean/test/phone.py. It's never published.
+pluginManagement { repositories { google(); mavenCentral() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = 'sample'

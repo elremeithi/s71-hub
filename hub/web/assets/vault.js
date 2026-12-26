@@ -70,7 +70,7 @@ async function pageVault(el, pg) {
       <h2>Settings</h2>
       <div class="cards">
         <form class="setting" id="vwAddrForm"><div class="txt"><b>Address</b><span>${d.reached ? 'With another address, every app has to be signed in again there, and passkeys for the vault stop working.' : 'The name of the vault, without anything behind it.'}</span></div>
-          <input class="inp" id="vwAddr" style="max-width:300px" placeholder="https://vault.example.com" value="${esc(d.address)}" aria-label="Address" autocapitalize="none" spellcheck="false" autocomplete="off"><button class="btn sm" id="vwSave">Save</button>${d.reached ? '<button class="btn sm" type="button" id="vwCheck">Check</button>' : ''}</form>
+          <input class="inp" id="vwAddr" data-ah="vault" style="max-width:300px" placeholder="https://vault.example.com" value="${esc(d.address)}" aria-label="Address" autocapitalize="none" spellcheck="false" autocomplete="off"><button class="btn sm" id="vwSave">Save</button>${d.reached ? '<button class="btn sm" type="button" id="vwCheck">Check</button>' : ''}</form>
         <div class="setting"><div class="txt"><b>New accounts</b><span>${d.signUps ? 'On: anybody who opens the address can make an account. Make yours, then switch this off.' : 'Off. Switch it on for a moment to make an account.'}</span></div><label class="switch"><input type="checkbox" id="vwSign" ${d.signUps ? 'checked' : ''} aria-label="New accounts"></label></div>
         ${d.address ? '<div class="setting"><div class="txt"><b>Admin page</b><span>Vaultwarden\'s own: accounts, invitations, two-step sign-in, trying out mail. It\'s closed at its address, and opens only from here, for an hour.</span></div><button class="btn sm" id="vwAdmin">Open</button></div>' : ''}
       </div>

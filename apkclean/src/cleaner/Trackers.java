@@ -22,6 +22,8 @@ final class Trackers {
         /** parts of a tracker that carry the app's own traffic, and so keep their network */
         final List<String> keep = new ArrayList<>();
         final List<String> hosts = new ArrayList<>();
+        /** names in the manifest that give it away when the rest of its code was renamed */
+        final List<String> seen = new ArrayList<>();
         /** the maker's own switches, in the app's manifest */
         final Map<String, String> meta = new LinkedHashMap<>();
         /** class -> names of functions that do nothing any more */
@@ -35,8 +37,8 @@ final class Trackers {
 
     static Trackers load(File f) throws Exception {
         Trackers t = new Trackers();
-        String s = Files.readString(f.toPath());
-        JSONArray a = s.startsWith("{") ? new JSONObject(s).getJSONArray("trackers") : new JSONArray(s);
+        String text = Files.readString(f.toPath());
+        JSONArray a = text.startsWith("{") ? new JSONObject(text).getJSONArray("trackers") : new JSONArray(text);
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.getJSONObject(i);
             Tracker x = new Tracker();
@@ -44,6 +46,7 @@ final class Trackers {
             strings(o, "pkgs", x.pkgs);
             strings(o, "keep", x.keep);
             strings(o, "hosts", x.hosts);
+            strings(o, "seen", x.seen);
             JSONObject m = o.optJSONObject("meta");
             if (m != null) for (String k : m.keySet()) x.meta.put(k, m.getString(k));
             List<String> stop = new ArrayList<>();

@@ -945,3 +945,10 @@ img.apc-pic { background: none; }
 .apc-steps { margin: 0; padding-left: 20px; line-height: 1.6; } .apc-steps li + li { margin-top: 8px; }
 .apc-lists { gap: 10px 14px; flex-wrap: wrap; } .apc-src { margin-top: 10px; } .apc-src summary { cursor: pointer; color: var(--muted); } .apc-src table { margin-top: 8px; }
 @media (max-width: 700px) { .apc-foot .btn { flex: 1 1 100%; } .apc-done .btn { flex: 1 1 100%; } .apc-pick .btn { flex: 1 1 100%; } .apc-pick .row, .apc-done .row { flex-wrap: wrap; } }
+
+/* What do I write here? (addrhelp.js) */
+.ah-ask { display: block; width: fit-content; margin: 5px 0 0; padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; text-align: left; cursor: pointer; } .ah-ask:hover { text-decoration: underline; }
+.ah-body { line-height: 1.55; } .ah-body h4 { margin: 18px 0 4px; } .ah-body p { margin: 8px 0; } .ah-body ul, .ah-body ol { margin: 6px 0; padding-left: 22px; } .ah-body li + li { margin-top: 5px; } .ah-body .mono { overflow-wrap: anywhere; } .ah-body table { margin: 10px 0; }
+.ah-parts { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; } .ah-part { flex: 1 1 120px; padding: 8px 10px; border: 1px solid var(--stroke2); border-radius: 6px; text-align: center; } .ah-part b { display: block; font-size: 15px; } .ah-part small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.row:has(> label.f > .ah-ask) { align-items: flex-start; } .row:has(> label.f > .ah-ask) > .btn { margin-top: 23px; }
+.ah-found { margin: 12px 0; } .ah-found .row { gap: 10px; } .ah-found b + .row { margin-top: 8px; } .ah-found .row + .row { margin-top: 8px; }
