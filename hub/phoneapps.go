@@ -531,7 +531,11 @@ func (p *PhoneApps) done(id string) error {
 		}
 	}
 	if err := paLooksRight(root, path.Join(a.Dir, a.Parts[0].Name)); err != nil {
-		_ = root.RemoveAll(a.Dir)
+		for _, x := range a.Parts { // only what this upload brought: something else may be in the folder
+			_ = root.Remove(path.Join(a.Dir, x.Name))
+		}
+		_ = root.Remove(a.Dir)
+		_ = root.Remove(path.Dir(a.Dir))
 		p.mu.Lock()
 		delete(p.ups, id)
 		p.mu.Unlock()
