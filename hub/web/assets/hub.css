@@ -557,7 +557,7 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-week .chip.on { background: #ff8c2f2a; border-color: var(--accent); color: var(--accent); }
 .tl-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 12px; align-items: start; margin-bottom: 12px; }
 .tl-mapbox { padding: 0; overflow: hidden; position: relative; isolation: isolate; } /* keeps the map's layers under dialogs */
-.tl-map { height: min(62vh, 560px); min-height: 300px; background: #1a1a1a; }
+.tl-map { scroll-margin-top: 76px; height: min(62vh, 560px); min-height: 300px; background: #1a1a1a; }
 .tl-place .btn[hidden] { display: none; }
 .tl-map.tl-small { height: min(44vh, 340px); min-height: 200px; border-radius: 6px; isolation: isolate; }
 .tl-mapnote { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 500; background: #202020e6; padding: 6px 12px; border-radius: 6px; color: var(--muted); font-size: 13px; max-width: 90%; text-align: center; }
@@ -571,6 +571,19 @@ a.btn.disabled { opacity: .45; pointer-events: none; }
 .tl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); border: 2px solid var(--accent-ink); flex: none; margin: 0 4px; }
 .tl-line { width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--accent); flex: none; margin: 0 8px; opacity: .7; }
 .tl-trip .tl-txt { color: var(--muted); }
+.tl-line.none { background: none; border-left: 2px dotted var(--muted); border-radius: 0; }
+.tl-all { all: unset; cursor: pointer; color: var(--accent); }
+.tl-all:hover { text-decoration: underline; }
+.tl-all:focus-visible, .tl-pt:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.tl-pts { margin: 0 6px 8px 34px; border-left: 1px solid var(--line, #ffffff14); padding-left: 6px; }
+.tl-pts[hidden] { display: none; }
+.tl-pt { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 0 10px; width: 100%; padding: 6px 8px; border-radius: 4px; cursor: pointer; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tl-pt:hover { background: #ffffff0a; }
+.tl-pts .btn { margin: 6px 8px; }
+.leaflet-popup-content-wrapper:has(.tl-pop), .leaflet-popup:has(.tl-pop) .leaflet-popup-tip { background: #2b2b2b; color: var(--text); }
+.tl-pop { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.tl-pop .row { margin-top: 6px; }
+.leaflet-container .tl-pop a.btn { color: var(--text); }
 .tl-names, .tl-times { max-height: 260px; overflow-y: auto; margin-bottom: 10px; border: 1px solid var(--line, #ffffff14); border-radius: 6px; padding: 4px; }
 .tl-pgrid .lk-list { max-height: min(62vh, 560px); overflow-y: auto; }
 .tl-place { flex-wrap: wrap; }

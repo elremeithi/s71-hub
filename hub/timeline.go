@@ -480,9 +480,10 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 	all, dates := t.pointsBetweenLocked(from, to)
 	pts := tlUsable(all)
 	stays := detectStays(pts, st.radius(), st.minStay())
+	trips := detectTrips(pts, stays, st.radius())
+	stops := detectStops(pts, stays, trips, st.radius())
 	var whole []tlStay
-	for i := range stays {
-		s := &stays[i]
+	name := func(s *tlStay) {
 		if p := matchPlace(s.Lat, s.Lon, t.places); p != nil {
 			s.Place = &tlRef{ID: p.ID, Name: p.Name}
 		} else {
@@ -492,13 +493,22 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 			t.nameStayLocked(s, whole, loc)
 		}
 		s.Lat, s.Lon = round6(s.Lat), round6(s.Lon)
-		// a stay at the very start or end of the day likely goes on past it
-		s.Before = s.first == 0 && time.Duration(s.Start-from.UnixMilli())*time.Millisecond < time.Hour
-		s.After = s.last == len(pts)-1 && to.Before(time.Now()) && time.Duration(to.UnixMilli()-s.End)*time.Millisecond < time.Hour
 	}
-	trips := detectTrips(pts, stays, st.radius())
+	for i := range stops {
+		name(&stops[i])
+	}
+	for i := range stays {
+		s := &stays[i]
+		name(s)
+		// a stay at the very start or end of the day likely goes on past it
+		s.Before = s.First == 0 && time.Duration(s.Start-from.UnixMilli())*time.Millisecond < time.Hour
+		s.After = s.Final == len(pts)-1 && to.Before(time.Now()) && time.Duration(to.UnixMilli()-s.End)*time.Millisecond < time.Hour
+	}
 	if stays == nil {
 		stays = []tlStay{}
+	}
+	if stops == nil {
+		stops = []tlStay{}
 	}
 	if trips == nil {
 		trips = []tlTrip{}
@@ -506,13 +516,19 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 	path := make([][]any, len(pts))
 	dist := 0.0
 	for i, p := range pts {
-		path[i] = []any{round6(p.Lat), round6(p.Lon), p.T, math.Round(p.Acc)}
+		path[i] = tlShown(p)
+	}
+	rough := [][]any{} // too imprecise for the map
+	for _, p := range all {
+		if p.Acc > tlMaxAccuracy {
+			rough = append(rough, tlShown(p))
+		}
 	}
 	for _, tr := range trips {
 		dist += tr.Distance
 	}
 	res := map[string]any{"date": date, "tz": loc.String(), "start": from.UnixMilli(), "end": to.UnixMilli(),
-		"path": path, "stays": stays, "trips": trips,
+		"path": path, "rough": rough, "stays": stays, "stops": stops, "trips": trips,
 		"distance": dist, "recorded": len(all), "skipped": len(all) - len(pts)}
 	if a := t.awayAtLocked(from.UnixMilli(), to.UnixMilli()); a != nil {
 		res["away"] = map[string]any{"country": a.Country, "place": a.Place}
@@ -527,6 +543,15 @@ func (t *Timeline) day(date, tz string) (map[string]any, error) {
 		}
 	}
 	return res, nil
+}
+
+// tlShown is a point as the page gets it: lat, lon, time, how exact in metres, and speed in m/s if the phone sent it.
+func tlShown(p tlPoint) []any {
+	a := []any{round6(p.Lat), round6(p.Lon), p.T, math.Round(p.Acc)}
+	if p.Spd != nil {
+		a = append(a, math.Round(*p.Spd*10)/10)
+	}
+	return a
 }
 
 // month lists the days of a month (in the browser's time zone) that have points, with counts.

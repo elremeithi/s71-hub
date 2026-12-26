@@ -61,7 +61,7 @@ func (t *Timeline) staysLocked(dates []string) []tlStay {
 			pts := tlUsable(t.readDayLocked(d))
 			f = &tlFileStays{stays: detectStays(pts, st.radius(), st.minStay())}
 			if n := len(f.stays); n > 0 {
-				f.atStart, f.untilLast = f.stays[0].first == 0, f.stays[n-1].last == len(pts)-1
+				f.atStart, f.untilLast = f.stays[0].First == 0, f.stays[n-1].Final == len(pts)-1
 			}
 			t.stays[d] = f
 		}

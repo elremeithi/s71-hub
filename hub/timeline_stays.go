@@ -34,8 +34,9 @@ type tlStay struct {
 	// Before and After: the stay goes on past the start or the end of the day.
 	Before bool `json:"before,omitempty"`
 	After  bool `json:"after,omitempty"`
-
-	first, last int // indexes into the day's points
+	// First and Final: its points, as indexes into the day's.
+	First int `json:"from"`
+	Final int `json:"to"`
 }
 
 type tlRef struct {
@@ -99,7 +100,7 @@ func detectStays(pts []tlPoint, radius float64, minDur time.Duration) []tlStay {
 			}
 		}
 		if time.Duration(pts[last].T-pts[i].T)*time.Millisecond >= minDur {
-			stays = append(stays, tlStay{Start: pts[i].T, End: pts[last].T, Lat: lat, Lon: lon, Points: int(k), first: i, last: last})
+			stays = append(stays, tlStay{Start: pts[i].T, End: pts[last].T, Lat: lat, Lon: lon, Points: int(k), First: i, Final: last})
 			i = last + 1
 			continue
 		}
@@ -115,19 +116,60 @@ func detectStays(pts []tlPoint, radius float64, minDur time.Duration) []tlStay {
 			p.Lat = (p.Lat*float64(p.Points) + s.Lat*float64(s.Points)) / w
 			p.Lon = (p.Lon*float64(p.Points) + s.Lon*float64(s.Points)) / w
 			p.Points += s.Points
-			p.End, p.last = s.End, s.last
+			p.End, p.Final = s.End, s.Final
 			continue
 		}
 		out = append(out, s)
 	}
 	for i := range out {
-		out[i].ID = itoa64(out[i].Start)
-		acc := make([]float64, 0, out[i].last-out[i].first+1)
-		for _, p := range pts[out[i].first : out[i].last+1] {
-			acc = append(acc, p.Acc)
+		out[i].finish(pts)
+	}
+	return out
+}
+
+// finish gives a stay its id, and how exact its points are.
+func (s *tlStay) finish(pts []tlPoint) {
+	s.ID = itoa64(s.Start)
+	acc := make([]float64, 0, s.Final-s.First+1)
+	for _, p := range pts[s.First : s.Final+1] {
+		acc = append(acc, p.Acc)
+	}
+	slices.Sort(acc)
+	s.Acc = math.Round(acc[len(acc)/2])
+}
+
+// detectStops: the points that are in no stay and on no trip, such as the first minutes at a spot.
+// Each stretch at one spot is a stop of its own, so every point on the page belongs to something.
+func detectStops(pts []tlPoint, stays []tlStay, trips []tlTrip, radius float64) []tlStay {
+	taken := make([]bool, len(pts))
+	take := func(from, to int) {
+		for i := from; i <= to; i++ {
+			taken[i] = true
 		}
-		slices.Sort(acc)
-		out[i].Acc = math.Round(acc[len(acc)/2])
+	}
+	for _, s := range stays {
+		take(s.First, s.Final)
+	}
+	for _, tr := range trips {
+		take(tr.From, tr.To)
+	}
+	var out []tlStay
+	for i, p := range pts {
+		if taken[i] {
+			continue
+		}
+		if m := len(out) - 1; m >= 0 && out[m].Final == i-1 && tlDist(out[m].Lat, out[m].Lon, p.Lat, p.Lon) <= radius {
+			s := &out[m]
+			s.Points++
+			s.Lat += (p.Lat - s.Lat) / float64(s.Points)
+			s.Lon += (p.Lon - s.Lon) / float64(s.Points)
+			s.End, s.Final = p.T, i
+			continue
+		}
+		out = append(out, tlStay{Start: p.T, End: p.T, Lat: p.Lat, Lon: p.Lon, Points: 1, First: i, Final: i})
+	}
+	for i := range out {
+		out[i].finish(pts)
 	}
 	return out
 }
@@ -170,11 +212,11 @@ func detectTrips(pts []tlPoint, stays []tlStay, radius float64) []tlTrip {
 		split(0, len(pts)-1)
 		return trips
 	}
-	split(0, stays[0].first)
+	split(0, stays[0].First)
 	for i := 1; i < len(stays); i++ {
-		split(stays[i-1].last, stays[i].first)
+		split(stays[i-1].Final, stays[i].First)
 	}
-	split(stays[len(stays)-1].last, len(pts)-1)
+	split(stays[len(stays)-1].Final, len(pts)-1)
 	return trips
 }
 

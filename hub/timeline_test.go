@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +245,84 @@ func cmpOr(a, b float64) float64 {
 		return a
 	}
 	return b
+}
+
+// Every point the hub has belongs to something on the page: a stay, a trip, a short stop, or the
+// ones that are too imprecise. A short stop can be named, and keeps its name when it gets longer.
+func TestTimelineEveryPointShows(t *testing.T) {
+	_, srv, cookie, tok := timelineEnv(t)
+	type res struct {
+		Path     [][]float64 `json:"path"`
+		Rough    [][]float64 `json:"rough"`
+		Stays    []tlStay    `json:"stays"`
+		Stops    []tlStay    `json:"stops"`
+		Trips    []tlTrip    `json:"trips"`
+		Recorded int         `json:"recorded"`
+	}
+	get := func(date string) (d res) {
+		t.Helper()
+		if w := tcall(srv, "GET", "/api/timeline/day?tz=UTC&date="+date, cookie, "", "", &d); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		own := make([]int, len(d.Path))
+		for _, s := range append(slices.Clone(d.Stays), d.Stops...) {
+			for i := s.First; i <= s.Final; i++ {
+				own[i]++
+			}
+		}
+		for i, n := range own {
+			if n > 1 {
+				t.Fatalf("%s: point %d is in %d stops", date, i, n)
+			}
+		}
+		for _, tr := range d.Trips {
+			for i := tr.From; i <= tr.To; i++ {
+				own[i]++
+			}
+		}
+		if i := slices.Index(own, 0); i >= 0 || len(d.Path)+len(d.Rough) != d.Recorded {
+			t.Fatalf("%s: point %d is in nothing; %d + %d of %d points", date, i, len(d.Path), len(d.Rough), d.Recorded)
+		}
+		return d
+	}
+	send := func(ps []synthPt) {
+		t.Helper()
+		if w := tcall(srv, "POST", "/api/timeline/points", "", tok, pointsJSON(ps), nil); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+	}
+	send(synthDay(time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)))
+	if d := get("2026-12-20"); len(d.Stays) != 3 || len(d.Trips) != 2 || len(d.Rough) != 1 || d.Rough[0][3] <= tlMaxAccuracy {
+		t.Fatalf("%d stays, %d trips, rough %v", len(d.Stays), len(d.Trips), d.Rough)
+	}
+	// the first six minutes of a recording: no stay yet, but a stop with all of its points
+	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	var ps []synthPt
+	for i := range 36 {
+		ps = append(ps, synthPt{t: at.Add(time.Duration(i) * 10 * time.Second), lat: home + float64(i%3)*1e-5, lon: 13.4050})
+	}
+	send(ps)
+	d := get("2026-12-21")
+	if len(d.Stays) != 0 || len(d.Trips) != 0 || len(d.Stops) != 1 || d.Stops[0].Points != 36 || d.Stops[0].ID != itoa64(at.UnixMilli()) || d.Stops[0].Named != nil {
+		t.Fatalf("a short stop: %+v", d)
+	}
+	s := d.Stops[0]
+	if w := tcall(srv, "POST", "/api/timeline/answers", cookie, "", fmt.Sprintf(`{"from":%d,"to":%d,"lat":%f,"lon":%f,"name":"The barber"}`, s.Start, s.End, s.Lat, s.Lon), nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if d = get("2026-12-21"); d.Stops[0].Named == nil || d.Stops[0].Named.Name != "The barber" {
+		t.Fatalf("named: %+v", d.Stops)
+	}
+	send([]synthPt{{t: at.Add(40 * time.Minute), lat: home, lon: 13.4050}})
+	if d = get("2026-12-21"); len(d.Stops) != 0 || len(d.Stays) != 1 || d.Stays[0].Named == nil || d.Stays[0].Named.Name != "The barber" {
+		t.Fatalf("now a stay: %+v", d)
+	}
+	// alone, or at another spot: stops of their own
+	send([]synthPt{{t: at.Add(26 * time.Hour), lat: home, lon: 13.4050}, {t: at.Add(27 * time.Hour), lat: home + .0015, lon: 13.4050}})
+	get("2026-12-22")
+	if got := detectStops([]tlPoint{{T: 1, Lat: 1}, {T: 2, Lat: 1}, {T: 3, Lat: 1.1}, {T: 4, Lat: 1}}, nil, nil, 100); len(got) != 3 || got[0].Points != 2 || got[2].First != 3 {
+		t.Errorf("stops: %+v", got)
+	}
 }
 
 func TestTimelineDayAndPlaces(t *testing.T) {

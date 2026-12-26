@@ -1618,6 +1618,10 @@ const TL_MODE = { walking: 'On foot', cycling: 'Cycling', driving: 'Driving', fl
 const tlDur = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
 const tlKm = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m');
 const tlTime = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const tlTimeS = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const tlPts = (n) => n.toLocaleString() + (n === 1 ? ' point' : ' points');
+const tlAt = (p) => `${p[0].toFixed(5)}, ${p[1].toFixed(5)}`; // a metre exact; // a point: [lat, lon, time, how exact in metres, speed in m/s]
+const tlHow = (p) => `± ${p[3]} m${p[4] >= 0.5 ? ` · ${Math.round(p[4] * 3.6)} km/h` : ''}`;
 const tlISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const tlShift = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return tlISO(new Date(y, m - 1, d + n)); };
 
@@ -1627,6 +1631,7 @@ async function pageTimeline(el, pg, sub) {
   const today = tlISO(new Date());
   let date = /^\d{4}-\d{2}-\d{2}$/.test(sub || '') ? sub : today;
   let cfg = null, day = null, month = {}, monthKey = '', map = null, layers = null, pick = -1;
+  let openPts = new Set(); // the stops and trips whose points show, by when they began
   const head = `<h1>Timeline</h1><p class="sub">Where you've been, from your phone, kept on this hub only.</p>`;
   const tabs = () => `<div class="lg-tabs">${[['day', 'Days'], ['places', `Places (${cfg.places.length})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/timeline' + (tab === 'day' ? '' : '/' + tab)); draw(); }; });
@@ -1644,7 +1649,7 @@ async function pageTimeline(el, pg, sub) {
     const mk = date.slice(0, 7);
     if (mk !== monthKey) { monthKey = mk; month = (await api('GET', `/api/timeline/month?month=${mk}&tz=${encodeURIComponent(tz)}`).catch(() => ({ days: {} }))).days; }
   };
-  const dropMap = () => { if (map) { map.remove(); map = null; } };
+  const dropMap = () => { if (map) { map.stop(); map._animatingZoom = false; map.remove(); map = null; } }; // else Leaflet ends a zoom on a map that's gone
   pg.onLeave = dropMap;
 
   const newMap = async (box) => {
@@ -1710,8 +1715,8 @@ async function pageTimeline(el, pg, sub) {
   const picked = (n) => ({ name: n.name, kind: TL_SLEPT.includes(n.kind) ? '' : n.kind, ...(n.m > 0 && !n.from ? { plat: n.lat, plon: n.lon } : {}) });
   const whichPlace = (s) => {
     const mine = s.named && !s.named.auto;
-    const d = dialog(`<div class="body"><h3>Where were you?</h3>
-      <p class="muted small" style="margin-top:0">${s.before && s.after ? 'All day' : `${tlTime(s.start)} – ${tlTime(s.end)}`} · ${tlDur(s.end - s.start)}</p>
+    const d = dialog(`<div class="body"><h3>${where(s)}</h3>
+      <p class="muted small" style="margin-top:0">${s.before && s.after ? 'All day' : `${tlTime(s.start)} – ${tlTime(s.end)}`} · ${tlDur(s.end - s.start)} · <span class="mono">${s.lat}, ${s.lon}</span></p>
       <div id="twN"><p class="small muted">Looking…</p></div>
       <label class="f"><span>Or write it</span><input class="inp" id="twT" maxlength="100" value="${esc(mine && s.named.name || '')}" placeholder="Dad's office"></label>
       <p class="small muted" style="margin-bottom:0">This names this one stay, and later ones here are likely to get the same name.</p>
@@ -1747,47 +1752,60 @@ async function pageTimeline(el, pg, sub) {
   };
 
   // ---------- one day ----------
-  const stayName = (s) => (s.place ? s.place.name : s.named?.name ? (s.named.auto && s.named.sure < 50 ? 'Maybe ' : '') + s.named.name : !s.named && s.guess?.length ? `Maybe ${s.guess[0].name}` : 'A place');
+  const stayName = (s) => (s.place ? s.place.name : s.named?.name ? (s.named.auto && s.named.sure < 50 ? 'Maybe ' : '') + s.named.name : !s.named && s.guess?.length ? `Maybe ${s.guess[0].name}` : isNow(s) ? 'You stopped here' : 'A stop');
   const stayMark = (s) => (s.place || !s.named?.name ? '' : s.named.auto ? ' · <span title="Worked out by RaidPilot: you haven\'t said">automatic</span>' : ' · <span class="tl-said">you said so</span>');
   const items = () => {
     const out = [];
-    day.stays.forEach((s, i) => out.push({ kind: 'stay', at: s.start, i, s }));
-    day.trips.forEach((t, i) => out.push({ kind: 'trip', at: t.start, i, t }));
-    return out.sort((a, b) => a.at - b.at);
+    day.stays.forEach((s) => out.push({ kind: 'stay', at: s.start, s }));
+    day.stops.forEach((s) => out.push({ kind: 'stay', at: s.start, s, brief: true }));
+    day.trips.forEach((t) => out.push({ kind: 'trip', at: t.start, t }));
+    out.sort((a, b) => a.at - b.at);
+    // Every point belongs to one of them: the first and last of a trip are the stops' own.
+    const own = new Array(day.path.length);
+    out.forEach((x) => { x.pts = []; if (x.kind === 'stay') own.fill(x, x.s.from, x.s.to + 1); });
+    for (const x of out) if (x.kind === 'trip') for (let i = x.t.from; i <= x.t.to; i++) own[i] ??= x;
+    own.forEach((x, i) => x?.pts.push(day.path[i]));
+    if (day.rough.length) out.push({ kind: 'rough', at: 0, pts: day.rough });
+    return out;
   };
+  // Still there, as far as the phone has said.
+  const isNow = (s) => date === today && s.to === day.path.length - 1;
+  const where = (s) => (isNow(s) ? 'Where are you?' : 'Where were you?');
+  const sent = () => (cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${cfg.status.lastDevice || 'your phone'}.` : 'Nothing sent yet: turn on Timeline in the RaidPilot app on your phone.');
   const drawDay = async () => {
     const list = items();
-    const has = (iso) => month[iso] ? ' has' : '';
-    const status = cfg.status?.lastUpload ? `Last sent ${ago(cfg.status.lastUpload)} by ${esc(cfg.status.lastDevice || 'your phone')}.` : 'Nothing sent yet: turn on Timeline in the RaidPilot app on your phone.';
-    const rows = list.map((x, n) => x.kind === 'stay'
+    const has = (iso) => month[iso] ? ' has' : '', stops = day.stays.length + day.stops.length;
+    const many = (x) => (x.pts.length ? ` · ${tlPts(x.pts.length)}` : '');
+    const rows = list.map((x, n) => (x.kind === 'rough' ? `<button class="tl-item tl-trip" data-pick="${n}"><span class="tl-line none"></span><span class="tl-txt"><span>Too imprecise for the map</span>
+          <span class="small dim">Less precise than 200 m${many(x)}</span></span></button>` : x.kind === 'stay'
       ? `<button class="tl-item tl-stay ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-dot"></span><span class="tl-txt"><b>${esc(stayName(x.s))}</b>
-          <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}${stayMark(x.s)}</span></span>
-          ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : x.s.named && !x.s.named.auto ? `<span class="btn sm" data-ask="${x.i}" role="button">Change</span>` : !x.s.guess?.length ? `<span class="btn sm" data-ask="${x.i}" role="button">Name it</span>`
-            : day.away ? `<span class="btn sm" data-ask="${x.i}" role="button">Change</span>`
-            : `<span class="tl-ask"><span class="btn sm primary" data-yes="${x.i}" role="button" title="Yes, I was there">Yes</span><span class="btn sm" data-ask="${x.i}" role="button" title="Somewhere else, or not a place">No…</span></span>`}</button>`
+          <span class="small muted">${x.s.before && x.s.after ? 'All day' : x.s.before ? 'Until ' + tlTime(x.s.end) : x.s.after ? 'From ' + tlTime(x.s.start) : tlTime(x.s.start) + ' – ' + tlTime(x.s.end)} · ${tlDur(x.s.end - x.s.start)}${many(x)}${stayMark(x.s)}</span></span>
+          ${x.s.place ? `<span class="btn sm" data-times="${x.s.place.id}" role="button" hidden></span>` : x.s.named && !x.s.named.auto ? `<span class="btn sm" data-ask="${n}" role="button">Change</span>` : !x.s.guess?.length ? `<span class="btn sm${isNow(x.s) ? ' primary' : ''}" data-ask="${n}" role="button">${where(x.s)}</span>`
+            : day.away ? `<span class="btn sm" data-ask="${n}" role="button">Change</span>`
+            : `<span class="tl-ask"><span class="btn sm primary" data-yes="${n}" role="button" title="Yes, that's right">Yes</span><span class="btn sm" data-ask="${n}" role="button" title="Somewhere else, or not a place">No…</span></span>`}</button>`
       : `<button class="tl-item tl-trip ${pick === n ? 'on' : ''}" data-pick="${n}"><span class="tl-line"></span><span class="tl-txt"><span>${TL_MODE[x.t.mode] || 'Moving'} · ${tlKm(x.t.distance)}${x.t.via ? ` · with ${esc(x.t.via)}` : ''}</span>
-          <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}</span></span></button>`).join('');
-    const empty = !day.path.length ? (day.recorded ? 'Only imprecise points this day (less precise than 200 m), so nothing to show.' : 'Nothing recorded this day.') : 'No stays or trips: too few points.';
+          <span class="small dim">${tlTime(x.t.start)} – ${tlTime(x.t.end)} · ${tlDur(x.t.end - x.t.start)}${many(x)}</span></span></button>`) + `<div class="tl-pts" data-pts="${n}" hidden></div>`).join('');
+    const empty = !day.path.length ? (day.recorded ? 'Only imprecise points this day (less precise than 200 m), so nothing to show.' : 'Nothing recorded this day.') : 'Nothing recorded this day.';
     el.innerHTML = head + tabs() + `
       <div class="row tl-bar">
         <button class="btn icon" id="tlPrev" aria-label="Day before">‹</button>
         <input class="inp tl-date" type="date" id="tlDate" value="${date}" max="${today}" aria-label="Day">
         <button class="btn icon" id="tlNext" aria-label="Day after" ${date >= today ? 'disabled' : ''}>›</button>
         <button class="btn" id="tlToday" ${date === today ? 'disabled' : ''}>Today</button>
-        <span class="muted small tl-sum">${day.path.length ? `${day.stays.length} stay${day.stays.length === 1 ? '' : 's'} · ${tlKm(day.distance)} moved · ${day.recorded} points` : ''}</span></div>
+        <span class="muted small tl-sum">${day.path.length ? `${stops} stop${stops === 1 ? '' : 's'} · ${tlKm(day.distance)} moved` : ''}${day.recorded ? `${day.path.length ? ' · ' : ''}<button class="tl-all" id="tlAll" title="Show every point in the list">${tlPts(day.recorded)}</button>` : ''}</span></div>
       <div class="tl-week">${[-6, -5, -4, -3, -2, -1, 0].map((k) => { const iso = tlShift(date, k); return iso > today ? '' : `<button class="chip${iso === date ? ' on' : ''}${has(iso)}" data-day="${iso}">${new Date(iso + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}</button>`; }).join('')}</div>
       ${awayStrip(cfg.away, day, date === today)}
       <div class="tl-grid">
         <div class="card tl-mapbox"><div id="tlMap" class="tl-map"></div>${day.path.length ? '' : `<div class="tl-mapnote">${esc(empty)}</div>`}</div>
         <div class="card tl-list">${rows || `<div class="empty">${esc(empty)}</div>`}</div>
       </div>
-      <p class="small muted">${status}</p>
+      <p class="small muted" id="tlSent">${esc(sent())}</p>
       <div class="row"><a class="btn" href="/api/timeline/day.gpx?date=${date}&tz=${encodeURIComponent(tz)}" ${day.path.length ? '' : 'aria-disabled="true"'}>Download this day (GPX)</a>
         <button class="btn danger" id="tlDel" ${day.recorded ? '' : 'disabled'}>Delete this day</button></div>`;
     wireTabs();
     awayWire(el, cfg.away, (a) => { cfg.away = a; refresh(); });
     $('.tl-week', el).scrollLeft = 1e5; // the chosen day is the last chip
-    const go = (iso) => { if (!iso || iso > today) return; date = iso; pick = -1; history.replaceState(null, '', '#/timeline/' + (iso === today ? '' : iso)); refresh(); };
+    const go = (iso) => { if (!iso || iso > today) return; date = iso; pick = -1; openPts = new Set(); history.replaceState(null, '', '#/timeline/' + (iso === today ? '' : iso)); refresh(); };
     $('#tlPrev').onclick = () => go(tlShift(date, -1));
     $('#tlNext').onclick = () => go(tlShift(date, 1));
     $('#tlToday').onclick = () => go(today);
@@ -1800,25 +1818,68 @@ async function pageTimeline(el, pg, sub) {
     showVisits = () => $$('[data-times]', el).forEach((b) => { const v = visitsOf(b.dataset.times); b.hidden = !v?.visits; if (v) b.textContent = tlTimes(v.visits); });
     showVisits();
     $$('[data-times]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); showTimes({ id: b.dataset.times }); }; });
-    $$('[data-ask]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); whichPlace(day.stays[+b.dataset.ask]); }; });
-    $$('[data-yes]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const s = day.stays[+b.dataset.yes]; say(s, picked(s.guess[0])); }; });
-    $$('[data-pick]', el).forEach((b) => { b.onclick = () => { pick = pick === +b.dataset.pick ? -1 : +b.dataset.pick; $$('[data-pick]', el).forEach((x) => x.classList.toggle('on', +x.dataset.pick === pick)); focusPick(list); }; });
+    $$('[data-ask]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); whichPlace(list[+b.dataset.ask].s); }; });
+    $$('[data-yes]', el).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); const { s } = list[+b.dataset.yes]; say(s, picked(s.guess[0])); }; });
+    // A stop or a trip opens on the map, with its points under it.
+    const showPts = (n, open) => {
+      const x = list[n], box = $(`[data-pts="${n}"]`, el);
+      if (open) openPts.add(x.at); else openPts.delete(x.at);
+      $(`[data-pick="${n}"]`, el).setAttribute('aria-expanded', open);
+      box.hidden = !open || !x.pts.length;
+      if (box.hidden || box.firstChild) return;
+      const more = (from) => {
+        const to = Math.min(from + 200, x.pts.length);
+        box.insertAdjacentHTML('beforeend', x.pts.slice(from, to).map((p, i) => `<button class="tl-pt" data-pt="${from + i}"><span>${tlTimeS(p[2])}</span><span class="mono">${tlAt(p)}</span><span class="dim">${tlHow(p)}</span></button>`).join('')
+          + (to < x.pts.length ? `<button class="btn sm" data-more>${tlPts(x.pts.length - to)} more</button>` : ''));
+        $$('[data-pt]', box).forEach((b) => { b.onclick = () => { $('#tlMap').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); showPoint(x.pts[+b.dataset.pt]); }; });
+        const m = $('[data-more]', box);
+        if (m) m.onclick = () => { m.remove(); more(to); };
+      };
+      more(0);
+    };
+    const none = list.map((x, n) => n).filter((n) => list[n].pts.length);
+    $$('[data-pick]', el).forEach((b) => { b.onclick = () => {
+      const n = +b.dataset.pick;
+      if (list[n].kind === 'rough') return showPts(n, !openPts.has(list[n].at));
+      pick = pick === n ? -1 : n;
+      $$('[data-pick]', el).forEach((x) => x.classList.toggle('on', +x.dataset.pick === pick));
+      showPts(n, pick === n); focusPick(list);
+    }; });
+    none.forEach((n) => showPts(n, openPts.has(list[n].at)));
+    if ($('#tlAll')) $('#tlAll').onclick = () => { const open = none.some((n) => !openPts.has(list[n].at)); none.forEach((n) => showPts(n, open)); if (open) $('.tl-list', el).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
     await drawDayMap(list);
   };
+  // One point: when, where in numbers, and how exact.
+  const showPoint = (p) => {
+    if (!map) return;
+    const box = document.createElement('div');
+    box.className = 'tl-pop';
+    box.innerHTML = `<b>${tlTimeS(p[2])}</b><span class="mono">${tlAt(p)}</span><span class="muted">${tlHow(p)}</span>
+      <span class="row"><button class="btn sm">Copy</button><a class="btn sm" href="geo:${p[0]},${p[1]}?q=${p[0]},${p[1]}" title="Opens in the map app you choose">Map app</a></span>`;
+    $('button', box).onclick = () => ptCopy(tlAt(p));
+    map.setView([p[0], p[1]], Math.max(map.getZoom(), 16));
+    L.popup({ closeButton: false, minWidth: 190 }).setLatLng([p[0], p[1]]).setContent(box).openOn(map);
+  };
+  // A point as a dot, with a wide rim nobody sees, so a finger can hit it.
+  const dot = (p, color) => Object.assign(L.circleMarker([p[0], p[1]], { radius: 3, weight: 14, opacity: 0, fillColor: color, fillOpacity: 0.95 }), { p });
   const drawDayMap = async (list) => {
     const m = await newMap($('#tlMap')).catch((e) => { $('#tlMap').innerHTML = `<div class="err">${esc(e.message)}</div>`; return null; });
     if (!m) return;
     layers = { all: L.featureGroup().addTo(m), pick: L.featureGroup().addTo(m) };
     const ll = day.path.map((p) => [p[0], p[1]]), cuts = [0, ...day.trips.filter((t, i) => i && t.from === day.trips[i - 1].to + 1).map((t) => t.from), ll.length]; // nothing recorded between two trips: no line there
-    if (ll.length) L.polyline(cuts.slice(1).map((c, i) => ll.slice(cuts[i], c)), { color: '#60cdff', weight: 4, opacity: 0.85 }).addTo(layers.all);
+    if (ll.length) L.polyline(cuts.slice(1).map((c, i) => ll.slice(cuts[i], c)), { color: '#60cdff', weight: 2, opacity: 0.3, interactive: false }).addTo(layers.all); // only to see what follows what
+    const way = list.filter((x) => x.kind === 'trip').flatMap((x) => x.pts), every = Math.ceil(way.length / 1500); // a long day at High has thousands: the list has them all
+    layers.dots = L.featureGroup().addTo(m);
     for (const p of cfg.places) L.circle([p.lat, p.lon], { radius: p.radius, color: '#6ccb5f', weight: 1, fillOpacity: 0.08 }).bindTooltip(esc(p.name)).addTo(layers.all);
     list.forEach((x, n) => {
       if (x.kind !== 'stay') return;
       L.circleMarker([x.s.lat, x.s.lon], { radius: 8, color: '#003a50', weight: 2, fillColor: x.s.place || x.s.named?.name && !x.s.named.auto ? '#6ccb5f' : '#fce100', fillOpacity: 1 })
         .bindTooltip(`${esc(stayName(x.s))} · ${tlTime(x.s.start)}–${tlTime(x.s.end)}`)
-        .on('click', () => { pick = n; $$('[data-pick]', el).forEach((b) => b.classList.toggle('on', +b.dataset.pick === n)); $(`[data-pick="${n}"]`, el)?.scrollIntoView({ block: 'nearest' }); focusPick(list); })
+        .on('click', () => { if (pick !== n) $(`[data-pick="${n}"]`, el).click(); $(`[data-pick="${n}"]`, el).scrollIntoView({ block: 'nearest' }); })
         .addTo(layers.all);
     });
+    way.forEach((p, i) => { if (i % every === 0) dot(p, '#60cdff').addTo(layers.dots); });
+    for (const g of [layers.dots, layers.pick]) g.bindTooltip((l) => (l.p ? tlTimeS(l.p[2]) : '')).on('click', (e) => { if (e.layer.p) showPoint(e.layer.p); });
     if (ll.length) m.fitBounds(L.latLngBounds(ll).pad(0.1), { maxZoom: 16 });
     else if (cfg.places.length) m.fitBounds(L.latLngBounds(cfg.places.map((p) => [p.lat, p.lon])).pad(0.2), { maxZoom: 15 });
     else m.setView([20, 0], 2);
@@ -1829,9 +1890,10 @@ async function pageTimeline(el, pg, sub) {
     layers.pick.clearLayers();
     const x = list[pick];
     if (!x) return;
-    if (x.kind === 'stay') { L.circle([x.s.lat, x.s.lon], { radius: cfg.stayRadius, color: '#fce100', weight: 2, fillOpacity: 0.15 }).addTo(layers.pick); map.setView([x.s.lat, x.s.lon], Math.max(map.getZoom(), 16)); return; }
+    const dots = () => { const every = Math.ceil(x.pts.length / 1500); x.pts.forEach((p, i) => { if (i % every === 0) dot(p, '#fce100').addTo(layers.pick); }); };
+    if (x.kind === 'stay') { L.circle([x.s.lat, x.s.lon], { radius: cfg.stayRadius, color: '#fce100', weight: 2, fillOpacity: 0.1, interactive: false }).addTo(layers.pick); dots(); map.setView([x.s.lat, x.s.lon], Math.max(map.getZoom(), 16)); return; }
     const seg = day.path.slice(x.t.from, x.t.to + 1).map((p) => [p[0], p[1]]);
-    if (seg.length > 1) { L.polyline(seg, { color: '#fce100', weight: 6 }).addTo(layers.pick); map.fitBounds(L.latLngBounds(seg).pad(0.15), { maxZoom: 17 }); }
+    if (seg.length > 1) { L.polyline(seg, { color: '#fce100', weight: 2, opacity: 0.6, interactive: false }).addTo(layers.pick); dots(); map.fitBounds(L.latLngBounds(seg).pad(0.15), { maxZoom: 17 }); }
   };
 
   // ---------- places ----------
@@ -2003,7 +2065,20 @@ async function pageTimeline(el, pg, sub) {
     if (!day) await loadDay();
     await drawDay();
   };
-  every(pg, 5 * 60000, async () => { if (tab === 'day' && date === today && !$('.dialog')) { await loadCfg(); await refresh(); } });
+  // Points that come in show by themselves. While you're looking at some, a line says so instead.
+  const looking = () => tab !== 'day' || date !== today || !day || !cfg;
+  const news = async () => {
+    if (looking() || $('.backdrop')) return;
+    const c = await api('GET', '/api/timeline').catch(() => null);
+    if (!c || pg.dead || looking() || !$('#tlSent')) return;
+    if (c.status?.lastUpload === cfg.status?.lastUpload) { $('#tlSent').textContent = sent(); return; }
+    const show = async () => { await loadCfg(); await refresh(); };
+    if (pick < 0 && !openPts.size && !$('.tl-pop') && !$('.backdrop')) return show();
+    $('#tlSent').innerHTML = 'New points have come in. <button class="btn sm primary">Show them</button>';
+    $('#tlSent button').onclick = show;
+  };
+  every(pg, 15000, news);
+  pg.timers.push(setTimeout(news, 4000)); // the app sends what it has when it opens this page
   await draw();
 }
 
