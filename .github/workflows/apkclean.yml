@@ -46,12 +46,14 @@ jobs:
       - name: The apps
         env: { GH_TOKEN: "${{ github.token }}", PART: "${{ matrix.part }}" }
         run: |
-          set -uo pipefail
+          set +e -u
           cd "$RUNNER_TEMP/apps"
           get() { # repository, a pattern for the file; whatever is missing is left out
             local n; n=$(gh release view -R "$1" --json assets --jq '.assets[].name' | grep -E "$2" | head -1)
             [ -n "$n" ] && gh release download -R "$1" -p "$n" -O "$3.apk" && echo "$1: $n" || { echo "$1 has nothing like $2:"; gh release view -R "$1" --json assets --jq '.assets[].name' | head -20; }
           }
+          # the sample's Android plugin doesn't work with every Gradle
+          gradle() { [ -x "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" ] || { curl -fsSLo "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.3-bin.zip && unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"; }; "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" "$@"; }
           case $PART in
           sample) (cd "$GITHUB_WORKSPACE/apkclean/test/sample" && gradle -q --no-daemon assembleRelease) && cp "$GITHUB_WORKSPACE"/apkclean/test/sample/build/outputs/apk/release/*.apk sample.apk ;;
           apps)

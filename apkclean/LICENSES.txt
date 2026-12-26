@@ -1,0 +1,7 @@
+What the app cleaner is made with, unchanged, as its makers publish it on Maven:
+
+ARSCLib            https://github.com/REAndroid/ARSCLib                       Apache License 2.0 (LICENSE-APACHE.txt)
+apksig             https://android.googlesource.com/platform/tools/apksig/    Apache License 2.0 (LICENSE-APACHE.txt)
+Guava              https://github.com/google/guava                            Apache License 2.0 (LICENSE-APACHE.txt)
+dexlib2 (smali)    https://github.com/google/smali                            BSD, see LICENSE-DEXLIB2.txt
+OpenJDK (Temurin)  https://adoptium.net                                       GPL 2 with the Classpath Exception, see java/legal

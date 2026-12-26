@@ -8,7 +8,8 @@
 # into cleaned apps (cut/), and doesn't end up in OUT.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-out=$1
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
 libs=${2:-$out/build/libs}
 tmp=$out/build
 rm -rf "$out/lib" "$out/java" "$tmp/cut" "$tmp/main"
@@ -32,6 +33,8 @@ mv "$tmp/classes.dex" "$tmp/main/cut.dex"
 
 for j in ARSCLib apksig guava smali-dexlib2; do cp "$libs/$j"-*.jar "$out/lib/"; done
 javac --release 21 -Xlint:all,-processing,-this-escape,-serial -d "$tmp/main" -cp "$out/lib/*" $(find "$here/src" -name '*.java')
+(cd "$tmp" && jar --extract --file "$out"/lib/apksig-*.jar LICENSE && mv LICENSE "$out/LICENSE-APACHE.txt" && jar --extract --file "$out"/lib/smali-dexlib2-*.jar LICENSE && mv LICENSE "$out/LICENSE-DEXLIB2.txt")
+cp "$here/LICENSES.txt" "$out/"
 jar --create --file "$out/lib/cleaner.jar" -C "$tmp/main" .
 
 if [ -d "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")/jmods" ]; then

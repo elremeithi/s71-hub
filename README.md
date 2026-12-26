@@ -13,6 +13,7 @@ RaidPilot was called S71 Hub until December 2026, and its Dashboard was called R
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
+| App cleaner | Takes the trackers out of an Android app | Menu, once switched on (built into the hub) |
 | Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
@@ -229,6 +230,27 @@ DNS finds nothing. Set it to Automatic until they're back.
 **Who can change it.** Only a browser signed in to the hub; the phone, Windows and extension apps can't use this page. Adding or changing an app, a script, a command or link in the checklist, or an installer file also asks for your authenticator code (your password, without two-step sign-in), once every 15 minutes.
 
 **Where the installer files are.** In `/config/pctools-files`. To keep them on a share, add a path to the container with that as its container path. Files you copy in yourself are listed too. Full backups leave them out unless you switch that on under Installer files; Backup & restore can always back them up on their own.
+
+## App cleaner
+
+Takes the trackers out of an Android app: you upload its APK file, RaidPilot shows which trackers are in it, cuts the ones you tick, and gives you the app back to install. It's off until you switch it on.
+
+**For simple apps:** music players, readers, games, tools. Don't use it for apps that check whether they were changed. Banking, payment and government apps, password managers and sign-in apps refuse to run afterwards, or lock you out. RaidPilot warns you when an app looks like one of these. It doesn't get around licences, purchases or protection against copying.
+
+1. **Switch it on:** Settings → Services → **App cleaner**, and open it in the menu.
+2. **Upload the app.** It takes `.apk` files, and packages with several parts (`.apks`, `.xapk`, `.apkm`), which become one file.
+3. **Choose what to cut.** Advertising and analytics are ticked. Crash reports, notifications, maps and signing in with other accounts often do something you want, so they say what stops working, and aren't ticked.
+4. **Download and install.** The cleaned app has another signature than the original, so Android doesn't install it over the original: remove that first, and with it the app's data on the phone. Later versions that you clean here do install over it, because RaidPilot always signs with the same key.
+
+**What it does.** Calls to the internet from a tracker's code lead nowhere, its start is stopped, the makers' own off switches are set, its servers' addresses are made useless, and the permission for the advertising ID is taken out. The app's own code stays as it is. If an app's maker has renamed the code of a tracker, RaidPilot can't recognise all of it, but it still finds the addresses of its servers. Google's or the app's own servers can still see that you use the app.
+
+**The lists.** RaidPilot brings its own list of trackers. If you like, it also uses the list of [εxodus](https://reports.exodus-privacy.eu.org) and [HaGeZi's block list](https://github.com/hagezi/dns-blocklists). It looks for new ones every day; under **What it knows** you can choose every week, every month or never.
+
+**Your key.** RaidPilot makes the key that signs your apps, and keeps it in its settings folder. It's in RaidPilot's backups. Without it, a new version of an app doesn't install over the one you have.
+
+The files you upload are deleted after 7 days. A cleaned app stays until you delete it. Only you can use the app cleaner, not people you added, and not the phone app or the Windows app. `ENABLE_APKCLEAN=false` keeps it off for good.
+
+It's built with [ARSCLib](https://github.com/REAndroid/ARSCLib), [apksig](https://android.googlesource.com/platform/tools/apksig/), [dexlib2](https://github.com/google/smali) and [Guava](https://github.com/google/guava), and runs on [Eclipse Temurin](https://adoptium.net). Their licences are in the image, in `/opt/s71/apkclean`.
 
 ## Logs
 
@@ -639,6 +661,7 @@ apps/shelf      Go        apps/fastdav   Go        apps/syncking  Go
 calendars       the versions of Radicale (Python) and what it needs
 vaultwarden     tests of the official Vaultwarden inside the hub, with real Bitwarden clients
 holidays        makes the list of public holidays (Python), published every 3 hours
+apkclean        the app cleaner's own tool (Java), and its test on an emulated phone
 towns           makes the list of towns that names photo folders (Python)
 ```
 

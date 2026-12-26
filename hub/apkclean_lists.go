@@ -245,7 +245,9 @@ func readExodus(b []byte) ([]apkTracker, error) {
 			}
 			kinds = append(kinds, strings.ToLower(s))
 		}
-		has := func(s string) bool { return slices.ContainsFunc(kinds, func(k string) bool { return strings.Contains(k, s) }) }
+		has := func(s string) bool {
+			return slices.ContainsFunc(kinds, func(k string) bool { return strings.Contains(k, s) })
+		}
 		switch {
 		case has("advert"):
 			t.Kind = "ads"
