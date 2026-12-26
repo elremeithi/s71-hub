@@ -236,6 +236,8 @@ dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .hook-result pre { margin: 0; font: 12px/1.4 var(--mono); overflow-x: auto; padding: 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
 .hook-result button { align-self: flex-start; }
 .msg.hook .bubble { border-style: dashed; }
+.msg.found .bubble { animation: found 2.4s ease-out; }
+@keyframes found { from, 40% { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
 dialog h2 { margin: 0 0 12px; font-size: 18px; }
 dialog form { display: flex; justify-content: flex-end; margin-top: 16px; }
 .dlg-row { gap: 8px; }

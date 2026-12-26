@@ -159,7 +159,7 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 	sara := c.join(key, pplPass)
 	o := h.people.byUser("sara")
 
-	own := regexp.MustCompile(`^/$|^/login$|^/api/(me|menu|sessions(/x)?|account(/.*)?|passkeys(/.*)?|login/(settings|requests(/.*)?|scan|look|inspect.*)|approvals|share/targets|logout|app/logout|downloads(/x)?)$`)
+	own := regexp.MustCompile(`^/$|^/login$|^/api/(me|menu|search|sessions(/x)?|account(/.*)?|passkeys(/.*)?|login/(settings|requests(/.*)?|scan|look|inspect.*)|approvals|share/targets|logout|app/logout|downloads(/x)?)$`)
 	tried := 0
 	for _, mp := range hubPaths(t) {
 		method, path := mp[0], mp[1]

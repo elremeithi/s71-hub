@@ -1,7 +1,8 @@
 package main
 
 // Finding words the way people type them: without accents, with either kind of digits, and in Arabic
-// whatever way the hamza, the tied t or the vowel signs were written. Used by Documents.
+// whatever way the hamza, the tied t or the vowel signs were written. Used by Documents and the search.
+// Flowchat's find.js does the same.
 
 import (
 	"regexp"
@@ -314,10 +315,17 @@ func bitOf(text string, words []findWord, near bool) (findBit, bool) {
 			from += i
 		}
 	}
+	m := markBits(text[from:to], words, near)
+	bit.Text, bit.Bold = m.Text, m.Bold
+	return bit, true
+}
+
+// markBits is all of a text on one line, with every place where the words are.
+func markBits(text string, words []findWord, near bool) (bit findBit) {
 	var b strings.Builder
 	n, space, open := 0, true, false
-	low, back := foldMap(text[from:to])
-	bold := make([]bool, to-from)
+	low, back := foldMap(text)
+	bold := make([]bool, len(text))
 	for i := range words {
 		for p := 0; ; {
 			x, y := words[i].at(low, p)
@@ -333,7 +341,7 @@ func bitOf(text string, words []findWord, near bool) (findBit, bool) {
 			p = y
 		}
 	}
-	for i, r := range text[from:to] {
+	for i, r := range text {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			if space {
 				continue
@@ -356,5 +364,5 @@ func bitOf(text string, words []findWord, near bool) (findBit, bool) {
 		bit.Bold[len(bit.Bold)-1][1] = n
 	}
 	bit.Text = strings.TrimRight(b.String(), " ")
-	return bit, true
+	return bit
 }

@@ -23,7 +23,8 @@ const JUNK = /^(__MACOSX|Thumbs\.db|desktop\.ini)$/i;
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const nameOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 const join = (dir, name) => (dir ? dir + '/' + name : name);
-const fold = (s) => s.normalize('NFC').toLowerCase();
+const same = (s) => s.normalize('NFC').toLowerCase();
+const { fold } = require('./find.js');
 
 // ---------- what is in a note ----------
 const clip = (s) => (s.length > 4000 ? s.slice(0, 4000) : s);
@@ -55,7 +56,7 @@ const TAG = /(^|[\s(,;])#([\p{L}\p{M}\p{N}_/-]*[\p{L}][\p{L}\p{M}\p{N}_/-]*)/gu;
 function facts(text) {
   const tags = new Map(), links = new Set();
   let done = 0, all = 0;
-  for (const t of frontTags(text)) tags.set(fold(t), t);
+  for (const t of frontTags(text)) tags.set(same(t), t);
   for (const [, raw] of plainLines(text)) {
     const task = TASK.exec(raw);
     if (task) { all++; if (task[2] !== ' ') done++; }
@@ -68,7 +69,7 @@ function facts(text) {
     if (tags.size >= 60 || !line.includes('#')) continue;
     for (const m of line.replace(/\bhttps?:\/\/\S+|\]\([^)]*\)|\[\[[^\]]*\]\]/g, ' ').matchAll(TAG)) {
       const t = m[2].replace(/^[/-]+|[/-]+$/g, '');
-      if (t && t.length <= 60 && !(/^[0-9a-f]{3,8}$/i.test(t) && /\d/.test(t)) && !tags.has(fold(t))) tags.set(fold(t), t); // not a colour
+      if (t && t.length <= 60 && !(/^[0-9a-f]{3,8}$/i.test(t) && /\d/.test(t)) && !tags.has(same(t))) tags.set(same(t), t); // not a colour
     }
   }
   return { g: tags.size ? [...tags.values()] : undefined, l: links.size ? [...links] : undefined, k: all ? [done, all] : undefined };
@@ -292,10 +293,10 @@ function more(it) {
   /** What [[name]] means, seen from a note: the one with that path, or that title, the nearest first. */
   function resolve(from, link) {
     if (link.startsWith(':')) { const p = it.linkedPath(from, encodeURI(link.slice(1))); return p && it.index.has(p) ? p : null; }
-    const want = fold(link.replace(NOTE, '').replace(/^\/+/, ''));
+    const want = same(link.replace(NOTE, '').replace(/^\/+/, ''));
     let best = null;
     for (const p of it.index.keys()) {
-      const full = fold(p.replace(NOTE, ''));
+      const full = same(p.replace(NOTE, ''));
       if (full === want) return p;
       if (full.endsWith('/' + want) && (!best || (dirOf(p) === dirOf(from)) > (dirOf(best) === dirOf(from)) || ((dirOf(p) === dirOf(from)) === (dirOf(best) === dirOf(from)) && p.length < best.length))) best = p;
     }
@@ -329,7 +330,7 @@ function more(it) {
     }
     return n;
   }
-  const titleTaken = (p) => { const t = fold(titleOf(p)); let n = 0; for (const x of it.index.keys()) if (fold(titleOf(x)) === t) n++; return n > 1; };
+  const titleTaken = (p) => { const t = same(titleOf(p)); let n = 0; for (const x of it.index.keys()) if (same(titleOf(x)) === t) n++; return n > 1; };
   const linkers = (p) => { const out = []; for (const e of it.index.values()) { const l = (e.l || []).filter((x) => resolve(e.p, x) === p); if (l.length) out.push([e.p, l]); } return out; };
 
   // ---------- folders ----------
@@ -426,20 +427,32 @@ function more(it) {
   }
 
   // ---------- searching ----------
+  // Notes in small plain letters, kept while there's room, so that typing on doesn't fold them all again.
+  const lows = new Map();
+  let held = 0;
+  function folded(p, text) {
+    const was = lows.get(p);
+    if (was && was.text === text) return was.low;
+    if (was) { held -= was.low.length; lows.delete(p); }
+    const low = fold(text);
+    if (held + low.length < 40e6) { lows.set(p, { text, low }); held += low.length; }
+    return low;
+  }
   /** Words, "exact words", #tag, folder:name, -not. Where each note has them, best first. */
   async function search(q) {
-    const want = [], not = [], tags = [], folders = [];
+    const want = [], typed = [], not = [], tags = [], folders = [];
     for (const m of String(q || '').slice(0, 500).matchAll(/(-?)(?:(folder|in):)?(?:"([^"]+)"|(\S+))/gi)) {
       const s = fold(m[3] || m[4] || '');
       if (!s) continue;
-      if (m[2]) folders.push(s); else if (m[1]) not.push(s); else if (!m[3] && /^#[^#\s]+$/.test(s)) tags.push(s.slice(1)); else want.push(s);
+      if (m[2]) folders.push(s); else if (m[1]) not.push(s); else if (!m[3] && /^#[^#\s]+$/.test(s)) tags.push(s.slice(1)); else { want.push(s); typed.push(same(m[3] || m[4])); }
     }
     if (!want.length && !tags.length && !folders.length && !not.length) return { hits: [] };
     const base = await it.place(), hits = [];
+    if (!it.ready()) await it.firstLook(); // Flowchat has just started, for this search maybe
     await it.pool([...it.index.values()], 8, async (e) => {
       if (folders.length && !folders.every((f) => fold(dirOf(e.p)).includes(f))) return;
       if (tags.length && !tags.every((t) => (e.g || []).some((x) => fold(x) === t || fold(x).startsWith(t + '/')))) return;
-      const title = fold(titleOf(e.p)), text = want.length || not.length ? await it.textFor(base, e) : '', low = text.toLowerCase();
+      const title = fold(titleOf(e.p)), text = want.length || not.length ? await it.textFor(base, e) : '', low = folded(e.p, text);
       if (not.some((w) => title.includes(w) || low.includes(w))) return;
       let score = fav.has(e.p) ? 2 : 0;
       const at = [];
@@ -450,16 +463,16 @@ function more(it) {
         if (i >= 0) { at.push(i); score += Math.min(5, low.split(w, 6).length - 1); }
       }
       let line = '', n = 0;
-      if (at.length) {
-        const i = Math.min(...at), from = text.lastIndexOf('\n', i - 1) + 1, to = text.indexOf('\n', i);
-        const whole = text.slice(from, to < 0 ? undefined : to), k = Math.max(0, i - from - 60);
+      if (at.length) { // the lines are the same ones, also where a folded one is shorter
+        const i = Math.min(...at);
+        for (let j = low.indexOf('\n'); j >= 0 && j < i; j = low.indexOf('\n', j + 1)) n++;
+        const whole = text.split('\n', n + 1)[n] || '', k = Math.max(0, i - low.lastIndexOf('\n', i - 1) - 61);
         line = (k ? '…' : '') + whole.slice(k, k + 200).trim();
-        for (let j = text.indexOf('\n'); j >= 0 && j < i; j = text.indexOf('\n', j + 1)) n++;
       }
       hits.push({ p: e.p, x: line, n, score, m: e.m });
     });
     hits.sort((a, b) => b.score - a.score || b.m - a.m);
-    return { hits: hits.slice(0, 500).map(({ p, x, n }) => ({ p, x, n })), words: want, more: hits.length > 500 };
+    return { hits: hits.slice(0, 500).map(({ p, x, n }) => ({ p, x, n })), words: typed, more: hits.length > 500 };
   }
 
   // ---------- to-dos ----------

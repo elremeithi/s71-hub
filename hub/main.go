@@ -283,6 +283,7 @@ type Hub struct {
 	timeline  *Timeline
 	places    *Places
 	documents *Documents
+	search    *OneSearch
 	pctools   *PCTools
 	phoneApps *PhoneApps
 	privacy   *PhonePrivacy
@@ -382,6 +383,7 @@ func main() {
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
 	h.documents = newDocuments(h)
+	h.search = newOneSearch(h)
 	h.pctools = newPCTools(h)
 	h.phoneApps = newPhoneApps(h)
 	h.privacy = newPhonePrivacy(h, hubDir)

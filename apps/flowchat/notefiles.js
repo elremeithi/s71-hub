@@ -1107,6 +1107,12 @@ function createNoteFiles(opts) {
     } catch { return false; }
   }
 
+  /** Thousands of notes on a disk that has to wake up take a while: nobody waits for all of them. */
+  async function firstLook() {
+    const wait = new Promise((r) => { setTimeout(r, FIRST_MS).unref(); });
+    await Promise.race([startScan(true), wait]);
+    waited = waited || !ready;
+  }
   async function state(session) {
     const out = {
       on: config.on, folder: config.folder, rev, maySet: session.maySet, readonly: !!opts.readonly, cloud: opts.cloud !== false,
@@ -1115,12 +1121,8 @@ function createNoteFiles(opts) {
     if (!config.on) return out;
     try {
       await place();
-      if (!ready) {
-        // Thousands of notes on a disk that has to wake up take a while: the page needn't wait for them.
-        const wait = new Promise((r) => { setTimeout(r, FIRST_MS).unref(); });
-        await Promise.race([startScan(true), wait]);
-        waited = waited || !ready;
-      } else if (Date.now() - lastFull > 10e3) quietly(startScan(true));
+      if (!ready) await firstLook();
+      else if (Date.now() - lastFull > 10e3) quietly(startScan(true));
     } catch (e) { return { ...out, notes: [], folders: [], problem: friendly(e).message }; }
     plus.sweep();
     return { ...out, rev, loading: !ready, notes: [...index.values()].map(card), folders: [...folders.keys()].filter(Boolean).sort(), more };
@@ -1131,7 +1133,7 @@ function createNoteFiles(opts) {
   const plus = createMore({
     fail, opts, NOTE, ATTACH, MAX_NOTE, MAX_NOTES, LINK_TARGET, SHARE_TRASH, OWN_TRASH,
     cleanName, cleanFolder, partsOf, linkedPath, encode, decode, hash,
-    get index() { return index; }, on: () => config.on, ready: () => ready,
+    get index() { return index; }, on: () => config.on, ready: () => ready, firstLook,
     place, locate, find, get, save, makeFolder, own, read, readIfThere, write, reserve, freeName, writeNew, attachments,
     learn, forget, tell, touch, serial, pool, textFor, mayWrite, friendly, toTrash, shareTop, addFolders,
     tellAll() { rev++; broadcast('notefiles', { rev, all: true }); },
@@ -1177,7 +1179,7 @@ function createNoteFiles(opts) {
     }
   }
 
-  return { handle, get on() { return config.on; }, async idle() { await last; await scanning; await warming; } };
+  return { handle, get on() { return config.on; }, has: (n) => config.on && copied.get(n.id)?.at === n.updated, async idle() { await last; await scanning; await warming; } };
 }
 
 module.exports = { createNoteFiles, merge3, cleanName, linkedPath, pictureType, decode };

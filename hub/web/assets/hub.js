@@ -111,12 +111,13 @@ const IC = {
   phoneprivacy: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M8.5 11.5s1.3-2.3 3.5-2.3 3.5 2.3 3.5 2.3-1.3 2.3-3.5 2.3-3.5-2.3-3.5-2.3z"/><path d="M12 11.5h.01M11 18.5h2"/>',
   apkclean: '<path d="M6 10v7a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 17v-7zM6 10a6 6 0 0 1 12 0M8.3 5.2 7 3.2M15.7 5.2 17 3.2"/><path d="m9.5 14 1.8 1.8 3.2-3.4"/>',
   pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   podcasts: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
 };
 const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.app}</svg>`;
 
 // ---------------------------------------------------------------- state & routing
-const S = { me: null, editing: false, filter: '', frames: {}, page: null, timer: null };
+const S = { me: null, editing: false, frames: {}, page: null, timer: null };
 const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
 
 async function loadMe() {
@@ -132,6 +133,7 @@ function route() {
   document.body.classList.remove('menu-open');
   if (S.me.person) { // everyone but the owner: what's open to them, and their own account (people.js)
     if (kind === 'settings' && id !== 'calendars') return showPage('settings', pageAccount);
+    if (kind === 'search') return showPage('search', pageSearch);
     if (kind === 'clipboard' && S.me.clip.enabled) return showPage('clipboard', pageClipboard);
     if (!S.me.menu.some((m) => m.id === (kind === 'settings' || kind === 'app' ? id : kind))) return showPage('home', pagePersonHome);
   }
@@ -164,6 +166,7 @@ function route() {
   if (kind === 'apkclean' && S.me.apkclean?.enabled) return showPage('apkclean', (el, pg) => pageApkClean(el, pg, id)); // apkclean.js
   if (kind === 'podcasts' && S.me.podcasts?.enabled) return showPage('podcasts', (el, pg) => pagePodcasts(el, pg, id));
   if (kind === 'arrdeck') { location.replace('#/app/arrdeck'); return; } // old links: ArrDeck is an app of its own now
+  if (kind === 'search') return showPage('search', pageSearch); // search.js
   if (kind === 'backup') return showPage('backup', pageBackup);
   if (kind === 'clipboard') return showPage('clipboard', pageClipboard);
   if (kind === 'public') return showPage('public', pagePublic);
@@ -202,6 +205,7 @@ function showFrame(id, src) {
     f.title = id;
     f.src = src || (id === 'raidpilot' ? '/app/raidpilot/' : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/'));
     f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen; camera; autoplay');
+    Search.watch(f);
     main.appendChild(f);
     S.frames[id] = f;
   }
@@ -230,7 +234,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ search: 'Search', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -251,20 +255,16 @@ function setTitle(t) { document.title = (t ? t + ' · ' : '') + HUB_NAME; $('#mT
 
 // ---------------------------------------------------------------- navigation pane
 // On a computer the menu can be a strip of icons. Each browser remembers its own choice.
-// Nav.peek opens the strip for one search, until an app is picked or Esc is pressed.
 const Nav = {
-  peek: false,
-  mini() { return localStorage.getItem('s71.nav.mini') === '1' && !Nav.peek; },
+  mini() { return localStorage.getItem('s71.nav.mini') === '1'; },
   apply() { document.body.classList.toggle('nav-mini', Nav.mini()); Nav.untip(); },
   toggle() {
     const mini = !Nav.mini();
     localStorage.setItem('s71.nav.mini', mini ? '1' : '0');
-    Nav.peek = false;
-    if (mini) { S.filter = ''; S.editing = false; } // the strip has no room to show either
+    if (mini) S.editing = false; // the strip has no room for it
     renderNav();
     $('#navToggle').focus();
   },
-  endPeek() { if (Nav.peek) { Nav.peek = false; S.filter = ''; renderNav(); } },
   // The strip scrolls, which would cut off a label drawn inside it, so there is one label on the page.
   tip(b) {
     if (!document.body.classList.contains('nav-mini') || !matchMedia('(min-width: 861px)').matches) return;
@@ -291,11 +291,11 @@ function renderNav() {
   const mini = Nav.mini(), mine = !S.me.person; // mine: the owner's menu
   if (mine) panicButtons();
   document.body.classList.toggle('on-home', cur === 'home' || cur === 'raidpilot');
-  const items = S.me.menu.filter((m) => !S.filter || m.name.toLowerCase().includes(S.filter));
+  const items = S.me.menu.filter((m) => m.id !== 'search'); // the phone app's menu has it as an entry
   const st = (id) => (NATIVE[id] && (id !== 'calendars' || !mine) ? 'running' : appStatus(id)?.state || ''); // the calendars have a server of their own, which can be down
   $('#side').innerHTML = `
     <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="var(--accent-ink)"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>RaidPilot</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
-    <label class="search" aria-label="Search apps">${icon('search', 15)}<input id="navSearch" placeholder="Search apps" aria-label="Search apps" value="${esc(S.filter)}"></label>
+    <button class="search" id="navSearch" aria-label="Search">${icon('search', 15)}<span>Search everything</span><kbd>${/Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}${homeApp() ? 'Dashboard' : 'Home'}</button>
     ${mine || S.me.clip.enabled ? `<button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>` : ''}
     ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
@@ -306,7 +306,7 @@ function renderNav() {
           ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span class="nm">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
         </button>
         ${S.editing ? `<button class="btn icon" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button class="btn icon" data-move="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} down">${icon('down')}</button>` : ''}
-      </div>`).join('') || `<p class="dim small" style="padding:8px 12px">${S.filter || mine ? 'No apps match.' : 'Nothing is open to you yet.'}</p>`}
+      </div>`).join('') || `<p class="dim small" style="padding:8px 12px">${mine ? 'Every app is off. Settings has the switches.' : 'Nothing is open to you yet.'}</p>`}
     </div>
     ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device.' + (mine ? ' Apps turned off in the Unraid container settings are not listed.' : '') + '</p>' : ''}
     <div class="spacer"></div>
@@ -317,14 +317,11 @@ function renderNav() {
     <button class="nv ${cur === 'logs' ? 'active' : ''}" data-go="logs">${icon('logs')}Logs</button>` : ''}
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
-  const search = $('#navSearch');
-  search.oninput = () => { S.filter = search.value.trim().toLowerCase(); renderNav(); const s = $('#navSearch'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); };
-  search.onkeydown = (e) => { if (e.key === 'Enter') { const first = $('#navApps [data-go]'); if (first) first.click(); } else if (e.key === 'Escape') Nav.endPeek(); };
-  search.onfocus = () => { if (document.body.classList.contains('nav-mini') && matchMedia('(min-width: 861px)').matches) { Nav.peek = true; renderNav(); $('#navSearch').focus(); } };
+  $('#navSearch').onclick = () => Search.open();
   $('#navToggle').onclick = Nav.toggle;
-  $('#editOrder').onclick = () => { S.editing = !S.editing; S.filter = ''; renderNav(); };
+  $('#editOrder').onclick = () => { S.editing = !S.editing; renderNav(); };
   $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; };
-  $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) { location.hash = '#/' + b.dataset.go; Nav.endPeek(); } }; });
+  $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) { location.hash = '#/' + b.dataset.go; } }; });
   $$('[data-move]', $('#side')).forEach((b) => { b.onclick = () => moveApp(b.closest('.navrow').dataset.id, Number(b.dataset.move)); });
   if (S.editing) dragOrder();
 }
@@ -1305,6 +1302,7 @@ async function pagePodcasts(el, pg, sub) {
   let tab = sub === 'sync' ? 'sync' : sub === 'subs' ? 'subs' : 'latest';
   let ov = await api('GET', '/api/podcasts');
   let feedUrl = null;
+  if (sub === 'feed') { tab = 'subs'; try { feedUrl = decodeURIComponent(location.hash.replace(/^#\/podcasts\/feed\//, '')) || null; } catch { /* the list, then */ } }
   const progress = (e) => {
     const s = Pod.states[e.url];
     if (!s) return '';
@@ -2294,6 +2292,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
   Nav.watch();
   $('#menuBtn').onclick = () => document.body.classList.toggle('menu-open');
+  $('#findBtn').onclick = () => Search.open();
   // Phones: tap outside the menu, or swipe it left, to close it.
   const scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.appendChild(scrim);
   scrim.onclick = () => document.body.classList.remove('menu-open');

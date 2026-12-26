@@ -172,7 +172,7 @@ $('#logoutBtn').addEventListener('click', async () => {
 // ---- navigation ----------------------------------------------------------
 
 function pathFromHash() {
-  let p = location.hash.slice(1);
+  let p = location.hash.slice(1).split('?', 1)[0];
   try { p = decodeURIComponent(p); } catch {}
   p = '/' + p.split('/').filter(Boolean).join('/');
   return p;
@@ -188,9 +188,32 @@ function navigate(p) {
 
 addEventListener('popstate', () => {
   if (lb.open) { closeLightbox(true); }
-  const p = pathFromHash();
+  const p = pathFromHash(), sel = selFromHash();
+  if (sel) return showOne(p, sel);
   if (p !== state.path) { scrollPos.set(state.path, scrollY); load(p); }
 });
+
+// "#/Bills?sel=may.pdf" opens the folder with that file in view: RaidPilot's search leads to it.
+function selFromHash() {
+  const m = /\?sel=(.+)$/.exec(location.hash);
+  try { return m ? decodeURIComponent(m[1]) : ''; } catch { return ''; }
+}
+async function showOne(p, name) {
+  history.replaceState(null, '', '#' + enc(p)); // so that Back and a reload don't bring it up again
+  if (state.search) { if (searchAbort) searchAbort.abort(); state.search = null; $('#q').value = ''; if (p === state.path) render(); }
+  if (p !== state.path && state.path !== null) scrollPos.set(state.path, scrollY);
+  await load(p);
+  if (p !== state.path) return;
+  const i = state.view.findIndex(e => e.n === name), e = state.view[i];
+  if (!e) return toast(`${name} isn't here any more.`);
+  let a;
+  for (let n = 0; n < 40 && !(a = itemsEl.querySelector(`[data-i="${i}"]`)); n++) await new Promise(r => setTimeout(r, 50)); // a big folder is drawn in pieces
+  if (!a) return;
+  a.scrollIntoView({ block: 'center' });
+  a.classList.add('found');
+  setTimeout(() => a.classList.remove('found'), 2600);
+  if (e.k === 'i' || e.k === 'v') openLightbox(e);
+}
 
 async function fetchList(p) {
   const d = await api('GET', 'api/ls?p=' + encodeURIComponent(p));
@@ -1484,7 +1507,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     $('#logoutBtn').hidden = !(me.login && me.authed);
     if (!me.authed) return showLogin();
   } catch (e) { fail(e); }
-  const p = state.path;
+  const p = state.path, sel = selFromHash();
   state.path = null;   // force the first load to count as a navigation
-  load(p);
+  if (sel) showOne(p, sel); else load(p);
 })();

@@ -115,6 +115,9 @@ async function pageCalendar(el, pg, tab) {
   Cv.core ??= await import($('link[rel="calendar-core"]').href);
   if (!tab || !['tasks', 'contacts'].includes(tab)) await hjLoad().catch(() => {}); // without it, the calendar is as it was
   if (pg.dead) return;
+  const to = location.hash.replace(/^#\/calendars\/?/, '').split('/'); // the search leads to one day, or to one contact
+  if (/^\d{4}-\d\d-\d\d$/.test(to[0])) { const d = Date.parse(to[0]) / CV_DAY; if (Number.isFinite(d)) Cv.day = d; }
+  if (to[0] === 'contacts' && to[2]) try { Cv.person = to.slice(1).map(decodeURIComponent).join('/'); } catch { /* the list, then */ }
   Cv.day ??= cvToday();
   tab = ['tasks', 'contacts'].includes(tab) ? tab : '';
   el.classList.add('cv-page');

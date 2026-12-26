@@ -601,6 +601,28 @@ One list of the places you drive to, for all your phones: home, work, the school
 
 It is in `/config/places` and in your backups (part **Places**), files included. A phone's own sign-in can read the list and add to it. It can't change or delete anything. [People](#people) you add can have a list of their own.
 
+## Search
+
+One box for everything. Press **Ctrl+K** (⌘K on a Mac) on any page, or click **Search everything** at the top of the menu; on a phone it's the magnifying glass at the top.
+
+It looks in:
+
+- **Files** in Shelf, by name, and **Documents** by any word on the paper
+- **Notes** and **Flowchat**, the whole text. One-time codes aren't searched.
+- **Calendar and contacts**, **Places**, the **Clipboard**, **Links**, the **Reader** and **Podcasts**
+- your movies and shows in ArrDeck, and Unraid's containers
+- RaidPilot's own pages and settings: type "passkey" or "blocklist" and go straight there
+
+Good to know:
+
+- English and Arabic, with or without accents and vowel marks. Several words may be in any order. If nothing has exactly your words, it shows what comes close, so a typing mistake isn't the end.
+- Results come as they're found, so a slow part doesn't hold up the rest. **Show all** lists up to 100 of one kind.
+- A result opens in its place: the file marked in its folder, the message in its chat, the day in the calendar.
+- Nothing is stored and nothing leaves your server. File names are kept in memory for up to 15 minutes after a search, so the next one is quick.
+- Other people in RaidPilot find only what is theirs or shared with them.
+- **DialDeck** and **Vaultwarden** aren't searched. They are encrypted, and the server can't read them.
+- The assistant can use it too: "find the water bill" shows the same results in the chat.
+
 ## Documents
 
 Bills, contracts, the passport, a warranty: papers you can find again by any word on them, in English and Arabic, with a reminder before one runs out. Open **Documents** in the menu and choose a folder of Shelf. That's all the setting up there is. `ENABLE_DOCUMENTS=false` takes it out of the menu.

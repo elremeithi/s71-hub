@@ -409,6 +409,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
 	h.documents = newDocuments(h)
+	h.search = newOneSearch(h)
 	h.clip = newClipboard(h)
 	if err := h.clip.loadImages(filepath.Join(dir, "clip-images")); err != nil {
 		L.Warnf("people", "%s: clipboard images: %v", x.User, err)
@@ -579,11 +580,12 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { serveFile(w, static, "index.html") })
+	h.search.routes(mux)
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		x, _ := h.main.people.person(h.person)
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
-			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": h.menu(), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
+			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": searchFirst(r, h.menu()), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
 			"doors": h.main.doorsOf(x), "clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), placesApp: on(placesApp), documentsApp: on(documentsApp), "dialdeck": on("dialdeck"),
 		})
 	}))

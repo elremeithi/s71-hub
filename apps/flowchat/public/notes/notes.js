@@ -364,7 +364,9 @@ function closeNote() {
   drawList();
 }
 addEventListener('popstate', (e) => {
-  const d = [...document.querySelectorAll('dialog[open]')].pop(), p = e.state && e.state.p;
+  let link = ''; // RaidPilot's search leads to a note by its address alone
+  try { link = e.state ? '' : decodeURIComponent(location.hash.slice(1)); } catch { /* not one of ours */ }
+  const d = [...document.querySelectorAll('dialog[open]')].pop(), p = e.state ? e.state.p : notes.has(link) && link;
   if (d) { history.pushState(cur ? { p: cur.p } : {}, '', cur ? '#' + enc(cur.p) : location.pathname + location.search); d.dispatchEvent(new Event('cancel', { cancelable: true })); return; } // Back closes what is over the page first
   if (p) openNote(p, { back: true }); else if (cur || app.dataset.pane === 'note') { leave(); app.dataset.open = ''; app.dataset.pane = 'list'; drawList(); }
 });

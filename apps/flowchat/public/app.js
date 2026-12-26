@@ -292,15 +292,26 @@ async function loadLatest() {
   renderAll();
   toBottom();
 }
-$('earlier').addEventListener('click', async () => {
+async function loadEarlier(limit) {
   if (!msgs.length) return;
   const before = scroller.scrollHeight;
-  const data = await api('GET', `api/messages?limit=100&before=${msgs[0].id}`);
+  const data = await api('GET', `api/messages?limit=${limit}&before=${msgs[0].id}`);
   msgs = data.messages.concat(msgs);
   hasMore = data.more;
   renderAll();
   scroller.scrollTop = scroller.scrollHeight - before;
-});
+}
+$('earlier').addEventListener('click', () => loadEarlier(100));
+/** Shows one message, however old: RaidPilot's search leads to it. */
+async function showMessage(id) {
+  while (!msgs.some((m) => m.id === id) && hasMore) await loadEarlier(500);
+  const node = document.querySelector(`.msg[data-id="${id}"]`);
+  if (!node) return setStatus('That message was deleted', 'down');
+  node.scrollIntoView({ block: 'center' });
+  node.classList.remove('found');
+  void node.offsetWidth; // starts the light again when it's the same one
+  node.classList.add('found');
+}
 
 function setStatus(text, cls) {
   const s = $('status');
@@ -624,6 +635,7 @@ function route() {
   const h = location.hash.slice(1);
   const noteMatch = /^note-([a-f0-9]{32})$/.exec(h);
   const codeMatch = /^code-([a-f0-9]{32})$/.exec(h);
+  const msgMatch = /^msg-([a-f0-9]{32})$/.exec(h);
   let next = h === 'notes' || noteMatch || fileNotes.pathIn(h) !== null ? 'notes' : h === 'codes' || codeMatch ? 'codes' : 'chat';
   if (offline) next = 'codes';
   if (tab === 'notes' && next !== 'notes') flushNote();
@@ -640,7 +652,7 @@ function route() {
     renderCodes();
   } else if (tab === 'chat') {
     $('chatDot').hidden = true;
-    if (nearBottom()) toBottom();
+    if (msgMatch) showMessage(msgMatch[1]).catch((e) => setStatus(e.message, 'down')); else if (nearBottom()) toBottom();
   } else if (fileNotes.route(h, noteMatch)) {
     // notes as files: shown by notefiles.js
   } else if (noteMatch) {
@@ -1991,7 +2003,7 @@ async function start() {
   connect();
   // Always open on Chat, even when the browser or the app restores the last section's address.
   // Links straight to one note or code still open it.
-  if (!/^#(note-|code-|file:)/.test(location.hash) && location.hash !== '#chat') history.replaceState(null, '', '#chat');
+  if (!/^#(note-|code-|msg-|file:)/.test(location.hash) && location.hash !== '#chat') history.replaceState(null, '', '#chat');
   route();
   if (tab === 'chat' && !matchMedia('(pointer: coarse)').matches) text.focus();
 }

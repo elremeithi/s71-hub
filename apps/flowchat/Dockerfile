@@ -4,7 +4,7 @@ RUN cd /src && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs /o
 
 FROM node:22-alpine
 WORKDIR /app
-COPY server.js notefiles.js notemore.js ./
+COPY server.js notefiles.js notemore.js find.js ./
 COPY public ./public
 COPY --from=notes /out ./public/notes/vendor
 COPY entrypoint.sh /entrypoint.sh

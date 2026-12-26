@@ -9,6 +9,7 @@ const zlib = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { createNoteFiles } = require('./notefiles.js');
+const { find } = require('./find.js');
 
 const PORT = Number(process.env.PORT) || 8080;
 const DATA = path.resolve(process.env.DATA_DIR || '/data');
@@ -24,7 +25,7 @@ const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.
 const RETENTION_MS = (Number(process.env.RETENTION_DAYS) || 0) * 86400e3;
 const PUBLIC = path.join(__dirname, 'public');
 // Shown in Settings (browser and app) so it is easy to tell whether a server is up to date.
-const SERVER_VERSION = '1.15.1';
+const SERVER_VERSION = '1.16.0';
 
 // `node server.js --totp-new` prints a fresh two-step sign-in secret and exits.
 if (process.argv.includes('--totp-new')) {
@@ -835,6 +836,10 @@ async function handle(req, res) {
   if ((mm = /^\/api\/hooks\/([a-f0-9]{12})$/.exec(p)) && method === 'DELETE') {
     hooks = hooks.filter((h) => h.id !== mm[1]); saveHooksNow();
     return json(res, 200, { ok: true });
+  }
+  if (p === '/api/find' && method === 'GET') { // for RaidPilot's search. Never the codes
+    const most = Math.min(Math.max(Number(url.searchParams.get('most')) || 20, 1), 200);
+    return json(res, 200, find(url.searchParams.get('q'), most, messages, [...notes.values()].filter((n) => !(noteFiles && noteFiles.has(n)))));
   }
   if (p === '/api/notes' && method === 'GET') {
     return json(res, 200, { notes: [...notes.values()].sort((a, b) => b.updated - a.updated) });

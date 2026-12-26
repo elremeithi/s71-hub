@@ -91,7 +91,7 @@ RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaul
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public
-COPY apps/flowchat/server.js apps/flowchat/notefiles.js apps/flowchat/notemore.js /opt/s71/apps/flowchat/
+COPY apps/flowchat/server.js apps/flowchat/notefiles.js apps/flowchat/notemore.js apps/flowchat/find.js /opt/s71/apps/flowchat/
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
 COPY --from=notes /out /opt/s71/apps/flowchat/public/notes/vendor
 COPY apps/dialdeck /opt/s71/apps/dialdeck
