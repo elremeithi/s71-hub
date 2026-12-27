@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yeka/zip"
+	"raidpilot/transfer"
 )
 
 // Backups are standard ZIP64 files: no size limit, and any zip tool opens them (7-Zip, WinZip,
@@ -450,13 +451,16 @@ func (b *Backups) apiUpload(w http.ResponseWriter, r *http.Request, _ *Session) 
 		dst = filepath.Join(b.h.cfg.BackupDir, strings.TrimSuffix(name, ".zip")+"-"+time.Now().Format("150405")+".zip")
 	}
 	tmp := dst + ".part"
-	f, err := os.Create(tmp)
-	if err != nil {
-		jsonErr(w, 500, err)
-		return
+	var err error
+	if _, ok := transfer.Take(r, tmp); !ok {
+		var f *os.File
+		if f, err = os.Create(tmp); err != nil {
+			jsonErr(w, 500, err)
+			return
+		}
+		_, err = io.Copy(f, r.Body)
+		f.Close()
 	}
-	_, err = io.Copy(f, r.Body)
-	f.Close()
 	if err != nil {
 		os.Remove(tmp)
 		jsonErr(w, 400, fmt.Errorf("upload stopped: %w", err))

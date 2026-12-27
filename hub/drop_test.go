@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -565,7 +567,7 @@ func TestDropAlone(t *testing.T) {
 			}
 		}
 	}
-	if len(hub) < 250 || len(own) != 13 {
+	if len(hub) < 250 || len(own) != 14 {
 		t.Fatalf("found %d routes of the hub and %d of Drop", len(hub), len(own))
 	}
 	hub = append(hub, "/.s71/login", "/.well-known/caldav", "/calendars/x/", "GET /s/x", "GET /web/index.html", "GET /page.html", "GET /g/", "GET /g/"+l.id, "GET /debug/pprof/", "GET /drop/page.html", "TRACE /", "CONNECT /", "OPTIONS /", "OPTIONS /g/"+l.id+"/open", "BREW /")
@@ -1775,5 +1777,36 @@ func TestDropBackup(t *testing.T) {
 	b, _ := json.Marshal(h.store.Get())
 	if !strings.Contains(string(b), `"drop":{"on":true,"address":"https://share.example.com"}`) {
 		t.Error("the settings aren't in the hub's state")
+	}
+}
+
+// A piece that was changed on its way isn't kept: the page is told where to go on.
+func TestDropDamagedPiece(t *testing.T) {
+	e := newDropEnv(t)
+	l := e.link(nil)
+	v := e.guest(l, "Sam")
+	data := bytes.Repeat([]byte("0123456789"), 60_000)
+	_, out := v.json("POST", "/add", map[string]any{"name": "a.bin", "size": len(data)})
+	id := out["id"].(string)
+	put := func(at int, b []byte, sum string) (int, map[string]any) {
+		code, text := v.do("PUT", fmt.Sprintf("/add/%s?at=%d", id, at), b, "X-Sum", sum)
+		var o map[string]any
+		_ = json.Unmarshal([]byte(text), &o)
+		return code, o
+	}
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	if c, o := put(0, data[:200_000], sum(data[:200_000])); c != 200 || o["at"] != 200_000. {
+		t.Fatal(c, o)
+	}
+	bad := bytes.Clone(data[200_000:400_000])
+	bad[5]++
+	if c, o := put(200_000, bad, sum(data[200_000:400_000])); c != 409 || o["at"] != 200_000. {
+		t.Fatal("a damaged piece:", c, o)
+	}
+	if _, o := v.json("GET", "/add/"+id, nil); o["at"] != 200_000. {
+		t.Fatal("it was kept:", o)
+	}
+	if c, o := put(200_000, data[200_000:], sum(data[200_000:])); c != 200 || o["done"] != true {
+		t.Fatal(c, o)
 	}
 }

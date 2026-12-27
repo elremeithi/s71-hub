@@ -45,6 +45,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"raidpilot/transfer"
 )
 
 const (
@@ -489,7 +491,7 @@ func (p *PhoneApps) piece(id, part string, at int64, body io.Reader) (int64, err
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() != have {
 		return have, errors.New("something else is writing in the backup's folder")
 	}
-	n, err := io.Copy(f, io.LimitReader(body, min(paPiece, x.Size-have)))
+	n, err := io.Copy(f, io.LimitReader(body, x.Size-have))
 	if err != nil {
 		return have + n, err
 	}
@@ -865,7 +867,11 @@ func (p *PhoneApps) routes(mux *http.ServeMux) {
 		if err != nil {
 			return errors.New("which piece is this?")
 		}
-		n, err := p.piece(r.PathValue("id"), r.URL.Query().Get("part"), at, http.MaxBytesReader(w, r.Body, paPiece))
+		piece := r.Body
+		if _, whole := piece.(*transfer.Body); !whole {
+			piece = http.MaxBytesReader(w, piece, paPiece)
+		}
+		n, err := p.piece(r.PathValue("id"), r.URL.Query().Get("part"), at, piece)
 		var ce codeErr
 		if errors.As(err, &ce) && ce.code == 409 {
 			writeJSON(w, 409, map[string]any{"error": err.Error(), "at": n})

@@ -54,27 +54,10 @@ const APCUp = {
     APCUp.running = false;
   },
   async send(u) {
-    let piece = 8 << 20, tries = 0;
-    if (!u.id) { const r = await api('POST', '/api/apkclean/uploads', { name: u.file.name, size: u.file.size }); u.id = r.id; piece = r.piece; }
+    if (!u.id) u.id = (await api('POST', '/api/apkclean/uploads', { name: u.file.name, size: u.file.size })).id;
     const at = '/api/apkclean/uploads/' + u.id;
-    u.at = (await api('GET', at)).offset;
-    while (u.state === 'going') {
-      try {
-        const r = await api('PUT', `${at}?offset=${u.at}`, undefined, u.file.slice(u.at, u.at + piece));
-        u.at = r.offset; tries = 0; u.error = '';
-        if (r.done) return;
-      } catch (e) {
-        if (e.status === 409 && e.data?.offset !== undefined) { u.at = e.data.offset; if (++tries < 10) continue; }
-        if (e.status === 413 && piece > 1 << 18) { piece >>= 1; continue; } // a proxy in front of RaidPilot that takes less at once
-        if (e.status && e.status < 500 && e.status !== 409 && !/upload stopped/.test(e.message)) throw e;
-        if (e.status === 507 || ++tries > 12) throw e;
-        u.error = 'Trying again…'; APCUp.changed();
-        await new Promise((r) => setTimeout(r, Math.min(30, 2 ** tries) * 1000));
-        try { u.at = (await api('GET', at)).offset; } catch (x) { if (x.status === 404) throw x; }
-      }
-      APCUp.changed();
-    }
-    throw new Error('Cancelled');
+    u.stop = new AbortController();
+    await api('PUT', at + '?offset=0', undefined, u.file, { key: u.id, signal: u.stop.signal, onprogress: (n, all, waiting) => { u.at = n; u.error = waiting ? 'Trying again…' : ''; APCUp.changed(); } });
   },
 };
 addEventListener('beforeunload', (e) => { if (APCUp.list.some((u) => u.state === 'going' || u.state === 'waiting')) e.preventDefault(); });
@@ -108,6 +91,7 @@ async function pageApkClean(el, pg, id) {
     $$('[data-off]', el).forEach((b) => { b.onclick = async () => {
       const u = APCUp.list[b.dataset.off];
       u.state = 'off';
+      u.stop?.abort();
       APCUp.list = APCUp.list.filter((x) => x !== u);
       uploads();
       if (u.id) try { d = await api('DELETE', '/api/apkclean/apps/' + u.id); draw(); } catch { /* it goes by itself after a day */ }

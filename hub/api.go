@@ -107,6 +107,7 @@ func (h *Hub) routes() http.Handler {
 			"people": (f.Site == "" || f.People) && len(h.people.all()) > 0}) // then the page asks who you are
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)
+	h.piecesRoutes(mux)
 	h.sessionRoutes(mux)
 	h.menuRoute(mux)
 	// for "What do I write here?" next to an address (web/assets/addrhelp.js)

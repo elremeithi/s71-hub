@@ -237,11 +237,14 @@ async function send(j) {
     // pieces, as long as they go through
     for (;;) {
       if (j.state !== 'on') return;
-      const p = await put(j, f.slice(j.at, j.at + me.piece));
+      const n = Math.min(j.piece ||= 512 << 10, me.piece), t = Date.now();
+      const p = await put(j, f.slice(j.at, j.at + n));
       if (j.state !== 'on') return;
       if (p.done) return done(j, p.name);
-      if (p.code === 200) { j.at = p.at; tries = 0; store.set(note, { id: j.id, t: Date.now(), name: f.name }); continue; }
-      if (p.code === 413) throw new Error('Something between you and the server refuses pieces of 8 MB. Tell the person who sent you the link.');
+      if (p.code === 200) { j.piece = Math.max(FEW, Math.min(me.piece, n * 4, n * 2000 / Math.max(5, Date.now() - t))) & -FEW; j.at = p.at; tries = 0; store.set(note, { id: j.id, t: Date.now(), name: f.name }); continue; }
+      j.piece = Math.max(FEW, n >> 1) & -FEW;
+      if (p.code === 413 && n > FEW) { me.piece = n >> 1; continue; }
+      if (p.code === 413) throw new Error('Something between you and the server refuses even small pieces. Tell the person who sent you the link.');
       if ([400, 401, 403, 500, 507].includes(p.code)) throw new Error(sentence(p.error) || 'The server didn’t take this file.');
       if (p.lost) throw new Error('This file can’t be read any more. Pick it again.');
       if (p.code === 0) set(j, 'No connection. This goes on by itself.');
@@ -252,9 +255,13 @@ async function send(j) {
 }
 const sentence = s => s && s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.');
 
-// put sends one piece, and gives up when nothing moves for a minute.
+// A piece takes about two seconds: as large as the line is fast, so that little is lost when it breaks off.
+const FEW = 128 << 10;
+
+// put sends one piece with its checksum, and gives up when nothing moves for a minute.
 async function put(j, piece) {
-  try { await piece.slice(0, 1).arrayBuffer(); } catch { return { lost: true }; }
+  let sum;
+  try { sum = await Transfer.sum(await piece.arrayBuffer()); } catch { return { lost: true }; }
   return new Promise(res => {
     const x = j.xhr = new XMLHttpRequest();
     let still;
@@ -262,6 +269,7 @@ async function put(j, piece) {
     const end = v => { clearTimeout(still); j.xhr = null; res(v); };
     x.open('PUT', `${base}/add/${j.id}?at=${j.at}`);
     x.setRequestHeader('X-Drop', '1');
+    x.setRequestHeader('X-Sum', sum);
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = ev => {
       alive();

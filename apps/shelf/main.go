@@ -26,6 +26,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"raidpilot/transfer"
 )
 
 //go:embed web
@@ -33,7 +35,7 @@ var webFS embed.FS
 
 // version is Shelf's release number, shown at the bottom of the page with the
 // build (a hash of the web files, which changes with every build).
-const version = "1.6"
+const version = "1.7"
 
 type server struct {
 	root       string
@@ -150,6 +152,7 @@ func main() {
 	mux.HandleFunc("GET /api/sync/tree", s.auth(s.handleSyncTree))
 	mux.HandleFunc("GET /api/sync/hash", s.auth(s.handleSyncHash))
 	mux.HandleFunc("GET /api/sync/upload", s.auth(s.handleSyncOffset))
+	s.piecesRoutes(mux)
 	mux.HandleFunc("PUT /api/sync/upload", s.write(s.handleSyncChunk))
 	mux.HandleFunc("DELETE /api/sync/upload", s.write(s.handleSyncCancel))
 	mux.HandleFunc("POST /api/sync/mkdir", s.write(s.handleMkdirAll))
@@ -194,6 +197,8 @@ func (s *server) loadAssets() {
 		s.assets[n] = b
 		h.Write(b)
 	}
+	s.assets["transfer.js"] = transfer.JS
+	h.Write(transfer.JS)
 	ver := hex.EncodeToString(h.Sum(nil))[:12]
 	idx, err := fs.ReadFile(sub, "index.html")
 	if err != nil {

@@ -404,6 +404,14 @@ function addFiles(files) {
   }
   pump();
 }
+// RaidPilot takes large files in small pieces, and goes on where a bad line broke off.
+let inPieces = false;
+if (/^\/app\//.test(location.pathname)) {
+  const s = el('script');
+  s.src = '/assets/transfer.js';
+  s.onload = () => { inPieces = typeof Transfer !== 'undefined'; };
+  document.head.append(s);
+}
 function pump() {
   if (uploading) return;
   const job = queue.shift();
@@ -419,6 +427,19 @@ function pump() {
     } else job.row.remove();
     pump();
   };
+  if (inPieces && job.file.size > 1e6) { // inside RaidPilot
+    const stop = new AbortController();
+    job.xhr = stop;
+    Transfer.send(job.file, { to: new URL(`api/upload?name=${encodeURIComponent(job.file.name)}`, location.href).pathname + `?name=${encodeURIComponent(job.file.name)}`, type: job.file.type || 'application/octet-stream', signal: stop.signal,
+      onprogress: (n, all, waiting) => { job.bar.value = n / all; job.pct.textContent = waiting ? 'Trying again…' : `${Math.floor((n / all) * 100)}%`; } }).then((r) => {
+      if (r.status === 201) return done();
+      if (r.status === 401) { showLogin(); return done('Signed out'); }
+      let msg = `Upload failed (${r.status})`;
+      try { msg = r.json().error || msg; } catch {}
+      done(msg);
+    }, (e) => done(job.cancelled ? undefined : e.message));
+    return;
+  }
   xhr.open('POST', `api/upload?name=${encodeURIComponent(job.file.name)}`);
   xhr.setRequestHeader('Content-Type', job.file.type || 'application/octet-stream');
   xhr.upload.onprogress = (e) => {

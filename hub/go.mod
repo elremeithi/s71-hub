@@ -3,6 +3,7 @@ module s71hub
 go 1.26.0
 
 require (
+	raidpilot/transfer v0.0.0
 	github.com/coder/websocket v1.8.17
 	github.com/fxamacker/cbor/v2 v2.9.4
 	github.com/go-webauthn/webauthn v0.18.2
@@ -30,3 +31,5 @@ require (
 	golang.org/x/time v0.7.0 // indirect
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 )
+
+replace raidpilot/transfer => ../apps/shelf/transfer

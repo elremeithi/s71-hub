@@ -7,7 +7,16 @@ const bytes = (n) => { n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB
 const when = (t) => { if (!t || String(t).startsWith('0001')) return 'never'; return new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
 const ago = (t) => { if (!t || String(t).startsWith('0001')) return 'never'; const s = (Date.now() - new Date(t)) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; return Math.floor(s / 86400) + ' d ago'; };
 
-async function api(method, path, body, raw) {
+// raw is a file or text to send as it is. Files go in pieces (transfer.js); more: {onprogress, signal}.
+async function api(method, path, body, raw, more = {}) {
+  if (raw instanceof Blob) {
+    const r = await Transfer.send(raw, { to: path, method, ...more });
+    let j = {};
+    try { j = r.json(); } catch { /* not ours */ }
+    if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); throw new Error('Signed out'); }
+    if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, data: j });
+    return j;
+  }
   const opt = { method, headers: { 'X-S71': '1' }, credentials: 'same-origin' };
   if (raw !== undefined) opt.body = raw;
   else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }

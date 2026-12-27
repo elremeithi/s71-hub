@@ -18,9 +18,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"raidpilot/transfer"
 )
 
-const shareMax = 1 << 30 // 1 GB for a file saved into Shelf
+const shareMax = 1 << 38 // 256 GB for a file saved into Shelf; the room on the disk is what counts
 
 func (h *Hub) shareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share/targets", h.api(h.apiShareTargets))
@@ -159,7 +161,7 @@ func (h *Hub) apiShareShelf(w http.ResponseWriter, r *http.Request, _ *Session) 
 		return
 	}
 	if r.ContentLength > shareMax {
-		jsonErr(w, 413, errors.New("the file is larger than 1 GB"))
+		jsonErr(w, 413, errors.New("the file is larger than 256 GB"))
 		return
 	}
 	name := cleanShareName(r.URL.Query().Get("name"))
@@ -178,12 +180,17 @@ func (h *Hub) apiShareShelf(w http.ResponseWriter, r *http.Request, _ *Session) 
 		return
 	}
 	path := f.Name()
-	n, err := io.Copy(f, io.LimitReader(r.Body, shareMax+1))
+	n, whole := transfer.Take(r, path) // it came in pieces, checked, and only has to be put in its place
+	if whole {
+		err = os.Chmod(path, 0o664)
+	} else {
+		n, err = io.Copy(f, io.LimitReader(r.Body, shareMax+1))
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err == nil && n > shareMax {
-		err = errors.New("the file is larger than 1 GB")
+		err = errors.New("the file is larger than 256 GB")
 	}
 	if err == nil && n == 0 {
 		err = errors.New("nothing was received")

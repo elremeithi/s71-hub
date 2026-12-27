@@ -1101,6 +1101,17 @@ What it can't take care of:
 - **A terminal or VNC window that's open stays open** until you close it, also after the sign-in has ended.
 - **Cloudflare's free plan stops uploads over 100 MB.** Upload big files at home.
 
+## Sending files
+
+Everything that sends a file to RaidPilot (Shelf, Documents, Flowchat, backups, the App cleaner, PC tools, imports, pictures on the clipboard) sends it in small pieces, in the way BitTorrent does:
+
+- **It goes on where it stopped.** A line that breaks off, a sleeping laptop, a closed page or a restarted server costs a second or two of sending, not the file. Choose the same file again within seven days and only what's missing is sent.
+- **It's checked.** Each piece of 128 KB has a SHA-256 checksum, in BitTorrent v2's own tree of checksums. A piece that was damaged on the way, or on the disk, is sent again. A file is handed over only once all of it is right.
+- **It fits through proxies.** No request is larger than 32 MB, so Cloudflare's limit of 100 MB doesn't matter; behind a proxy that lets less through, the requests shrink by themselves. On a file that takes minutes to store, no request is kept waiting for longer than 20 seconds.
+- **It's as fast as the line.** Three requests run at once, each made as large as the line moves in two seconds: megabytes at home, a single piece on a bad mobile connection.
+
+There's nothing to set up. **Drop**'s guest pages have a receiver of their own, with its own limits for strangers: one line at a time, the same small checked pieces. Downloads in a browser are the browser's own, which can go on where they stopped. Services with a protocol of their own (network drives over WebDAV, calendars, DialDeck, Thunderbird) keep to it; Syncking has sent files in checked blocks from the start.
+
 ## Public status page
 
 **Public page** in the menu turns on a read-only page at `/status` that anyone can open without signing in. Use it to show the server's health to family or friends. It is off by default; while off, `/status` answers "Not found". A signed-in admin can still preview it.

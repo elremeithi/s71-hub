@@ -5,6 +5,7 @@ ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 WORKDIR /src
 COPY hub/go.mod hub/go.sum hub/
 COPY apps/shelf/go.mod apps/shelf/go.sum apps/shelf/
+COPY apps/shelf/transfer apps/shelf/transfer
 COPY apps/fastdav/go.mod apps/fastdav/go.sum apps/fastdav/
 COPY apps/syncking/go.mod apps/syncking/go.sum apps/syncking/
 COPY desktop/go.mod desktop/go.sum desktop/

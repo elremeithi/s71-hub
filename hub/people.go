@@ -435,6 +435,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	part("dialdeck", h.dialdeck.routes)
 	o.own = http.NewServeMux()
 	o.routes(o.own)
+	h.piecesRoutes(o.own)
 	return o, nil
 }
 

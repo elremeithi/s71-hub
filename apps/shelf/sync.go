@@ -30,6 +30,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"raidpilot/transfer"
 )
 
 const versionsDir = ".shelf-versions"
@@ -337,6 +339,19 @@ func (s *server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		fsError(w, err)
 		return
 	}
+	if q.Get("final") == "1" && offset == 0 { // it came in pieces and is here already
+		if n, ok := transfer.Take(r, part); ok {
+			os.Remove(s.statePath(id))
+			h, err := s.partHash(id, part, n)
+			if err != nil {
+				s.dropUpload(id, part)
+				fsError(w, err)
+				return
+			}
+			s.finishUpload(w, r, rel, dst, part, h, n)
+			return
+		}
+	}
 	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE, 0o666)
 	if err != nil {
 		fsError(w, err)
@@ -382,8 +397,13 @@ func (s *server) handleSyncChunk(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"offset": size})
 		return
 	}
+	s.finishUpload(w, r, rel, dst, part, h, size)
+}
 
-	// Last chunk: check the whole file before it becomes visible.
+// finishUpload checks the whole file before it becomes visible.
+func (s *server) finishUpload(w http.ResponseWriter, r *http.Request, rel, dst, part string, h hash.Hash, size int64) {
+	q := r.URL.Query()
+	id := q.Get("id")
 	wantSize, _ := strconv.ParseInt(q.Get("size"), 10, 64)
 	sum := hex.EncodeToString(h.Sum(nil))
 	if size != wantSize || (q.Get("sha256") != "" && !strings.EqualFold(q.Get("sha256"), sum)) {

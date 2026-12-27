@@ -680,13 +680,8 @@ function reportUploadErrors() {
   upErrors.clear();
 }
 
-// Files are sent in 8 MB pieces that the server appends to a hidden part
-// file. Each request stays far below proxy limits (Cloudflare refuses bodies
-// over 100 MB), and a dropped connection costs one piece: the upload asks the
-// server how much arrived and carries on from there.
-const CHUNK = 8 * 1024 * 1024;
-const RETRYABLE = new Set([0, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]);
-const wait = ms => new Promise(r => setTimeout(r, ms));
+// Files go in small checked pieces, several at once (transfer.js). What broke off goes on where it was, also
+// after the page was closed.
 
 // A stable id per file, so a retried or re-dropped upload continues where it stopped.
 function uploadId(job) {
@@ -700,56 +695,13 @@ function uploadId(job) {
   return [a, b, c, d].map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-// One request; resolves with the XHR whatever the status, rejects only on abort.
-function sendPiece(job, method, url, body) {
-  return new Promise((resolve, reject) => {
-    const xhr = job.xhr = new XMLHttpRequest();
-    xhr.open(method, url);
-    xhr.setRequestHeader('X-Shelf', '1');
-    if (body) xhr.upload.onprogress = e => { job.loaded = job.offset + e.loaded; pumpUploads(); };
-    xhr.onload = xhr.onerror = xhr.ontimeout = () => resolve(xhr);
-    xhr.onabort = () => reject(new Error('aborted'));
-    xhr.send(body || null);
-  });
-}
-
 async function runUpload(job) {
-  const f = job.file;
-  const base = `api/sync/upload?p=${encodeURIComponent(job.dir)}&name=${encodeURIComponent(job.rel)}&id=${uploadId(job)}`;
-  job.base = base;
-  job.offset = 0;
-  let tries = 0;
-  const offsetNow = async () => {
-    const x = await sendPiece(job, 'GET', base);
-    if (x.status !== 200) return null;
-    try { return JSON.parse(x.responseText).offset; } catch { return null; }
-  };
-  const back = await offsetNow();   // a previous attempt may have sent part of it
-  if (back !== null && back <= f.size) job.offset = back;
-  for (;;) {
-    const end = Math.min(f.size, job.offset + CHUNK);
-    const last = end >= f.size;
-    let url = `${base}&offset=${job.offset}`;
-    if (last) url += `&final=1&size=${f.size}&mtime=${f.lastModified}&mode=keep`;
-    const x = await sendPiece(job, 'PUT', url, f.slice(job.offset, end));
-    if (x.status === 200) {
-      tries = 0;
-      if (last) return x;
-      try { job.offset = JSON.parse(x.responseText).offset; } catch { job.offset = end; }
-      job.loaded = job.offset;
-      continue;
-    }
-    if (x.status === 409) {   // the server says where to continue
-      try { job.offset = JSON.parse(x.responseText).offset; continue; } catch {}
-    }
-    if (!RETRYABLE.has(x.status) || ++tries > 10) return x;
-    job.retrying = true;
-    pumpUploads();
-    await wait(Math.min(30000, 1000 * 2 ** (tries - 1)));
-    job.retrying = false;
-    const at = await offsetNow();
-    if (at !== null) job.offset = at;
-  }
+  const f = job.file, id = uploadId(job);
+  job.stop = new AbortController();
+  const to = `/api/sync/upload?p=${encodeURIComponent(job.dir)}&name=${encodeURIComponent(job.rel)}&id=${id}&offset=0&final=1&size=${f.size}&mtime=${f.lastModified}&mode=keep`;
+  const r = await Transfer.send(f, { to, method: 'PUT', base: 'api/pieces', headers: { 'X-Shelf': '1' }, key: id, signal: job.stop.signal,
+    onprogress: (n, all, waiting) => { job.loaded = n; job.retrying = waiting; pumpUploads(); } });
+  return { status: r.status, responseText: r.text };
 }
 
 function startUpload(job) {
@@ -764,12 +716,11 @@ function startUpload(job) {
       if (!job.cancelled) uploadError(job, xhr);
     }
     pumpUploads();
-  }, () => {
-    // Cancelled: forget what was sent so far.
+  }, e => {
     up.active.delete(job);
     up.sent += job.file.size;
     up.failed++;
-    if (job.base) fetch(job.base, { method: 'DELETE', headers: { 'X-Shelf': '1' } }).catch(() => {});
+    if (!job.cancelled) uploadError(job, { status: e.status || 0, responseText: JSON.stringify({ error: e.message }) });
     pumpUploads();
   });
 }
@@ -777,7 +728,7 @@ function startUpload(job) {
 $('#upCancel').addEventListener('click', () => {
   up.failed += up.queue.length;
   up.queue.length = 0;
-  for (const j of up.active) { j.cancelled = true; if (j.xhr) j.xhr.abort(); }
+  for (const j of up.active) { j.cancelled = true; j.stop?.abort(); }
 });
 $('#uploadBtn').addEventListener('click', () => $('#filePick').click());
 $('#filePick').addEventListener('change', e => {

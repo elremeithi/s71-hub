@@ -26,6 +26,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"raidpilot/transfer"
 )
 
 // What guests reach: a small web server of its own, on Drop's port (drop.go says what Drop is).
@@ -69,6 +71,7 @@ func newDropGuest(s *dropStore, uid, gid int) *dropGuest {
 	g.mux = http.NewServeMux()
 	g.mux.HandleFunc("GET /{$}", dropAsset("page.html", "text/html; charset=utf-8"))
 	g.mux.HandleFunc("GET /page.js", dropAsset("page.js", "text/javascript; charset=utf-8"))
+	g.mux.HandleFunc("GET /transfer.js", dropAsset("transfer.js", "text/javascript; charset=utf-8"))
 	g.mux.HandleFunc("GET /page.css", dropAsset("page.css", "text/css; charset=utf-8"))
 	g.mux.HandleFunc("POST /g/{id}/open", g.open)
 	g.mux.HandleFunc("GET /g/{id}/info", g.in(g.quick, g.info))
@@ -151,6 +154,9 @@ func dropGone(w http.ResponseWriter) {
 
 func dropAsset(name, ct string) http.HandlerFunc {
 	b, err := webFS.ReadFile("web/drop/" + name)
+	if name == "transfer.js" { // for its checksums
+		b, err = transfer.JS, nil
+	}
 	if err != nil {
 		panic(err)
 	}
@@ -160,6 +166,7 @@ func dropAsset(name, ct string) http.HandlerFunc {
 			x, _ := webFS.ReadFile("web/drop/" + n)
 			sum.Write(x)
 		}
+		sum.Write(transfer.JS)
 		b = []byte(strings.ReplaceAll(string(b), "{{v}}", hex.EncodeToString(sum.Sum(nil))[:10]))
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -641,6 +648,8 @@ func (s *dropStore) comingLocked(link string) (n int64) {
 // dropRoom is what guests may still fill of a disk: 5% of it stays free, 10 GB at most, 1 GB at least.
 func dropRoom(free, size int64) int64 { return free - max(1<<30, min(size/20, 10<<30)) }
 
+var errDropSum = errors.New("a piece arrived damaged")
+
 var errDropCrowd = errors.New("too many guests are adding files now: this one waits")
 
 var errDropFull = errors.New("the server has no room for this now. Tell the person who sent you the link")
@@ -904,7 +913,15 @@ func (g *dropGuest) piece(w http.ResponseWriter, r *http.Request, v dropVisit) {
 	}
 	in := &dropInput{r: io.LimitReader(r.Body, r.ContentLength), rc: http.NewResponseController(w), live: func() bool { return g.store.live(&v.link, true) }, end: time.Now().Add(dropPieceIn)}
 	to := &dropAt{w: f, at: at}
-	_, err = io.CopyBuffer(struct{ io.Writer }{to}, in, make([]byte, 128<<10))
+	h := sha256.New()
+	_, err = io.CopyBuffer(struct{ io.Writer }{to}, io.TeeReader(in, h), make([]byte, 128<<10))
+	if want := r.Header.Get("X-Sum"); err == nil && to.failed == nil && want != "" && !strings.EqualFold(want, hex.EncodeToString(h.Sum(nil))) {
+		// it was changed on its way: what came before it stays, and the page sends it again
+		if x, ok := f.(interface{ Truncate(int64) error }); ok {
+			to.failed = x.Truncate(at)
+		}
+		to.at, err = at, errDropSum
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

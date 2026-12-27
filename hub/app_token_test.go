@@ -93,6 +93,8 @@ func TestAppTokenCoversTheApps(t *testing.T) {
 		p := m[1]
 		if strings.HasSuffix(p, "/") {
 			p += "ab12"
+		} else if p == "/api/pieces" { // where the sender of files begins its addresses
+			p += "/start"
 		}
 		if !appMay(httptest.NewRequest("GET", p, nil)) && !appMay(httptest.NewRequest("POST", p, nil)) {
 			t.Errorf("the Windows app calls %s, which its token isn't good for", m[1])

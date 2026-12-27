@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"raidpilot/transfer"
 )
 
 // ErrSignedOut means the hub no longer accepts this PC's sign-in (signed out under Settings).
@@ -163,30 +167,19 @@ const MaxImage = 25 << 20
 
 // SendImage sends a copied image (PNG) to the other devices.
 func (c *Client) SendImage(ctx context.Context, data []byte, source string) (item *Item, skipped string, err error) {
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Server+"/api/clip/image?source="+source, bytes.NewReader(data))
+	code, b, err := c.sendPieces(ctx, "/api/clip/image?source="+source, data)
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("X-S71", "1")
-	req.Header.Set("Content-Type", http.DetectContentType(data)) // the hub checks the bytes itself
-	hc := *c.HTTP
-	hc.Timeout = 2 * time.Minute // a big screenshot on a slow upload
-	res, err := hc.Do(req)
-	if err != nil {
-		return nil, "", fmt.Errorf("cannot reach the hub")
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode == 401 {
+	if code == 401 {
 		return nil, "", ErrSignedOut
 	}
-	if res.StatusCode != 200 {
+	if code != 200 {
 		var e hubError
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
 			return nil, "", errors.New(e.Error)
 		}
-		return nil, "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+		return nil, "", fmt.Errorf("the hub answered HTTP %d", code)
 	}
 	var out struct {
 		Item    *Item  `json:"item"`
@@ -194,6 +187,44 @@ func (c *Client) SendImage(ctx context.Context, data []byte, source string) (ite
 	}
 	err = json.Unmarshal(b, &out)
 	return out.Item, out.Skipped, err
+}
+
+// sendPieces sends data to an address of the hub in small checked pieces, which come through a line that breaks
+// off (apps/shelf/transfer). A hub from before it knew them gets it in one request.
+func (c *Client) sendPieces(ctx context.Context, to string, data []byte) (int, []byte, error) {
+	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	defer stop()
+	hc := *c.HTTP
+	hc.Timeout = 0                                                 // each request has its own
+	sum, kind := sha256.Sum256(data), http.DetectContentType(data) // the hub checks the bytes itself
+	t := &transfer.Client{HTTP: &hc, Base: c.Server + "/api/pieces", Header: map[string]string{"Authorization": "Bearer " + c.Token, "X-S71": "1"}}
+	a, err := t.Send(ctx, transfer.Start{Key: hex.EncodeToString(sum[:]), To: to, Method: "POST", Type: kind, Size: int64(len(data))}, bytes.NewReader(data), nil)
+	var no *transfer.Refused
+	switch {
+	case err == nil:
+		return a.Code, a.Body, nil
+	case !errors.As(err, &no):
+		return 0, nil, fmt.Errorf("cannot reach the hub")
+	case no.Code != 403 && no.Code != 404 && no.Code != 405:
+		if no.Code == 401 {
+			return 401, nil, nil
+		}
+		return 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", c.Server+to, bytes.NewReader(data))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("X-S71", "1")
+	req.Header.Set("Content-Type", kind)
+	res, err := hc.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("cannot reach the hub")
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return res.StatusCode, b, nil
 }
 
 // FetchImage downloads an image item from the hub.

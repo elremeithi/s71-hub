@@ -950,7 +950,7 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 			writeJSON(w, 409, map[string]any{"error": "this piece doesn't follow the last one", "offset": at})
 			return nil
 		}
-		n, err := io.Copy(f, io.LimitReader(r.Body, a.Size-at+1))
+		n, err := takePiece(r, f, filepath.Join(root.Name(), "in.apk"), at, a.Size)
 		if at+n > a.Size {
 			_ = f.Truncate(at)
 			return errors.New("this is more than the file was said to be: it changed meanwhile, or it's another one")

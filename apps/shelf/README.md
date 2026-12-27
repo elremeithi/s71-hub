@@ -47,7 +47,7 @@ Updates show up in the Docker tab like any other container. The **Auto Update Ap
 - **Two-way**: new and changed files are copied both ways. Deleting a file on one side never deletes it on the other. When a phone edit replaces a server file, the old one is kept in the folder's hidden `.shelf-versions`; when both sides changed a file, both copies are kept.
 - **Move to server**: frees space on the phone. Each file is uploaded, the server confirms it stored identical bytes (SHA-256), and only then is it removed from the phone. A different file already on the server under the same name is kept, and the phone's copy is stored beside it.
 - Any phone folder can go to any server folder; missing server folders are created.
-- Uploads are sent in 8 MB chunks and resume after a dropped connection; files appear on the server only once complete and checked.
+- Uploads go in small checked pieces, several at once, and go on where a dropped connection stopped them; files appear on the server only once complete and checked.
 - Syncs run automatically (every 15 minutes to once a day, optionally only on Wi-Fi or while charging) or with **Sync now**.
 - Several servers: the name next to the Shelf logo in the top bar is a dropdown to switch servers, add one, edit or remove it. Each sync folder keeps syncing with the server it was set up on.
 - The app opens on the server's root folder: the full web interface (gallery, player, uploads), already signed in. The sync icon in the top bar, or **Sync folders** in its menu, leads to the sync settings.
@@ -148,7 +148,7 @@ TVs cannot log in, so they get *cast links*: URLs that work for 24 hours and onl
 
 Large transfers are split into pieces automatically, so they work through proxies that limit request size or cut long connections (Cloudflare's free plan refuses request bodies over 100 MB):
 
-- **Uploads** from the web page and the app go in 8 MB pieces. If a connection drops, the upload asks the server how much arrived and continues from there. A file appears only when it is complete; the server checks its size (and, from the app, its SHA-256). Partial uploads nobody continues are removed after three days.
+- **Uploads** go in pieces of 128 KB, each with a SHA-256 checksum, as BitTorrent (version 2) does it: in any order, several at once, and only the ones that are missing are sent again. A file that's stopped halfway goes on where it was, also after the browser or the server was started again. It appears only when it's complete and checked. How it works is in [`transfer/hash.go`](transfer/hash.go). Uploads nobody goes on with are removed after seven days. Older versions of the app send 8 MB at a time, which still works.
 - **Downloads** in the app are fetched as 16 MB range requests and resume after a drop.
 - **Downloads** in the browser go through a small service worker that fetches them in 16 MB pieces and re-requests a piece that drops; the browser still sees one normal download. Browsers only allow this on `https://` addresses (and `localhost`); on a plain `http://` LAN address downloads go straight to the server, which is fine there.
 

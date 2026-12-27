@@ -55,7 +55,7 @@ async function ptWithCode(call) {
     }
   }
 }
-const ptDo = (method, path, body, raw) => ptWithCode(() => api(method, '/api/pctools' + path, body, raw));
+const ptDo = (method, path, body, raw, more) => ptWithCode(() => api(method, '/api/pctools' + path, body, raw, more));
 // ptForm: a dialog whose Save button sends it; the dialog stays open, with the reason, when that fails.
 function ptForm(title, html, onSave, { ok = 'Save', more = '', wide = false } = {}) {
   const d = dialog(`<form><div class="body"><h3>${esc(title)}</h3>${html}<div class="err hidden"></div></div>
@@ -466,8 +466,8 @@ function ptEditStep(s, again) {
 
 // ---------- installer files ----------
 
-// Uploads go in pieces, one file after the other, and carry on while you use other pages of the
-// hub. A piece that fails is sent again from where the hub says the file ends.
+// Uploads go one file after the other, in checked pieces (transfer.js), and carry on while you use other
+// pages of the hub.
 const PTUp = {
   list: [], // {file, id, at, state: waiting|going|paused|failed|done, error}
   running: false,
@@ -487,30 +487,14 @@ const PTUp = {
     PTUp.running = false;
   },
   async send(u) {
-    let piece = PT.d?.files.piece || 8 << 20, tries = 0;
-    if (!u.id) { const r = await ptDo('POST', '/uploads', { name: u.file.name, size: u.file.size, ...u.meta }); u.id = r.id; piece = r.piece; } else {
-      const r = await api('GET', '/api/pctools/uploads/' + u.id);
-      if (r.size !== u.file.size) throw new Error('This isn\'t the same file: it has a different size');
-      u.at = r.offset;
-    }
-    while (u.state === 'going') {
-      try {
-        const r = await ptDo('PUT', `/uploads/${u.id}?offset=${u.at}`, undefined, u.file.slice(u.at, u.at + piece));
-        u.at = r.offset; tries = 0;
-        if (r.done) { u.state = 'done'; toast(r.name === u.file.name ? r.name + ' is on the server' : `${u.file.name} is on the server as ${r.name}`); }
-      } catch (e) {
-        if (e.status === 409 && e.data?.offset !== undefined) { u.at = e.data.offset; if (++tries < 10) continue; }
-        if (e.status === 413 && piece > 1 << 18) { piece >>= 1; continue; } // a proxy in front of the hub that takes less at once
-        if (e.status && e.status < 500 && e.status !== 409 && !/upload stopped/.test(e.message)) throw e;
-        if (e.status === 507 || ++tries > 12) throw e;
-        u.error = 'Trying again…'; PTUp.changed();
-        await new Promise((r) => setTimeout(r, Math.min(30, 2 ** tries) * 1000));
-        // the hub knows how much of the last piece arrived
-        try { u.at = (await api('GET', '/api/pctools/uploads/' + u.id)).offset; } catch (x) { if (x.status === 404) throw x; }
-      }
-      if (u.state === 'going') u.error = '';
-      PTUp.changed();
-    }
+    if (!u.id) u.id = (await ptDo('POST', '/uploads', { name: u.file.name, size: u.file.size, ...u.meta })).id;
+    else if ((await api('GET', '/api/pctools/uploads/' + u.id)).size !== u.file.size) throw new Error('This isn\'t the same file: it has a different size');
+    u.stop = new AbortController();
+    try {
+      const r = await ptDo('PUT', `/uploads/${u.id}?offset=0`, undefined, u.file, { key: u.id, signal: u.stop.signal, keep: true, onprogress: (n, all, waiting) => { u.at = n; u.error = waiting ? 'Trying again…' : ''; PTUp.changed(); } });
+      u.state = 'done';
+      toast(r.name === u.file.name ? r.name + ' is on the server' : `${u.file.name} is on the server as ${r.name}`);
+    } catch (e) { if (e.name !== 'AbortError') throw e; } // paused
   },
 };
 addEventListener('beforeunload', (e) => { if (PTUp.list.some((u) => u.state === 'going' || u.state === 'waiting')) e.preventDefault(); });
@@ -534,7 +518,7 @@ function ptFiles(el, pg, again) {
     const active = PTUp.list.filter((u) => u.state !== 'done');
     box.innerHTML = active.map((u) => { const i = PTUp.list.indexOf(u), pc = Math.floor((u.at / u.file.size) * 100); return `<div class="card pt-up"><div class="row"><div class="grow"><b>${esc(u.file.name)}</b><div class="small muted">${u.state === 'waiting' ? 'Waiting' : `${pc}% · ${bytes(u.at)} of ${bytes(u.file.size)}`}${u.state === 'paused' ? ' · paused' : ''} ${u.error ? `<span class="${u.state === 'failed' ? 'pt-bad' : ''}">${esc(u.error)}</span>` : ''}</div></div>
       ${u.state === 'going' ? `<button class="btn sm" data-pause="${i}">Pause</button>` : u.state === 'waiting' ? '' : `<button class="btn sm" data-goon="${i}">Carry on</button>`}<button class="btn sm danger" data-stop="${i}">Cancel</button></div><div class="bar"><i style="width:${pc}%"></i></div></div>`; }).join('')
-      + old.map((u) => `<div class="card pt-up"><div class="row"><div class="grow"><b>${esc(u.name)}</b><div class="small muted">Unfinished: ${bytes(u.offset)} of ${bytes(u.size)}, started ${when(u.started)}. Pick the same file again to carry on. It is deleted after a week.</div></div><button class="btn sm" data-res="${esc(u.id)}">Carry on</button><button class="btn sm danger" data-drop="${esc(u.id)}">Delete</button></div></div>`).join('');
+      + old.map((u) => `<div class="card pt-up"><div class="row"><div class="grow"><b>${esc(u.name)}</b><div class="small muted">Unfinished: ${bytes(u.size)}, started ${when(u.started)}. Pick the same file again to carry on. It is deleted after a week.</div></div><button class="btn sm" data-res="${esc(u.id)}">Carry on</button><button class="btn sm danger" data-drop="${esc(u.id)}">Delete</button></div></div>`).join('');
   };
   ups();
   PTUp.changed = (reload) => { if (pg.dead) return; if (reload) again(); else ups(); };
@@ -567,11 +551,11 @@ function ptFiles(el, pg, again) {
     if (!b) return;
     const u = PTUp.list[x.pause ?? x.goon ?? x.stop];
     try {
-      if (x.pause) { u.state = 'paused'; u.error = ''; ups(); }
+      if (x.pause) { u.state = 'paused'; u.error = ''; u.stop?.abort(); ups(); }
       if (x.goon) { u.state = 'waiting'; u.error = ''; PTUp.run(); ups(); }
       if (x.stop) {
         if (!(await confirmBox('Cancel this upload?', 'What arrived so far is deleted.', 'Cancel the upload', true))) return;
-        u.state = 'paused'; PTUp.list = PTUp.list.filter((y) => y !== u);
+        u.state = 'paused'; u.stop?.abort(); PTUp.list = PTUp.list.filter((y) => y !== u);
         for (let i = 0; u.id; i++) { // the last piece may still be arriving
           try { await ptDo('DELETE', '/uploads/' + u.id); break; } catch (err) { if (err.status === 404) break; if (err.status !== 409 || i > 20) throw err; await new Promise((r) => setTimeout(r, 1000)); }
         }
