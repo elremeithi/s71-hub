@@ -285,6 +285,7 @@ type Hub struct {
 	places    *Places
 	documents *Documents
 	homenet   *HomeNet
+	notices   *Notices
 	search    *OneSearch
 	pctools   *PCTools
 	phoneApps *PhoneApps
@@ -357,6 +358,8 @@ func main() {
 	h := &Hub{cfg: cfg, store: store}
 	h.sampler = newSampler()
 	h.guard = newGuard(h.sampler)
+	h.notices = newNotices(h, filepath.Join(hubDir, "notices.json"))
+	h.guard.notices = h.notices
 	h.transfers = newTransfers(h, filepath.Join(hubDir, "transfers.json"))
 	h.firewall = newFirewall(store, filepath.Join(hubDir, "geoip"))
 	if h.auth, err = newAuth(cfg, filepath.Join(hubDir, "sessions.json")); err != nil {

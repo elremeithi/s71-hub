@@ -35,6 +35,7 @@ func (h *Hub) shareShelfRoutes(mux *http.ServeMux) {
 
 func (h *Hub) shareFlowchatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/share/flowchat", h.api(h.apiShareFlowchat))
+	mux.HandleFunc("POST /api/share/notes", h.api(h.apiShareNotes))
 }
 
 func (h *Hub) appOn(id string) bool {
@@ -59,7 +60,7 @@ func shelfShare() string { return env("SHELF_ROOT", "/data/shelf") }
 
 // apiShareTargets: which of the share choices this hub offers.
 func (h *Hub) apiShareTargets(w http.ResponseWriter, r *http.Request, _ *Session) {
-	writeJSON(w, 200, map[string]any{"shelf": h.appOn("shelf"), "flowchat": h.appOn("flowchat")})
+	writeJSON(w, 200, map[string]any{"shelf": h.appOn("shelf"), "flowchat": h.appOn("flowchat"), "notes": h.notesOn(), "documents": h.documents.ready()})
 }
 
 // shelfDir turns a folder from the phone ("Photos/2026") into a path inside Shelf's share.
@@ -210,23 +211,33 @@ func bytesText(n int64) string {
 
 // apiShareFlowchat: ?name= sends the body as a file, otherwise {"text": …} as a message.
 // Flowchat sees it come from this device's own session, as if typed in its page.
+// apiShareNotes makes a note of a text, or adds it to the one named Shared. Flowchat keeps the notes.
+func (h *Hub) apiShareNotes(w http.ResponseWriter, r *http.Request, s *Session) {
+	if !h.notesOn() {
+		jsonErr(w, 404, errors.New("Notes is switched off on this hub"))
+		return
+	}
+	var in struct {
+		Title, Text string
+		Add         bool
+	}
+	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
+		jsonErr(w, 400, errors.New("nothing to write down"))
+		return
+	}
+	h.toFlowchat(w, r, s, "/api/notes/share", "application/json", bytes.NewReader(mustJSON(in)))
+}
+
 func (h *Hub) apiShareFlowchat(w http.ResponseWriter, r *http.Request, s *Session) {
-	p := h.apps.Get("flowchat")
 	if !h.appOn("flowchat") {
 		jsonErr(w, 404, errors.New("Flowchat is turned off on this hub"))
 		return
 	}
-	done, err := h.apps.use(r.Context(), p)
-	if err != nil {
-		jsonErr(w, 503, err)
-		return
-	}
-	defer done()
-	target := fmt.Sprintf("http://127.0.0.1:%d/api/messages", p.def.Port)
+	target := "/api/messages"
 	var body io.Reader
 	ctype := "application/json"
 	if name := r.URL.Query().Get("name"); name != "" {
-		target = fmt.Sprintf("http://127.0.0.1:%d/api/upload?name=%s", p.def.Port, url.QueryEscape(cleanShareName(name)))
+		target = "/api/upload?name=" + url.QueryEscape(cleanShareName(name))
 		body, ctype = r.Body, r.Header.Get("Content-Type")
 	} else {
 		var in struct{ Text string }
@@ -237,7 +248,19 @@ func (h *Hub) apiShareFlowchat(w http.ResponseWriter, r *http.Request, s *Sessio
 		b, _ := json.Marshal(map[string]string{"text": in.Text})
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, body)
+	h.toFlowchat(w, r, s, target, ctype, body)
+}
+
+// toFlowchat passes something shared on to Flowchat, under the device's name.
+func (h *Hub) toFlowchat(w http.ResponseWriter, r *http.Request, s *Session, target, ctype string, body io.Reader) {
+	p := h.apps.Get("flowchat")
+	done, err := h.apps.use(r.Context(), p)
+	if err != nil {
+		jsonErr(w, 503, err)
+		return
+	}
+	defer done()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d%s", p.def.Port, target), body)
 	if err != nil {
 		jsonErr(w, 500, err)
 		return

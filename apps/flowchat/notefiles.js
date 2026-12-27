@@ -1179,7 +1179,19 @@ function createNoteFiles(opts) {
     }
   }
 
-  return { handle, get on() { return config.on; }, has: (n) => config.on && copied.get(n.id)?.at === n.updated, async idle() { await last; await scanning; await warming; } };
+  // From the phone's Share: a note of its own, or more at the end of the one with this title at the top of
+  // the folder. Read again when something else changed it meanwhile, so nothing that was typed is lost.
+  async function share({ title, body, after }, by) {
+    try {
+      const p = after && title + '.md';
+      const old = p && await get(p).catch((e) => { if (e.gone) return null; throw e; });
+      if (!old) return await create({ title, body }, by);
+      if (old.body === undefined) throw fail(409, `"${title}" is not a text file Flowchat can change`);
+      return await save({ p, base: old.note.v, body: after(old.body) }, by);
+    } catch (e) { const x = friendly(e); throw Object.assign(new Error(x.message), { status: x.status }); }
+  }
+
+  return { handle, share, get on() { return config.on; }, has: (n) => config.on && copied.get(n.id)?.at === n.updated, async idle() { await last; await scanning; await warming; } };
 }
 
 module.exports = { createNoteFiles, merge3, cleanName, linkedPath, pictureType, decode };

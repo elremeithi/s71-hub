@@ -1312,6 +1312,16 @@ func (d *Documents) view() map[string]any {
 	return out
 }
 
+// ready says whether a paper can be added now: it's on, and its folder is chosen.
+func (d *Documents) ready() bool {
+	if d == nil || !d.Enabled() {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.st.Folder != ""
+}
+
 func (d *Documents) routes(mux *http.ServeMux) {
 	on := func(pattern string, app bool, fn func(w http.ResponseWriter, r *http.Request, s *Session) error) {
 		mux.HandleFunc(pattern, d.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

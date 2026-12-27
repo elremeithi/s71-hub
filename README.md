@@ -694,7 +694,7 @@ The UPS is plugged into one machine, and that one tells the others over the netw
 - Without the plugin, RaidPilot can shut Unraid down itself, through the helper: after so many minutes on battery, below a charge you choose, and at once when the battery is nearly empty, when the machine with the UPS tells everyone to shut down, or when it goes away during a power cut. This is off until you switch it on. The plugin is the better way, since it also works while Docker is stopped.
 - Put the switch and the router between the two on the UPS as well, and try it once: pull the UPS's plug out of the wall for a minute.
 
-The assistant knows it too: "how is the internet?", "wake the office PC". Everything is in `/config/homenet` and in your backups. Only you see this page, not other [people](#people), and the phone app's own sign-in can't read it.
+The assistant knows it too: "how is the internet?", "wake the office PC". Everything is in `/config/homenet` and in your backups. Only you see this page, not other [people](#people). The phone app's own sign-in learns only the names of the computers with a **Wake** button, and can wake those.
 
 ## Phone privacy
 
@@ -764,6 +764,10 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 
 - **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "RaidPilot app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
+- **Alerts from RaidPilot** (app 3.0). What RaidPilot tells Unraid also shows on the phone at once: a power cut, a computer or phone nobody knows, a backup that failed, what the nightly check found, a paper that runs out. It doesn't need Unraid's API keys. The app keeps no other server for it: while clipboard sync is on it comes over that connection, else the app asks every quarter of an hour. Menu → **Alerts** shows the last 30 days and has the switches. Only the owner gets them.
+- **Wake a PC** (app 3.0). A Quick Settings tile and a shortcut wake the computers that have a **Wake** button under [Home network](#home-network).
+- **Share** (any app → Share → RaidPilot): to the clipboard, a Shelf folder, Flowchat, Places or the Timeline, and since app 3.0 one or more files to [Documents](#documents), and a text or link to Notes: a new note, or a line added to the note named **Shared**. The app's own sign-in can add these, not read them.
+- **Scan a paper** (app 3.0): the shortcut opens the scanner of Documents.
 - **Passkeys** don't work inside the app; approve with your fingerprint instead.
 - **Widgets and shortcuts.** Menu → **Widgets and shortcuts** puts widgets on the home screen (the hub's apps, Server, Pi-hole with a pause button, Clipboard, Sync folders), and a shortcut with its own icon for any app or page of the hub. The Server and Pi-hole widgets read a few figures from `/api/glance`; that doesn't count as using the hub, so it keeps no sign-in alive. By themselves they ask only over https.
 

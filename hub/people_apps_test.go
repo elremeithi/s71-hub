@@ -237,7 +237,7 @@ func TestPeopleOwnApps(t *testing.T) {
 	}
 	_, lg := c.do(nil, "POST", "/api/app/login", map[string]any{"user": "sara", "password": pplPass, "device": "Her phone", "kind": "android"})
 	tok, _ := lg["token"].(string)
-	if _, out := c.app(appAsk{method: "GET", path: "/api/share/targets", bearer: tok}); out != `{"flowchat":true,"shelf":true}`+"\n" {
+	if _, out := c.app(appAsk{method: "GET", path: "/api/share/targets", bearer: tok}); out != `{"documents":false,"flowchat":true,"notes":true,"shelf":true}`+"\n" {
 		t.Errorf("what her phone can share to: %s", out)
 	}
 	if code, out := c.app(appAsk{method: "POST", path: "/api/share/shelf?dir=&name=shared.txt", bearer: tok, body: "from the phone"}); code != 200 {

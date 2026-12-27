@@ -25,7 +25,7 @@ const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.
 const RETENTION_MS = (Number(process.env.RETENTION_DAYS) || 0) * 86400e3;
 const PUBLIC = path.join(__dirname, 'public');
 // Shown in Settings (browser and app) so it is easy to tell whether a server is up to date.
-const SERVER_VERSION = '1.16.0';
+const SERVER_VERSION = '1.17.0';
 
 // `node server.js --totp-new` prints a fresh two-step sign-in secret and exits.
 if (process.argv.includes('--totp-new')) {
@@ -342,6 +342,11 @@ function noteFields(body) {
   if (text.length > 500000) throw Object.assign(new Error('Note is too long (500,000 characters at most)'), { status: 413 });
   return { title, body: text };
 }
+// A name for a shared text that came without one: its first line, cut at a word.
+const firstWords = (text) => {
+  const l = text.split('\n').map((x) => x.replace(/^[\s#>*+-]+/, '').trim()).find(Boolean) || '';
+  return l.length <= 60 ? l : l.slice(0, 60).replace(/\s+\S*$/, '');
+};
 // Notes as files (notefiles.js): offered when NOTES_ROOT names the folder that holds Shelf's files,
 // and off until it's switched on. The encrypted notes above stay as they are either way.
 const noteFiles = process.env.NOTES_ROOT ? createNoteFiles({
@@ -852,6 +857,27 @@ async function handle(req, res) {
     notes.set(n.id, n); saveNotes();
     broadcast('note', n);
     return json(res, 201, n);
+  }
+  if (p === '/api/notes/share' && method === 'POST') { // from the phone's Share: a new note, or more in the one named Shared
+    const b = await readJson(req, 2 * 1024 * 1024);
+    const text = typeof b.text === 'string' ? b.text.replace(/\r\n?/g, '\n').trim() : '';
+    if (!text) return json(res, 400, { error: 'Nothing to write down' });
+    const title = noteFields({ title: b.title }).title, now = new Date();
+    const when = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const more = `**${when}**${title ? ` ${title.replace(/([\\*_`[\]<>])/g, '\\$1')}` : ''}\n\n${text}\n`;
+    const add = !!b.add, after = (old) => (old.trim() ? `${old.replace(/\s+$/, '')}\n\n---\n\n${more}` : more);
+    if (noteFiles && noteFiles.on) {
+      try { await noteFiles.share({ title: add ? 'Shared' : title || firstWords(text), body: add ? more : text + '\n', after: add ? after : null }, sess.device); } catch (e) { return json(res, e.status || 500, { error: e.status ? e.message : "The note couldn't be saved" }); }
+      return json(res, 201, { ok: true });
+    }
+    const old = add ? [...notes.values()].filter((n) => n.title === 'Shared').sort((a, b2) => b2.updated - a.updated)[0] : null;
+    if (!old && notes.size >= MAX_NOTES) return json(res, 400, { error: `Limit of ${MAX_NOTES} notes reached. Delete some first.` });
+    const f = noteFields({ title: add ? 'Shared' : title, body: old ? after(old.body) : add ? more : text });
+    const n = old || { id: newId(), created: Date.now() };
+    Object.assign(n, f, { updated: Math.max(Date.now(), (n.updated || 0) + 1), by: sess.device });
+    notes.set(n.id, n); saveNotes();
+    broadcast('note', n);
+    return json(res, 201, { ok: true });
   }
   if ((mm = /^\/api\/notes\/([a-f0-9]{32})$/.exec(p)) && method === 'PUT') {
     const n = notes.get(mm[1]);

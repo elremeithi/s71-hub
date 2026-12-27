@@ -867,6 +867,7 @@ func (v *Vault) tick(now time.Time) {
 	if err != nil {
 		mark()
 		L.Errorf(vaultApp, "scheduled backup: %v", err)
+		v.h.notices.failed("of Vaultwarden", err)
 		v.note(func(l *vaultLast) { l.Checked, l.Error = now, err.Error() })
 		return
 	}
@@ -883,7 +884,7 @@ func (v *Vault) tick(now time.Time) {
 			return
 		}
 	}
-	if _, err := v.h.backups.start(vaultApp); err != nil {
+	if _, err := v.h.backups.startBy(vaultApp, true); err != nil {
 		return // a full one began just now: again in half a minute
 	}
 	mark()

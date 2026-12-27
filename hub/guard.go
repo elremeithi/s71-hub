@@ -60,7 +60,16 @@ type Guard struct {
 	sendFn  func(subject, description string) error // for tests
 	onAlert func(subject, description string)       // the phone prompt
 	gqlFn   func(query string, vars map[string]any) error
+	notices *Notices // every one of them is kept there, for the phone app
 }
+
+var errNoUnraid = errors.New("set UNRAID_URL and UNRAID_API_KEY in the container settings so the hub can reach the Unraid API")
+
+// These two ask on the phone as well, with buttons (approve.go).
+const (
+	signInWaits = "A sign-in to RaidPilot is waiting for you"
+	ransomware  = "Possible ransomware: "
+)
 
 func newGuard(s *Sampler) *Guard {
 	g := &Guard{s: s, url: unraidEndpoint(env("UNRAID_URL", "")), key: env("UNRAID_API_KEY", ""), actKey: env("UNRAID_ACTION_API_KEY", ""),
@@ -193,7 +202,7 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 	if len(snap.Clients) > 0 {
 		who = strings.Join(snap.Clients, ", ")
 	}
-	subject := "Possible ransomware: files being rewritten from " + who
+	subject := ransomware + "files being rewritten from " + who
 	desc := fmt.Sprintf("For %s, files on the user shares have been read and written back at the same time (%.0f MB/s read, %.0f MB/s write) by %s over file sharing, with no mover running. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now. Seen by RaidPilot.",
 		lasted.Round(time.Second), snap.Read/1e6, snap.Write/1e6, who)
 	err := g.sendFn(subject, desc)
@@ -240,16 +249,19 @@ func (g *Guard) notify(subject, description string) error {
 // of the hub's pages.
 func (g *Guard) notifyAs(importance, page, subject, description string) error {
 	in := map[string]any{"title": "RaidPilot", "subject": subject, "description": description, "importance": importance}
+	sent := g.notices.add(importance, page, subject, description, subject == signInWaits || strings.HasPrefix(subject, ransomware))
 	if pub := strings.TrimRight(env("HUB_PUBLIC_URL", ""), "/"); pub != "" {
 		in["link"] = pub + "/#/" + page
 	}
-	return g.gql(`mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`, map[string]any{"input": in})
+	err := g.gql(`mutation NotifyCreate($input: NotificationData!) { createNotification(input: $input) { id } }`, map[string]any{"input": in})
+	sent(err)
+	return err
 }
 
 // gql runs one GraphQL operation on the Unraid API.
 func (g *Guard) gql(query string, vars map[string]any) error {
 	if g.url == "" || g.key == "" {
-		return errors.New("set UNRAID_URL and UNRAID_API_KEY in the container settings so the hub can reach the Unraid API")
+		return errNoUnraid
 	}
 	body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // stopping the array can take a while

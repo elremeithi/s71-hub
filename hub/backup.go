@@ -474,7 +474,10 @@ func (b *Backups) apiUpload(w http.ResponseWriter, r *http.Request, _ *Session) 
 
 // ---------- making a backup ----------
 
-func (b *Backups) start(part string) (*Job, error) {
+func (b *Backups) start(part string) (*Job, error) { return b.startBy(part, false) }
+
+// startBy starts a backup. One that starts by itself and fails gives a notice: nobody is watching it.
+func (b *Backups) startBy(part string, itself bool) (*Job, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.job != nil && b.job.Finished.IsZero() {
@@ -519,6 +522,9 @@ func (b *Backups) start(part string) (*Job, error) {
 			j.Error = err.Error()
 			j.Phase = "Failed"
 			log.Printf("backup failed: %v", err)
+			if itself {
+				b.h.notices.failed(map[string]string{"full": "of RaidPilot", vaultApp: "of Vaultwarden"}[label], err)
+			}
 			return
 		}
 		j.Phase, j.Result = "Done", name
@@ -919,8 +925,9 @@ func (b *Backups) tick(now time.Time) {
 		return
 	}
 	b.lastRun = key
-	if _, err := b.start("full"); err != nil {
+	if _, err := b.startBy("full", true); err != nil {
 		log.Printf("scheduled backup: %v", err)
+		b.h.notices.failed("of RaidPilot", err)
 	}
 }
 

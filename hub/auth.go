@@ -477,6 +477,9 @@ var appCalls = func() *http.ServeMux {
 		"GET /api/places", "POST /api/places", "POST /api/places/read", "GET /api/places/{id}/files/{file}",
 		// a paper for Documents (documents.go): only to add one
 		"POST /api/documents",
+		// the notices, and the computers with a Wake button (notices.go); a new note, or a line added
+		// to the one named Shared (share.go). Notes can't be read.
+		"GET /api/notices", "GET /api/wake", "POST /api/wake/{id}", "POST /api/share/notes",
 	} {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})
 	}

@@ -281,7 +281,7 @@ function dcScan(done) {
 
   // ---------- 1: a photo ----------
   const first = (say = '') => {
-    const n = again >= 0 ? again + 1 : pages.length + 1, native = phone && !app;
+    const n = again >= 0 ? again + 1 : pages.length + 1, native = phone && (!app || !live); // the app opens the camera itself where the page can't
     screen(n > 1 || again >= 0 ? `Page ${n}` : 'Scan a paper', `${say ? `<div class="err">${esc(say)}</div>` : ''}<div class="dc-ask">${icon('documents', 64)}<p class="muted">Lay the paper flat on something darker, in good light, and get all four corners into the picture.</p>
       ${native ? '<label class="btn primary">Take a photo<input type="file" accept="image/*" capture="environment" id="dcCam" hidden></label>' : live ? '<button class="btn primary" id="dcLive">Use the camera</button>' : ''}
       <label class="btn">Pick photos<input type="file" accept="image/*" id="dcPics" multiple hidden></label></div>`, pages.length ? `<button class="btn" id="dcBack">Back to the ${pages.length === 1 ? 'page' : 'pages'}</button>` : '');

@@ -251,6 +251,7 @@ func (h *Hub) routes() http.Handler {
 	h.places.routes(mux)
 	h.documents.routes(mux)
 	h.homenet.routes(mux)
+	h.deviceRoutes(mux)
 	h.search.routes(mux)
 	h.phoneApps.routes(mux)
 	h.privacy.routes(mux)

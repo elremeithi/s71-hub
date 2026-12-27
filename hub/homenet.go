@@ -161,11 +161,11 @@ func newHomeNet(h *Hub) *HomeNet {
 	n.speed.at = "https://speed.cloudflare.com"
 	n.ups.ask, n.ups.shut = upsAsk, func() error { return n.shutUnraid() }
 	n.say = func(level, subject, text string) {
-		if h.guard == nil || h.guard.url == "" || h.guard.key == "" {
+		if h.guard == nil {
 			return
 		}
-		go func() {
-			if err := h.guard.notifyAs(level, homenetApp, subject, text); err != nil {
+		go func() { // without Unraid's keys, the phone app still shows it
+			if err := h.guard.notifyAs(level, homenetApp, subject, text); err != nil && !errors.Is(err, errNoUnraid) {
 				L.Warnf(homenetApp, "the notice “%s” didn't go out: %v", subject, err)
 			}
 		}()
