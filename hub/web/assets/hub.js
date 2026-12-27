@@ -2233,7 +2233,7 @@ async function pageLogs(el, pg, preset) {
 // and pictures off unless turned on.
 const Codes = {
   d: { devices: [], you: '', yourAddr: '' }, es: null, items: new Map(), retry: null,
-  kinds: [['otp', 'One-time codes', 'With Copy code, until copied or closed.'], ['text', 'Text', 'Closes by itself after 15 seconds.'], ['image', 'Pictures', 'Closes by itself after 15 seconds.']],
+  kinds: [['otp', 'One-time codes', 'With Copy code, until copied or closed. On a touch screen, tap next to it or swipe it away.'], ['text', 'Text', 'Closes by itself after 15 seconds.'], ['image', 'Pictures', 'Closes by itself after 15 seconds.']],
   on(k) { const v = localStorage.getItem('s71.pop.' + k); return v === null ? k === 'otp' : v === '1'; },
   set(k, on) { localStorage.setItem('s71.pop.' + k, on ? '1' : '0'); },
   auto() { return localStorage.getItem('s71.clip.auto') === '1'; },
@@ -2285,10 +2285,45 @@ const Codes = {
     $('.cp', el).onclick = img ? () => this.close(it.id) : () => this.copy(it.id);
     if ($('.al', el)) $('.al', el).onclick = () => this.allow();
     this.box().appendChild(el);
+    this.swipe(el, () => this.close(it.id));
     const left = Math.max(5000, new Date(it.expires) - Date.now());
     // Codes stay until copied, closed or expired; text and pictures close by themselves.
     this.items.set(it.id, { it, el, timer: setTimeout(() => this.close(it.id), otp ? left : 15000) });
+    setTimeout(() => this.outside(), 500); // not at once: a tap already on its way isn't meant for it
     if (otp && (document.visibilityState === 'hidden' || !document.hasFocus())) this.notify(it);
+  },
+  // On a touch screen a tap next to the pop-up closes it, also over an app that's shown in the page:
+  // a clear sheet lies under the pop-ups while there are any. The code stays on the Clipboard page.
+  // With a mouse nothing changes: a click elsewhere in a page shouldn't lose a code.
+  outside() {
+    let s = $('#codesOut');
+    if (!this.items.size || !matchMedia('(pointer: coarse)').matches) return void s?.remove();
+    if (s) return;
+    s = document.createElement('div'); s.id = 'codesOut';
+    s.onclick = () => { for (const k of [...this.items.keys()]) this.close(k); };
+    document.body.appendChild(s);
+  },
+  // Pushed to the left or right with a finger, a pop-up goes away.
+  swipe(el, gone) {
+    let x0 = 0, y0 = 0, at = 0, on = false, id = null;
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' || id !== null) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; at = e.timeStamp; on = false; });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (!on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - y0)) { on = true; el.setPointerCapture(id); el.style.transition = 'none'; }
+      if (on) { el.style.transform = `translateX(${dx}px)`; el.style.opacity = Math.max(0.2, 1 - Math.abs(dx) / el.offsetWidth); }
+    });
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (!on) return;
+      const dx = e.clientX - x0, fast = Math.abs(dx) / Math.max(1, e.timeStamp - at) > 0.5;
+      el.style.transition = 'transform .16s ease-out, opacity .16s ease-out';
+      if (e.type === 'pointerup' && (Math.abs(dx) > el.offsetWidth * 0.3 || (fast && Math.abs(dx) > 30))) {
+        el.style.transform = `translateX(${dx < 0 ? '-110vw' : '110vw'})`; el.style.opacity = 0; setTimeout(gone, 160);
+      } else { el.style.transform = ''; el.style.opacity = ''; }
+    };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   },
   async copy(id) {
     const c = this.items.get(id); if (!c) return false;
@@ -2299,7 +2334,7 @@ const Codes = {
       return true;
     } catch { $('.cp', c.el).focus(); return false; }
   },
-  close(id) { const c = this.items.get(id); if (!c) return; clearTimeout(c.timer); c.el.remove(); this.items.delete(id); this.unnotify(id); },
+  close(id) { const c = this.items.get(id); if (!c) return; clearTimeout(c.timer); c.el.remove(); this.items.delete(id); this.outside(); this.unnotify(id); },
   async allow() {
     try { await Notification.requestPermission(); } catch {}
     $$('.code-pop .al').forEach((b) => b.remove());

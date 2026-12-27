@@ -1,0 +1,178 @@
+{
+  "schema": "flattener-web-bundle-1",
+  "version": "1.1.0",
+  "precision": "float32",
+  "opset": 18,
+  "models": {
+    "dewarp": {
+      "file": "dewarp.onnx",
+      "bytes": 31602437,
+      "inputs": {
+        "image": [
+          1,
+          3,
+          712,
+          488
+        ]
+      },
+      "outputs": [
+        "grid"
+      ],
+      "input_size": [
+        712,
+        488
+      ],
+      "grid_size": [
+        45,
+        31
+      ],
+      "grid_convention": "flattener",
+      "tta": "flip",
+      "model_config": {
+        "input_size": [
+          712,
+          488
+        ],
+        "grid_size": [
+          45,
+          31
+        ],
+        "num_filter": 32,
+        "kernel_size": 5,
+        "with_3d": true,
+        "grid_convention": "flattener",
+        "architecture": "uvdocnet"
+      }
+    },
+    "gate": {
+      "file": "gate.onnx",
+      "bytes": 2254621,
+      "inputs": {
+        "image": [
+          1,
+          3,
+          192,
+          144
+        ]
+      },
+      "outputs": [
+        "probability"
+      ],
+      "input_size": [
+        192,
+        144
+      ],
+      "model_config": {
+        "input_size": [
+          192,
+          144
+        ],
+        "channels": [
+          16,
+          32,
+          64,
+          128
+        ],
+        "model_version": "region-context-unet-2.0"
+      }
+    },
+    "orient": {
+      "file": "orient.onnx",
+      "bytes": 1780334,
+      "inputs": {
+        "global_view": [
+          1,
+          1,
+          256,
+          256
+        ],
+        "patches": [
+          1,
+          4,
+          1,
+          128,
+          128
+        ]
+      },
+      "outputs": [
+        "logits",
+        "probabilities"
+      ],
+      "config": {
+        "global_size": 256,
+        "patch_size": 128,
+        "patches": 4,
+        "page_long_side": 1024,
+        "energy_grid": 8,
+        "pad_value": 128,
+        "stem": 16,
+        "blocks": [
+          [
+            32,
+            1,
+            3,
+            false
+          ],
+          [
+            48,
+            2,
+            3,
+            false
+          ],
+          [
+            48,
+            1,
+            3,
+            false
+          ],
+          [
+            96,
+            2,
+            3,
+            false
+          ],
+          [
+            96,
+            1,
+            3,
+            false
+          ],
+          [
+            192,
+            2,
+            5,
+            false
+          ],
+          [
+            192,
+            1,
+            5,
+            false
+          ],
+          [
+            192,
+            1,
+            5,
+            true
+          ],
+          [
+            320,
+            2,
+            5,
+            true
+          ],
+          [
+            320,
+            1,
+            5,
+            true
+          ]
+        ],
+        "hidden": 128,
+        "dropout": 0.1
+      },
+      "temperature": 0.5192675672115961,
+      "threshold": 0.9
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "raidpilot-scanner",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "tsc -p .", "test": "tsx --test test/*.test.ts" },
+  "dependencies": { "onnxruntime-web": "1.23.2" },
+  "devDependencies": { "@types/node": "22.18.0", "esbuild": "0.25.10", "tsx": "4.20.5", "typescript": "5.9.3" }
+}

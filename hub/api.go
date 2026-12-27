@@ -76,6 +76,7 @@ func (h *Hub) routes() http.Handler {
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.Handle("GET /assets/", assetCache(static, files))
+	mux.Handle("GET /assets/scanner/{file}", scannerFiles(env("HUB_SCANNER_DIR", "/opt/s71/scanner")))
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		if h.auth.Session(r) != nil {
 			http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)

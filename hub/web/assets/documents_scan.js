@@ -1,7 +1,10 @@
 'use strict';
-// The scanner of Documents: a photo of a paper, its corners found and corrected by hand, straightened,
-// the shadows taken off, and one PDF made of the pages. All of it happens in the browser: only the
-// finished PDF is sent. Opened by documents.js.
+// The scanner of Documents: photos of papers, made flat and clean, and one PDF made of the pages. All of it
+// happens in the browser: only the finished PDF is sent. Opened by documents.js.
+//
+// Its engine (scanner/, run away from the page by dcEngine) finds the page in the camera's picture, makes a
+// bent or creased one flat and turns it upright. Where that can't run, or finds no page, the rules in this
+// file do it: the corners are found, can be corrected by hand, and are pulled straight.
 
 /** Finds the paper in a photo: its corners from the top left, clockwise, as parts of the width and height. Null without one. */
 function dcCorners(img) { // ImageData, small: about 320 across
@@ -177,6 +180,32 @@ function dcSizeOf(c, w, h) {
   return [Math.round(ow * k), Math.round(oh * k)];
 }
 
+/** How big a flat page of iw × ih is in truth: the engine doesn't see that a photo was taken at a slant, which
+ *  makes a paper look shorter. Close to A4 is A4. c: its corners in a photo of w × h. */
+function dcTrue(c, w, h, iw, ih) {
+  const len = (i, k) => Math.hypot((c[i][0] - c[k][0]) * w, (c[i][1] - c[k][1]) * h), real = dcShape(c, w, h);
+  const f = real ? real * (len(1, 2) + len(3, 0)) / (len(0, 1) + len(2, 3)) : 1;
+  let r = iw / ih * (f > 0.75 && f < 1.33 ? f : 1);
+  for (const a of [Math.SQRT2, Math.SQRT1_2]) if (Math.abs(r / a - 1) < 0.025) r = a;
+  return r > iw / ih ? [Math.round(ih * r), ih] : [iw, Math.round(iw / r)];
+}
+
+/** Did the engine (c) miss a part of the paper that these rules (own) see, such as its end in deep shadow? */
+function dcMissed(c, own) {
+  const area = (q) => Math.abs(q.reduce((s, [x, y], i) => s + x * q[(i + 1) % 4][1] - y * q[(i + 1) % 4][0], 0)) / 2, k = area(own) / area(c);
+  return k > 1.06 && k < 1.7 && c.every(([x, y]) => own.every(([a, b], i) => { const [d, e] = own[(i + 1) % 4]; return ((d - a) * (y - b) - (e - b) * (x - a)) / Math.hypot(d - a, e - b) > -0.02; }));
+}
+
+/** The line around these points with no dents: pictures on a page make the engine unsure there, and paper has none. */
+function dcAround(points) {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (l) => {
+    const o = [];
+    for (const q of l) { while (o.length > 1 && (o.at(-1)[0] - o.at(-2)[0]) * (q[1] - o.at(-2)[1]) - (o.at(-1)[1] - o.at(-2)[1]) * (q[0] - o.at(-2)[0]) <= 0) o.pop(); o.push(q); }
+    return o.slice(0, -1);
+  };
+  return p.length < 3 ? p : [...half(p), ...half(p.reverse())];
+}
+
 /** Pulls the four corners straight. src and the answer are ImageData. */
 function dcStraight(src, c) {
   const { width: w, height: h, data: s } = src, [ow, oh] = dcSizeOf(c, w, h), out = new ImageData(ow, oh), o = out.data;
@@ -258,16 +287,41 @@ function dcPDF(pages) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
+/** The engine: ask('flatten', {…}) answers when it's done. Null where it can't run at all. */
+function dcEngine(says) {
+  let w;
+  try { w = new Worker('/assets/scanner/scanner.js', { type: 'module' }); } catch { return null; }
+  const open = new Map();
+  let n = 0;
+  const e = {
+    ready: false, off: false,
+    ask: (what, more = {}, give = []) => new Promise((ok, no) => { if (e.off) return void no(new Error('off')); open.set(++n, { ok, no }); w.postMessage({ id: n, do: what, ...more }, give); }),
+    stop: () => { if (e.off) return; e.off = true; w.terminate(); for (const q of open.values()) q.no(new Error('off')); open.clear(); },
+  };
+  w.onmessage = ({ data }) => {
+    if (data.part) return void says(data.part);
+    const q = open.get(data.id); open.delete(data.id);
+    if (q) { if ('error' in data) q.no(new Error(data.error)); else q.ok(data.ok); }
+  };
+  w.onerror = () => e.stop();
+  e.loaded = e.ask('load').then(() => { e.ready = true; return true; }, () => { e.stop(); return false; });
+  return e;
+}
+
 /** The scanner's screens. done(file) takes the PDF and says whether it arrived. */
 function dcScan(done) {
   const LOOKS = { clean: 'Colour', grey: 'Grey', bw: 'Black and white', '': 'As in the photo' };
+  const HINTS = { none: 'Point the camera at the paper', shape: 'Only one page at a time', clipped: 'Move back: the whole page has to show', close: 'Move back a little', small: 'Move closer', tilted: 'Hold the phone straight above it' };
   const box = document.createElement('div'), pages = [], app = / S71HubApp\//.test(navigator.userAgent), phone = /Android|iPhone|iPad/.test(navigator.userAgent);
   let stream = null, look = 'clean', closed = false, again = -1; // the page that a new photo takes the place of
+  let inCamera = false, loaded = 0;
   const live = !!navigator.mediaDevices?.getUserMedia;
+  const eng = dcEngine((part) => { loaded = part; const t = $('#dcPart', box); if (t) t.textContent = `${Math.round(part * 100)} %`; });
   box.className = 'dc-scan';
   document.body.appendChild(box);
-  const off = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
-  const close = () => { closed = true; off(); box.remove(); removeEventListener('hashchange', close); removeEventListener('keydown', key); };
+  const off = () => { inCamera = false; stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+  const urls = [];
+  const close = () => { closed = true; off(); eng?.stop(); urls.forEach((u) => URL.revokeObjectURL(u)); box.remove(); removeEventListener('hashchange', close); removeEventListener('keydown', key); };
   const leave = async () => { if (!pages.length || await confirmBox('Throw the scan away?', `${pages.length === 1 ? 'The page' : `The ${pages.length} pages`} you scanned ${pages.length === 1 ? 'isn\'t' : 'aren\'t'} saved yet.`, 'Throw away', true)) close(); };
   const key = (e) => { if (e.key === 'Escape' && !$('#dlg .backdrop')) leave(); };
   addEventListener('hashchange', close); addEventListener('keydown', key);
@@ -276,14 +330,27 @@ function dcScan(done) {
     box.innerHTML = `<div class="dc-sh"><b>${title}</b><button class="btn" data-x>${pages.length ? 'Cancel' : 'Close'}</button></div><div class="dc-sb">${body}</div><div class="dc-sf">${foot}</div>`;
     $('[data-x]', box).onclick = leave;
   };
-  const paint = (c, img) => { c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); };
   const soon = () => new Promise((r) => { setTimeout(r, 30); }); // lets the screen draw first
 
-  // ---------- 1: a photo ----------
+  // Pictures are kept as JPEGs: as plain dots, twenty pages would be more than a phone's browser may hold.
+  const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const jpeg = (c, q) => new Promise((ok, no) => { c.toBlob((b) => (b ? ok(b) : no(new Error('The picture is too big for this browser'))), 'image/jpeg', q); });
+  const drawn = async (pic, long = 3200) => { // a photo, at most this long
+    const b = await createImageBitmap(pic), k = Math.min(1, long / Math.max(b.width, b.height)), c = sheet(Math.max(8, Math.round(b.width * k)), Math.max(8, Math.round(b.height * k)));
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height);
+    b.close();
+    return c;
+  };
+  const dots = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const inked = (img) => { const c = sheet(img.width, img.height); c.getContext('2d').putImageData(img, 0, 0); return c; };
+
+  // ---------- 1: photos ----------
   const first = (say = '') => {
-    const n = again >= 0 ? again + 1 : pages.length + 1, native = phone && (!app || !live); // the app opens the camera itself where the page can't
-    screen(n > 1 || again >= 0 ? `Page ${n}` : 'Scan a paper', `${say ? `<div class="err">${esc(say)}</div>` : ''}<div class="dc-ask">${icon('documents', 64)}<p class="muted">Lay the paper flat on something darker, in good light, and get all four corners into the picture.</p>
-      ${native ? '<label class="btn primary">Take a photo<input type="file" accept="image/*" capture="environment" id="dcCam" hidden></label>' : live ? '<button class="btn primary" id="dcLive">Use the camera</button>' : ''}
+    const n = again >= 0 ? again + 1 : pages.length + 1, native = phone;
+    screen(n > 1 || again >= 0 ? `Page ${n}` : 'Scan a paper', `${say ? `<div class="err">${esc(say)}</div>` : ''}<div class="dc-ask">${icon('documents', 64)}<p class="muted">Get the whole paper into the picture, in good light. It may be bent or creased.</p>
+      ${live ? '<button class="btn primary" id="dcLive">Use the camera</button>' : ''}
+      ${native ? `<label class="btn ${live ? '' : 'primary'}">Take a photo<input type="file" accept="image/*" capture="environment" id="dcCam" hidden></label>` : ''}
       <label class="btn">Pick photos<input type="file" accept="image/*" id="dcPics" multiple hidden></label></div>`, pages.length ? `<button class="btn" id="dcBack">Back to the ${pages.length === 1 ? 'page' : 'pages'}</button>` : '');
     const took = async (e) => { const l = [...e.target.files]; if (l.length) await photos(l); };
     if ($('#dcCam', box)) $('#dcCam', box).onchange = took;
@@ -291,65 +358,135 @@ function dcScan(done) {
     if ($('#dcLive', box)) $('#dcLive', box).onclick = camera;
     if ($('#dcBack', box)) $('#dcBack', box).onclick = () => { again = -1; review(pages.length - 1); };
   };
+  let usedCamera = false;
+  const auto = () => { try { return localStorage.getItem('dc-auto') !== 'off'; } catch { return true; } };
   const camera = async () => {
     let s;
     try { s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } } }); } catch (e) { return void first(e.name === 'NotAllowedError' ? 'The camera isn\'t allowed for this page. Allow it, or pick a photo.' : 'No camera could be opened. Pick a photo instead.'); }
     if (closed) return void s.getTracks().forEach((t) => t.stop());
-    screen(`Page ${again >= 0 ? again + 1 : pages.length + 1}`, '<video id="dcV" playsinline muted autoplay></video>', '<label class="btn">Pick photos<input type="file" accept="image/*" id="dcPics" multiple hidden></label><button class="dc-shut" id="dcShut" aria-label="Take the photo"></button><button class="btn" id="dcLight">Light</button>');
-    stream = s;
-    const v = $('#dcV', box), t = s.getVideoTracks()[0];
+    usedCamera = true;
+    screen(`Page ${again >= 0 ? again + 1 : pages.length + 1}`, '<div class="dc-film"><video id="dcV" playsinline muted autoplay></video><svg id="dcOver" preserveAspectRatio="none"><path/></svg><span class="dc-hint" id="dcHint" role="status"></span></div>',
+      `<button class="btn" id="dcAuto" aria-pressed="${auto()}"></button><button class="dc-shut" id="dcShut" aria-label="Take the photo"></button><button class="btn" id="dcLight">Light</button><button class="btn primary" id="dcDone"></button>`);
+    stream = s; inCamera = true;
+    const v = $('#dcV', box), t = s.getVideoTracks()[0], hint = $('#dcHint', box), over = $('#dcOver', box), done2 = $('#dcDone', box), title = $('.dc-sh b', box);
     v.srcObject = s;
-    $('#dcPics', box).onchange = async (e) => { const l = [...e.target.files]; if (l.length) await photos(l); };
+    const here = () => inCamera && stream === s && !closed;
+    const count = () => { done2.hidden = !pages.length || again >= 0; done2.textContent = `Done · ${pages.length}`; title.textContent = `Page ${again >= 0 ? again + 1 : pages.length + 1}`; };
+    count();
+    done2.onclick = () => review(pages.length - 1);
+    const autoText = () => { $('#dcAuto', box).textContent = auto() ? 'By itself' : 'By hand'; $('#dcAuto', box).title = auto() ? 'It takes the photo when the page is still' : 'You press the button'; };
+    if (!eng || eng.off) $('#dcAuto', box).hidden = true; else autoText();
+    $('#dcAuto', box).onclick = (e) => { try { localStorage.setItem('dc-auto', auto() ? 'off' : 'on'); } catch { /* only for now */ } e.target.setAttribute('aria-pressed', auto()); autoText(); };
     let lit = false;
     const light = $('#dcLight', box);
-    if (!t.getCapabilities?.().torch) light.style.visibility = 'hidden';
-    light.onclick = () => { lit = !lit; t.applyConstraints({ advanced: [{ torch: lit }] }).catch(() => { light.style.visibility = 'hidden'; }); };
-    $('#dcShut', box).onclick = async (e) => {
-      e.target.disabled = true;
-      let pic = null;
-      if (window.ImageCapture && v.videoWidth < 3000) pic = await Promise.race([new ImageCapture(t).takePhoto().catch(() => null), new Promise((r) => { setTimeout(r, 4000, null); })]); // a real photo is sharper than the film
-      if (closed) return;
-      if (!pic) { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); pic = c; }
-      await photos([pic]);
-    };
-  };
+    if (!t.getCapabilities?.().torch) light.hidden = true;
+    light.onclick = () => { lit = !lit; t.applyConstraints({ advanced: [{ torch: lit }] }).catch(() => { light.hidden = true; }); };
 
-  // ---------- 2: its corners ----------
-  const read = async (pic) => { // a photo, at most 3200 across
-    const b = await createImageBitmap(pic), k = Math.min(1, 3200 / Math.max(b.width, b.height)), c = document.createElement('canvas');
-    c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
-    c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height);
-    b.close();
-    return c;
-  };
-  const small = (c, size = 320) => {
-    const k = size / Math.max(c.width, c.height), s = document.createElement('canvas');
-    s.width = Math.max(8, Math.round(c.width * k)); s.height = Math.max(8, Math.round(c.height * k));
-    const x = s.getContext('2d', { willReadFrequently: true });
-    x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s.width, s.height);
-    return x.getImageData(0, 0, s.width, s.height);
+    let busy = false, still = null, taken = null; // still: since when the page hasn't moved; taken: where the last photo's page was
+    const shut = $('#dcShut', box);
+    const same = async (pic, film) => { // do the photo and the film show the same?
+      try {
+        const b = await createImageBitmap(pic), few = (s, w, h) => { const c = sheet(12, 16), x = c.getContext('2d', { willReadFrequently: true }), k = Math.min(w / 12, h / 16); x.imageSmoothingQuality = 'high'; x.drawImage(s, (w - k * 12) / 2, (h - k * 16) / 2, k * 12, k * 16, 0, 0, 12, 16); const d = x.getImageData(0, 0, 12, 16).data, g = []; for (let i = 0; i < d.length; i += 4) g.push(d[i] + d[i + 1] + d[i + 2]); return g; };
+        if ((b.width > b.height) !== (film.width > film.height)) { b.close(); return true; }
+        const p = few(b, b.width, b.height), q = few(film, film.width, film.height), mean = (l) => l.reduce((s, n) => s + n, 0) / l.length, mp = mean(p), mq = mean(q);
+        b.close();
+        let pq = 0, pp = 1, qq = 1; // how alike, whatever the brightness: a photo is lit differently
+        p.forEach((n, i) => { pq += (n - mp) * (q[i] - mq); pp += (n - mp) ** 2; qq += (q[i] - mq) ** 2; });
+        return pq / Math.sqrt(pp * qq) > 0.6;
+      } catch { return true; }
+    };
+    const shoot = async () => {
+      if (busy) return;
+      busy = true; shut.disabled = true; box.classList.add('dc-flash'); setTimeout(() => box.classList.remove('dc-flash'), 250);
+      let pic = null;
+      const film = sheet(v.videoWidth, v.videoHeight); film.getContext('2d').drawImage(v, 0, 0);
+      if (window.ImageCapture && v.videoWidth < 3000) pic = await Promise.race([new ImageCapture(t).takePhoto().catch(() => null), new Promise((r) => { setTimeout(r, 4000, null); })]); // a real photo is sharper than the film
+      if (!here()) return;
+      if (pic && !await same(pic, film)) pic = null; // it came late, and the paper was already on its way
+      if (!here()) return;
+      const more = again < 0 && eng && !eng.off;
+      if (!more) return void await photos([pic || film]);
+      const p = { look, turn: 0, src: null };
+      pages.push(p);
+      p.work = (async () => { p.src = pic || await jpeg(film, 0.95); await work(p); })();
+      p.work.then(() => { if (p.lost && !closed && pages.includes(p)) toast(`Page ${pages.indexOf(p) + 1}: have a look whether the whole paper is there`); }, () => {});
+      count(); hint.textContent = `Page ${pages.length} is in. Next page, or Done.`;
+      still = null; busy = false; shut.disabled = false;
+    };
+    shut.onclick = shoot;
+    if (!eng) return;
+    // The film goes to the engine a few times a second, small. Its line is drawn over the page.
+    const small = sheet(8, 8);
+    const spot = (o) => { const x = o.points.map((q) => q[0]), y = o.points.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+    const far = (a, b) => (a && b ? Math.max(...a.map((n, i) => Math.abs(n - b[i]))) : 1);
+    let was = null;
+    if (!eng.ready) hint.innerHTML = `Getting ready, only this first time: <span id="dcPart">${Math.round(loaded * 100)} %</span>`;
+    if (!await eng.loaded) { if (here()) { hint.textContent = ''; $('#dcAuto', box).hidden = true; } return; }
+    await eng.ask('forget').catch(() => {});
+    if (here()) hint.textContent = HINTS.none;
+    while (here() && !eng.off) {
+      if (busy || v.readyState < 2 || !v.videoWidth) { await new Promise((r) => { setTimeout(r, 120); }); continue; }
+      const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+      small.width = Math.round(v.videoWidth * k); small.height = Math.round(v.videoHeight * k);
+      const x = small.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, small.width, small.height);
+      const img = x.getImageData(0, 0, small.width, small.height);
+      let r;
+      try { r = await eng.ask('see', { image: { width: img.width, height: img.height, data: img.data } }, [img.data.buffer]); } catch { if (eng.off) break; r = { outline: null, hint: 'none' }; }
+      if (!here()) return;
+      if (busy) continue;
+      const at = r.outline && spot(r.outline), good = r.hint === 'ok', moved = far(at, was), now = performance.now();
+      over.setAttribute('viewBox', '0 0 1 1');
+      $('path', over).setAttribute('d', r.outline ? `M${dcAround(r.outline.points).map((q) => q.join(' ')).join('L')}Z` : '');
+      over.classList.toggle('good', good);
+      if (taken && (!at || far(at, taken) > 0.12)) taken = null; // the paper was changed for the next
+      if (!good || moved > 0.02) still = null; else still ??= now;
+      was = at;
+      if (!taken || !pages.length) hint.textContent = good ? auto() ? 'Hold still…' : 'Ready' : HINTS[r.hint] || HINTS.none;
+      if (auto() && good && !taken && still && now - still > 900) { taken = at; await shoot(); if (!here()) return; }
+      await new Promise((r2) => { setTimeout(r2, 110); });
+    }
   };
   const photos = async (list) => {
     screen('One moment', '<p class="muted"><span class="spin"></span> Looking for the paper…</p>', '');
     await soon();
     const got = [];
     for (const f of list) {
-      try { const c = await read(f), at = dcCorners(small(c)); got.push({ c, sure: !!at, at: at ? dcExact(small(c, 1000), at) : [[0.03, 0.03], [0.97, 0.03], [0.97, 0.97], [0.03, 0.97]], look, turn: 0 }); } catch { toast(`${f.name || 'The photo'} can't be opened here`, 'bad'); }
+      try { const c = await drawn(f); got.push({ src: await jpeg(c, 0.95), look, turn: 0 }); } catch { toast(`${f.name || 'The photo'} can't be opened here`, 'bad'); }
     }
     if (closed) return;
     if (!got.length) return void first();
-    if (got.length === 1) return corners(got[0]);
-    for (const p of got) { await work(p); pages.push(p); } // several at once: straight to the pages, to be looked through there
+    const slow = eng && !eng.ready && !eng.off;
+    if (slow) { // the engine is still on its way: only the first time on this phone or computer
+      screen('One moment', `<div class="dc-ask"><p class="muted"><span class="spin"></span> The scanner is getting ready, only this first time: <span id="dcPart">${Math.round(loaded * 100)} %</span></p><button class="btn" id="dcSkip">Go on without it</button></div>`, '');
+      await Promise.race([eng.loaded, new Promise((r) => { $('#dcSkip', box).onclick = () => { got.forEach((p) => { p.plain = true; }); r(); }; })]);
+      if (closed) return;
+    }
+    if (got.length === 1 && (!eng || eng.off || got[0].plain)) { await corner(got[0]); return void corners(got[0]); }
+    for (const p of got) { p.work = work(p); p.work.catch(() => {}); }
+    let at = again;
+    if (again >= 0) pages.splice(again, 1, ...got); else { at = pages.length; pages.push(...got); }
     again = -1;
-    review(pages.length - got.length);
+    review(at);
   };
-  const corners = (p) => {
+
+  // ---------- 2: its corners, by hand ----------
+  /** Finds the corners by this file's own rules. */
+  const corner = async (p) => {
+    const c = await drawn(p.src), part = (long) => { const k = Math.min(1, long / Math.max(c.width, c.height)), s = sheet(Math.max(8, Math.round(c.width * k)), Math.max(8, Math.round(c.height * k))), x = s.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s.width, s.height); return dots(s); };
+    const at = dcCorners(part(320));
+    p.sure = !!at; p.at = at ? dcExact(part(1000), at) : [[0.03, 0.03], [0.97, 0.03], [0.97, 0.97], [0.03, 0.97]];
+    return c;
+  };
+  const corners = async (p) => {
+    if (!p.at) await corner(p);
+    const pic = await drawn(p.src);
+    if (closed) return;
     const was = p.at.map((q) => [...q]);
     screen('Is this the paper?', `<div class="dc-cut"><canvas id="dcP"></canvas><svg viewBox="0 0 1 1" preserveAspectRatio="none"><path id="dcL"/></svg>${[0, 1, 2, 3].map((i) => `<button class="dc-dot" data-i="${i}" aria-label="${['Top left', 'Top right', 'Bottom right', 'Bottom left'][i]} corner"></button>`).join('')}<canvas id="dcZoom" width="120" height="120" class="hidden"></canvas></div>`,
       `<button class="btn" id="dcRe">Another photo</button><button class="btn" id="dcAll">Whole photo</button><button class="btn primary" id="dcOK">Use this</button>`);
-    const cut = $('.dc-cut', box), c = $('#dcP', box), k = Math.min(1, 1400 / Math.max(p.c.width, p.c.height)), zoom = $('#dcZoom', box), zx = zoom.getContext('2d');
-    c.width = p.c.width * k; c.height = p.c.height * k;
-    c.getContext('2d').drawImage(p.c, 0, 0, c.width, c.height);
+    const cut = $('.dc-cut', box), c = $('#dcP', box), k = Math.min(1, 1400 / Math.max(pic.width, pic.height)), zoom = $('#dcZoom', box), zx = zoom.getContext('2d');
+    c.width = pic.width * k; c.height = pic.height * k;
+    c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
     cut.style.aspectRatio = `${c.width} / ${c.height}`; cut.style.setProperty('--r', c.width / c.height);
     const place = () => {
       $('#dcL', box).setAttribute('d', `M0 0H1V1H0Z M${p.at.map((q) => q.join(' ')).join('L')}Z`);
@@ -358,17 +495,17 @@ function dcScan(done) {
     place();
     const move = (i, x, y) => { p.at[i] = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))]; place(); };
     $$('.dc-dot', box).forEach((d, i) => {
-      let off = null;
+      let from = null;
       const look2 = () => { // what's under the finger, enlarged
-        const [x, y] = p.at[i], r = p.c.width / 14;
+        const [x, y] = p.at[i], r = pic.width / 14;
         zx.fillStyle = '#000'; zx.fillRect(0, 0, 120, 120);
-        zx.drawImage(p.c, x * p.c.width - r / 2, y * p.c.height - r / 2, r, r, 0, 0, 120, 120);
+        zx.drawImage(pic, x * pic.width - r / 2, y * pic.height - r / 2, r, r, 0, 0, 120, 120);
         zx.strokeStyle = '#ff8c2f'; zx.lineWidth = 1.5; zx.beginPath(); zx.moveTo(60, 40); zx.lineTo(60, 80); zx.moveTo(40, 60); zx.lineTo(80, 60); zx.stroke();
         zoom.classList.remove('hidden'); zoom.classList.toggle('right', x < 0.5 && y < 0.5);
       };
-      d.onpointerdown = (e) => { const r = cut.getBoundingClientRect(); d.setPointerCapture(e.pointerId); off = [e.clientX - r.left - p.at[i][0] * r.width, e.clientY - r.top - p.at[i][1] * r.height]; look2(); e.preventDefault(); d.focus(); };
-      d.onpointermove = (e) => { if (!off) return; const r = cut.getBoundingClientRect(); move(i, (e.clientX - r.left - off[0]) / r.width, (e.clientY - r.top - off[1]) / r.height); look2(); };
-      d.onpointerup = d.onpointercancel = () => { off = null; zoom.classList.add('hidden'); };
+      d.onpointerdown = (e) => { const r = cut.getBoundingClientRect(); d.setPointerCapture(e.pointerId); from = [e.clientX - r.left - p.at[i][0] * r.width, e.clientY - r.top - p.at[i][1] * r.height]; look2(); e.preventDefault(); d.focus(); };
+      d.onpointermove = (e) => { if (!from) return; const r = cut.getBoundingClientRect(); move(i, (e.clientX - r.left - from[0]) / r.width, (e.clientY - r.top - from[1]) / r.height); look2(); };
+      d.onpointerup = d.onpointercancel = () => { from = null; zoom.classList.add('hidden'); };
       d.onkeydown = (e) => { const s = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (s) { e.preventDefault(); move(i, p.at[i][0] + s[0] * 0.004, p.at[i][1] + s[1] * 0.004); } };
     });
     let whole = false;
@@ -378,45 +515,87 @@ function dcScan(done) {
       const q = p.at, ok = q.every(([x, y], i) => { const [a, b] = q[(i + 1) % 4], [c2, d] = q[(i + 2) % 4]; return (a - x) * (d - b) - (b - y) * (c2 - a) > 0.001; });
       if (!ok) return void toast('The corners are crossed: put each one on its own corner of the paper', 'bad');
       e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span>';
-      await soon(); await work(p);
-      if (closed) return;
+      p.mine = true; p.lost = false; if (whole) p.plain = true; // the whole photo is wanted as it is
+      p.work = work(p); p.work.catch(() => {});
       if (again >= 0) pages[again] = p; else pages.push(p);
       const at = again >= 0 ? again : pages.length - 1;
       again = -1; review(at);
     };
-    if (!p.sure) toast('The edges weren\'t found. Drag the corners onto the paper.');
+    if (p.sure === false) toast('The edges weren\'t found. Drag the corners onto the paper.');
   };
 
   // ---------- 3: the pages ----------
-  /** Makes the finished page: straight, clean, the right way up. */
+  /** Makes the finished page: flat, clean, the right way up. straight: false when only its look or turn changed. */
   const work = async (p, straight = true) => {
-    if (straight || !p.flat) p.flat = dcStraight(p.c.getContext('2d').getImageData(0, 0, p.c.width, p.c.height), p.at);
-    const img = p.look ? dcClean(p.flat, p.look) : p.flat, a = document.createElement('canvas'), o = document.createElement('canvas'), side = p.turn % 2;
-    paint(a, img);
-    o.width = side ? a.height : a.width; o.height = side ? a.width : a.height;
-    const x = o.getContext('2d');
+    if (straight || !p.flat) {
+      let img = null;
+      p.lost = p.bent = false;
+      if (eng && !eng.off && !p.plain && await eng.loaded) {
+        try {
+          const flat = (from, straight) => eng.ask('flatten', { image: { width: from.width, height: from.height, data: from.data }, straight }, [from.data.buffer]);
+          const cut = async () => { // the photo is cut at the corners first, with a little around them
+            const mid = [0, 1].map((k) => p.at.reduce((s, q) => s + q[k], 0) / 4);
+            return flat(dcStraight(dots(await drawn(p.src)), p.at.map((q) => q.map((n, k) => Math.min(1, Math.max(0, n + (n - mid[k]) * 0.04))))), true);
+          };
+          let r, size = null;
+          if (p.mine) r = await cut();
+          else {
+            const from = dots(await drawn(p.src)), { width: w, height: h } = from;
+            r = await flat(from, false);
+            await corner(p);
+            if (p.sure && dcMissed(r.corners, p.at)) r = await cut();
+            else { p.at = r.corners; size = dcTrue(p.at, w, h, r.image.width, r.image.height); }
+          }
+          img = new ImageData(r.image.data, r.image.width, r.image.height);
+          p.bent = r.bent;
+          if (size) { const c = sheet(...size), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(inked(img), 0, 0, ...size); img = dots(c); }
+        } catch { p.lost = !p.mine; } // no page found, or too much for this browser: by the rules, then
+      }
+      if (!img) { const c = p.at && !p.lost ? await drawn(p.src) : await corner(p); img = dcStraight(dots(c), p.at); }
+      if (closed) return;
+      p.flat = await jpeg(inked(img), 0.95);
+    }
+    let img = dots(await drawn(p.flat));
+    if ((p.look === 'clean' || p.look === 'grey') && eng && !eng.off && eng.ready) {
+      try { const r = await eng.ask('clean', { image: { width: img.width, height: img.height, data: img.data } }); img = new ImageData(r.data, r.width, r.height); } catch { img = dcClean(img, 'clean'); }
+      if (p.look === 'grey') for (let i = 0, d = img.data; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    } else if (p.look) img = dcClean(img, p.look);
+    const a = inked(img), side = p.turn % 2, o = sheet(side ? a.height : a.width, side ? a.width : a.height), x = o.getContext('2d');
     x.translate(o.width / 2, o.height / 2); x.rotate(p.turn * Math.PI / 2); x.drawImage(a, -a.width / 2, -a.height / 2);
-    p.out = o;
+    p.out = await jpeg(o, 0.85); p.w = o.width; p.h = o.height;
+    if (p.url) URL.revokeObjectURL(p.url);
+    p.url = URL.createObjectURL(p.out); urls.push(p.url);
   };
-  const review = (i) => {
-    const p = pages[i];
+  let shown = 0;
+  const review = async (i) => {
+    const p = pages[i], me = ++shown;
     if (!p) return void first();
-    screen(pages.length > 1 ? `Page ${i + 1} of ${pages.length}` : 'The page', `<div class="dc-out"></div>${pages.length > 1 ? `<div class="dc-strip">${pages.map((_, k) => `<button class="${k === i ? 'on' : ''}" data-p="${k}" aria-label="Page ${k + 1}"></button>`).join('')}</div>` : ''}
-      <div class="chips dc-looks">${Object.entries(LOOKS).map(([k, t]) => `<button class="chip ${k === p.look ? 'on' : ''}" data-look="${k}">${t}</button>`).join('')}<button class="chip" id="dcTurn">Turn</button><button class="chip" id="dcEdge">Corners</button>${i ? '<button class="chip" id="dcUpper">Move forward</button>' : ''}<button class="chip" id="dcRm">Remove</button></div>`,
+    screen(pages.length > 1 ? `Page ${i + 1} of ${pages.length}` : 'The page', `<div class="dc-out">${p.out ? '' : '<p class="muted"><span class="spin"></span> Making it flat…</p>'}</div>${pages.length > 1 ? `<div class="dc-strip">${pages.map((_, k) => `<button class="${k === i ? 'on' : ''}" data-p="${k}" aria-label="Page ${k + 1}"></button>`).join('')}</div>` : ''}
+      <div class="chips dc-looks">${Object.entries(LOOKS).map(([k, t]) => `<button class="chip ${k === p.look ? 'on' : ''}" data-look="${k}">${t}</button>`).join('')}<button class="chip" id="dcTurn">Turn</button><button class="chip" id="dcEdge">Corners</button>${eng && !eng.off ? `<button class="chip ${p.plain ? '' : 'on'}" id="dcFlat" title="Takes bends and creases out of the page">Flatten</button>` : ''}<button class="chip" id="dcAgain">Retake</button>${i ? '<button class="chip" id="dcUpper">Move forward</button>' : ''}<button class="chip" id="dcRm">Remove</button></div>`,
       '<button class="btn" id="dcAdd">Another page</button><button class="btn primary" id="dcFin">Finish</button>');
-    $('.dc-out', box).appendChild(p.out);
-    $$('[data-p]', box).forEach((b) => { const c = document.createElement('canvas'), q = pages[+b.dataset.p].out, k = 64 / q.height; c.width = q.width * k; c.height = 64; c.getContext('2d').drawImage(q, 0, 0, c.width, 64); b.appendChild(c); b.onclick = () => review(+b.dataset.p); });
-    $$('[data-look]', box).forEach((b) => { b.onclick = async () => { look = p.look = b.dataset.look; b.innerHTML = '<span class="spin"></span>'; await soon(); await work(p, false); if (!closed) review(i); }; });
-    $('#dcTurn', box).onclick = async () => { p.turn = (p.turn + 1) % 4; await work(p, false); review(i); };
+    const here = () => me === shown && !closed && $('#dcFin', box);
+    const fill = (k) => { const b = $(`[data-p="${k}"]`, box), q = pages[k]; if (b && q.url) b.innerHTML = `<img src="${q.url}" alt="" height="64">`; };
+    pages.forEach((q, k) => { const b = $(`[data-p="${k}"]`, box); if (b) b.onclick = () => review(k); fill(k); if (!q.out) q.work?.then(() => { if (here()) fill(k); }, () => {}); });
+    $('#dcAdd', box).onclick = () => { if (live && usedCamera) camera(); else first(); };
+    $('#dcFin', box).onclick = finish;
+    const set = $$('.dc-looks button', box), change = async (b, straight) => { set.forEach((s) => { s.disabled = true; }); b.innerHTML = '<span class="spin"></span>'; await soon(); p.work = work(p, straight); try { await p.work; } catch (e) { toast(e.message, 'bad'); } if (here()) review(i); };
+    $$('[data-look]', box).forEach((b) => { b.onclick = () => { look = p.look = b.dataset.look; change(b, false); }; });
+    $('#dcTurn', box).onclick = (e) => { p.turn = (p.turn + 1) % 4; change(e.target, false); };
     $('#dcEdge', box).onclick = () => { again = i; corners(p); };
+    $('#dcAgain', box).onclick = () => { again = i; if (live && usedCamera) camera(); else first(); };
+    if ($('#dcFlat', box)) $('#dcFlat', box).onclick = (e) => { p.plain = !p.plain; if (p.plain && !p.mine) p.at = null; change(e.target, true); };
     if ($('#dcUpper', box)) $('#dcUpper', box).onclick = () => { [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; review(i - 1); };
     $('#dcRm', box).onclick = () => { pages.splice(i, 1); review(Math.min(i, pages.length - 1)); };
-    $('#dcAdd', box).onclick = () => { if (live && (app || !phone) && stream === null && usedCamera) camera(); else first(); };
-    $('#dcFin', box).onclick = finish;
+    if (!p.out) {
+      set.forEach((s) => { if (s.id !== 'dcRm' && s.id !== 'dcAgain') s.disabled = true; });
+      try { await p.work; } catch (e) { if (here()) { $('.dc-out', box).innerHTML = `<div class="err">${esc(e.message)}</div>`; } return; }
+      if (!here()) return;
+      set.forEach((s) => { s.disabled = false; });
+    }
+    $('.dc-out', box).innerHTML = `<img src="${p.url}" alt="Page ${i + 1}">`;
+    if ((p.lost || p.bent) && !p.told) { p.told = true; toast(p.lost ? 'Is the whole page there? If not, press Corners.' : 'The page may still be a little bent at an edge. If the text looks odd, press Retake.'); }
   };
-  let usedCamera = false;
-  const cam = camera;
-  const start = () => { first(); if (app && live) { usedCamera = true; cam(); } else if ($('#dcLive', box)) $('#dcLive', box).addEventListener('click', () => { usedCamera = true; }); };
+  const start = () => { first(); if (app && live) camera(); };
 
   // ---------- 4: one file ----------
   const finish = () => {
@@ -429,7 +608,7 @@ function dcScan(done) {
       e.target.disabled = true; e.target.innerHTML = '<span class="spin"></span>';
       try {
         const list = [];
-        for (const p of pages) { const b = await new Promise((r) => { p.out.toBlob(r, 'image/jpeg', 0.82); }); list.push({ jpeg: new Uint8Array(await b.arrayBuffer()), w: p.out.width, h: p.out.height }); }
+        for (const p of pages) { await p.work; list.push({ jpeg: new Uint8Array(await p.out.arrayBuffer()), w: p.w, h: p.h }); }
         if (await done(new File([dcPDF(list)], nm + '.pdf', { type: 'application/pdf', lastModified: Date.now() }))) return void close();
       } catch (x) { toast(x.message, 'bad'); }
       if (!closed) { e.target.disabled = false; e.target.textContent = 'Save'; }

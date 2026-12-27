@@ -69,6 +69,14 @@ FROM node:22-alpine AS notes
 COPY apps/flowchat/editor /src
 RUN cd /src && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs /out
 
+# The scanner of Documents (scanner/): its engine, put together from its parts, and its models. A bent page is
+# made flat with them, as a test. Their licences come along, in licences.txt.
+FROM node:22-alpine AS scanner
+ADD https://huggingface.co/DevWorld/flattener/resolve/1.1.0/gate.onnx https://huggingface.co/DevWorld/flattener/resolve/1.1.0/orient.onnx https://huggingface.co/DevWorld/flattener/resolve/1.1.0/dewarp.onnx /models/
+COPY scanner /src
+RUN cd /models && sha256sum -c /src/models.txt && cd /src && npm ci --ignore-scripts --no-audit --no-fund \
+ && npm run check && SCANNER_MODELS=/models npm test && node build.mjs /models /out && chmod -R a+rX /out
+
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
@@ -85,6 +93,7 @@ COPY --from=go /out/S71Hub.exe /opt/s71/desktop/S71Hub.exe
 COPY --from=llama /out/ /opt/s71/llama/
 COPY --from=radicale /opt/s71/radicale /opt/s71/radicale
 COPY --from=apkclean /out /opt/s71/apkclean
+COPY --from=scanner /out /opt/s71/scanner
 COPY --from=vaultwarden /vaultwarden /opt/s71/apps/vaultwarden/vaultwarden
 COPY --from=vaultwarden /web-vault /opt/s71/apps/vaultwarden/web-vault
 RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version && /opt/s71/apkclean/java/bin/java --version
