@@ -47,7 +47,8 @@ const (
 	tlMaxBatch     = 5000    // points in one upload
 	tlMaxPerDay    = 100_000 // points kept for one day
 	tlFillGap      = 90_000  // ms: points brought in later don't go this near to the others
-	tlMaxPlaces    = 2000
+	tlMaxPlaces    = plMost  // the same places as in Places (places_both.go)
+	tlRadius       = 100     // metres, of a place nobody gave a size
 	tlDefaultTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 	tlDefaultAttr  = "© OpenStreetMap contributors"
 )
@@ -590,7 +591,7 @@ func (t *Timeline) deleteBetween(from, to time.Time) (int, error) {
 	return n, t.dropAnswersLocked(from.UnixMilli(), to.UnixMilli())
 }
 
-// deleteAll drops every point and every place.
+// deleteAll drops every point. The named places stay: they are the ones of the Places page too.
 func (t *Timeline) deleteAll() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -598,7 +599,6 @@ func (t *Timeline) deleteAll() error {
 		return err
 	}
 	_ = os.MkdirAll(filepath.Join(t.dir, "days"), 0o700)
-	t.places = nil
 	t.hints = nil
 	t.stays = nil
 	t.answers = nil
@@ -680,7 +680,7 @@ func checkPlace(p *tlPlace) error {
 		return errors.New("that's not a place on Earth")
 	}
 	if p.Radius == 0 {
-		p.Radius = 100
+		p.Radius = tlRadius
 	}
 	if p.Radius < 20 || p.Radius > 5000 {
 		return errors.New("the size must be 20 to 5000 metres")
@@ -1046,7 +1046,7 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			jsonErr(w, 500, err)
 			return
 		}
-		L.Infof("timeline", "%s deleted the whole timeline and its places", who(s))
+		L.Infof("timeline", "%s deleted the whole timeline", who(s))
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("PUT /api/timeline/settings", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
@@ -1105,6 +1105,35 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 
 	t.namesRoutes(mux, api, download)
 
+	// A change of a named place, which Places gets too (places_both.go).
+	change := func(w http.ResponseWriter, fn func(list []*tlPlace) (now []*tlPlace, y *tlPlace, gone bool, code int, err error)) {
+		t.h.places.both.Lock()
+		defer t.h.places.both.Unlock()
+		t.mu.Lock()
+		was := t.places
+		now, y, gone, code, err := fn(slices.Clone(was))
+		if err == nil {
+			t.places = now
+			if err = t.savePlacesLocked(); err != nil {
+				t.places, code = was, 500
+			}
+		}
+		t.mu.Unlock()
+		if err != nil {
+			jsonErr(w, code, err)
+			return
+		}
+		t.h.places.fromTimeline(*y, gone)
+		if gone {
+			writeJSON(w, 200, map[string]any{"ok": true})
+			return
+		}
+		writeJSON(w, 200, placeView(y))
+	}
+	at := func(list []*tlPlace, r *http.Request) int {
+		return slices.IndexFunc(list, func(p *tlPlace) bool { return p.ID == r.PathValue("id") })
+	}
+	errGone := errors.New("no such place")
 	mux.HandleFunc("POST /api/timeline/places", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		var p tlPlace
 		if err := readJSON(r, &p); err != nil {
@@ -1116,18 +1145,12 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			return
 		}
 		p.ID, p.Created = newPlaceID(), time.Now().UTC()
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if len(t.places) >= tlMaxPlaces {
-			jsonErr(w, 409, fmt.Errorf("%d places at most", tlMaxPlaces))
-			return
-		}
-		t.places = append(t.places, &p)
-		if err := t.savePlacesLocked(); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, placeView(&p))
+		change(w, func(list []*tlPlace) ([]*tlPlace, *tlPlace, bool, int, error) {
+			if len(list) >= tlMaxPlaces {
+				return nil, nil, false, 409, fmt.Errorf("%d places at most", tlMaxPlaces)
+			}
+			return append(list, &p), &p, false, 0, nil
+		})
 	}))
 	mux.HandleFunc("PUT /api/timeline/places/{id}", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		var in tlPlace
@@ -1139,35 +1162,25 @@ func (t *Timeline) routes(mux *http.ServeMux) {
 			jsonErr(w, 400, err)
 			return
 		}
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		i := slices.IndexFunc(t.places, func(p *tlPlace) bool { return p.ID == r.PathValue("id") })
-		if i < 0 {
-			jsonErr(w, 404, errors.New("no such place"))
-			return
-		}
-		p := t.places[i]
-		p.Name, p.Lat, p.Lon, p.Radius = in.Name, in.Lat, in.Lon, in.Radius
-		if err := t.savePlacesLocked(); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, placeView(p))
+		change(w, func(list []*tlPlace) ([]*tlPlace, *tlPlace, bool, int, error) {
+			i := at(list, r)
+			if i < 0 {
+				return nil, nil, false, 404, errGone
+			}
+			in.ID, in.Created = list[i].ID, list[i].Created
+			list[i] = &in
+			return list, &in, false, 0, nil
+		})
 	}))
 	mux.HandleFunc("DELETE /api/timeline/places/{id}", api(func(w http.ResponseWriter, r *http.Request, _ *Session) {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		n := len(t.places)
-		t.places = slices.DeleteFunc(t.places, func(p *tlPlace) bool { return p.ID == r.PathValue("id") })
-		if len(t.places) == n {
-			jsonErr(w, 404, errors.New("no such place"))
-			return
-		}
-		if err := t.savePlacesLocked(); err != nil {
-			jsonErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true})
+		change(w, func(list []*tlPlace) ([]*tlPlace, *tlPlace, bool, int, error) {
+			i := at(list, r)
+			if i < 0 {
+				return nil, nil, false, 404, errGone
+			}
+			y := list[i]
+			return slices.Delete(list, i, i+1), y, true, 0, nil
+		})
 	}))
 	for _, ext := range []string{"gpx", "kml", "geojson"} {
 		mux.HandleFunc("GET /api/timeline/places."+ext, api(func(w http.ResponseWriter, r *http.Request, _ *Session) {

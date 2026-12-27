@@ -1693,7 +1693,7 @@ async function pageTimeline(el, pg, sub) {
       <div class="row"><label class="f grow"><span>Latitude</span><input class="inp mono" id="tpLa" value="${esc(p.lat)}" inputmode="decimal"></label>
         <label class="f grow"><span>Longitude</span><input class="inp mono" id="tpLo" value="${esc(p.lon)}" inputmode="decimal"></label></div>
       <label class="f"><span>Size (metres around it that count as this place)</span><input class="inp" id="tpR" type="number" min="20" max="5000" value="${esc(p.radius || 100)}"></label>
-      <p class="small muted">Stays inside it, earlier and later ones, show its name.</p></div>
+      <p class="small muted">Stays inside it, earlier and later ones, show its name. It's in <b>Places</b> too, ready to drive to.</p></div>
       <div class="foot"><button class="btn primary" id="tpSave">Save</button><button class="btn" data-close>Cancel</button></div>`);
     $('#tpN', d.el).focus();
     // What is there: from your map app, or from the names kept on this hub.
@@ -1953,7 +1953,7 @@ async function pageTimeline(el, pg, sub) {
     showVisits();
     $('#tlAdd').onclick = () => { const c = map?.getCenter(); savePlace(c ? { lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6) } : {}, drawPlaces); };
     $$('[data-edit]', el).forEach((b) => { b.onclick = () => savePlace(find(b.dataset.edit), drawPlaces); });
-    $$('[data-del]', el).forEach((b) => { b.onclick = async () => { const p = find(b.dataset.del); if (!(await confirmBox('Delete this place?', `Stays at ${esc(p.name)} lose the name. Recorded days stay.`, 'Delete', true))) return; await api('DELETE', '/api/timeline/places/' + p.id); await loadCfg(); drawPlaces(); }; });
+    $$('[data-del]', el).forEach((b) => { b.onclick = async () => { const p = find(b.dataset.del); if (!(await confirmBox('Delete this place?', `Stays at ${esc(p.name)} lose the name, and it goes from Places too, with its description and files. Recorded days stay.`, 'Delete', true))) return; await api('DELETE', '/api/timeline/places/' + p.id); await loadCfg(); drawPlaces(); }; });
     $$('[data-links]', el).forEach((b) => { b.onclick = () => {
       const p = find(b.dataset.links);
       const line = (t, v) => `<label class="f"><span>${t}</span><div class="row"><input class="inp mono grow" readonly value="${esc(v)}"><button class="btn sm" data-copy="${esc(v)}">Copy</button></div></label>`;
@@ -2039,7 +2039,7 @@ async function pageTimeline(el, pg, sub) {
       <h2>Privacy</h2>
       <div class="setting"><div class="txt"><b>Keep days for</b><span>Older days are deleted for good. Places are kept.</span></div>
         <select class="inp" id="tsK" style="flex:0 1 160px">${cfg.keepChoices.map((d) => `<option value="${d}" ${d === cfg.keepDays ? 'selected' : ''}>${keepName(d)}</option>`).join('')}</select></div>
-      <div class="setting"><div class="txt"><b>Delete everything</b><span>Every recorded day and every saved place, from the hub. Points still waiting on the phone are sent later unless you turn Timeline off there.</span></div>
+      <div class="setting"><div class="txt"><b>Delete everything</b><span>Every recorded day, from the hub. Your saved places stay: they're the ones in Places. Points still waiting on the phone are sent later unless you turn Timeline off there.</span></div>
         <button class="btn danger" id="tsAll">Delete everything</button></div>
       <h2>Map</h2>
       <div class="setting"><div class="txt"><b>Map tile address</b><span>Where the map pictures come from. The tile server sees the areas you look at and this hub's address, never your points. OpenStreetMap unless changed.</span></div>
@@ -2060,7 +2060,7 @@ async function pageTimeline(el, pg, sub) {
     $('#tsGoogle').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await gglFiles(fs, newMap, async () => { day = null; monthKey = ''; await loadCfg(); if (!pg.dead && tab === 'settings') drawSettings(); }); };
     if ($('#tsForget')) $('#tsForget').onclick = async () => { await api('DELETE', '/api/timeline/suggestions'); day = null; await loadCfg(); drawSettings(); };
     $('#tsAll').onclick = async () => {
-      if (!(await confirmBox('Delete the whole timeline?', 'Every recorded day and every saved place is deleted from the hub. This can\'t be undone, except from a backup.', 'Delete everything', true))) return;
+      if (!(await confirmBox('Delete the whole timeline?', 'Every recorded day is deleted from the hub. Your saved places stay. This can\'t be undone, except from a backup.', 'Delete everything', true))) return;
       await api('DELETE', '/api/timeline'); toast('Deleted'); monthKey = ''; day = null; await loadCfg(); drawSettings();
     };
   };

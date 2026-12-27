@@ -612,8 +612,10 @@ One list of the places you drive to, for all your phones: home, work, the school
 - Paste a link from a map app, or the numbers. RaidPilot reads links from Google Maps, Waze, OpenStreetMap, Apple Maps, Organic Maps, CoMaps and HERE, plus codes, and positions written in any of the usual ways. Links that carry the position are read on your server. Google's short ones (`maps.app.goo.gl`) say nothing by themselves, so your server asks Google where they lead.
 - On the phone, share a place from a map app to RaidPilot and choose **Places: add it to the list**.
 - Search by name: first in the lists of place names on your server (the ones the [Timeline](#timeline) uses). OpenStreetMap is asked only when you press its button.
-- Bring in a file: GPX, KML, KMZ, GeoJSON or CSV, which is what Organic Maps, OsmAnd, Google My Maps and Google Takeout (**Saved**) give you. You can also copy the Timeline's own places. Places that are there already are left out.
+- Bring in a file: GPX, KML, KMZ, GeoJSON or CSV, which is what Organic Maps, OsmAnd, Google My Maps and Google Takeout (**Saved**) give you. Places that are there already are left out.
 - The list can leave again as GPX, KML or GeoJSON.
+
+**One list with the [Timeline](#timeline).** A place you name there is here too, and one you add here names your stays there. Changes and deletions count for both. The Timeline keeps each place's size, and this page the description, files and icon. A place that has only an address isn't in the Timeline until you give it a position. Deleting the whole Timeline leaves the places.
 
 It is in `/config/places` and in your backups (part **Places**), files included. A phone's own sign-in can read the list and add to it. It can't change or delete anything. [People](#people) you add can have a list of their own.
 

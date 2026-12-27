@@ -115,7 +115,7 @@ async function pagePlaces(el, pg, sub) {
     box.className = 'cards';
     box.innerHTML = n ? rows() || '<p class="muted">Nothing matches.</p>' : `<div class="card pl-none"><h3>No places yet</h3>
       <p class="muted">Add home, work, the school, a clinic: anything you drive to. Then all your phones have the same list, and one press starts the way there.</p>
-      <div class="row"><button class="btn primary" id="plFirst">Add a place</button><button class="btn" id="plFile">Bring in a file</button>${PL.d.timeline ? `<button class="btn" id="plTl">Copy the ${PL.d.timeline} from the Timeline</button>` : ''}</div>
+      <div class="row"><button class="btn primary" id="plFirst">Add a place</button><button class="btn" id="plFile">Bring in a file</button></div>
       <p class="small muted">A file can be GPX, KML, KMZ, GeoJSON or CSV: what Organic Maps, OsmAnd, Google My Maps and Google Takeout (“Saved”) give you.</p></div>`;
     $$('.pl-row', box).forEach((r) => {
       const p = one(r.dataset.id);
@@ -123,7 +123,7 @@ async function pagePlaces(el, pg, sub) {
       $('[data-start]', r).onclick = () => plStart(p);
       $('[data-pick]', r).onclick = () => plPick(p);
     });
-    if ($('#plFirst', box)) { $('#plFirst', box).onclick = () => edit({}); $('#plFile', box).onclick = file; if ($('#plTl', box)) $('#plTl', box).onclick = timeline; }
+    if ($('#plFirst', box)) { $('#plFirst', box).onclick = () => edit({}); $('#plFile', box).onclick = file; }
   };
   const newMap = async (box) => {
     await loadLeaflet();
@@ -182,7 +182,7 @@ async function pagePlaces(el, pg, sub) {
     if ($('#plCopy', d.el)) $('#plCopy', d.el).onclick = () => ptCopy(plLL(p)); // pctools.js
     $('#plEdit', d.el).onclick = () => { d.close(); go(''); edit(p); };
     $('#plDel', d.el).onclick = async () => {
-      if (!await confirmBox('Delete this place?', `<b dir="auto">${esc(p.name)}</b> goes from the list on all your phones${p.files.length ? ', with its files' : ''}.`, 'Delete', true)) return;
+      if (!await confirmBox('Delete this place?', `<b dir="auto">${esc(p.name)}</b> goes from the list on all your phones${p.files.length ? ', with its files' : ''}${PL.d.timeline && p.lat != null ? ', and stays there lose its name in the Timeline' : ''}.`, 'Delete', true)) return;
       try { await api('DELETE', '/api/places/' + p.id); d.close(); go(''); await load(); draw(); } catch (e) { toast(e.message, 'bad'); }
     };
   };
@@ -290,16 +290,14 @@ async function pagePlaces(el, pg, sub) {
     };
     i.click();
   };
-  const timeline = async () => { try { const r = await api('POST', '/api/places/timeline', {}); await load(); draw(); toast(r.added ? `${r.added} added` : 'All of them are in the list already'); } catch (e) { toast(e.message, 'bad'); } };
   const more = () => {
     const d = dialog(`<div class="body"><h3>Places</h3><div class="cards">
-      <button class="nv" id="plM1"><span>Bring in a file</span></button>${PL.d.timeline ? '<button class="nv" id="plM2"><span>Copy the Timeline\'s named places</span></button>' : ''}
+      <button class="nv" id="plM1"><span>Bring in a file</span></button>
       ${PL.d.places.length ? ['gpx', 'kml', 'geojson'].map((x) => `<a class="nv" href="/api/places/export/${x}" download><span>Download as ${{ gpx: 'GPX (OsmAnd, Organic Maps)', kml: 'KML (Google My Maps, Google Earth)', geojson: 'GeoJSON (everything but the files)' }[x]}</span></a>`).join('') : ''}</div>
       <h4>On your phones</h4><p class="muted" style="margin-top:4px">Open <b>Places</b> in the RaidPilot app. It keeps the list on the phone, so it works without a connection, and shows the map apps that phone has. Give a place an icon on the home screen, and one press starts the way there.</p>
       <p class="muted">So that it really starts at once: in <b>Vela</b>, Settings → Navigation → <b>Links from other apps</b> → <b>Start navigation</b>. Waze and Ungoogled Maps start by themselves.</p></div>
       <div class="foot"><button class="btn" data-close>Close</button></div>`);
     $('#plM1', d.el).onclick = () => { d.close(); file(); };
-    if ($('#plM2', d.el)) $('#plM2', d.el).onclick = () => { d.close(); timeline(); };
   };
 
   draw();

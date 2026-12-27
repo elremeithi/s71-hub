@@ -1184,6 +1184,7 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 	}
 	stamp := time.Now().Format("20060102-150405")
 	prog := progressWriter{b, j}
+	joinPlaces := false
 	for _, id := range parts {
 		if id == notesPart { // into Shelf's files, where Flowchat's settings say
 			b.setPhase(j, "Restoring the notes kept as files")
@@ -1243,9 +1244,11 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		}
 		if id == "timeline" {
 			b.h.timeline.reload()
+			joinPlaces = true
 		}
 		if id == placesApp {
 			b.h.places.reload()
+			joinPlaces = true
 		}
 		if id == documentsApp {
 			b.h.documents.reload()
@@ -1279,6 +1282,9 @@ func (b *Backups) restore(j *Job, file, pw string, m *Manifest, parts []string, 
 		if id == "dialdeck" || id == "hub" {
 			b.h.dialdeck.RestartWorker()
 		}
+	}
+	if joinPlaces { // once both are back, or what was deleted since would come from the other one
+		b.h.places.join()
 	}
 	return nil
 }

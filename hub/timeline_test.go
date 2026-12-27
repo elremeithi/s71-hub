@@ -401,14 +401,14 @@ func TestTimelineDayAndPlaces(t *testing.T) {
 	if _, err := os.Stat(h.timeline.dayPath("2026-12-20")); !os.IsNotExist(err) {
 		t.Fatal("empty day file kept")
 	}
-	// delete everything: places too
+	// delete everything: the places stay, they're the ones of the Places page
 	tcall(srv, "POST", "/api/timeline/points", "", tok, pointsJSON(synthDay(day)), nil)
 	if w := tcall(srv, "DELETE", "/api/timeline", cookie, "", "", nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	var all map[string]any
 	tcall(srv, "GET", "/api/timeline", cookie, "", "", &all)
-	if all["days"].(float64) != 0 || len(all["places"].([]any)) != 0 {
+	if all["days"].(float64) != 0 || len(all["places"].([]any)) != 1 {
 		t.Fatalf("after deleting everything: %v", all)
 	}
 }

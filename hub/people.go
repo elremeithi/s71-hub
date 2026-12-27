@@ -408,6 +408,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	h.links = newLinks(h)
 	h.timeline = newTimeline(h)
 	h.places = newPlaces(h)
+	h.places.join()
 	h.documents = newDocuments(h)
 	h.search = newOneSearch(h)
 	h.clip = newClipboard(h)

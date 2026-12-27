@@ -75,6 +75,7 @@ var plApps = []string{"vela", "ungoogled", "waze", "google", "organic", "comaps"
 type Places struct {
 	h      *Hub
 	dir    string
+	both   sync.Mutex // held while a change goes to the Timeline too (places_both.go)
 	mu     sync.Mutex
 	list   []*plPlace
 	rev    int64
@@ -234,10 +235,21 @@ func (p *Places) same(x *plPlace) bool {
 
 // add puts new places in the list, without those that are there already, and says how many.
 func (p *Places) add(in []*plPlace) (added int, err error) {
+	p.both.Lock()
+	defer p.both.Unlock()
+	added, err = p.addHere(in)
+	if added > 0 {
+		p.toTimeline(slices.DeleteFunc(slices.Clone(in), func(x *plPlace) bool { return x.ID == "" }))
+	}
+	return added, err
+}
+
+func (p *Places) addHere(in []*plPlace) (added int, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	was, now := p.list, time.Now().UTC().Truncate(time.Second)
 	for _, x := range in {
+		x.ID = ""
 		if x.clean() != nil || p.same(x) {
 			continue
 		}
@@ -258,6 +270,8 @@ func (p *Places) add(in []*plPlace) (added int, err error) {
 	}
 	return added, nil
 }
+
+func (p *Places) dropFiles(id string) { _ = os.RemoveAll(filepath.Join(p.dir, "files", id)) }
 
 func (p *Places) used() (n int64) {
 	for _, x := range p.list {
@@ -517,11 +531,7 @@ func (p *Places) routes(mux *http.ServeMux) {
 			st := TimelineState{}
 			if t := p.h.timeline; t != nil {
 				st = t.settings()
-				if t.Enabled() {
-					t.mu.Lock()
-					v["timeline"] = len(t.places)
-					t.mu.Unlock()
-				}
+				v["timeline"] = t.Enabled()
 			}
 			v["names"], v["tileUrl"], v["attribution"], v["customTiles"] = len(st.Names), cmp.Or(st.TileURL, tlDefaultTiles), cmp.Or(st.Attribution, tlDefaultAttr), st.TileURL != ""
 		}
@@ -559,10 +569,12 @@ func (p *Places) routes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		p.both.Lock()
+		defer p.both.Unlock()
 		p.mu.Lock()
-		defer p.mu.Unlock()
 		i, x := p.find(r.PathValue("id"))
 		if x == nil {
+			p.mu.Unlock()
 			fail(w, errNoPlace)
 			return
 		}
@@ -570,16 +582,21 @@ func (p *Places) routes(mux *http.ServeMux) {
 		p.list[i] = in
 		if err := p.save(); err != nil {
 			p.list[i] = x
+			p.mu.Unlock()
 			jsonErr(w, 500, err)
 			return
 		}
+		p.mu.Unlock()
+		p.toTimeline([]*plPlace{in})
 		writeJSON(w, 200, in)
 	})
 	on("DELETE /api/places/{id}", func(w http.ResponseWriter, r *http.Request, s *Session) {
+		p.both.Lock()
+		defer p.both.Unlock()
 		p.mu.Lock()
-		defer p.mu.Unlock()
 		i, x := p.find(r.PathValue("id"))
 		if x == nil {
+			p.mu.Unlock()
 			fail(w, errNoPlace)
 			return
 		}
@@ -587,10 +604,13 @@ func (p *Places) routes(mux *http.ServeMux) {
 		p.list = slices.Delete(slices.Clone(was), i, i+1)
 		if err := p.save(); err != nil {
 			p.list = was
+			p.mu.Unlock()
 			jsonErr(w, 500, err)
 			return
 		}
-		os.RemoveAll(filepath.Join(p.dir, "files", x.ID))
+		p.dropFiles(x.ID)
+		p.mu.Unlock()
+		p.toTimeline(nil, x.ID)
 		L.Infof(placesApp, "%s deleted a place", who(s))
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
@@ -695,27 +715,6 @@ func (p *Places) routes(mux *http.ServeMux) {
 		}
 		L.Infof(placesApp, "%s brought in %d places from a file", who(s), n)
 		writeJSON(w, 200, map[string]any{"read": len(in), "added": n, "noPosition": blind})
-	})
-	// The named places of the Timeline, copied into this list.
-	on("POST /api/places/timeline", func(w http.ResponseWriter, _ *http.Request, _ *Session) {
-		t := p.h.timeline
-		if t == nil || !t.Enabled() {
-			jsonErr(w, 404, errors.New("Timeline is switched off"))
-			return
-		}
-		var in []*plPlace
-		t.mu.Lock()
-		for _, x := range t.places {
-			la, lo := x.Lat, x.Lon
-			in = append(in, &plPlace{Name: x.Name, Lat: &la, Lon: &lo})
-		}
-		t.mu.Unlock()
-		n, err := p.add(in)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		writeJSON(w, 200, map[string]any{"read": len(in), "added": n})
 	})
 	on("GET /api/places/export/{ext}", func(w http.ResponseWriter, r *http.Request, _ *Session) {
 		p.mu.Lock()
