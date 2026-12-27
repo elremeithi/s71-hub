@@ -56,8 +56,9 @@ const (
 
 // ApkCleanState is what's kept in the hub's settings.
 type ApkCleanState struct {
-	On    bool `json:"on"`
-	Every int  `json:"every,omitempty"` // days between two looks for newer lists; 0 is 1, -1 never
+	On        bool `json:"on"`
+	Every     int  `json:"every,omitempty"`     // days between two looks for newer lists; 0 is 1, -1 never
+	NoMalware bool `json:"noMalware,omitempty"` // apps aren't checked for malware, and what that needs isn't kept
 }
 
 type apkApp struct {
@@ -150,6 +151,8 @@ type ApkClean struct {
 	// one look for newer lists at a time
 	looking sync.Mutex
 
+	soon                chan struct{} // the lists are looked for now, not at the next turn
+	fetching            map[int]context.CancelFunc
 	clamming            sync.Mutex
 	clamscan, freshclam string             // the virus scanner's programs, or nothing
 	newerAt             time.Time          // when something the malware check looks with last changed
@@ -159,7 +162,7 @@ type ApkClean struct {
 
 func newApkClean(h *Hub) *ApkClean {
 	at := env("APKCLEAN_DIR", "/opt/s71/apkclean")
-	c := &ApkClean{h: h, dir: filepath.Join(h.cfg.ConfigDir, apkCleaner), kick: make(chan struct{}, 1), src: apkPublic,
+	c := &ApkClean{h: h, dir: filepath.Join(h.cfg.ConfigDir, apkCleaner), kick: make(chan struct{}, 1), soon: make(chan struct{}, 1), fetching: map[int]context.CancelFunc{}, src: apkPublic,
 		tool: []string{filepath.Join(at, "java/bin/java"), "-Xmx" + strconv.Itoa(apkHeap) + "m", "-Xss4m", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2", "-cp", filepath.Join(at, "lib/*"), "cleaner.Main"}}
 	c.clamscan, _ = exec.LookPath("clamscan")
 	c.freshclam, _ = exec.LookPath("freshclam")
@@ -176,20 +179,36 @@ func (c *ApkClean) Switch(on bool) error {
 	if err := c.h.store.Update(func(st *State) error { st.ApkClean.On = on; return nil }); err != nil {
 		return err
 	}
-	if !on {
-		c.mu.Lock()
-		for _, a := range c.apps {
-			if a.stop != nil {
-				a.stop() // it goes on when the cleaner is switched on again
-			}
-		}
-		if c.stopAgain != nil {
-			c.stopAgain()
-		}
-		c.mu.Unlock()
+	if on {
+		c.look()
+	} else {
+		c.halt()
+		c.forgetMalware()
 	}
 	c.wake()
 	return nil
+}
+
+// halt stops what's being done now. It goes on when the cleaner is switched on again.
+func (c *ApkClean) halt() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, a := range c.apps {
+		if a.stop != nil {
+			a.stop()
+		}
+	}
+	if c.stopAgain != nil {
+		c.stopAgain()
+	}
+}
+
+// look has the lists fetched soon, if they're old or there are none.
+func (c *ApkClean) look() {
+	select {
+	case c.soon <- struct{}{}:
+	default:
+	}
 }
 
 func (c *ApkClean) wake() {
@@ -392,9 +411,10 @@ func (c *ApkClean) Run(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-time.After(wait):
+			case <-c.soon:
 			}
 			c.mu.Lock()
-			due := c.lists.due(c.h.store.Get().ApkClean.Every, time.Now())
+			due := c.lists.Last.IsZero() || c.lists.due(c.h.store.Get().ApkClean.Every, time.Now())
 			c.mu.Unlock()
 			if c.Enabled() && due {
 				c.clamLook(ctx)
@@ -442,7 +462,7 @@ func (c *ApkClean) next(ctx context.Context) bool {
 	if state == "scan" {
 		c.stage(a, 0, 40, "Starting")
 		err = c.scan(ctx, a)
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && c.Malware() {
 			c.stage(a, 40, 20, "Studying it")
 			if e := c.check(ctx, a, err); e != nil && err == nil {
 				err = e
@@ -838,7 +858,7 @@ func (c *ApkClean) view() map[string]any {
 	if made, _ := c.clamMade(); !made.IsZero() {
 		day = made.Format(time.RFC3339)
 	}
-	return map[string]any{"apps": out, "lists": c.lists.view(c.h.store.Get().ApkClean.Every, time.Now()), "piece": apkPiece, "most": int64(apkMost), "free": max(0, c.free()), "ready": err == nil,
+	return map[string]any{"apps": out, "lists": c.lists.view(c.h.store.Get().ApkClean.Every, time.Now()), "piece": apkPiece, "most": int64(apkMost), "free": max(0, c.free()), "ready": err == nil, "malware": c.Malware(),
 		"clam": map[string]any{"here": c.clamscan != "", "made": day, "error": c.lists.Clam.Error}, "checking": c.stopAgain != nil}
 }
 
@@ -894,12 +914,17 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 	})
 	raw("PUT /api/apkclean/settings", func(w http.ResponseWriter, r *http.Request, s *Session) error {
 		var in struct {
-			Every int `json:"every"`
+			Every   int   `json:"every"`
+			Malware *bool `json:"malware"`
 		}
-		if readJSON(r, &in) != nil || !slices.Contains([]int{-1, 1, 7, 30}, in.Every) {
+		if readJSON(r, &in) != nil || in.Malware == nil && !slices.Contains([]int{-1, 1, 7, 30}, in.Every) {
 			return errBadRequest
 		}
-		if err := c.h.store.Update(func(st *State) error { st.ApkClean.Every = in.Every; return nil }); err != nil {
+		if in.Malware != nil {
+			if err := c.SwitchMalware(*in.Malware); err != nil {
+				return codeErr{500, err}
+			}
+		} else if err := c.h.store.Update(func(st *State) error { st.ApkClean.Every = in.Every; return nil }); err != nil {
 			return codeErr{500, err}
 		}
 		writeJSON(w, 200, c.view())

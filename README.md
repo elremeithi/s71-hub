@@ -286,6 +286,10 @@ Takes the trackers out of an Android app: you upload its APK file, RaidPilot sho
 
 Apps you uploaded are checked again every time the patterns, lists or rules are newer. When the answer gets worse, you get a notice, also on your phone. For that, the files of the newest 60 apps stay on the server, up to 10 GB; switch it off for an app on its page. Nothing you upload leaves your server, and no app is ever started. No scanner finds everything, and now and then one is wrong about a harmless app.
 
+Don't need it? **App cleaner → Malware check → Switch the malware check off** deletes its database, some 400 MB, and the answers it gave. Switching the whole app cleaner off deletes the database too. Switched on again, RaidPilot fetches it anew.
+
+The phone app has a malware check of its own, for the apps that are on the phone: menu → **Malware check** (from version 3.2). It uploads nothing.
+
 **Your key.** RaidPilot makes the key that signs your apps, and keeps it in its settings folder. It's in RaidPilot's backups. Without it, a new version of an app doesn't install over the one you have.
 
 The files of apps that aren't checked again are deleted after 7 days. A cleaned app stays until you delete it. Only you can use the app cleaner, not people you added, and not the phone app or the Windows app. `ENABLE_APKCLEAN=false` keeps it off for good.

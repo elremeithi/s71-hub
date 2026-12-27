@@ -64,6 +64,7 @@ echo "P 90 Checking its signature"
 	}
 	h.apk.tool = []string{tool}
 	h.apk.clamscan, h.apk.freshclam = "", ""
+	h.apk.soon = nil // the lists aren't fetched from the internet
 	e := &apkEnv{t: t, h: h, c: h.apk, mux: http.NewServeMux()}
 	h.apk.routes(e.mux)
 	h.serviceRoutes(e.mux)

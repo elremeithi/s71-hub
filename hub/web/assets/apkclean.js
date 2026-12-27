@@ -112,7 +112,7 @@ async function pageApkClean(el, pg, id) {
     }; });
   };
   // ---------- the malware check ----------
-  const verdict = (a) => (a.check ? `<span class="pill ${APM_SAYS[a.check.verdict][0]}">${APM_SAYS[a.check.verdict][1]}</span>` : a.original && a.state !== 'uploading' ? '<span class="pill">Not checked yet</span>' : '');
+  const verdict = (a) => (a.check ? `<span class="pill ${APM_SAYS[a.check.verdict][0]}">${APM_SAYS[a.check.verdict][1]}</span>` : d.malware && a.original && a.state !== 'uploading' ? '<span class="pill">Not checked yet</span>' : '');
   const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   const patterns = () => {
     const c = d.clam;
@@ -122,6 +122,7 @@ async function pageApkClean(el, pg, id) {
   };
   const checked = (a) => {
     const k = a.check;
+    if (!d.malware) return '';
     if (!k) return a.original && a.state !== 'uploading' && !busy(a) ? '<div class="card"><b>It wasn\'t checked for malware yet</b><p class="muted small" style="margin:6px 0 0">That happens by itself, within minutes.</p></div>' : '';
     const [, title, text] = APM_SAYS[k.verdict], main = k.found.filter((x) => x.level !== 'note'), notes = k.found.filter((x) => x.level === 'note');
     const item = (x) => `<li class="apm-${x.level}"><b>${esc(big(x.title).replace(/\.$/, ''))}</b><span>${esc(x.why)}</span>${x.from || x.where?.length ? `<small class="mono">${esc([x.from, ...(x.where || [])].filter(Boolean).join(' · '))}</small>` : ''}</li>`;
@@ -139,7 +140,7 @@ async function pageApkClean(el, pg, id) {
         ${a.original ? `<label class="row apm-w"><input type="checkbox" id="apmWatch" ${a.unwatched ? '' : 'checked'}><span>Check it again whenever there's something new, and tell me if it gets worse<small class="muted">${a.watched || a.unwatched ? 'The file you uploaded stays on the server for that.' : `There are too many apps here, so this one goes on ${esc(day(a.until))}.`}</small></span></label>` : ''}
         ${k.sha256 ? `<details class="small muted"><summary>This file's fingerprint</summary><div class="mono apm-sum">${esc(k.sha256)}</div>With it, you can look the file up at other places, such as VirusTotal, without sending it.</details>` : ''}</div>`;
   };
-  const tabs = () => `<div class="lg-tabs">${[['', 'Cut trackers'], ['check', 'Malware check']].map(([k, t]) => `<button class="${(id || '') === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const tabs = () => `<div class="lg-tabs">${[['', 'Cut trackers'], ['check', d.malware ? 'Malware check' : 'Malware check: off']].map(([k, t]) => `<button class="${(id || '') === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const cards = (l) => (l.length ? `<h2>Apps</h2><div class="cards">${l.map((a) => `<div class="setting apc-app">${picture(a, 40)}<div class="txt"><b>${a.state === 'uploading' ? esc(a.file) : `<a href="#/apkclean/${a.id}">${esc(name(a))}</a>`}</b><span>${[a.scan?.version, id === 'check' && a.check ? `checked ${ago(a.check.at)}` : a.report ? `cleaned ${ago(a.cleaned)}` : `uploaded ${ago(a.at)}`, bytes(a.report?.size || a.size)].filter(Boolean).map(esc).join(' · ')}</span>${busy(a) ? progress(a) : ''}</div>${id === 'check' && !busy(a) && a.state !== 'uploading' ? verdict(a) : (a.check?.verdict === 'bad' && !busy(a) ? verdict(a) : status(a))}
         ${a.report && id !== 'check' ? `<a class="btn sm" href="/api/apkclean/apps/${a.id}/file" download>Download</a>` : ''}${a.state === 'uploading' ? '' : `<a class="btn sm" href="#/apkclean/${a.id}">Open</a>`}<button class="btn sm danger" data-del="${a.id}">Delete</button></div>`).join('')}</div>` : '');
   const checkHelp = () => `<details class="note apc-help"><summary>What does it look at?</summary>
@@ -153,17 +154,28 @@ async function pageApkClean(el, pg, id) {
   const lists = () => {
     const l = d.lists, every = [[1, 'Every day'], [7, 'Every week'], [30, 'Every month'], [-1, 'Never']];
     return `<h2>What it knows</h2><div class="card">
-      ${id === 'check' ? `<p style="margin:0 0 12px">${patterns()}</p>` : ''}
+      ${id === 'check' ? `<p style="margin:0 0 12px">${patterns()}</p><div class="row apc-lists" style="margin:0 0 14px"><div class="grow small muted">Not needed? Switched off, its database is deleted, some 400 MB.</div><button class="btn sm" id="apmOff">Switch the malware check off</button></div>` : ''}
       <div class="row apc-lists"><div class="grow"><b>${count(l.trackers, 'tracker', 'trackers')}</b>${l.servers ? ` and ${count(l.servers, 'server', 'servers')} from a public block list` : ''}
         <div class="small muted">${l.last ? `Looked for new ones ${esc(ago(l.last))}.` : 'RaidPilot gets the newest lists by itself, a few minutes after this service is switched on.'}</div></div>
         <label class="row small">Look for new ones <select class="inp" id="apcEvery" style="width:auto">${every.map(([v, t]) => `<option value="${v}" ${v === l.every ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <button class="btn sm" id="apcLook">Look now</button></div>
-      <details class="apc-src"><summary class="small">Where they come from</summary><table class="t small"><tr><th>List</th><th>Has</th><th>Last answer</th></tr>${l.sources.map((s) => `<tr><td><a href="${esc(s.by)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a></td><td>${s.count ? s.count.toLocaleString() + ' ' + s.what : 'Nothing yet'}</td><td>${s.at ? esc(ago(s.at)) : 'None'}${s.error ? `<div class="apc-bad">${esc(big(s.error))}</div>` : ''}</td></tr>`).join('')}</table>
+      <details class="apc-src"><summary class="small">Where they come from</summary><table class="t small"><tr><th>List</th><th>Has</th><th>Last answer</th></tr>${l.sources.filter((s) => d.malware || !['rules', 'spies', 'spyFiles', 'reports', 'danger'].includes(s.id)).map((s) => `<tr><td><a href="${esc(s.by)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a></td><td>${s.count ? s.count.toLocaleString() + ' ' + s.what : 'Nothing yet'}</td><td>${s.at ? esc(ago(s.at)) : 'None'}${s.error ? `<div class="apc-bad">${esc(big(s.error))}</div>` : ''}</td></tr>`).join('')}</table>
         <p class="muted small" style="margin:8px 0 0">Trackers that several lists have are counted once. If a list doesn't answer or can't be used, the last good one stays.</p></details></div>`;
+  };
+  const turn = async (malware) => {
+    try { d = await api('PUT', '/api/apkclean/settings', { malware }); toast(malware ? 'On. RaidPilot fetches the database now' : 'Off. The malware database is deleted'); } catch (x) { say(x); }
+    draw();
   };
   const front = () => {
     const safe = id === 'check';
-    el.innerHTML = `<h1>App cleaner</h1><p class="sub">${safe ? 'Upload an Android app and find out whether it\'s safe to install.' : 'Upload an Android app, choose which of its trackers to cut, and get it back ready to install. It\'s checked for malware too.'}</p>${tabs()}
+    if (safe && !d.malware) {
+      el.innerHTML = `<h1>App cleaner</h1><p class="sub">Upload an Android app and find out whether it's safe to install.</p>${tabs()}
+        <div class="card"><b>The malware check is off</b><p class="muted" style="margin:6px 0 12px">Apps aren't checked, and its database isn't kept. Switched on, RaidPilot fetches it again, some 400 MB, and checks the apps that are here.</p><button class="btn primary" id="apmOn">Switch it on</button></div>`;
+      $('#apmOn', el).onclick = () => turn(true);
+      wire();
+      return;
+    }
+    el.innerHTML = `<h1>App cleaner</h1><p class="sub">${safe ? 'Upload an Android app and find out whether it\'s safe to install.' : 'Upload an Android app, choose which of its trackers to cut, and get it back ready to install.' + (d.malware ? ' It\'s checked for malware too.' : '')}</p>${tabs()}
       ${d.ready ? '' : '<div class="err">The program that does the work is missing in this image of RaidPilot. Update the container.</div>'}
       <div class="card apc-pick" id="apcPick"><div class="row"><div class="grow"><b>Choose an app</b><div class="small muted">Or drop it here: .apk, .apks, .xapk or .apkm, up to ${bytes(d.most)}.</div></div>
         <button class="btn primary" id="apcChoose">Choose a file</button><input type="file" id="apcFile" class="hidden" multiple></div></div>
@@ -182,6 +194,8 @@ async function pageApkClean(el, pg, id) {
     pick.ondragleave = () => pick.classList.remove('over');
     pick.ondrop = (e) => { e.preventDefault(); pick.classList.remove('over'); APCUp.add([...e.dataTransfer.files]); };
     $('#apcEvery', el).onchange = async (e) => { try { d = await api('PUT', '/api/apkclean/settings', { every: +e.target.value }); toast('Saved'); } catch (x) { say(x); } draw(); };
+    const off = $('#apmOff', el);
+    if (off) off.onclick = async () => { if (await confirmBox('Switch the malware check off?', 'Its database and the answers about your apps are deleted. The apps stay.', 'Switch off')) turn(false); };
     $('#apcLook', el).onclick = async (e) => {
       e.target.disabled = true; e.target.textContent = 'Looking…';
       const was = d.lists.trackers;

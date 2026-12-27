@@ -469,11 +469,17 @@ func apkFetch(ctx context.Context, u, tag string, most int64) ([]byte, string, e
 func (c *ApkClean) Look(ctx context.Context) {
 	c.looking.Lock()
 	defer c.looking.Unlock()
+	ctx, done := c.fetch(ctx)
+	defer done()
 	c.mu.Lock()
 	l := c.lists
 	c.mu.Unlock()
+	malware := c.Malware()
 	was, before := len(l.all), l.Own.At
 	one := func(s *apkSource, name, u string, most int64, take func(b []byte) (func(), []byte, error)) {
+		if !malware && (s == &l.Rules || s == &l.Spies || s == &l.SpyFiles || s == &l.Reports || s == &l.Danger) {
+			return
+		}
 		b, tag, err := apkFetch(ctx, u, s.Tag, most)
 		for i := 1; errors.Is(err, errApkLater) && i <= 3; i++ { // busy for a moment
 			select {
