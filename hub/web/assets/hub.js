@@ -3541,7 +3541,7 @@ async function pagePihole(el, pg, sub) {
   const wireDomainActs = () => {
     $$('[data-allow],[data-deny]', el).forEach((b) => { b.onclick = async () => {
       const allow = 'allow' in b.dataset, d = allow ? b.dataset.allow : b.dataset.deny;
-      try { await api('POST', '/api/pihole/domains', { domain: d, type: allow ? 'allow' : 'deny' }); toast(allow ? d + ' is allowed' : d + ' is blocked'); b.disabled = true; } catch (e) { toast(e.message, 'bad'); }
+      try { await api('POST', '/api/pihole/domains', { domain: d, type: allow ? 'allow' : 'deny' }); toast(allow ? d + ' is allowed. It is in Lists, under My allowed sites.' : d + ' is blocked'); b.disabled = true; } catch (e) { toast(e.message, 'bad'); }
     }; });
   };
 
@@ -3735,15 +3735,22 @@ async function pagePihole(el, pg, sub) {
       try { [d, l] = await Promise.all([api('GET', '/api/pihole/domains'), api('GET', '/api/pihole/lists')]); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
       if (pg.dead || tab !== 'lists') return;
       const doms = (t) => (d.domains || []).filter((x) => x.type === t);
-      const domTable = (t) => `<table class="t">${doms(t).map((x) => `<tr><td class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}</td><td style="text-align:right"><button class="btn sm" data-rmdom="${esc(t)}|${esc(x.kind)}|${esc(x.domain)}">Remove</button></td></tr>`).join('') || '<tr><td class="dim">None.</td></tr>'}</table>`;
+      // Mine: added in RaidPilot, or without a note (RaidPilot left none before it kept this list). Newest first.
+      const mark = /^RaidPilot(: )?/, mine = doms('allow').filter((x) => !x.comment || mark.test(x.comment)).sort((a, b) => (b.date_added || 0) - (a.date_added || 0));
+      const others = doms('allow').filter((x) => !mine.includes(x)), note = (x) => (x.comment || '').replace(mark, '');
+      const domTable = (l) => `<table class="t">${l.map((x) => `<tr><td class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}${note(x) ? `<div class="dim">${esc(note(x))}</div>` : ''}</td><td style="text-align:right"><button class="btn sm" data-rmdom="${esc(x.type)}|${esc(x.kind)}|${esc(x.domain)}">Remove</button></td></tr>`).join('') || '<tr><td class="dim">None.</td></tr>'}</table>`;
       const have = new Set((l.lists || []).map((x) => x.address));
       const bad = (l.lists || []).filter((x) => ov.harmful?.[x.address]);
       el.innerHTML = head + tabs() + `
         ${pendingUpdate ? `<div class="setting" style="border-left:3px solid var(--warn);margin-bottom:12px"><div class="txt"><b>Your list changes aren't working yet</b><span>Pi-hole applies added, removed and switched lists when it updates its blocklists.</span></div><button class="btn primary" data-gravity>Update blocklists now</button></div>` : ''}
         ${bad.map((x) => `<div class="setting" style="border-left:3px solid var(--bad);margin-bottom:12px"><div class="txt"><b>This list breaks things <span class="pill bad">Remove it</span></b><span class="mono small" style="display:block;word-break:break-all">${esc(x.address)}</span><span style="display:block;margin-top:4px">${esc(ov.harmful[x.address])}</span></div><button class="btn danger" data-rmlist="${esc(x.address)}" data-norecheck>Remove</button></div>`).join('')}
+        <div class="card" id="phMine" style="margin-bottom:12px"><h3 style="margin-top:0">My allowed sites${mine.length ? ` <span class="pill">${mine.length}</span>` : ''}</h3>
+          <p class="dim small" style="margin-top:-6px">Sites you allowed yourself, here or in Lookups. Pi-hole never blocks them.</p>
+          <div class="row" style="flex-wrap:wrap"><input class="inp grow" id="phAllowIn" style="min-width:200px" placeholder="A site's name or address, e.g. login.example.com" autocapitalize="off" spellcheck="false"><input class="inp grow" id="phAllowNote" style="min-width:160px" maxlength="200" placeholder="What is it for? (optional)"><button class="btn primary" data-adddom="allow">Allow</button></div>
+          <div class="cards" style="margin-top:10px">${mine.map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}${x.enabled === false ? ' <span class="pill">Off</span>' : ''}</b><span>${note(x) ? esc(note(x)) + ' · ' : ''}${x.date_added ? 'Added ' + new Date(x.date_added * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</span></div><button class="btn sm" data-rmdom="allow|${esc(x.kind)}|${esc(x.domain)}">Remove</button></div>`).join('') || '<div class="empty">None yet.</div>'}</div></div>
         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
-          <div class="card"><h3 style="margin-top:0">Always allowed</h3><div class="row"><input class="inp grow" id="phAllowIn" placeholder="e.g. login.example.com"><button class="btn" data-adddom="allow">Allow</button></div>${domTable('allow')}</div>
-          <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable('deny')}</div>
+          ${others.length ? `<div class="card"><h3 style="margin-top:0">Allowed outside RaidPilot</h3>${domTable(others)}</div>` : ''}
+          <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable(doms('deny'))}</div>
         </div>
         <h2>Your other blocklists</h2>
         <div class="cards">${(l.lists || []).filter((x) => x.type === 'block' && !ov.suggested.some((y) => y.url === x.address) && !ov.harmful?.[x.address]).map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
@@ -3760,9 +3767,10 @@ async function pagePihole(el, pg, sub) {
       wireTabs();
       $$('[data-adddom]', el).forEach((b) => { b.onclick = async () => {
         const t = b.dataset.adddom, inp = $(t === 'allow' ? '#phAllowIn' : '#phDenyIn');
-        try { await api('POST', '/api/pihole/domains', { domain: inp.value, type: t }); draw(); } catch (e) { toast(e.message, 'bad'); }
+        try { await api('POST', '/api/pihole/domains', { domain: inp.value, type: t, comment: t === 'allow' ? $('#phAllowNote').value : '' }); draw(); } catch (e) { toast(e.message, 'bad'); }
       }; });
-      $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, dm] = b.dataset.rmdom.split('|'); await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
+      $$('#phAllowIn,#phAllowNote,#phDenyIn', el).forEach((i) => { i.onkeydown = (e) => { if (e.key === 'Enter') $(`[data-adddom="${i.id === 'phDenyIn' ? 'deny' : 'allow'}"]`, el).click(); }; });
+      $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, ...rest] = b.dataset.rmdom.split('|'), dm = rest.join('|'); /* a pattern may have a | of its own */ await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
       $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).then(() => { pendingUpdate = true; }, (e) => toast(e.message, 'bad')); draw(); }; });
       const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); pendingUpdate = true; draw(); } catch (e) { toast(e.message, 'bad'); } };
       $$('[data-addlist]', el).forEach((b) => { b.onclick = async () => { if (b.dataset.whole && !(await confirmBox('Block ' + esc(b.dataset.name) + '?', 'It stops working on every device that uses Pi-hole, after the next list update. You can turn the list off here later.', 'Block', true))) return; addList(b.dataset.addlist, b.dataset.name); }; });

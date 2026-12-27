@@ -519,6 +519,9 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 		if in.Kind == "" {
 			in.Kind = "exact"
 		}
+		if in.Kind == "exact" {
+			in.Domain = siteName(in.Domain)
+		}
 		if !kindOK(in.Type, in.Kind) || in.Domain == "" || (in.Kind == "exact" && !domainRe.MatchString(in.Domain)) {
 			jsonErr(w, 400, errors.New("give a domain name, e.g. tracker.example.com"))
 			return
@@ -530,8 +533,12 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 			}
 		}
 		var out map[string]any
-		if err := p.call(r.Context(), "POST", "/domains/"+in.Type+"/"+in.Kind, map[string]any{"domain": in.Domain, "comment": in.Comment}, &out); err != nil {
+		if err := p.call(r.Context(), "POST", "/domains/"+in.Type+"/"+in.Kind, map[string]any{"domain": in.Domain, "comment": ourComment(in.Comment)}, &out); err != nil {
 			fail(w, err)
+			return
+		}
+		if already(out) {
+			jsonErr(w, 409, fmt.Errorf("%s is already on that list", in.Domain))
 			return
 		}
 		L.Infof("pihole", "%s added %s to the %s list", who(s), in.Domain, map[string]string{"allow": "allow", "deny": "block"}[in.Type])
@@ -654,3 +661,40 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 }
 
 var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
+// siteName makes a site's name of what was typed or pasted: https://www.example.com/page is www.example.com.
+func siteName(s string) string {
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(u.Hostname(), ".")
+}
+
+// ourComment marks what was added here, so the page can tell it from what Pi-hole got elsewhere.
+func ourComment(note string) string {
+	note = strings.Join(strings.Fields(note), " ")
+	if r := []rune(note); len(r) > 200 {
+		note = string(r[:200])
+	}
+	if note == "" {
+		return "RaidPilot"
+	}
+	return "RaidPilot: " + note
+}
+
+// already says whether Pi-hole refused a name because it has it: it answers that with a success and a list of errors.
+func already(out map[string]any) bool {
+	p, _ := out["processed"].(map[string]any)
+	errs, _ := p["errors"].([]any)
+	for _, e := range errs {
+		m, _ := e.(map[string]any)
+		if t, _ := m["error"].(string); strings.Contains(strings.ToLower(t), "unique") {
+			return true
+		}
+	}
+	return false
+}

@@ -46,6 +46,8 @@ func (f *fakePihole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
 	f.bodies = append(f.bodies, string(b))
 	switch {
+	case strings.Contains(string(b), "twice.example.com"):
+		io.WriteString(w, `{"domains":[],"processed":{"success":[],"errors":[{"item":"twice.example.com","error":"UNIQUE constraint failed: domainlist.domain, domainlist.type"}]}}`)
 	case r.URL.Path == "/api/info/version":
 		io.WriteString(w, `{"version":{"ftl":{"local":{"version":"v6.4"}}}}`)
 	case r.URL.Path == "/api/stats/summary":
@@ -163,6 +165,18 @@ func TestPiholeAPI(t *testing.T) {
 	}
 	if do("POST", "/api/pihole/domains", `{"domain":"Tracker.Example.com","type":"deny"}`, nil) != 200 || f.calls[len(f.calls)-1] != "POST /api/domains/deny/exact" || !strings.Contains(f.bodies[len(f.bodies)-1], `"tracker.example.com"`) {
 		t.Fatalf("block: %v %v", f.calls, f.bodies)
+	}
+	// What's added here is marked, so the page can list it; an address works too.
+	for in, want := range map[string]string{
+		`{"domain":"https://Login.Example.com/a?b=c","type":"allow","comment":" the  bank "}`: `{"comment":"RaidPilot: the bank","domain":"login.example.com"}`,
+		`{"domain":"shop.example.com/","type":"allow"}`:                                       `{"comment":"RaidPilot","domain":"shop.example.com"}`,
+	} {
+		if do("POST", "/api/pihole/domains", in, nil) != 200 || strings.TrimSpace(f.bodies[len(f.bodies)-1]) != want {
+			t.Errorf("%s: %s", in, f.bodies[len(f.bodies)-1])
+		}
+	}
+	if do("POST", "/api/pihole/domains", `{"domain":"twice.example.com","type":"allow"}`, nil) != 409 {
+		t.Error("a site that's there already")
 	}
 	if do("DELETE", "/api/pihole/domains/deny/regex/"+"%5E.%2A%5C.example%5C.com%24", "", nil) != 200 || !strings.HasPrefix(f.calls[len(f.calls)-1], "DELETE /api/domains/deny/regex/%5E.%2A%5C.example%5C.com") {
 		t.Fatalf("delete pattern: %v", f.calls[len(f.calls)-1])

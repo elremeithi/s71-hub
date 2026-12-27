@@ -192,7 +192,8 @@ reach a container that has an address of its own, switch on Unraid's Settings â†
 
 The hub manages the Pi-hole on this server (its own container, Pi-hole 6) on its **Pi-hole** page:
 blocking on, off or paused, today's numbers, recent lookups with one-click Allow or Block, the
-allow and block lists, and blocklists, with HaGeZi's well-kept lists one click away. In Pi-hole,
+allow and block lists, and blocklists, with HaGeZi's well-kept lists one click away. Every site you allow yourself, there or in Lookups,
+is kept under **Lists â†’ My allowed sites**, with the day, what it's for, and a Remove button. In Pi-hole,
 make an app password (Settings, Web interface / API, Configure app password) and give it with
 Pi-hole's address in the page's Settings tab.
 
