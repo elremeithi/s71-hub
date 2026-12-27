@@ -79,6 +79,10 @@ func TestShareToShelfAndFlowchat(t *testing.T) {
 	if gotPath != "/api/messages" || m["text"] != "hello" || got.Get("X-S71-Hub") != "s3cret" || got.Get("X-S71-Session") != "sess1" || got.Get("X-S71-Device") != "Pixel 8 (Shelf)" {
 		t.Fatalf("flowchat got %s %s %v", gotPath, gotBody, got)
 	}
+	// and a note, in the words Flowchat knows
+	if w := call(h.apiShareNotes, "POST", "/api/share/notes", `{"title":"Soup","text":"lentils","add":true}`); w.Code != 201 || gotPath != "/api/notes/share" || strings.Join(strings.Fields(gotBody), "") != `{"title":"Soup","text":"lentils","add":true}` {
+		t.Fatalf("a note: %d %s %s", w.Code, gotPath, gotBody)
+	}
 	r := httptest.NewRequest("POST", "/api/share/flowchat?name=a/b.pdf", strings.NewReader("pdf"))
 	r.Header.Set("Content-Type", "application/pdf")
 	w = httptest.NewRecorder()

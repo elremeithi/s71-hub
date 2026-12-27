@@ -425,6 +425,11 @@ func (l *apkLists) view(every int, now time.Time) map[string]any {
 	return out
 }
 
+// errApkLater adds nothing to the words: it marks an answer that may be better in a moment.
+var errApkLater = errors.New("")
+
+var apkPause = 3 * time.Second
+
 var apkWeb = &http.Client{Timeout: 2 * time.Minute}
 
 // apkFetch gets a list. It gives nothing when it's still the one with this tag.
@@ -445,6 +450,8 @@ func apkFetch(ctx context.Context, u, tag string, most int64) ([]byte, string, e
 	switch {
 	case res.StatusCode == http.StatusNotModified && tag != "":
 		return nil, tag, nil
+	case res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests:
+		return nil, "", fmt.Errorf("it answered %d%w", res.StatusCode, errApkLater)
 	case res.StatusCode != http.StatusOK:
 		return nil, "", fmt.Errorf("it answered %d", res.StatusCode)
 	}
@@ -468,6 +475,13 @@ func (c *ApkClean) Look(ctx context.Context) {
 	was, before := len(l.all), l.Own.At
 	one := func(s *apkSource, name, u string, most int64, take func(b []byte) (func(), []byte, error)) {
 		b, tag, err := apkFetch(ctx, u, s.Tag, most)
+		for i := 1; errors.Is(err, errApkLater) && i <= 3; i++ { // busy for a moment
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(i) * apkPause):
+			}
+			b, tag, err = apkFetch(ctx, u, s.Tag, most)
+		}
 		if err == nil && b == nil {
 			s.At, s.Error = time.Now(), ""
 			return

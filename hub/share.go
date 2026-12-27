@@ -225,8 +225,9 @@ func (h *Hub) apiShareNotes(w http.ResponseWriter, r *http.Request, s *Session) 
 		return
 	}
 	var in struct {
-		Title, Text string
-		Add         bool
+		Title string `json:"title"`
+		Text  string `json:"text"`
+		Add   bool   `json:"add"`
 	}
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
 		jsonErr(w, 400, errors.New("nothing to write down"))

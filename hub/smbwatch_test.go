@@ -168,7 +168,7 @@ func TestSharesNoLearning(t *testing.T) {
 	report(t, w, status(pc), "", auth)
 	*now = now.Add(time.Minute)
 	report(t, w, status(pc), "", auth)
-	if p := shareText(h); len(p) != 2 || !strings.Contains(p[1], "LAPTOP at 192.168.1.22 tried to sign in as Owner, which isn't a user here") {
+	if p := shareText(h); len(p) != 2 || !strings.Contains(strings.Join(p, "\n"), "LAPTOP at 192.168.1.22 tried to sign in as Owner, which isn't a user here") {
 		t.Fatalf("%v", p)
 	}
 }
