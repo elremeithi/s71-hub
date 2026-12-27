@@ -35,7 +35,7 @@ var webFS embed.FS
 
 // version is Shelf's release number, shown at the bottom of the page with the
 // build (a hash of the web files, which changes with every build).
-const version = "1.7"
+const version = "1.8"
 
 type server struct {
 	root       string

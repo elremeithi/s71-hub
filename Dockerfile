@@ -81,9 +81,10 @@ RUN cd /models && sha256sum -c /src/models.txt && cd /src && npm ci --ignore-scr
 FROM node:22-alpine
 # ffmpeg: Shelf thumbnails and video; tzdata: TZ; ca-certificates: Unraid / *arr over HTTPS.
 # libgomp: the assistant engine's threads; python3: Radicale.
+# clamscan and freshclam: the malware check of the app cleaner (hub/apkmalware.go).
 # tesseract, poppler and libheif: Documents reads papers with them, in English and Arabic (hub/documents_read.go).
 RUN apk add --no-cache ffmpeg tzdata ca-certificates libgomp python3 \
-      tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-ara tesseract-ocr-data-osd poppler-utils libheif-tools \
+      tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-ara tesseract-ocr-data-osd poppler-utils libheif-tools clamav-scanner freshclam \
  && mkdir -p /config /backups /data/shelf /data/sync /data/dav /opt/s71/apps
 COPY --from=go /out/hub /usr/local/bin/hub
 COPY --from=go /out/shelf /opt/s71/apps/shelf/shelf
@@ -97,7 +98,7 @@ COPY --from=apkclean /out /opt/s71/apkclean
 COPY --from=scanner /out /opt/s71/scanner
 COPY --from=vaultwarden /vaultwarden /opt/s71/apps/vaultwarden/vaultwarden
 COPY --from=vaultwarden /web-vault /opt/s71/apps/vaultwarden/web-vault
-RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version && /opt/s71/apkclean/java/bin/java --version
+RUN /opt/s71/radicale/bin/python3 -I -m radicale --version && /opt/s71/apps/vaultwarden/vaultwarden --version && /opt/s71/apkclean/java/bin/java --version && clamscan --version && freshclam --version
 COPY apps/raidpilot/package.json /opt/s71/apps/raidpilot/package.json
 COPY apps/raidpilot/src /opt/s71/apps/raidpilot/src
 COPY apps/raidpilot/public /opt/s71/apps/raidpilot/public

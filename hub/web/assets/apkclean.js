@@ -1,5 +1,6 @@
 'use strict';
-// App cleaner (apkclean.go): takes the trackers out of an Android app and signs it again. Shown by
+// App cleaner (apkclean.go): takes the trackers out of an Android app and signs it again, and checks apps for
+// malware (apkmalware.go). Shown by
 // hub.js, whose helpers it uses.
 
 // What the kinds of trackers do, in the order they're shown.
@@ -32,6 +33,19 @@ const APC_SIGNS = {
   obb: ['warn', 'It comes with extra files (.obb), as big games do.', 'RaidPilot cleans the app only. Copy those files to Android/obb on your phone yourself.'],
   flutter: ['', 'It\'s made with Flutter.', 'Trackers built into that part can\'t be recognised by name. Their addresses are still cut.'],
   cleaned: ['', 'RaidPilot cleaned this file before.', 'You can clean it again, for example with other choices.'],
+};
+
+// The malware check (apkmalware.go): the three kinds it looks for, and weak points of an app that means no harm.
+const APM_KINDS = [
+  ['trojan', 'Trojan', 'pretends to be something else, to spy on you or steal from you'],
+  ['virus', 'Virus', 'spreads by itself, or breaks into the phone'],
+  ['malware', 'Other malware', 'ransom, mining, hiding what it does'],
+  ['weak', 'Weak points', 'not harmful by itself, but easier for others to misuse'],
+];
+const APM_SAYS = {
+  bad: ['bad', 'Don\'t install it', 'Something in this app is dangerous.'],
+  careful: ['warn', 'Be careful', 'Nothing is known to be harmful, but read this before you install it.'],
+  ok: ['ok', 'Looks safe to install', 'No malware, trojan or virus was found.'],
 };
 
 // Uploads go on while you're on another page of RaidPilot.
@@ -97,9 +111,49 @@ async function pageApkClean(el, pg, id) {
       if (u.id) try { d = await api('DELETE', '/api/apkclean/apps/' + u.id); draw(); } catch { /* it goes by itself after a day */ }
     }; });
   };
+  // ---------- the malware check ----------
+  const verdict = (a) => (a.check ? `<span class="pill ${APM_SAYS[a.check.verdict][0]}">${APM_SAYS[a.check.verdict][1]}</span>` : a.original && a.state !== 'uploading' ? '<span class="pill">Not checked yet</span>' : '');
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+  const patterns = () => {
+    const c = d.clam;
+    if (!c.here) return 'The virus scanner is missing in this image of RaidPilot. Update the container.';
+    if (c.made) return `The virus scanner's patterns are of ${esc(day(c.made))}.${c.error ? ' ' + esc(big(c.error)) : ''}`;
+    return esc(c.error ? big(c.error) : 'RaidPilot is fetching the virus scanner\'s patterns. The first time takes some minutes, and apps are checked with them right after.');
+  };
+  const checked = (a) => {
+    const k = a.check;
+    if (!k) return a.original && a.state !== 'uploading' && !busy(a) ? '<div class="card"><b>It wasn\'t checked for malware yet</b><p class="muted small" style="margin:6px 0 0">That happens by itself, within minutes.</p></div>' : '';
+    const [, title, text] = APM_SAYS[k.verdict], main = k.found.filter((x) => x.level !== 'note'), notes = k.found.filter((x) => x.level === 'note');
+    const item = (x) => `<li class="apm-${x.level}"><b>${esc(big(x.title).replace(/\.$/, ''))}</b><span>${esc(x.why)}</span>${x.from || x.where?.length ? `<small class="mono">${esc([x.from, ...(x.where || [])].filter(Boolean).join(' · '))}</small>` : ''}</li>`;
+    const line = ([id, name, what]) => {
+      const of = k.found.filter((x) => x.kind === id), worst = of.some((x) => x.level === 'bad') ? 'bad' : of.some((x) => x.level === 'careful') ? 'warn' : 'ok';
+      return `<div class="apm-k"><div><b>${name}</b><small class="muted">${what}</small></div><span class="pill ${worst}">${{ bad: 'Found', warn: 'Look below', ok: id === 'weak' && of.length ? 'Small ones' : 'Nothing found' }[worst]}</span></div>`;
+    };
+    return `<div class="card apm apm-is-${k.verdict}"><div class="row apm-top"><div class="grow"><h2>${title}</h2><div class="muted">${text}</div></div><span class="small muted">checked ${esc(ago(k.at))}</span></div>
+        ${k.was && Date.now() - new Date(k.changed) < 30 * 864e5 ? `<p class="small" style="margin:10px 0 0">Until ${esc(day(k.changed))} the answer was “${APM_SAYS[k.was][1]}”. ${k.verdict === 'bad' ? 'If the app is on a phone, uninstall it there.' : ''}</p>` : ''}
+        <div class="apm-t">${APM_KINDS.map(line).join('')}</div>
+        ${main.length ? `<h4>Why</h4><ul class="apm-l">${main.map(item).join('')}</ul>` : ''}
+        ${notes.length ? `<details ${main.length ? '' : 'open'}><summary>${count(notes.length, 'thing', 'things')} to know</summary><ul class="apm-l">${notes.map(item).join('')}</ul></details>` : ''}
+        ${k.gap ? `<p class="small apc-bad" style="margin:12px 0 0">Not everything was looked at: ${esc(k.gap)}.</p>` : ''}
+        <p class="small muted" style="margin:12px 0 0">${k.virusAt ? `Virus scanner with patterns of ${esc(day(k.virusAt))}. ` : ''}No check finds everything: also ask yourself where the file came from.</p>
+        ${a.original ? `<label class="row apm-w"><input type="checkbox" id="apmWatch" ${a.unwatched ? '' : 'checked'}><span>Check it again whenever there's something new, and tell me if it gets worse<small class="muted">${a.watched || a.unwatched ? 'The file you uploaded stays on the server for that.' : `There are too many apps here, so this one goes on ${esc(day(a.until))}.`}</small></span></label>` : ''}
+        ${k.sha256 ? `<details class="small muted"><summary>This file's fingerprint</summary><div class="mono apm-sum">${esc(k.sha256)}</div>With it, you can look the file up at other places, such as VirusTotal, without sending it.</details>` : ''}</div>`;
+  };
+  const tabs = () => `<div class="lg-tabs">${[['', 'Cut trackers'], ['check', 'Malware check']].map(([k, t]) => `<button class="${(id || '') === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const cards = (l) => (l.length ? `<h2>Apps</h2><div class="cards">${l.map((a) => `<div class="setting apc-app">${picture(a, 40)}<div class="txt"><b>${a.state === 'uploading' ? esc(a.file) : `<a href="#/apkclean/${a.id}">${esc(name(a))}</a>`}</b><span>${[a.scan?.version, id === 'check' && a.check ? `checked ${ago(a.check.at)}` : a.report ? `cleaned ${ago(a.cleaned)}` : `uploaded ${ago(a.at)}`, bytes(a.report?.size || a.size)].filter(Boolean).map(esc).join(' · ')}</span>${busy(a) ? progress(a) : ''}</div>${id === 'check' && !busy(a) && a.state !== 'uploading' ? verdict(a) : (a.check?.verdict === 'bad' && !busy(a) ? verdict(a) : status(a))}
+        ${a.report && id !== 'check' ? `<a class="btn sm" href="/api/apkclean/apps/${a.id}/file" download>Download</a>` : ''}${a.state === 'uploading' ? '' : `<a class="btn sm" href="#/apkclean/${a.id}">Open</a>`}<button class="btn sm danger" data-del="${a.id}">Delete</button></div>`).join('')}</div>` : '');
+  const checkHelp = () => `<details class="note apc-help"><summary>What does it look at?</summary>
+        <ul><li><b>Known viruses:</b> ClamAV, the open virus scanner, with the patterns its makers add every day.</li>
+        <li><b>Known bad files, signatures and servers:</b> the public lists of Echap (apps for spying on somebody), Zimperium (bank trojans and others) and HaGeZi (dangerous servers).</li>
+        <li><b>How the app behaves:</b> RaidPilot reads its code. It looks for what trojans do: tapping on your screen for you, reading codes from messages, hiding another app inside, stopping you from removing it, spreading to your contacts, asking for ransom. That finds malware nobody has reported yet.</li>
+        <li><b>Whether it's real:</b> a well-known name on an app that isn't from its maker.</li></ul>
+        <h4>Afterwards</h4><p>The apps here are checked again every time the patterns or lists are newer. When the answer gets worse, you get a notice, also on your phone.</p>
+        <h4>What to know</h4><p>Everything happens on your server, and the app is never started. No scanner finds everything, and now and then one is wrong about a harmless app.</p></details>`;
+
   const lists = () => {
     const l = d.lists, every = [[1, 'Every day'], [7, 'Every week'], [30, 'Every month'], [-1, 'Never']];
     return `<h2>What it knows</h2><div class="card">
+      ${id === 'check' ? `<p style="margin:0 0 12px">${patterns()}</p>` : ''}
       <div class="row apc-lists"><div class="grow"><b>${count(l.trackers, 'tracker', 'trackers')}</b>${l.servers ? ` and ${count(l.servers, 'server', 'servers')} from a public block list` : ''}
         <div class="small muted">${l.last ? `Looked for new ones ${esc(ago(l.last))}.` : 'RaidPilot gets the newest lists by itself, a few minutes after this service is switched on.'}</div></div>
         <label class="row small">Look for new ones <select class="inp" id="apcEvery" style="width:auto">${every.map(([v, t]) => `<option value="${v}" ${v === l.every ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -108,18 +162,18 @@ async function pageApkClean(el, pg, id) {
         <p class="muted small" style="margin:8px 0 0">Trackers that several lists have are counted once. If a list doesn't answer or can't be used, the last good one stays.</p></details></div>`;
   };
   const front = () => {
-    el.innerHTML = `<h1>App cleaner</h1><p class="sub">Upload an Android app, choose which of its trackers to cut, and get it back ready to install.</p>
+    const safe = id === 'check';
+    el.innerHTML = `<h1>App cleaner</h1><p class="sub">${safe ? 'Upload an Android app and find out whether it\'s safe to install.' : 'Upload an Android app, choose which of its trackers to cut, and get it back ready to install. It\'s checked for malware too.'}</p>${tabs()}
       ${d.ready ? '' : '<div class="err">The program that does the work is missing in this image of RaidPilot. Update the container.</div>'}
       <div class="card apc-pick" id="apcPick"><div class="row"><div class="grow"><b>Choose an app</b><div class="small muted">Or drop it here: .apk, .apks, .xapk or .apkm, up to ${bytes(d.most)}.</div></div>
         <button class="btn primary" id="apcChoose">Choose a file</button><input type="file" id="apcFile" class="hidden" multiple></div></div>
-      <details class="note apc-help"><summary>New to this? Read this first</summary>
+      ${safe ? checkHelp() : `<details class="note apc-help"><summary>New to this? Read this first</summary>
         <h4>Which apps</h4><p>Music players, readers, weather, simple games, tools. Leave bank, payment and password apps alone, and apps you need for work.</p>
         <h4>Where to get the file</h4><ul><li><b>The maker's own website</b>, or its page on GitHub under Releases, is the best place.</li><li><b>From your phone:</b> the app App Manager (get it from F-Droid) can save an app you have as a file, with all its parts.</li><li><b>APKMirror</b> has many free apps, and checks that nobody changed them.</li></ul>
         <h4>What happens then</h4><ol><li>RaidPilot looks through the app and shows what it found. That takes a few seconds, for big apps up to a minute.</li><li>You choose what to cut. What's ticked already is a good choice.</li><li>You get a new file, and steps to put it on your phone.</li></ol>
-        <h4>What to know</h4><ul><li>The cleaned app is signed by your RaidPilot, not by its maker. Android then sees it as another app: the original has to be uninstalled first, and its data goes with it.</li><li>The Play Store doesn't update it. Upload the newer version here, and install it over the old one: that keeps your data.</li><li>It's for your own phones. Apps belong to their makers, so don't pass cleaned ones on.</li></ul></details>
+        <h4>What to know</h4><ul><li>The cleaned app is signed by your RaidPilot, not by its maker. Android then sees it as another app: the original has to be uninstalled first, and its data goes with it.</li><li>The Play Store doesn't update it. Upload the newer version here, and install it over the old one: that keeps your data.</li><li>It's for your own phones. Apps belong to their makers, so don't pass cleaned ones on.</li></ul></details>`}
       <div id="apcUps"></div>
-      ${d.apps.length ? `<h2>Apps</h2><div class="cards">${d.apps.filter((a) => a.state !== 'uploading' || !APCUp.list.some((u) => u.id === a.id)).map((a) => `<div class="setting apc-app">${picture(a, 40)}<div class="txt"><b>${a.state === 'uploading' ? esc(a.file) : `<a href="#/apkclean/${a.id}">${esc(name(a))}</a>`}</b><span>${[a.scan?.version, a.report ? `cleaned ${ago(a.cleaned)}` : `uploaded ${ago(a.at)}`, bytes(a.report?.size || a.size)].filter(Boolean).map(esc).join(' · ')}</span>${busy(a) ? progress(a) : ''}</div>${status(a)}
-        ${a.report ? `<a class="btn sm" href="/api/apkclean/apps/${a.id}/file" download>Download</a>` : ''}${a.state === 'uploading' ? '' : `<a class="btn sm" href="#/apkclean/${a.id}">Open</a>`}<button class="btn sm danger" data-del="${a.id}">Delete</button></div>`).join('')}</div>` : ''}
+      ${cards(d.apps.filter((a) => a.state !== 'uploading' || !APCUp.list.some((u) => u.id === a.id)))}
       ${lists()}`;
     const file = $('#apcFile', el), pick = $('#apcPick', el);
     $('#apcChoose', el).onclick = () => file.click();
@@ -178,6 +232,7 @@ async function pageApkClean(el, pg, id) {
   let again = false;
   const one = (a) => {
     const s = a.scan, warn = s && !a.block ? s.signs.filter((x) => APC_SIGNS[x]).sort((x, y) => Object.keys(APC_SIGNS).indexOf(x) - Object.keys(APC_SIGNS).indexOf(y)) : [];
+    const danger = a.check?.verdict === 'bad';
     const picking = s && !busy(a) && !a.block && a.original && (!a.report || again || a.state === 'failed');
     el.innerHTML = `<p class="small" style="margin:0 0 8px"><a href="#/apkclean">All apps</a></p>
       <div class="row apc-top">${picture(a, 56)}<div class="grow"><h1>${esc(name(a))}</h1><p class="sub" style="margin:0">${s ? `${s.version ? 'Version ' + esc(s.version) + ' · ' : ''}${bytes(a.size)} · <span class="mono">${esc(s.package)}</span>${s.parts > 1 ? ` · joined from ${s.parts} parts` : ''}` : bytes(a.size)}</p></div><button class="btn sm danger" data-del="${a.id}">Delete</button></div>
@@ -185,11 +240,15 @@ async function pageApkClean(el, pg, id) {
       ${busy(a) ? `<div class="card">${progress(a)}<p class="muted small" style="margin:10px 0 0">You can leave this page. It goes on by itself.</p></div>` : ''}
       ${a.block ? `<div class="err">${esc(big(a.block))}</div>` : ''}
       ${s && !s.intact && !s.signs.includes('cleaned') ? '<div class="err">This file isn\'t as its maker signed it: somebody changed it, or it\'s damaged. Get it from the maker\'s own website if you can.</div>' : ''}
+      ${busy(a) ? '' : checked(a)}
+      ${picking ? `${danger ? '<details class="apm-h"><summary>Cut trackers</summary><div class="err">That doesn\'t take malware out of an app. Leave this one alone.</div>' : '<section><h1 class="apm-h">Cut trackers</h1>'}` : ''}
       ${picking && a.report ? '<p class="muted">Until the new one is ready, the last cleaned app stays.</p>' : ''}
       ${warn.length && picking ? `<div class="card apc-signs"><b>What may change in this app</b><ul>${warn.map((x) => `<li class="${APC_SIGNS[x][0] === 'bad' ? 'apc-bad' : ''}"><b>${APC_SIGNS[x][1]}</b> ${APC_SIGNS[x][2]}</li>`).join('')}</ul></div>` : ''}
-      ${picking ? choose(a) : a.report && !busy(a) ? report(a) : ''}`;
+      ${picking ? choose(a) + (danger ? '</details>' : '</section>') : a.report && !busy(a) ? report(a) : ''}`;
     wire();
     const re = $('#apcRescan', el), ag = $('#apcAgain', el), back = $('#apcBack', el), go = $('#apcClean', el);
+    const w = $('#apmWatch', el);
+    if (w) w.onchange = async () => { try { d = await api('PUT', `/api/apkclean/apps/${a.id}/watch`, { on: w.checked }); toast('Saved'); } catch (e) { say(e); } draw(); };
     if (re) re.onclick = async () => { try { d = await api('POST', `/api/apkclean/apps/${a.id}/scan`); } catch (e) { say(e); } draw(); };
     if (ag) ag.onclick = () => { again = true; ticks = null; draw(); el.scrollIntoView(); };
     if (back) back.onclick = () => { again = false; draw(); };
@@ -211,26 +270,29 @@ async function pageApkClean(el, pg, id) {
   };
 
   function wire() {
+    $$('[data-tab]', el).forEach((b) => { b.onclick = () => { location.hash = '#/apkclean' + (b.dataset.tab ? '/' + b.dataset.tab : ''); }; });
     $$('[data-del]', el).forEach((b) => { b.onclick = async () => {
       const a = d.apps.find((x) => x.id === b.dataset.del);
       if (!a || !(await confirmBox(`Delete ${name(a)}?`, a.report ? 'The cleaned app is deleted from RaidPilot. On your phone it stays.' : 'The file you uploaded is deleted from RaidPilot.', 'Delete', true))) return;
-      try { d = await api('DELETE', '/api/apkclean/apps/' + a.id); if (id) location.hash = '#/apkclean'; else draw(); } catch (e) { say(e); }
+      try { d = await api('DELETE', '/api/apkclean/apps/' + a.id); if (id && id !== 'check') location.hash = '#/apkclean'; else draw(); } catch (e) { say(e); }
     }; });
   }
-  const look = () => d.apps.map((a) => a.id + a.state).join();
+  const look = () => d.apps.map((a) => a.id + a.state + (a.check?.at || '')).join() + d.clam.made;
   function draw() {
     if (pg.dead) return;
     const a = id && d.apps.find((x) => x.id === id);
-    if (id && !a) { el.innerHTML = '<h1>App cleaner</h1><div class="card"><b>This app isn\'t here any more</b><p class="muted">RaidPilot deletes apps that weren\'t cleaned after a week.</p><a class="btn" href="#/apkclean">All apps</a></div>'; return; }
+    if (id && id !== 'check' && !a) { el.innerHTML = '<h1>App cleaner</h1><div class="card"><b>This app isn\'t here any more</b><p class="muted">RaidPilot deletes apps that weren\'t cleaned after a week.</p><a class="btn" href="#/apkclean">All apps</a></div>'; return; }
     if (a) one(a); else front();
   }
   APCUp.changed = async (done) => {
     if (pg.dead) return;
-    if (done) { try { d = await api('GET', '/api/apkclean'); } catch { return; } if (!id) draw(); return; }
-    if (!id) uploads();
+    if (done) { try { d = await api('GET', '/api/apkclean'); } catch { return; } if (!id || id === 'check') draw(); return; }
+    if (!id || id === 'check') uploads();
   };
+  let idle = 0;
   every(pg, 1500, async () => {
-    if (!d.apps.some(busy)) return;
+    if (!d.apps.some(busy) && !d.checking && (++idle < 20)) return; // now and then, for what was checked again
+    idle = 0;
     const was = look();
     let n;
     try { n = await api('GET', '/api/apkclean'); } catch { return; }

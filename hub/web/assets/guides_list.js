@@ -407,8 +407,8 @@ const GUIDES = [
     ] },
 
   { id: 'apkclean', name: 'App cleaner', page: 'apkclean', go: 'apkclean', group: 'more', svc: 'apkclean',
-    short: 'Takes trackers out of Android apps.', what: 'Upload an app (APK), and RaidPilot takes its trackers out and packs it again. For simple apps such as players and readers, not for banks.',
-    steps: [], tips: '<p>Drop an APK on the page and choose what to take out. The cleaned app has another signature, so the old one has to be uninstalled first.</p>' },
+    short: 'Checks Android apps for malware, and takes trackers out of them.', what: 'Upload an app (APK), and RaidPilot says whether it\'s safe to install. It can also take its trackers out and pack it again. For simple apps such as players and readers, not for banks.',
+    steps: [], tips: '<p>Drop an APK on the page. Under <b>Malware check</b> you see whether it\'s safe, and it\'s checked again whenever there are new virus patterns. The first patterns take some minutes to arrive.</p><p>Then choose what to take out, if you like. The cleaned app has another signature, so the old one has to be uninstalled first.</p>' },
   { id: 'pctools', name: 'Tools', page: 'pctools', go: 'pctools', group: 'more', svc: 'pctools',
     short: 'Set up a new Windows computer or phone quickly.', what: 'Install many programs at once, clean up Windows, and back up the apps of a phone to put them on another.',
     steps: [{ id: 'phone', opt: true, by: 'me', t: 'Back up your phone\'s apps', h: '<ol><li>Start <b>Shizuku</b> on the phone.</li><li>In the RaidPilot app\'s menu (☰), tap <b>Phone apps</b>. Pick the apps and back them up.</li><li>On another phone, the same page installs all or some of them.</li></ol>' }] },

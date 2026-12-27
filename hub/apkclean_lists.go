@@ -59,12 +59,18 @@ type apkOwn struct {
 }
 
 // apkSources are the addresses of the lists.
-type apkSources struct{ own, exodus, blocks string }
+type apkSources struct{ own, exodus, blocks, rules, spies, spyFiles, reports, danger string }
 
 var apkPublic = apkSources{
 	own:    "https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/apk_trackers.json",
 	exodus: "https://reports.exodus-privacy.eu.org/api/trackers",
 	blocks: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
+
+	rules:    "https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/apk_malware.json",
+	spies:    "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/ioc.yaml",
+	spyFiles: "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/samples.csv",
+	reports:  "https://codeload.github.com/Zimperium/IOC/tar.gz/refs/heads/master",
+	danger:   "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt",
 }
 
 // apkSource is what's known about one list from the internet.
@@ -81,9 +87,21 @@ type apkLists struct {
 	Exodus apkSource `json:"exodus"`
 	Blocks apkSource `json:"blocks"`
 
-	own    apkOwn
-	exodus []apkTracker
-	all    []apkTracker
+	// for the malware check
+	Rules    apkSource `json:"rules"`
+	Spies    apkSource `json:"spies"`
+	SpyFiles apkSource `json:"spyFiles"`
+	Reports  apkSource `json:"reports"`
+	Danger   apkSource `json:"danger"`
+
+	Clam apkClam `json:"clam"`
+
+	rules    apkRules
+	rulesRaw []byte
+	spies    []apkSpy
+	own      apkOwn
+	exodus   []apkTracker
+	all      []apkTracker
 }
 
 var apkKinds = []string{"ads", "analytics", "marketing", "source", "recording", "location", "broker", "crash", "push", "settings", "login", "consent", "support", "shop"}
@@ -355,6 +373,7 @@ func (c *ApkClean) loadLists() apkLists {
 	if _, err := os.Stat(c.listFile("blocks.txt")); err != nil {
 		l.Blocks.Tag, l.Blocks.Count = "", 0
 	}
+	c.loadMalware(&l)
 	l.merge()
 	return l
 }
@@ -377,7 +396,7 @@ func (l *apkLists) due(every int, now time.Time) bool {
 		return false
 	}
 	wait := time.Duration(cmp.Or(every, 1)) * 24 * time.Hour
-	if l.Own.Error+l.Exodus.Error+l.Blocks.Error != "" {
+	if l.Own.Error+l.Exodus.Error+l.Blocks.Error+l.malwareError() != "" {
 		wait = min(wait, 6*time.Hour)
 	}
 	return now.Sub(l.Last) >= wait || l.Last.After(now)
@@ -394,7 +413,12 @@ func (l *apkLists) view(every int, now time.Time) map[string]any {
 	out := map[string]any{"every": cmp.Or(every, 1), "trackers": len(l.all), "servers": l.Blocks.Count, "made": l.own.Made, "sources": []any{
 		src("own", "RaidPilot's own list", "trackers", "https://github.com/elremeithi/s71-hub/blob/main/hub/apk_trackers.json", l.Own),
 		src("exodus", "εxodus", "trackers", "https://reports.exodus-privacy.eu.org/en/trackers/", l.Exodus),
-		src("blocks", "HaGeZi's block list", "servers", "https://github.com/hagezi/dns-blocklists", l.Blocks)}}
+		src("blocks", "HaGeZi's block list", "servers", "https://github.com/hagezi/dns-blocklists", l.Blocks),
+		src("rules", "RaidPilot's own rules", "ways malware behaves", "https://github.com/elremeithi/s71-hub/blob/main/hub/apk_malware.json", l.Rules),
+		src("spies", "Echap's list of spying apps", "apps", "https://github.com/AssoEchap/stalkerware-indicators", l.Spies),
+		src("spyFiles", "The files of those apps", "files", "https://github.com/AssoEchap/stalkerware-indicators", l.SpyFiles),
+		src("reports", "Zimperium's reports", "files with malware", "https://github.com/Zimperium/IOC", l.Reports),
+		src("danger", "HaGeZi's dangerous servers", "servers", "https://github.com/hagezi/dns-blocklists", l.Danger)}}
 	if !l.Last.IsZero() {
 		out["last"] = l.Last
 	}
@@ -482,6 +506,34 @@ func (c *ApkClean) Look(ctx context.Context) {
 		b, n, err := readBlocks(b)
 		return func() { l.Blocks.Count = n }, b, err
 	})
+	one(&l.Rules, "rules.json", c.src.rules, 4<<20, func(b []byte) (func(), []byte, error) {
+		o, err := checkApkRules(b)
+		return func() {
+			if o.Made > l.rules.Made {
+				l.rules, l.rulesRaw = o, b
+			}
+			l.Rules.Count = len(l.rules.Rules)
+		}, b, err
+	})
+	one(&l.Spies, "spies.json", c.src.spies, 8<<20, func(b []byte) (func(), []byte, error) {
+		x, err := readSpies(b)
+		return func() { l.spies, l.Spies.Count = x, len(x) }, mustJSON(x), err
+	})
+	one(&l.SpyFiles, "spyfiles.txt", c.src.spyFiles, 16<<20, func(b []byte) (func(), []byte, error) {
+		b, n, err := readSpyFiles(b)
+		return func() { l.SpyFiles.Count = n }, b, err
+	})
+	one(&l.Reports, "reports.txt", c.src.reports, 80<<20, func(b []byte) (func(), []byte, error) {
+		b, hosts, n, err := readReports(b)
+		if err == nil {
+			err = writeFileAtomic(c.listFile("servers.txt"), hosts, 0o644)
+		}
+		return func() { l.Reports.Count = n }, b, err
+	})
+	one(&l.Danger, "danger.txt", c.src.danger, 60<<20, func(b []byte) (func(), []byte, error) {
+		b, n, err := readBlocks(b)
+		return func() { l.Danger.Count = n }, b, err
+	})
 	if ctx.Err() != nil && l.Own.At.Equal(before) {
 		return // the hub stops, or the page was closed
 	}
@@ -489,19 +541,24 @@ func (c *ApkClean) Look(ctx context.Context) {
 	l.merge()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	l.Clam = c.lists.Clam // the virus scanner's look may have ended meanwhile
 	c.lists = l
 	if err := writeFileAtomic(c.listFile("lists.json"), mustJSON(l), 0o644); err != nil {
 		L.Warnf(apkCleaner, "keeping the lists of trackers: %v", err)
 	}
+	c.newerAt = time.Now() // the apps that are here are checked again
+	defer c.wake()
 	if n := len(l.all); n != was {
 		L.Infof(apkCleaner, "the lists have %d trackers now, %d before", n, was)
 	}
 }
 
 // blocked says which of these servers the block list has, themselves or as a part of a bigger name.
-func (c *ApkClean) blocked(hosts []string) map[string]bool {
+func (c *ApkClean) blocked(hosts []string) map[string]bool { return c.onList("blocks.txt", hosts) }
+
+func (c *ApkClean) onList(list string, hosts []string) map[string]bool {
 	out := map[string]bool{}
-	f, err := os.Open(c.listFile("blocks.txt"))
+	f, err := os.Open(c.listFile(list))
 	if err != nil || len(hosts) == 0 {
 		return out
 	}

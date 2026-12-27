@@ -263,6 +263,17 @@ function renderAll() {
   $('earlier').hidden = !hasMore;
 }
 
+// An X at the top right of every dialog: it closes it without doing anything.
+for (const d of document.querySelectorAll('dialog')) {
+  const hold = document.createElement('div'), b = document.createElement('button');
+  hold.className = 'dlg-x';
+  Object.assign(b, { type: 'button', textContent: '✕', title: 'Close' });
+  b.setAttribute('aria-label', 'Close');
+  b.addEventListener('click', () => d.close('no'));
+  hold.append(b);
+  d.prepend(hold);
+}
+
 function confirmAction(textContent, onYes) {
   const dlg = $('confirmDlg');
   $('confirmText').textContent = textContent;

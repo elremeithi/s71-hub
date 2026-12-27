@@ -14,7 +14,7 @@ RaidPilot was called S71 Hub until December 2026, and its Dashboard was called R
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
 | ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
 | Documents | Papers found by any word on them, with a reminder before one runs out | Menu (built into the hub) |
-| App cleaner | Takes the trackers out of an Android app | Menu, once switched on (built into the hub) |
+| App cleaner | Checks Android apps for malware, and takes their trackers out | Menu, once switched on (built into the hub) |
 | Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
 
 You can reorder the menu items: click **Edit order** in the menu, then drag them or use the arrows. You can also set the order with `HUB_MENU_ORDER`.
@@ -276,9 +276,18 @@ Takes the trackers out of an Android app: you upload its APK file, RaidPilot sho
 
 **The lists.** RaidPilot brings its own list of trackers. If you like, it also uses the list of [εxodus](https://reports.exodus-privacy.eu.org) and [HaGeZi's block list](https://github.com/hagezi/dns-blocklists). It looks for new ones every day; under **What it knows** you can choose every week, every month or never.
 
+**Malware check.** Every app you upload is also checked for malware, trojans and viruses, before you install it anywhere. The answer is **Looks safe to install**, **Be careful** or **Don't install it**, with the reasons. It looks in four ways:
+
+- **Known viruses:** [ClamAV](https://www.clamav.net), the open virus scanner, with its makers' daily patterns. They take about 400 MB in RaidPilot's settings folder. The scanner uses about 1.5 GB of memory while it looks, and none otherwise. It waits while less than 2.5 GB is free.
+- **Known bad files, signatures and servers:** the public lists of [Echap](https://github.com/AssoEchap/stalkerware-indicators) (apps for spying on somebody), [Zimperium](https://github.com/Zimperium/IOC) (bank trojans and others) and HaGeZi (dangerous servers).
+- **How the app behaves:** RaidPilot reads its code for what malware does, such as tapping on the screen in your place, reading codes from messages, or hiding another app inside. That finds malware nobody has reported yet. The rules are in `hub/apk_malware.json`, and newer ones arrive with the lists.
+- **Whether it's real:** a well-known name on an app from somebody else, or a well-known app signed by another key.
+
+Apps you uploaded are checked again every time the patterns, lists or rules are newer. When the answer gets worse, you get a notice, also on your phone. For that, the files of the newest 60 apps stay on the server, up to 10 GB; switch it off for an app on its page. Nothing you upload leaves your server, and no app is ever started. No scanner finds everything, and now and then one is wrong about a harmless app.
+
 **Your key.** RaidPilot makes the key that signs your apps, and keeps it in its settings folder. It's in RaidPilot's backups. Without it, a new version of an app doesn't install over the one you have.
 
-The files you upload are deleted after 7 days. A cleaned app stays until you delete it. Only you can use the app cleaner, not people you added, and not the phone app or the Windows app. `ENABLE_APKCLEAN=false` keeps it off for good.
+The files of apps that aren't checked again are deleted after 7 days. A cleaned app stays until you delete it. Only you can use the app cleaner, not people you added, and not the phone app or the Windows app. `ENABLE_APKCLEAN=false` keeps it off for good.
 
 It's built with [ARSCLib](https://github.com/REAndroid/ARSCLib), [apksig](https://android.googlesource.com/platform/tools/apksig/), [dexlib2](https://github.com/google/smali) and [Guava](https://github.com/google/guava), and runs on [Eclipse Temurin](https://adoptium.net). Their licences are in the image, in `/opt/s71/apkclean`.
 

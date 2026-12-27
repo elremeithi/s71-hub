@@ -63,6 +63,7 @@ echo "P 90 Checking its signature"
 		t.Fatal(err)
 	}
 	h.apk.tool = []string{tool}
+	h.apk.clamscan, h.apk.freshclam = "", ""
 	e := &apkEnv{t: t, h: h, c: h.apk, mux: http.NewServeMux()}
 	h.apk.routes(e.mux)
 	h.serviceRoutes(e.mux)
@@ -263,6 +264,9 @@ func TestApkCleanerCleans(t *testing.T) {
 	if a = e.wait(a.ID); a.State != "done" || !a.Original {
 		t.Fatalf("after a restart: %+v", a)
 	}
+	if code, _, _ := e.call(s, "PUT", path+"/watch", map[string]any{"on": false}); code != 200 { // or it stays, to be checked again
+		t.Fatal(code)
+	}
 	e.c.tidy(time.Now().Add(6 * 24 * time.Hour))
 	if a = e.wait(a.ID); !a.Original {
 		t.Error("the original went too early")
@@ -337,7 +341,7 @@ func TestApkCleanerStops(t *testing.T) {
 		e.c.mu.Lock()
 		defer e.c.mu.Unlock()
 		a := e.c.find(id)
-		return a != nil && a.stop != nil && a.percent == 10
+		return a != nil && a.stop != nil && a.percent == 4 // a tenth of the first part
 	}
 	until := func(what string, ok func() bool) {
 		t.Helper()
@@ -454,7 +458,8 @@ func TestApkListsUpdate(t *testing.T) {
 	blocks.WriteString("com\ngoogleapis.com\nnot a name\n")
 	newer := strings.Replace(string(apkOwnList), `{"made":"2026-`, `{"made":"2036-`, 1)
 	newer = strings.Replace(newer, `"trackers":[`, `"trackers":[`+"\n"+`{"id":"brand-new","name":"Brand New","by":"New","kind":"ads","pkgs":["org/example/brandnew/"]},`, 1)
-	answers, asked := map[string]string{"/own": newer, "/exodus": exodusSample(200), "/blocks": blocks.String()}, 0
+	answers, asked := map[string]string{"/own": newer, "/exodus": exodusSample(200), "/blocks": blocks.String(),
+		"/rules": string(apkOwnRules), "/spies": spies(30), "/spyFiles": spyFiles(600), "/reports": reports(t, 6000, "")}, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := answers[r.URL.Path]
 		tag := fmt.Sprintf(`"%d"`, len(body))
@@ -471,7 +476,8 @@ func TestApkListsUpdate(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	e.c.src = apkSources{own: srv.URL + "/own", exodus: srv.URL + "/exodus", blocks: srv.URL + "/blocks"}
+	e.c.src = apkSources{own: srv.URL + "/own", exodus: srv.URL + "/exodus", blocks: srv.URL + "/blocks",
+		rules: srv.URL + "/rules", spies: srv.URL + "/spies", spyFiles: srv.URL + "/spyFiles", reports: srv.URL + "/reports", danger: srv.URL + "/blocks"}
 	own, _ := checkApkOwn(apkOwnList)
 	if n := len(e.c.trackers()); n != len(own.Trackers) {
 		t.Fatalf("%d trackers before the first look", n)
@@ -501,6 +507,7 @@ func TestApkListsUpdate(t *testing.T) {
 		t.Errorf("%d trackers after a restart, not %d", n, want)
 	}
 	answers["/own"], answers["/exodus"], answers["/blocks"] = `{"made":"2037-01-01","trackers":[{"id":"x","pkgs":["com/"]}]}`, "", "<html>"
+	answers["/rules"], answers["/spies"], answers["/spyFiles"], answers["/reports"] = `{"made":"2037-01-01"}`, "", "x", "<html>"
 	e.c.Look(context.Background())
 	if n := len(e.c.trackers()); n != want {
 		t.Errorf("%d trackers after bad answers, not %d", n, want)

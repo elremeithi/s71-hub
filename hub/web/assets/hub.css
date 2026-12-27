@@ -122,6 +122,11 @@ pre.log { background: #141414; border-radius: 6px; padding: 12px; font-size: 12p
 /* dialog & toast */
 .backdrop { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; z-index: 50; padding: 16px; }
 .dialog { background: #2b2b2b; border: 1px solid var(--stroke2); border-radius: 8px; width: min(560px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px #000a; }
+.dlg-x { position: sticky; top: 0; height: 0; z-index: 5; }
+.dlg-x button { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: #2b2b2b; color: var(--muted); cursor: pointer; }
+.dlg-x button:hover, .dlg-x button:focus-visible { background: #3a3a3a; color: var(--text); }
+.dialog .dlg-x ~ .body > :first-child, .dialog .dlg-x ~ form > .body:first-child > :first-child { margin-right: 34px; }
+.gd-dialog > .dlg-x { display: none; } /* it has its own */
 .dialog.wide { width: min(980px, 100%); }
 .dialog .body { padding: 24px; }
 .dialog h3 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
@@ -973,6 +978,13 @@ img.apc-pic { background: none; }
 .apc-sure { margin: 20px 0 0; gap: 10px; flex-wrap: nowrap; align-items: flex-start; }
 .apc-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 14px 0; margin-top: 14px; background: var(--bg); }
 .apc-steps { margin: 0; padding-left: 20px; line-height: 1.6; } .apc-steps li + li { margin-top: 8px; }
+.apm { border-left: 4px solid var(--ok, #6ccb5f); } .apm-is-bad { border-left-color: var(--bad); } .apm-is-careful { border-left-color: var(--warn); }
+.apm-top { align-items: flex-start; } .apm-top h2 { margin: 0 0 4px; } .apm h4 { margin: 16px 0 6px; font-size: 13px; } .apm details { margin-top: 12px; } .apm summary { cursor: pointer; }
+.apm-t { margin-top: 14px; } .apm-k { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--stroke); } .apm-k > div { flex: 1; min-width: 0; } .apm-k small { display: block; font-size: 12px; } .apm-k .pill { flex: none; }
+.apm-l { list-style: none; margin: 8px 0 0; padding: 0; } .apm-l li { padding: 10px 0 10px 14px; border-left: 3px solid var(--stroke2); margin-top: 8px; } .apm-l li.apm-bad { border-color: var(--bad); } .apm-l li.apm-careful { border-color: var(--warn); }
+.apm-l b, .apm-l span, .apm-l small { display: block; overflow-wrap: anywhere; } .apm-l span { color: var(--muted); margin-top: 2px; } .apm-l small { color: var(--dim, var(--muted)); font-size: 11.5px; margin-top: 4px; }
+.apm-w { flex-wrap: nowrap; align-items: flex-start; gap: 12px; margin-top: 16px; cursor: pointer; } .apm-w input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); } .apm-w small { display: block; font-size: 12px; }
+.apm-sum { overflow-wrap: anywhere; margin: 6px 0; } h1.apm-h { margin: 28px 0 12px; font-size: 20px; } details.apm-h { margin-top: 24px; } details.apm-h summary { cursor: pointer; }
 .apc-lists { gap: 10px 14px; flex-wrap: wrap; } .apc-src { margin-top: 10px; } .apc-src summary { cursor: pointer; color: var(--muted); } .apc-src table { margin-top: 8px; }
 @media (max-width: 700px) { .apc-foot .btn { flex: 1 1 100%; } .apc-done .btn { flex: 1 1 100%; } .apc-pick .btn { flex: 1 1 100%; } .apc-pick .row, .apc-done .row { flex-wrap: wrap; } }
 

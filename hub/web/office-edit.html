@@ -168,13 +168,13 @@ async function versions() {
   const r = await api('GET', '/api/office/versions?path=' + encodeURIComponent(S.cur.path)).catch((e) => ({ error: e.message }));
   const bd = document.createElement('div');
   bd.className = 'backdrop';
-  bd.innerHTML = `<div class="dialog"><div class="body"><h3>Earlier versions of ${esc(S.cur.name)}</h3>
+  bd.innerHTML = `<div class="dialog"><div class="dlg-x"><button type="button" data-close aria-label="Close" title="Close">✕</button></div><div class="body"><h3>Earlier versions of ${esc(S.cur.name)}</h3>
     <p class="muted small">The hub keeps the last 10 versions, from before each save.</p>
     ${r.error ? `<p class="bad">${esc(r.error)}</p>` : r.versions.length ? `<div class="cards">${r.versions.map((v) => `<div class="setting"><div class="txt"><b>${new Date(v.when).toLocaleString()}</b><span>${(v.size / 1024).toFixed(0)} KB</span></div>
       <a class="btn sm" href="/api/office/versions/file?path=${encodeURIComponent(S.cur.path)}&id=${encodeURIComponent(v.id)}">Download</a><button class="btn sm" data-restore="${esc(v.id)}">Put back</button></div>`).join('')}</div>` : '<div class="empty">None yet: one is kept at your next save.</div>'}
     </div><div class="foot"><button class="btn" data-close>Close</button></div></div>`;
   document.body.appendChild(bd);
-  bd.querySelector('[data-close]').onclick = () => bd.remove();
+  bd.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => bd.remove(); });
   bd.querySelectorAll('[data-restore]').forEach((b) => { b.onclick = async () => {
     if (S.dirty && !confirm('You have unsaved changes. Putting back an earlier version reloads the file and loses them. Go on?')) return;
     try { await api('POST', `/api/office/versions/restore?path=${encodeURIComponent(S.cur.path)}&id=${encodeURIComponent(b.dataset.restore)}`); S.dirty = false; location.reload(); }

@@ -37,6 +37,16 @@ function toast(msg, kind = '') {
 window.hubToast = toast;
 
 // dialog(html, {wide}) -> {el, close}; buttons with data-close close it.
+// Every dialog has an X at the top right, which does what its Cancel button does. Some dialogs draw themselves
+// again: then it's put back.
+function dialogX(el) {
+  const put = () => {
+    if (el.querySelector(':scope > .dlg-x')) return;
+    el.insertAdjacentHTML('afterbegin', '<div class="dlg-x"><button type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>');
+  };
+  put();
+  new MutationObserver(put).observe(el, { childList: true });
+}
 function dialog(html, { wide = false } = {}) {
   const bd = document.createElement('div');
   bd.className = 'backdrop';
@@ -44,6 +54,7 @@ function dialog(html, { wide = false } = {}) {
   const close = () => bd.remove();
   bd.addEventListener('click', (e) => { if (e.target === bd || e.target.closest('[data-close]')) close(); });
   $('#dlg').appendChild(bd);
+  dialogX(bd.firstChild);
   return { el: bd.firstChild, close };
 }
 function confirmBox(title, text, ok = 'OK', danger = false) {

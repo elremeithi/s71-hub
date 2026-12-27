@@ -28,6 +28,7 @@ func piecesFile(n int) []byte {
 // Files sent in pieces reach the hub's own addresses as if they had come in one request, for whoever sent them,
 // and only where the sender may send them.
 func TestPieces(t *testing.T) {
+	t.Setenv("SHELF_ROOT", t.TempDir())
 	h, mux, owner := pplEnv(t)
 	c := pplCase{t, mux}
 	_, key := c.invite(owner, "sara", "shelf", "clip")
@@ -110,6 +111,7 @@ func TestPieces(t *testing.T) {
 
 // An app's sign-in reaches no more through the pieces than without them.
 func TestPiecesApp(t *testing.T) {
+	t.Setenv("SHELF_ROOT", t.TempDir())
 	for _, p := range [][2]string{{"POST", "/api/pieces/start"}, {"PUT", "/api/pieces/one"}, {"GET", "/api/pieces/read"}, {"GET", "/api/pieces/x"}, {"PUT", "/api/pieces/x"}, {"POST", "/api/pieces/x/finish"}} {
 		if !appMay(httptest.NewRequest(p[0], p[1], nil)) {
 			t.Errorf("%s %s: an app needs it", p[0], p[1])

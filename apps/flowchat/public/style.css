@@ -238,6 +238,9 @@ dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .msg.hook .bubble { border-style: dashed; }
 .msg.found .bubble { animation: found 2.4s ease-out; }
 @keyframes found { from, 40% { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+dialog .dlg-x { position: sticky; top: 0; height: 0; z-index: 5; margin: 0; }
+dialog .dlg-x button { position: absolute; top: -12px; right: -12px; width: 38px; height: 38px; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: var(--surface); color: inherit; font-size: 16px; cursor: pointer; }
+dialog .dlg-x ~ :is(h2, p):nth-child(2), dialog .dlg-x ~ form:nth-child(2) > h2:first-child { padding-right: 28px; }
 dialog h2 { margin: 0 0 12px; font-size: 18px; }
 dialog form { display: flex; justify-content: flex-end; margin-top: 16px; }
 .dlg-row { gap: 8px; }

@@ -39,7 +39,8 @@ import (
 //	/config/apkclean/key.pem          what every cleaned app is signed with. Android lets a newer
 //	                                  version replace an older one only when both have the same key.
 //	/config/apkclean/apps.json        the apps, and what was found in them
-//	/config/apkclean/lists/           the lists of trackers from the internet (apkclean_lists.go)
+//	/config/apkclean/lists/           the lists of trackers from the internet (apkclean_lists.go), and what the
+//	                                  malware check looks with (apkmalware.go)
 //	/config/apkclean/work/<id>/       one app: in.apk, scan.json, out.apk, …
 
 const apkCleaner = "apkclean"
@@ -74,8 +75,15 @@ type apkApp struct {
 	Report   *apkReport `json:"report,omitempty"` // of the cleaned app that's there to download
 	Cleaned  time.Time  `json:"cleaned,omitzero"`
 
+	// the malware check (apkmalware.go)
+	Study     *apkStudy `json:"study,omitempty"`
+	Check     *apkCheck `json:"check,omitempty"`
+	Unwatched bool      `json:"unwatched,omitempty"` // it isn't checked again, and its original goes after a week
+
 	busy    sync.Mutex // one piece at a time
 	percent int
+	from    int // the part of the way that the program that runs now is: from, and how much
+	span    int
 	what    string
 	stop    context.CancelFunc
 }
@@ -141,13 +149,20 @@ type ApkClean struct {
 	lists apkLists
 	// one look for newer lists at a time
 	looking sync.Mutex
-	src     apkSources
+
+	clamming            sync.Mutex
+	clamscan, freshclam string             // the virus scanner's programs, or nothing
+	newerAt             time.Time          // when something the malware check looks with last changed
+	stopAgain           context.CancelFunc // while the apps are checked again
+	src                 apkSources
 }
 
 func newApkClean(h *Hub) *ApkClean {
 	at := env("APKCLEAN_DIR", "/opt/s71/apkclean")
 	c := &ApkClean{h: h, dir: filepath.Join(h.cfg.ConfigDir, apkCleaner), kick: make(chan struct{}, 1), src: apkPublic,
 		tool: []string{filepath.Join(at, "java/bin/java"), "-Xmx" + strconv.Itoa(apkHeap) + "m", "-Xss4m", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2", "-cp", filepath.Join(at, "lib/*"), "cleaner.Main"}}
+	c.clamscan, _ = exec.LookPath("clamscan")
+	c.freshclam, _ = exec.LookPath("freshclam")
 	c.reload()
 	return c
 }
@@ -167,6 +182,9 @@ func (c *ApkClean) Switch(on bool) error {
 			if a.stop != nil {
 				a.stop() // it goes on when the cleaner is switched on again
 			}
+		}
+		if c.stopAgain != nil {
+			c.stopAgain()
 		}
 		c.mu.Unlock()
 	}
@@ -228,6 +246,7 @@ func (c *ApkClean) reload() {
 	}
 	c.apps = apps
 	c.lists = c.loadLists()
+	c.newerAt = c.lists.Last
 }
 
 // save keeps the list of apps. c.mu is held.
@@ -378,6 +397,7 @@ func (c *ApkClean) Run(ctx context.Context) {
 			due := c.lists.due(c.h.store.Get().ApkClean.Every, time.Now())
 			c.mu.Unlock()
 			if c.Enabled() && due {
+				c.clamLook(ctx)
 				c.Look(ctx)
 			}
 		}
@@ -391,7 +411,7 @@ func (c *ApkClean) Run(ctx context.Context) {
 		case <-c.kick:
 		}
 		for ctx.Err() == nil && c.Enabled() && (c.h.panic == nil || !c.h.panic.Locked()) {
-			if !c.next(ctx) {
+			if !c.next(ctx) && (c.again(ctx) || !c.waiting()) {
 				break
 			}
 		}
@@ -414,13 +434,20 @@ func (c *ApkClean) next(ctx context.Context) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Minute)
 	defer cancel()
-	a.stop, a.percent, a.what = cancel, 0, "Starting"
+	a.stop, a.percent, a.from, a.span, a.what = cancel, 0, 0, 100, "Starting"
 	state := a.State
 	c.mu.Unlock()
 
 	var err error
 	if state == "scan" {
+		c.stage(a, 0, 40, "Starting")
 		err = c.scan(ctx, a)
+		if ctx.Err() == nil {
+			c.stage(a, 40, 20, "Studying it")
+			if e := c.check(ctx, a, err); e != nil && err == nil {
+				err = e
+			}
+		}
 	} else {
 		err = c.clean(ctx, a)
 	}
@@ -512,7 +539,7 @@ func (c *ApkClean) run(ctx context.Context, a *apkApp, stdin []byte, args ...str
 			n, what, _ := strings.Cut(ln[2:], " ")
 			if p, err := strconv.Atoi(n); err == nil {
 				c.mu.Lock()
-				a.percent, a.what = min(max(p, a.percent), 100), apkLine(what, 80)
+				a.percent, a.what = min(max(a.from+p*a.span/100, a.percent), 100), apkLine(what, 80)
 				c.mu.Unlock()
 			}
 		case strings.HasPrefix(ln, "E "):
@@ -725,14 +752,14 @@ func (c *ApkClean) clean(ctx context.Context, a *apkApp) error {
 func (c *ApkClean) tidy(now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	changed := false
+	changed, watched := false, c.watched()
 	c.apps = slices.DeleteFunc(c.apps, func(a *apkApp) bool {
 		last := a.At
 		if a.Cleaned.After(last) {
 			last = a.Cleaned
 		}
 		old := now.Sub(last)
-		if a.stop != nil || a.State == "scan" || a.State == "clean" || old < apkKeep && (a.State != "uploading" || old < 24*time.Hour) {
+		if watched[a] || a.stop != nil || a.State == "scan" || a.State == "clean" || old < apkKeep && (a.State != "uploading" || old < 24*time.Hour) {
 			return false
 		}
 		if a.Report == nil {
@@ -772,14 +799,15 @@ type apkView struct {
 	Block   string `json:"block,omitempty"`
 	Icon    string `json:"icon,omitempty"`
 	Until   string `json:"until,omitempty"` // when the original goes
+	Watched bool   `json:"watched,omitempty"`
 }
 
 func (c *ApkClean) view() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := []apkView{}
+	out, watched := []apkView{}, c.watched()
 	for _, a := range slices.Backward(c.apps) {
-		cp := &apkApp{ID: a.ID, File: a.File, Size: a.Size, By: a.By, At: a.At, State: a.State, Error: a.Error, Original: a.Original, Scan: a.Scan, Plan: a.Plan, Report: a.Report, Cleaned: a.Cleaned}
+		cp := &apkApp{ID: a.ID, File: a.File, Size: a.Size, By: a.By, At: a.At, State: a.State, Error: a.Error, Original: a.Original, Scan: a.Scan, Plan: a.Plan, Report: a.Report, Cleaned: a.Cleaned, Check: a.Check, Unwatched: a.Unwatched}
 		v := apkView{apkApp: cp, Percent: a.percent, What: a.what}
 		if a.State == "uploading" {
 			v.Offset = c.offset(a)
@@ -795,7 +823,8 @@ func (c *ApkClean) view() map[string]any {
 				v.Icon = "/api/apkclean/apps/" + a.ID + "/icon"
 			}
 		}
-		if a.Original && a.State != "uploading" {
+		v.Watched = watched[a]
+		if a.Original && a.State != "uploading" && !v.Watched {
 			last := a.At
 			if a.Cleaned.After(last) {
 				last = a.Cleaned
@@ -805,7 +834,12 @@ func (c *ApkClean) view() map[string]any {
 		out = append(out, v)
 	}
 	_, err := os.Stat(c.tool[0])
-	return map[string]any{"apps": out, "lists": c.lists.view(c.h.store.Get().ApkClean.Every, time.Now()), "piece": apkPiece, "most": int64(apkMost), "free": max(0, c.free()), "ready": err == nil}
+	day := ""
+	if made, _ := c.clamMade(); !made.IsZero() {
+		day = made.Format(time.RFC3339)
+	}
+	return map[string]any{"apps": out, "lists": c.lists.view(c.h.store.Get().ApkClean.Every, time.Now()), "piece": apkPiece, "most": int64(apkMost), "free": max(0, c.free()), "ready": err == nil,
+		"clam": map[string]any{"here": c.clamscan != "", "made": day, "error": c.lists.Clam.Error}, "checking": c.stopAgain != nil}
 }
 
 func (c *ApkClean) offset(a *apkApp) int64 {
@@ -874,6 +908,7 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 	raw("POST /api/apkclean/check", func(w http.ResponseWriter, r *http.Request, s *Session) error {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
+		go func(ctx context.Context) { c.clamLook(ctx); c.wake() }(context.WithoutCancel(r.Context())) // the first time that's a few hundred megabytes
 		c.Look(ctx)
 		writeJSON(w, 200, c.view())
 		return nil
@@ -1044,6 +1079,28 @@ func (c *ApkClean) routes(mux *http.ServeMux) {
 			return err
 		}
 		c.wake()
+		writeJSON(w, 200, c.view())
+		return nil
+	})
+	raw("PUT /api/apkclean/apps/{id}/watch", func(w http.ResponseWriter, r *http.Request, s *Session) error {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if readJSON(r, &in) != nil {
+			return errBadRequest
+		}
+		if err := app(r, func(a *apkApp) error {
+			if in.On && !a.Original {
+				return codeErr{409, errApkGone}
+			}
+			a.Unwatched = !in.On
+			if !in.On { // a week from now
+				a.At = time.Now()
+			}
+			return c.save()
+		}); err != nil {
+			return err
+		}
 		writeJSON(w, 200, c.view())
 		return nil
 	})

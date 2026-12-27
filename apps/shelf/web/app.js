@@ -116,6 +116,8 @@ async function api(method, url, body, signal) {
 // OK is the dialog's only submit button, so that Enter means OK.
 $('#askCancel').addEventListener('click', () => $('#ask').close('cancel'));
 $('#askOther').addEventListener('click', () => $('#ask').close('other'));
+$('#askX').addEventListener('click', () => $('#ask').close('cancel'));
+$('#trashX').addEventListener('click', () => $('#trash').close());
 
 // ask resolves to true or the typed text, to null when cancelled, and to 'other' for the extra
 // button named by other.

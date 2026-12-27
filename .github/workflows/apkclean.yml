@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: [apkclean/**, hub/apk_trackers.json, .github/workflows/apkclean.yml]
+    paths: [apkclean/**, hub/apk_trackers.json, hub/apk_malware.json, hub/apkmalware*, .github/workflows/apkclean.yml]
 permissions:
   contents: read
 concurrency:
@@ -80,3 +80,34 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/work" && montage *.png -resize 300x -tile 6x -geometry +8+8 -background '#444' -quality 60 all.jpg && ls -l *.png all.jpg
           echo "PICTURES"; base64 -w 4000 all.jpg; echo "END OF PICTURES"
+
+  # the malware check with the real ClamAV, its patterns and the public lists: a file made for trying out virus
+  # scanners and a harmless app that looks like a trojan have to be found, and other apps mustn't be
+  malware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: hub/go.mod, cache-dependency-path: hub/go.sum }
+      - name: Build the programs and get the apps
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clamav clamav-freshclam >/dev/null
+          sudo systemctl stop clamav-freshclam || true
+          apkclean/build.sh "$RUNNER_TEMP/tool" >/dev/null
+          mkdir "$RUNNER_TEMP/apps" && apkclean/test/trap/build.sh "$RUNNER_TEMP/apps/trap.apk"
+          cd "$RUNNER_TEMP/apps"
+          get() { local n; n=$(gh release view -R "$1" --json assets --jq '.assets[].name' | grep -E "$2" | head -1); gh release download -R "$1" -p "$n" -O "$3.apk" && echo "$1: $n"; }
+          get mihonapp/mihon 'x86_64.*\.apk$' mihon
+          get TeamNewPipe/NewPipe '\.apk$' newpipe
+          get MuntashirAkon/AppManager '\.apk$' appmanager
+          get topjohnwu/Magisk '^Magisk.*\.apk$' magisk
+          get home-assistant/android 'app-full-release\.apk$' ha
+          ls -l
+      - name: Check them
+        run: cd hub && MALWARE_TOOL="$RUNNER_TEMP/tool" MALWARE_APPS="$RUNNER_TEMP/apps" go test -count=1 -v -run 'TestMalwareReal' .

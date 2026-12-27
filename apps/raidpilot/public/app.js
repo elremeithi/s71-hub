@@ -154,6 +154,14 @@ function openSheet(html, { wide = false, onClose } = {}) {
   function close() { bd.remove(); onClose && onClose(); }
   bd.close = close;
   bd.sheet = bd.firstChild;
+  // an X at the top right of each; a sheet that draws itself again gets it back
+  const x = () => {
+    if (bd.sheet.querySelector(':scope > .sheet-x')) return;
+    bd.sheet.insertAdjacentHTML('afterbegin', '<div class="sheet-x"><button type="button" aria-label="Close" title="Close">✕</button></div>');
+    bd.sheet.firstChild.firstChild.onclick = close;
+  };
+  x();
+  new MutationObserver(x).observe(bd.sheet, { childList: true });
   return bd;
 }
 function closeTopSheet() { const s = $('#sheet-root').lastElementChild; s && s.close(); }
