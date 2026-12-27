@@ -3,7 +3,6 @@ package transfer
 import (
 	"bytes"
 	"math/rand/v2"
-	"net/http"
 	"os"
 	"os/exec"
 	"sync"
@@ -22,8 +21,6 @@ func TestJS(t *testing.T) {
 	b.mu.Lock()
 	b.front = bad(rand.New(rand.NewPCG(3, 4)), &mu)
 	b.mu.Unlock()
-	inner := b.front
-	b.front = func(next http.Handler) http.Handler { return inner(next) }
 	c := exec.Command(node, "transfer_test.cjs", b.net.URL)
 	c.Env = os.Environ()
 	out, err := c.CombinedOutput()
