@@ -83,10 +83,10 @@ Use the original signing identity for `app.shelf.sync`. In **s71-hub → Setting
 |---|---|
 | `RAIDPILOT_KEYSTORE_BASE64` | Original release keystore encoded as base64 |
 | `RAIDPILOT_KEYSTORE_PASSWORD` | Keystore password |
-| `RAIDPILOT_KEY_ALIAS` | Original signing alias |
+| `RAIDPILOT_KEY_ALIAS` | Original signing alias, optional for a single entry with a pinned fingerprint |
 | `RAIDPILOT_KEY_PASSWORD` | Key password, optional if identical to the store password |
 
-Under **Variables**, set `RAIDPILOT_CERT_SHA256` to the signer certificate SHA-256 digest reported by `apksigner verify --print-certs known-good.apk` for a trusted, previously installed release. This is a public certificate fingerprint, distinct from the file checksum. A mismatch stops signing. Never generate a replacement key to work around a failed check.
+Under **Variables**, set `RAIDPILOT_CERT_SHA256` to the signer certificate SHA-256 digest reported by `apksigner verify --print-certs known-good.apk` for a trusted, previously installed release. This is a public certificate fingerprint, distinct from the file checksum. For a keystore with exactly one entry, the workflow can select that entry even if the configured alias is stale. It must match the pinned fingerprint before signing. Multiple entries require the correct alias. A mismatch stops signing. Never generate a replacement key to work around a failed check.
 
 To test the key and passwords separately, use **Actions → RaidPilot Android → Run workflow → Only test the signing key** on main. GitHub signs a temporary file and shows the public certificate SHA-256 in the preflight log. This mode can run before you set the variable and always skips the APK build and publication. Compare the result with the trusted release APK before saving the fingerprint.
 

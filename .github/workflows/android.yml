@@ -43,7 +43,7 @@ jobs:
           missing=()
           [[ -n "$STORE" ]] || missing+=(RAIDPILOT_KEYSTORE_BASE64)
           [[ -n "$STORE_PASS" ]] || missing+=(RAIDPILOT_KEYSTORE_PASSWORD)
-          [[ -n "$KEY_ALIAS" ]] || missing+=(RAIDPILOT_KEY_ALIAS)
+          [[ -n "$KEY_ALIAS" || -n "$EXPECTED" ]] || missing+=(RAIDPILOT_KEY_ALIAS)
           [[ -n "$EXPECTED" || "$SIGNING_ONLY" == true ]] || missing+=(RAIDPILOT_CERT_SHA256)
           if (( ${#missing[@]} )); then
             echo "::error::Missing signing configuration ${missing[*]}"
@@ -61,7 +61,7 @@ jobs:
           fi
           unset STORE
           # keytool can write errors to stdout. Never hash them or log the alias.
-          if ! keytool -list -keystore "$ks" -storepass:env STORE_PASS >/dev/null 2>&1; then
+          if ! entries=$(keytool -J-Duser.language=en -J-Duser.country=US -list -v -keystore "$ks" -storepass:env STORE_PASS 2>/dev/null); then
             if keytool -list -keystore "$ks" </dev/null >/dev/null 2>&1; then
               echo '::error::Cannot unlock the keystore. Check RAIDPILOT_KEYSTORE_PASSWORD for this keystore.'
             else
@@ -69,7 +69,15 @@ jobs:
             fi
             exit 1
           fi
-          if ! actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1); then
+          # A pinned fingerprint can identify the only entry. Never guess among several.
+          mapfile -t aliases < <(printf '%s\n' "$entries" | sed -n 's/^Alias name: //p')
+          if [[ -n "$expected" && ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
+            echo 'Using the sole keystore entry, subject to certificate verification.'
+            KEY_ALIAS=${aliases[0]}
+            echo "::add-mask::$KEY_ALIAS"
+          fi
+          unset entries aliases
+          if [[ -z "$KEY_ALIAS" ]] || ! actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1); then
             echo '::error::Keystore unlocked but certificate export failed. Check RAIDPILOT_KEY_ALIAS.'
             exit 1
           fi
@@ -151,7 +159,6 @@ jobs:
           umask 077
           : "${STORE:?Missing RAIDPILOT_KEYSTORE_BASE64}"
           : "${STORE_PASS:?Missing RAIDPILOT_KEYSTORE_PASSWORD}"
-          : "${KEY_ALIAS:?Missing RAIDPILOT_KEY_ALIAS}"
           export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
           expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
@@ -159,7 +166,19 @@ jobs:
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$ks"
           unset STORE
-          actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          entries=$(keytool -J-Duser.language=en -J-Duser.country=US -list -v -keystore "$ks" -storepass:env STORE_PASS 2>/dev/null)
+          # A pinned fingerprint can identify the only entry. Never guess among several.
+          mapfile -t aliases < <(printf '%s\n' "$entries" | sed -n 's/^Alias name: //p')
+          if [[ -n "$expected" && ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
+            echo 'Using the sole keystore entry, subject to certificate verification.'
+            KEY_ALIAS=${aliases[0]}
+            echo "::add-mask::$KEY_ALIAS"
+          fi
+          unset entries aliases
+          if [[ -z "$KEY_ALIAS" ]] || ! actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1); then
+            echo '::error::Keystore unlocked but certificate export failed. Check RAIDPILOT_KEY_ALIAS.'
+            exit 1
+          fi
           [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
           tools="$ANDROID_HOME/build-tools/35.0.0"
           apk="raidpilot-android-$CODE-$VERSION.apk"
