@@ -59,6 +59,7 @@ import java.util.Set;
  */
 public class BrowseActivity extends Activity implements TvManager.Listener {
     private static final int PICK_FILES = 2;
+    final RaidPilotUpdate appUpdate = new RaidPilotUpdate(this);
 
     String base = "";    // the hub's address in use; empty: only Shelf servers are set up
     boolean signedOut;   // the hub's sign-in page is showing
@@ -209,6 +210,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onDestroy() {
+        appUpdate.close();
         ui.removeCallbacksAndMessages(null);
         for (HubWeb w : webs.values()) w.destroy();
         webs.clear();
@@ -311,12 +313,14 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         String here = where();
         if (!signedOut && Go.find(this, here) != null) m.getMenu().add(0, 6, 4, "Add to the home screen");
         m.getMenu().add(0, 4, 5, "Mirror the whole screen to a TV");
+        m.getMenu().add(0, 7, 6, "Check for updates");
         m.setOnMenuItemClickListener(x -> {
             if (x.getItemId() == 1) { if (w.error.isEmpty()) w.reload(); else w.go(w.target); }
             else if (x.getItemId() == 2) openOutside(Uri.parse(w.at()));
             else if (x.getItemId() == 3) close(w);
             else if (x.getItemId() == 5) Servers.edit(this);
             else if (x.getItemId() == 6) pin(here);
+            else if (x.getItemId() == 7) appUpdate.check();
             else tv.mirrorScreen();
             return true;
         });
@@ -890,6 +894,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == RaidPilotUpdate.INSTALL_ACCESS) { appUpdate.accessResult(); return; }
         if (req != PICK_FILES || fileCallback == null) return;
         fileCallback.onReceiveValue(pick.picked(res, data));
         fileCallback = null;

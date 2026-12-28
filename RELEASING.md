@@ -96,6 +96,8 @@ Use **Only test the signing key** to verify the key and passwords and see the pu
 
 For a release, increase both `versionName` and `versionCode` in `android/app/build.gradle` and push to main. That path triggers automatic publication. Alternatively run the manual workflow with Publish selected. The Android channel uses a mutable `android-latest` GitHub release with immutable versioned APK filenames. No published APK is overwritten. The first channel release is marked as non-latest to preserve the desktop release.
 
+From version 3.3, open **⋮ → Check for updates** in RaidPilot on Android. The same action is at the bottom of the side menu. It checks the public `android-latest` channel directly, even with an older hub. On first use, allow installs from RaidPilot and return to the app. RaidPilot checks the APK against the installed package, version and signing certificate before Android asks you to confirm the update. If an older hub and app have no updater, open the [Android release](https://github.com/elremeithi/s71-hub/releases/tag/android-latest) and install the highest build over the current app once. Keep the existing app installed.
+
 The updated hub checks the channel when a signed-in Android WebView opens and every ten minutes while visible. The hub offers the highest build number. The user can download it and tap Update in Android. A dismissal suppresses reminders for that build for a day. If Android reports a signature conflict, stop and check the certificate.
 
 ## 5. DialDeck

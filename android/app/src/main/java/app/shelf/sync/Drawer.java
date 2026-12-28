@@ -209,6 +209,7 @@ final class Drawer extends FrameLayout {
             page(R.drawable.hub_settings, "Settings", "#/settings");
             row(R.drawable.hub_out, "Sign out", null, a::confirmSignOut);
         }
+        row(R.drawable.ic_sync, "Check for updates", null, a.appUpdate::check);
         TextView v = Ui.text(a, "RaidPilot app " + a.version(), 12, R.color.dim, false);
         v.setPadding(Ui.dp(a, 12), Ui.dp(a, 14), 0, 0);
         list.addView(v);

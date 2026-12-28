@@ -4,4 +4,5 @@
     <cache-path name="photos" path="photos/" />
     <cache-path name="malware" path="malware/ask/" />
     <cache-path name="trouble" path="trouble/" />
+    <cache-path name="updates" path="updates/" />
 </paths>
