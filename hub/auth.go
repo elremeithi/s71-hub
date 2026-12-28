@@ -468,6 +468,7 @@ var appCalls = func() *http.ServeMux {
 		"POST /api/timeline/points", "POST /api/timeline/suggestions",
 		"POST /api/timeline/near", "POST /api/timeline/answers", // public names near a point, and what you said
 		"POST /api/timeline/away", // vacation mode
+		"POST /api/sms/sync",      // append only, Android owner session
 		"POST /api/phoneprivacy",  // the phone's privacy check
 		// the phones' apps (phoneapps.go): what's there, adding to it, and fetching it. Nothing is
 		// deleted or replaced from an app.

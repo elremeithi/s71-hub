@@ -131,6 +131,7 @@ const IC = {
   homenet: '<rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 17h.01M11 17h.01"/><path d="M12 14v-3.5"/><path d="M8.5 8a5 5 0 0 1 7 0M5.8 5.2a9 9 0 0 1 12.4 0"/>',
   documents: '<path d="M7 3h7l4 4v11H7z"/><path d="M14 3v4h4M10 11h5M10 14h5"/><path d="M4 7v14h11"/>',
   places: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><path d="m12 6.8 1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3z"/>',
+  sms: '<path d="M4 4h16v13H9l-5 4zM8 9h8M8 12h5"/>',
   phoneprivacy: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M8.5 11.5s1.3-2.3 3.5-2.3 3.5 2.3 3.5 2.3-1.3 2.3-3.5 2.3-3.5-2.3-3.5-2.3z"/><path d="M12 11.5h.01M11 18.5h2"/>',
   apkclean: '<path d="M6 10v7a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 17v-7zM6 10a6 6 0 0 1 12 0M8.3 5.2 7 3.2M15.7 5.2 17 3.2"/><path d="m9.5 14 1.8 1.8 3.2-3.4"/>',
   pctools: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M8.5 10l2.5 2.5L15.5 8"/>',
@@ -141,7 +142,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, homenet: 1, browser: 1, pctools: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, homenet: 1, browser: 1, pctools: 1, sms: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -185,6 +186,7 @@ function route() {
   if (kind === 'documents' && S.me.documents?.enabled) return showPage('documents', (el, pg) => pageDocuments(el, pg, id)); // documents.js
   if (kind === 'links' && S.me.links?.enabled) return showPage('links', (el, pg) => pageLinks(el, pg, id));
   if (kind === 'pctools' && S.me.pctools?.enabled) return showPage('pctools', (el, pg) => pagePCTools(el, pg, id)); // pctools.js
+  if (kind === 'sms' && S.me.sms?.enabled) return showPage('sms', pageSMS);
   if (kind === 'phoneprivacy' && S.me.phoneprivacy?.enabled) return showPage('phoneprivacy', pagePrivacy); // phoneprivacy.js
   if (kind === 'drop' && S.me.drop?.enabled) return showPage('drop', pageDrop); // drop.js
   if (kind === 'apkclean' && S.me.apkclean?.enabled) return showPage('apkclean', (el, pg) => pageApkClean(el, pg, id)); // apkclean.js
@@ -259,7 +261,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', sms: 'SMS Sync', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -2423,6 +2425,36 @@ const Signins = {
 // A notification was clicked: the hub is in front now, so copy the code (or point at the button).
 navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 's71-code') Codes.copy(e.data.id); });
 
+// Installed versions already identify themselves in the WebView. This also
+// reaches older clients when they open the updated hub for the first time.
+function watchAndroidUpdates() {
+  const installed = / S71HubApp\/(\d+(?:\.\d+){1,2})\b/.exec(navigator.userAgent)?.[1];
+  if (!installed) return;
+  let last = 0;
+  async function check() {
+    if (document.hidden || Date.now() - last < 600000 || $('.backdrop')) return;
+    last = Date.now();
+    try {
+      const item = (await api('GET', '/api/downloads'))['shelf-android'];
+      if (!item?.code || !/^\d+(?:\.\d+){1,2}$/.test(item.version)) return;
+      const a = installed.split('.').map(Number), b = item.version.split('.').map(Number);
+      const difference = [0,1,2].map(i => (b[i] || 0) - (a[i] || 0)).find(x => x);
+      if (!(difference > 0) || document.hidden || $('.backdrop')) return;
+      const key = 'raidpilot-update-' + item.code;
+      if (Date.now() - Number(localStorage.getItem(key) || 0) < 86400000) return;
+      const d = dialog(`<div class="body"><h3>RaidPilot ${esc(item.version)} is available</h3>
+        <p>You have ${esc(installed)}. Open the downloaded APK and confirm Update in Android. Keep the installed app and its data.</p></div>
+        <div class="foot"><a class="btn primary" href="/api/downloads/shelf-android" download>Download update</a>
+        <button class="btn" data-close>Later</button></div>`);
+      $('a',d.el).onclick = () => setTimeout(d.close, 100);
+      localStorage.setItem(key,String(Date.now()));
+    } catch { /* A failed update check must not interrupt the hub. */ }
+  }
+  check();
+  setInterval(check,600000);
+  document.addEventListener('visibilitychange',check);
+}
+
 // ---------------------------------------------------------------- boot
 (async () => {
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
@@ -2449,6 +2481,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type =
   Codes.start();
   Signins.start();
   Guide.start(); // guides.js
+  watchAndroidUpdates();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   setInterval(async () => { if (document.hidden) return; try { await loadMe(); if (!S.editing && !$('#side').contains(document.activeElement)) renderNav(); if (S.me.person) { Codes.start(); closeGoneFrames(); } } catch {} }, 20000); // their clipboard may have been opened since
 })();
@@ -3535,7 +3568,7 @@ async function pagePihole(el, pg, sub) {
   const phoneName = (ip) => [...ph.phones, ...(ph.private?.phones || [])].find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
   const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere, through the hub's own WireGuard tunnel or Android's Private DNS.</p>`;
-  const tabs = () => `<div class="lg-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const tabs = () => `<div class="lg-tabs ph-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
   const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
   const wireDomainActs = () => {
@@ -3547,6 +3580,7 @@ async function pagePihole(el, pg, sub) {
 
   // Live view: the hub asks Pi-hole every 3 seconds for its counters and the newest lookups.
   const live = { after: 0, feed: [], samples: [], pts: [], paused: false };
+  let restarting = false;
   let ins = null; // the Insights data, shared with the Overview's chart and tables
   const listName = (id) => { const l = (ins?.lists?.lists || []).find((x) => x.id === id); if (!l) return ''; const s = ov.suggested.find((x) => x.url === l.address); return s ? s.name : l.comment || l.address.replace(/^https?:\/\//, '').slice(0, 48); };
   const loadInsights = async () => { try { ins = await api('GET', '/api/pihole/insights'); } catch (e) { ins = { error: e.message }; } };
@@ -3559,7 +3593,7 @@ async function pagePihole(el, pg, sub) {
       ['Lookups today', fmtNum(q.total), `${fmtNum(q.unique_domains)} different names`],
       ['Blocked', fmtNum(q.blocked), `${(q.percent_blocked ?? 0).toFixed(1)}% of all lookups`],
       ['Right now', r == null ? '…' : fmtNum(Math.round(r)) + '/min', `Pi-hole's average: ${fmtNum(Math.round((q.frequency || 0) * 60))}/min`],
-      ['From cache', phPct(q.cached, q.total), `${fmtNum(q.forwarded)} asked upstream`],
+      ['From cache', q.cached == null ? '—' : phPct(q.cached, q.total), `${fmtNum(q.forwarded)} asked upstream`],
       ['Devices using it', fmtNum(s.clients?.active), `of ${fmtNum(s.clients?.total)} seen`],
       ['Domains on blocklists', fmtNum(s.gravity?.domains_being_blocked), s.gravity?.last_update ? 'lists updated ' + ago(s.gravity.last_update * 1000) : ''],
     ];
@@ -3573,10 +3607,10 @@ async function pagePihole(el, pg, sub) {
   };
   const drawFeed = () => { const t = $('#phFeed', el); if (t) t.innerHTML = live.feed.length ? '<colgroup><col style="width:100px"><col style="width:22%"><col><col style="width:30%"></colgroup><tr><th>Time</th><th>Device</th><th>Name</th><th>Result</th></tr>' + live.feed.map(feedRow).join('') : '<tr><td class="dim">Waiting for lookups…</td></tr>'; };
   const tick = async () => {
-    if (tab !== 'overview' || live.paused || !$('#phFeed', el)) return;
+    if (tab !== 'overview' || restarting || live.paused || !$('#phFeed', el)) return;
     let r;
     try { r = await api('GET', '/api/pihole/live?after=' + live.after); } catch { const s = $('#phLiveSt', el); if (s) { s.className = 'pill warn'; s.textContent = 'No answer'; } return; }
-    if (pg.dead) return;
+    if (pg.dead || restarting) return;
     const total = r.summary?.queries?.total ?? 0;
     const last = live.samples[live.samples.length - 1];
     if (last && total < last.total) live.samples = []; // Pi-hole's day rolled over or it restarted
@@ -3672,18 +3706,34 @@ async function pagePihole(el, pg, sub) {
   const draw = async () => {
     if (pg.dead) return;
     if (tab === 'overview') {
-      if (ov.error) { el.innerHTML = head + tabs() + `<div class="card"><span class="pill bad">Can't reach Pi-hole</span> <span class="muted">${esc(ov.error)}</span></div>`; wireTabs(); return; }
+      if (restarting) {
+        el.innerHTML = head + tabs() + '<div class="card" role="status"><span class="spin"></span> Restarting Pi-hole DNS and waiting for it to reconnect…</div>';
+        wireTabs();
+        return;
+      }
+      if (ov.error) {
+        el.innerHTML = head + tabs() + `<div class="setting"><div class="txt"><b>Can't reach Pi-hole</b><span>${esc(ov.error)}</span></div><button class="btn" id="phRetry">Check again</button></div>`;
+        wireTabs();
+        $('#phRetry', el).onclick = async (e) => {
+          e.currentTarget.disabled = true;
+          try { ov = await api('GET', '/api/pihole'); } catch (err) { ov.error = err.message; }
+          if (tab === 'overview') draw();
+        };
+        return;
+      }
       const b = ov.blocking || {};
       const on = b.blocking === 'enabled';
       el.innerHTML = head + tabs() + `
         <div class="setting"><div class="txt"><b>Blocking <span class="pill ${on ? 'ok' : 'warn'}">${on ? 'On' : b.blocking === 'disabled' ? 'Paused' : esc(b.blocking || '…')}</span></b>
           <span>${on ? 'Ads and trackers are blocked.' : b.timer ? 'Back on in ' + Math.ceil(b.timer / 60) + ' min.' : 'Nothing is blocked until you turn it back on.'}</span></div>
           ${on ? '<button class="btn" data-pause="5">Pause 5 min</button><button class="btn" data-pause="60">Pause 1 hour</button><button class="btn danger" data-pause="0">Turn off</button>' : '<button class="btn primary" id="phOn">Turn on</button>'}</div>
+        <div class="setting" style="margin-top:4px"><div class="txt"><b>Pi-hole DNS</b><span>Devices may briefly lose DNS while Pi-hole restarts.</span></div>
+          <button class="btn" id="phRestart">Restart Pi-hole</button></div>
         <div class="grid" id="phTiles" style="margin:12px 0"></div>
         <div class="card"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0">Last 24 hours</h3><span class="ph-leg"><i style="background:${PH_C.allowed}"></i>Allowed<i style="background:${PH_C.blocked}"></i>Blocked</span></div>
           <div id="phHist"><span class="spin"></span></div>
           <details class="small"><summary class="dim">Show as a table</summary><div id="phHistT" style="max-height:260px;overflow:auto"></div></details></div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-top:12px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-top:12px">
           <div class="card"><div class="row"><h3 class="grow" style="margin:0">Live <span class="pill ok" id="phLiveSt">● Live</span></h3><span class="dim small" id="phRate"></span><button class="btn sm" id="phLivePause">Pause</button></div>
             <div id="phSpark" style="margin:8px 0"></div><table class="t ph-feed" id="phFeed"></table></div>
           <div style="display:grid;gap:12px;align-content:start">
@@ -3696,6 +3746,31 @@ async function pagePihole(el, pg, sub) {
       drawTiles(); drawFeed(); phSpark($('#phSpark', el), live.pts); drawOverviewInsights();
       $$('[data-pause]', el).forEach((x) => { x.onclick = async () => { await api('POST', '/api/pihole/blocking', { on: false, minutes: +x.dataset.pause }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); }; });
       if ($('#phOn')) $('#phOn').onclick = async () => { await api('POST', '/api/pihole/blocking', { on: true }).catch((e) => toast(e.message, 'bad')); ov = await api('GET', '/api/pihole'); draw(); };
+      $('#phRestart', el).onclick = async () => {
+        if (!await confirmBox('Restart Pi-hole?', 'This restarts the DNS service (FTL). All devices using it may briefly have trouble opening sites.', 'Restart', true) || pg.dead || restarting) return;
+        restarting = true;
+        draw();
+        try {
+          await api('POST', '/api/pihole/restart');
+          Object.assign(live, { after: 0, feed: [], samples: [], pts: [] });
+          ins = null;
+          // Only retry reads. A slow restart must never trigger a second restart.
+          const until = Date.now() + 20000;
+          do {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            if (pg.dead) return;
+            try { ov = await api('GET', '/api/pihole'); } catch (e) { ov.error = e.message; }
+            if (ov.summary && !ov.error) break;
+          } while (Date.now() < until);
+          if (pg.dead) return;
+          if (ov.summary && !ov.error) toast('Pi-hole accepted the restart and is responding.');
+          else ov.error = 'Restart requested. Still waiting for Pi-hole. ' + (ov.error || '');
+        } catch (e) { if (!pg.dead) toast(e.message, 'bad'); }
+        finally {
+          restarting = false;
+          if (tab === 'overview') draw();
+        }
+      };
       $('#phLivePause').onclick = () => { live.paused = !live.paused; setLive(!live.paused); if (!live.paused) tick(); };
       setLive(!live.paused);
       if (!ins) loadInsights().then(() => { if (tab === 'overview') drawOverviewInsights(); });
@@ -3734,7 +3809,8 @@ async function pagePihole(el, pg, sub) {
       let d, l;
       try { [d, l] = await Promise.all([api('GET', '/api/pihole/domains'), api('GET', '/api/pihole/lists')]); } catch (e) { el.innerHTML = head + tabs() + `<div class="card">${esc(e.message)}</div>`; wireTabs(); return; }
       if (pg.dead || tab !== 'lists') return;
-      const doms = (t) => (d.domains || []).filter((x) => x.type === t);
+      const services = (d.domains || []).filter((x) => x.service);
+      const doms = (t) => (d.domains || []).filter((x) => x.type === t && !x.service);
       // Mine: added in RaidPilot, or without a note (RaidPilot left none before it kept this list). Newest first.
       const mark = /^RaidPilot(: )?/, mine = doms('allow').filter((x) => !x.comment || mark.test(x.comment)).sort((a, b) => (b.date_added || 0) - (a.date_added || 0));
       const others = doms('allow').filter((x) => !mine.includes(x)), note = (x) => (x.comment || '').replace(mark, '');
@@ -3744,11 +3820,30 @@ async function pagePihole(el, pg, sub) {
       el.innerHTML = head + tabs() + `
         ${pendingUpdate ? `<div class="setting" style="border-left:3px solid var(--warn);margin-bottom:12px"><div class="txt"><b>Your list changes aren't working yet</b><span>Pi-hole applies added, removed and switched lists when it updates its blocklists.</span></div><button class="btn primary" data-gravity>Update blocklists now</button></div>` : ''}
         ${bad.map((x) => `<div class="setting" style="border-left:3px solid var(--bad);margin-bottom:12px"><div class="txt"><b>This list breaks things <span class="pill bad">Remove it</span></b><span class="mono small" style="display:block;word-break:break-all">${esc(x.address)}</span><span style="display:block;margin-top:4px">${esc(ov.harmful[x.address])}</span></div><button class="btn danger" data-rmlist="${esc(x.address)}" data-norecheck>Remove</button></div>`).join('')}
+        <div class="card" id="phServices" style="margin-bottom:12px">
+          <h3 style="margin-top:0">Allow a whole service${services.length ? ` <span class="pill">${services.length}</span>` : ''}</h3>
+          <p class="dim small" style="margin-top:-6px">Choose a preset or enter your own domains. One rule covers these names and all their subdomains for devices in Pi-hole’s Default group.</p>
+          <div class="row">
+            <label class="f grow"><span>Service</span><select class="inp" id="phPreset"><option value="">Choose a service…</option>
+              ${(d.services || []).map((svc, i) => `<option value="${i}">${esc(svc.name)}</option>`).join('')}
+              <option value="custom">Custom service…</option></select></label>
+            <label class="f grow hidden" id="phNameRow"><span>Service name</span><input class="inp" id="phSvcName" maxlength="80" placeholder="e.g. My streaming app"></label>
+          </div>
+          <div id="phSvcEdit" class="hidden">
+            <label class="f"><span>Domains · edit as needed, separated by commas or new lines</span>
+              <textarea class="inp mono small" id="phSvcDomains" style="min-height:68px" rows="3" placeholder="example.com, example.net" autocapitalize="off" spellcheck="false"></textarea></label>
+            <div class="row"><button class="btn primary" id="phAllowSvc">Allow service</button><span class="dim small grow">Includes any tracking on these domains. Existing rules stay in place.</span></div>
+          </div>
+          <div class="cards" style="margin-top:8px">${services.map((x) => `<div class="setting"><div class="txt" style="overflow-wrap:anywhere">
+            <b>${esc(x.service.name)} <span class="pill ${x.enabled === false ? '' : 'ok'}">${x.enabled === false ? 'Off' : 'Allowed'}</span></b>
+            <span>${esc(x.service.domains.join(' · '))}</span></div>
+            <button class="btn sm" data-rmdom="allow|regex|${esc(x.domain)}" data-service="${esc(x.service.name)}">Remove</button></div>`).join('')}</div>
+        </div>
         <div class="card" id="phMine" style="margin-bottom:12px"><h3 style="margin-top:0">My allowed sites${mine.length ? ` <span class="pill">${mine.length}</span>` : ''}</h3>
           <p class="dim small" style="margin-top:-6px">Sites you allowed yourself, here or in Lookups. Pi-hole never blocks them.</p>
           <div class="row" style="flex-wrap:wrap"><input class="inp grow" id="phAllowIn" style="min-width:200px" placeholder="A site's name or address, e.g. login.example.com" autocapitalize="off" spellcheck="false"><input class="inp grow" id="phAllowNote" style="min-width:160px" maxlength="200" placeholder="What is it for? (optional)"><button class="btn primary" data-adddom="allow">Allow</button></div>
           <div class="cards" style="margin-top:10px">${mine.map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.domain)}${x.kind === 'regex' ? ' <span class="pill">pattern</span>' : ''}${x.enabled === false ? ' <span class="pill">Off</span>' : ''}</b><span>${note(x) ? esc(note(x)) + ' · ' : ''}${x.date_added ? 'Added ' + new Date(x.date_added * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</span></div><button class="btn sm" data-rmdom="allow|${esc(x.kind)}|${esc(x.domain)}">Remove</button></div>`).join('') || '<div class="empty">None yet.</div>'}</div></div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))">
           ${others.length ? `<div class="card"><h3 style="margin-top:0">Allowed outside RaidPilot</h3>${domTable(others)}</div>` : ''}
           <div class="card"><h3 style="margin-top:0">Always blocked</h3><div class="row"><input class="inp grow" id="phDenyIn" placeholder="e.g. tracker.example.com"><button class="btn" data-adddom="deny">Block</button></div>${domTable(doms('deny'))}</div>
         </div>
@@ -3756,7 +3851,7 @@ async function pagePihole(el, pg, sub) {
         <div class="cards">${(l.lists || []).filter((x) => x.type === 'block' && !ov.suggested.some((y) => y.url === x.address) && !ov.harmful?.[x.address]).map((x) => `<div class="setting"><div class="txt"><b class="mono small" style="word-break:break-all">${esc(x.address)}</b><span>${fmtNum(x.number)} domains${x.comment ? ' · ' + esc(x.comment) : ''}${x.enabled ? '' : ' · off'}</span></div><button class="btn sm" data-rmlist="${esc(x.address)}">Remove</button></div>`).join('') || '<div class="empty">No blocklists.</div>'}</div>
         ${[['basics', 'Well-kept general lists', 'Ads, trackers and threats on every device.'],
           ['makers', 'Trackers built into devices and apps', 'Blocks only their tracking and telemetry. The phone, TV or app keeps working.'],
-          ['services', 'Block a whole service', 'The app or site stops working on every device that uses Pi-hole. Turn the list off to bring it back.'],
+          ['services', 'Block a whole service', 'Pi-hole blocks the listed domains after a list update. Allow rules can override this.'],
           ['bypass', 'Stop devices going around Pi-hole', '']].map(([g, t, note]) => `<h3>${t}</h3>${note ? `<p class="dim small" style="margin-top:-6px">${note}</p>` : ''}
           <div class="cards">${ov.suggested.filter((x) => x.group === g).map((x) => { const cur = (l.lists || []).find((y) => y.address === x.url); return `<div class="setting"><div class="txt"><b>${esc(x.name)}${cur ? ` <span class="pill ${cur.enabled ? 'ok' : ''}">${cur.enabled ? fmtNum(cur.number) + ' domains' : 'Off'}</span>` : ''}</b><span>${esc(x.note)}</span></div>${cur ? `<label class="switch" title="Use this list"><input type="checkbox" data-togglelist="${esc(x.url)}" ${cur.enabled ? 'checked' : ''}></label>` : `<button class="btn sm${g === 'services' ? ' danger' : ''}" data-addlist="${esc(x.url)}" data-name="${esc(x.name)}"${g === 'services' ? ' data-whole="1"' : ''}>${g === 'services' ? 'Block' : 'Add'}</button>`}</div>`; }).join('')}</div>`).join('')}
         <h3>Another list</h3>
@@ -3765,15 +3860,44 @@ async function pagePihole(el, pg, sub) {
         <div class="row" style="margin-top:12px"><button class="btn primary" id="phGravity">Update blocklists now</button><span class="dim small">Pi-hole also updates them every week on its own. New lists start working after an update.</span></div>
         <pre class="card mono small hidden" id="phGravOut" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>`;
       wireTabs();
+      const preset = $('#phPreset', el), svcName = $('#phSvcName', el), roots = $('#phSvcDomains', el);
+      preset.onchange = () => {
+        const svc = d.services?.[preset.value];
+        $('#phSvcEdit', el).classList.toggle('hidden', !preset.value);
+        $('#phNameRow', el).classList.toggle('hidden', preset.value !== 'custom');
+        svcName.value = svc?.name || '';
+        roots.value = svc?.domains.join(', ') || '';
+        if (preset.value === 'custom') svcName.focus();
+      };
+      $('#phAllowSvc', el).onclick = async (e) => {
+        const btn = e.currentTarget, name = svcName.value.trim();
+        const domains = [...new Set(roots.value.toLowerCase().split(/[,\s]+/).filter(Boolean))];
+        if (!name || !domains.length) { toast('Enter a service name and at least one domain.', 'bad'); return; }
+        const conflicts = doms('deny').filter((x) => x.kind === 'exact' && x.enabled !== false && domains.some((d) => x.domain === d || x.domain.endsWith('.' + d)));
+        const warning = conflicts.length ? `<br><br>These names also have explicit block rules. Check their groups in Pi-hole if they still fail.<br>${esc(conflicts.map((x) => x.domain).join(', '))}` : '';
+        if (!await confirmBox('Allow ' + name + '?', `Allow these domains and all subdomains in Pi-hole’s Default group, including any trackers they host?<br><br><span class="mono small" style="overflow-wrap:anywhere">${esc(domains.join(', '))}</span>${warning}`, 'Allow service') || pg.dead) return;
+        btn.disabled = true;
+        try {
+          await api('POST', '/api/pihole/domains', { type: 'allow', service: { name, domains } });
+          toast(name + ' allow rule added.');
+          if (tab === 'lists') draw();
+        } catch (err) { toast(err.message, 'bad'); btn.disabled = false; }
+      };
       $$('[data-adddom]', el).forEach((b) => { b.onclick = async () => {
         const t = b.dataset.adddom, inp = $(t === 'allow' ? '#phAllowIn' : '#phDenyIn');
         try { await api('POST', '/api/pihole/domains', { domain: inp.value, type: t, comment: t === 'allow' ? $('#phAllowNote').value : '' }); draw(); } catch (e) { toast(e.message, 'bad'); }
       }; });
       $$('#phAllowIn,#phAllowNote,#phDenyIn', el).forEach((i) => { i.onkeydown = (e) => { if (e.key === 'Enter') $(`[data-adddom="${i.id === 'phDenyIn' ? 'deny' : 'allow'}"]`, el).click(); }; });
-      $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => { const [t, k, ...rest] = b.dataset.rmdom.split('|'), dm = rest.join('|'); /* a pattern may have a | of its own */ await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad')); draw(); }; });
+      $$('[data-rmdom]', el).forEach((b) => { b.onclick = async () => {
+        if (b.dataset.service && !await confirmBox('Remove the ' + b.dataset.service + ' allow rule?', 'Pi-hole will apply your remaining rules to these domains.', 'Remove', true)) return;
+        const [t, k, ...rest] = b.dataset.rmdom.split('|'), dm = rest.join('|'); // patterns may contain |
+        b.disabled = true;
+        await api('DELETE', `/api/pihole/domains/${t}/${k}/${encodeURIComponent(dm)}`).catch((e) => toast(e.message, 'bad'));
+        if (tab === 'lists') draw();
+      }; });
       $$('[data-rmlist]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this blocklist?', esc(b.dataset.rmlist), 'Remove', true))) return; await api('DELETE', '/api/pihole/lists?address=' + encodeURIComponent(b.dataset.rmlist)).then(() => { pendingUpdate = true; }, (e) => toast(e.message, 'bad')); draw(); }; });
       const addList = async (address, comment) => { try { await api('POST', '/api/pihole/lists', { address, comment }); pendingUpdate = true; draw(); } catch (e) { toast(e.message, 'bad'); } };
-      $$('[data-addlist]', el).forEach((b) => { b.onclick = async () => { if (b.dataset.whole && !(await confirmBox('Block ' + esc(b.dataset.name) + '?', 'It stops working on every device that uses Pi-hole, after the next list update. You can turn the list off here later.', 'Block', true))) return; addList(b.dataset.addlist, b.dataset.name); }; });
+      $$('[data-addlist]', el).forEach((b) => { b.onclick = async () => { if (b.dataset.whole && !(await confirmBox('Block ' + esc(b.dataset.name) + '?', 'After the next list update, Pi-hole blocks the listed domains unless an allow rule takes priority. You can turn this list off here later.', 'Block', true))) return; addList(b.dataset.addlist, b.dataset.name); }; });
       $$('[data-togglelist]', el).forEach((c) => { c.onchange = async () => { try { await api('PUT', '/api/pihole/lists', { address: c.dataset.togglelist, enabled: c.checked }); pendingUpdate = true; draw(); } catch (e) { toast(e.message, 'bad'); c.checked = !c.checked; } }; });
       $('#phListAdd').onclick = () => addList($('#phListIn').value.trim(), '');
       const gravity = async () => {
@@ -3864,5 +3988,5 @@ async function pagePihole(el, pg, sub) {
     if (tab === 'phones' || tab === 'lookups') draw();
   });
   every(pg, 3000, tick); // the live view
-  every(pg, 60000, async () => { await loadInsights(); if (tab === 'overview') { ov = await api('GET', '/api/pihole').catch(() => ov); drawOverviewInsights(); } }); // the chart's newest bar
+  every(pg, 60000, async () => { if (restarting) return; await loadInsights(); if (tab === 'overview' && !restarting) { ov = await api('GET', '/api/pihole').catch(() => ov); drawOverviewInsights(); } }); // the chart's newest bar
 }

@@ -1,0 +1,246 @@
+package app.shelf.sync;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.RouteInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Stays while "Keep the hotspot connected" is on. Android tells it when the Wi-Fi goes, so it tries
+ * again at once, twice more in the first minute, and then as often as chosen. While it's connected
+ * a few bytes go out every 45 seconds: an iPhone lets go of a phone that is quiet for 90.
+ */
+public class HotspotService extends Service {
+    static final String CH = "hotspot_service";
+    static final int ID = 7301;
+    private static final long BEAT = 45_000, AFTER_DROP = 3_000;
+    private static final long[] SOON = {20_000, 60_000};
+
+    static volatile boolean running, trying;
+    static volatile Hotspot.Result last;
+    static volatile long next, since; // the next try, and since when it's connected
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private final AlarmManager.OnAlarmListener tick = this::tick;
+    private AlarmManager alarms;
+    private ConnectivityManager net;
+    private ConnectivityManager.NetworkCallback cb;
+    private volatile Network wifi;
+    private boolean again;
+    private int soon = SOON.length;
+    private long looked;
+
+    static void sync(Context ctx) {
+        Context c = ctx.getApplicationContext();
+        Intent i = new Intent(c, HotspotService.class);
+        if (Hotspot.on(c) && Build.VERSION.SDK_INT >= 30) {
+            try { c.startForegroundService(i); } catch (Exception e) { Log.w(Hotspot.TAG, "cannot start now: " + e); }
+        } else {
+            c.stopService(i);
+        }
+        Keeper.plan(c);
+    }
+
+    /** What the screens say about it now. */
+    static String line(Context c) {
+        if (!Hotspot.on(c)) return Hotspot.sp(c).getString("why", "Off");
+        Hotspot.Result r = last;
+        if (!running || r == null) return trying || running ? "Looking for the hotspot…" : "Starting…";
+        String s = Hotspot.says(r);
+        if (r.end == Hotspot.End.CONNECTED) return s + (since > 0 ? " since " + Hotspot.clock(c, since) : "") + ".";
+        if (trying) return s + ". Trying now…";
+        return s + "." + (r.end == Hotspot.End.NO_NAMES ? "" : " Next try at " + Hotspot.clock(c, next) + ".");
+    }
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        alarms = getSystemService(AlarmManager.class);
+        net = getSystemService(ConnectivityManager.class);
+        NotificationChannel ch = new NotificationChannel(CH, "Keeping the hotspot connected", NotificationManager.IMPORTANCE_MIN);
+        ch.setShowBadge(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(ID, note());
+        if (intent != null && "off".equals(intent.getAction())) Hotspot.set(this, false);
+        if (!Hotspot.on(this)) { stopSelf(); return START_NOT_STICKY; }
+        running = true;
+        if (cb == null) {
+            cb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { wifi = n; main.post(() -> plan(AFTER_DROP)); }
+                @Override public void onLost(Network n) {
+                    if (n.equals(wifi)) wifi = null;
+                    main.post(() -> { if (since > 0) { since = 0; soon = 0; } plan(AFTER_DROP); });
+                }
+            };
+            net.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), cb); // a VPN over Wi-Fi isn't one of these
+        }
+        go();
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        trying = false;
+        since = 0;
+        next = 0;
+        last = null;
+        alarms.cancel(tick);
+        if (cb != null) try { net.unregisterNetworkCallback(cb); } catch (RuntimeException ignored) { }
+        cb = null;
+        main.removeCallbacksAndMessages(null);
+        work.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ---------- when ----------
+
+    /** Wakes the phone for it, also while it sleeps: this app is out of battery saving (spare). */
+    private void plan(long in) {
+        if (!running) return;
+        next = System.currentTimeMillis() + in;
+        alarms.cancel(tick);
+        alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + in, "hotspot", tick, main);
+        show();
+    }
+
+    private void tick() {
+        if (!running) return;
+        long until = Hotspot.until(this);
+        if (until > 0 && System.currentTimeMillis() >= until) {
+            Hotspot.sp(this).edit().putBoolean("on", false).putLong("until", 0).putString("why", "Off: it ran for " + Hotspot.time(Hotspot.lasts(this)) + ", as you chose").commit();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return;
+        }
+        // Connected and quiet: a sign of life is enough, with a real look as often as chosen.
+        if (since > 0 && wifi != null && SystemClock.elapsedRealtime() - looked < Hotspot.every(this) * 60_000L) {
+            PowerManager.WakeLock awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RaidPilot:hotspot");
+            awake.acquire(5_000);
+            work.execute(() -> { try { beat(); } finally { if (awake.isHeld()) awake.release(); } });
+            plan(BEAT);
+            return;
+        }
+        go();
+    }
+
+    private void go() {
+        if (trying) { again = true; return; }
+        trying = true;
+        show();
+        PowerManager.WakeLock awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RaidPilot:hotspot");
+        awake.acquire(3 * 60_000);
+        work.execute(() -> {
+            Hotspot.Result r;
+            try {
+                spare();
+                r = Hotspot.attempt(this, false);
+                if (r.end == Hotspot.End.CONNECTED) beat();
+            } finally {
+                if (awake.isHeld()) awake.release();
+            }
+            main.post(() -> done(r));
+        });
+    }
+
+    private void done(Hotspot.Result r) {
+        trying = false;
+        if (!running) return;
+        looked = SystemClock.elapsedRealtime();
+        last = r;
+        if (r.end == Hotspot.End.CONNECTED) {
+            if (since == 0) since = System.currentTimeMillis();
+            soon = 0;
+        } else since = 0;
+        if (again) { again = false; go(); return; }
+        if (r.end == Hotspot.End.CONNECTED) plan(BEAT);
+        else plan(r.end == Hotspot.End.NOT_THERE && soon < SOON.length ? SOON[soon++] : Hotspot.every(this) * 60_000L);
+    }
+
+    /** Takes this app out of battery saving, or Android would hold its alarms and its traffic back at night. */
+    private void spare() {
+        try { Awake.spare(this); } catch (Exception e) { Log.w(Hotspot.TAG, "battery saving: " + e); }
+    }
+
+    // ---------- a sign of life ----------
+
+    /** One to the hotspot itself, and one that it must pass on, to an address that is nobody's (RFC 5737). */
+    private void beat() {
+        Network n = wifi;
+        if (n == null) return;
+        try {
+            LinkProperties p = net.getLinkProperties(n);
+            if (p != null) for (RouteInfo r : p.getRoutes())
+                if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address) { send(n, r.getGateway(), 53, QUESTION); break; }
+            send(n, InetAddress.getByAddress(new byte[]{(byte) 192, 0, 2, 1}), 9, new byte[]{0});
+        } catch (IOException e) {
+            Log.i(Hotspot.TAG, "sign of life: " + e);
+        }
+    }
+
+    /** What's the address of example.com? */
+    static final byte[] QUESTION = {0x53, 0x37, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0, 0, 1, 0, 1};
+
+    private static void send(Network n, InetAddress to, int port, byte[] what) throws IOException {
+        try (DatagramSocket s = new DatagramSocket()) {
+            try { n.bindSocket(s); } catch (IOException e) { Log.i(Hotspot.TAG, "through the VPN: " + e.getMessage()); } // a VPN that lets nothing past it: then through it
+            s.send(new DatagramPacket(what, what.length, to, port));
+        }
+    }
+
+    // ---------- the notification ----------
+
+    private void show() {
+        if (running) getSystemService(NotificationManager.class).notify(ID, note());
+    }
+
+    private Notification note() {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, HotspotActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent off = PendingIntent.getForegroundService(this, 1, new Intent(this, HotspotService.class).setAction("off"), PendingIntent.FLAG_IMMUTABLE);
+        String line = line(this);
+        return new Notification.Builder(this, CH)
+                .setSmallIcon(R.drawable.ic_hotspot)
+                .setContentTitle("Keeping the hotspot connected")
+                .setContentText(line)
+                .setStyle(new Notification.BigTextStyle().bigText(line))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder(null, "Switch off", off).build())
+                .build();
+    }
+}

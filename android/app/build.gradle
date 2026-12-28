@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+
+android {
+    namespace 'app.shelf.sync'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.shelf.sync'
+        minSdk 26
+        targetSdk 35
+        versionCode 27
+        versionName '3.3'
+    }
+
+
+    buildTypes {
+        release {
+            // Not shrunk: the app is small, and an unshrunk build behaves exactly like the tested one.
+            minifyEnabled false
+        }
+    }
+
+    // Shizuku's API (rikka.shizuku, moe.shizuku and its AIDL) is copied into the app from
+    // github.com/RikkaApps/Shizuku-API (Apache 2.0), so the build needs no extra download.
+    buildFeatures { aidl true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            // The sync engine tests talk to a real Shelf server, see SyncEngineTest.
+            environment 'SHELF_TEST_URL', System.getenv('SHELF_TEST_URL') ?: ''
+            environment 'LC_ALL', 'C.UTF-8'
+            // Where Robolectric gets its Android from, when Maven Central turns the machine away.
+            if (System.getenv('ROBOLECTRIC_REPO')) systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO')
+            jvmArgs '-Dfile.encoding=UTF-8', '-Dsun.jnu.encoding=UTF-8'
+            testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat 'full'; showStandardStreams true }
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.work:work-runtime:2.10.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

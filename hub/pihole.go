@@ -387,6 +387,21 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 		L.Infof("pihole", "%s connected the hub to Pi-hole at %s", who(s), in.URL)
 		writeJSON(w, 200, map[string]any{"ok": true})
 	}))
+	mux.HandleFunc("POST /api/pihole/restart", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		// FTL schedules the restart and replies before going away. If it drops the
+		// session, call signs in again on the first status check.
+		var out struct{ Status string }
+		if err := p.call(r.Context(), "POST", "/action/restartdns", nil, &out); err != nil {
+			fail(w, err)
+			return
+		}
+		if out.Status != "success" {
+			fail(w, errors.New("Pi-hole did not confirm the DNS restart"))
+			return
+		}
+		L.Infof("pihole", "%s requested a Pi-hole DNS restart", who(s))
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("POST /api/pihole/blocking", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
 			On      bool `json:"on"`
@@ -506,14 +521,34 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		if out == nil {
+			fail(w, errors.New("Pi-hole did not return its domain list"))
+			return
+		}
+		describePiholeServices(out)
 		writeJSON(w, 200, out)
 	}))
 	kindOK := func(t, k string) bool { return (t == "allow" || t == "deny") && (k == "exact" || k == "regex") }
 	mux.HandleFunc("POST /api/pihole/domains", on(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var in struct{ Domain, Type, Kind, Comment string }
+		var in struct {
+			Domain, Type, Kind, Comment string
+			Service                     *piholeService
+		}
 		if err := readJSON(r, &in); err != nil {
 			jsonErr(w, 400, err)
 			return
+		}
+		if in.Service != nil {
+			if in.Type != "allow" || in.Kind != "" || in.Domain != "" || in.Comment != "" {
+				jsonErr(w, 400, errors.New("a service needs its own allow rule"))
+				return
+			}
+			pattern, err := in.Service.pattern()
+			if err != nil {
+				jsonErr(w, 400, err)
+				return
+			}
+			in.Domain, in.Kind, in.Comment = pattern, "regex", serviceNote+" "+in.Service.Name
 		}
 		in.Domain = strings.ToLower(strings.TrimSpace(in.Domain))
 		if in.Kind == "" {
@@ -532,13 +567,32 @@ func (p *Pihole) routes(mux *http.ServeMux) {
 				return
 			}
 		}
+		body := map[string]any{"domain": in.Domain, "comment": ourComment(in.Comment)}
+		if in.Service != nil {
+			body["groups"] = []int{0}
+		}
 		var out map[string]any
-		if err := p.call(r.Context(), "POST", "/domains/"+in.Type+"/"+in.Kind, map[string]any{"domain": in.Domain, "comment": ourComment(in.Comment)}, &out); err != nil {
+		if err := p.call(r.Context(), "POST", "/domains/"+in.Type+"/"+in.Kind, body, &out); err != nil {
 			fail(w, err)
 			return
 		}
-		if already(out) {
-			jsonErr(w, 409, fmt.Errorf("%s is already on that list", in.Domain))
+		// Pi-hole can return HTTP success with per-item errors.
+		processed, _ := out["processed"].(map[string]any)
+		if errs, _ := processed["errors"].([]any); len(errs) > 0 {
+			item, _ := errs[0].(map[string]any)
+			msg, _ := item["error"].(string)
+			switch {
+			case !strings.Contains(strings.ToLower(msg), "unique"):
+				fail(w, fmt.Errorf("Pi-hole: %s", cmp.Or(msg, "rule rejected")))
+			case in.Service != nil:
+				jsonErr(w, 409, errors.New("a rule for these service domains already exists"))
+			default:
+				jsonErr(w, 409, fmt.Errorf("%s is already on that list", in.Domain))
+			}
+			return
+		}
+		if success, _ := processed["success"].([]any); in.Service != nil && len(success) == 0 {
+			fail(w, errors.New("Pi-hole did not confirm the service rule"))
 			return
 		}
 		L.Infof("pihole", "%s added %s to the %s list", who(s), in.Domain, map[string]string{"allow": "allow", "deny": "block"}[in.Type])
@@ -684,17 +738,4 @@ func ourComment(note string) string {
 		return "RaidPilot"
 	}
 	return "RaidPilot: " + note
-}
-
-// already says whether Pi-hole refused a name because it has it: it answers that with a success and a list of errors.
-func already(out map[string]any) bool {
-	p, _ := out["processed"].(map[string]any)
-	errs, _ := p["errors"].([]any)
-	for _, e := range errs {
-		m, _ := e.(map[string]any)
-		if t, _ := m["error"].(string); strings.Contains(strings.ToLower(t), "unique") {
-			return true
-		}
-	}
-	return false
 }

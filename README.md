@@ -197,6 +197,16 @@ is kept under **Lists → My allowed sites**, with the day, what it's for, and a
 make an app password (Settings, Web interface / API, Configure app password) and give it with
 Pi-hole's address in the page's Settings tab.
 
+**Overview → Restart Pi-hole** asks Pi-hole 6 to restart its DNS service (FTL). Lookups may
+pause briefly while the hub waits for Pi-hole to reconnect. The Docker container stays up.
+If Pi-hole refuses the request, check its API permissions and `webserver.api.allow_destructive`.
+
+**Lists → Allow a whole service** lets you choose a preset or enter a custom name and domains.
+Review the domains before confirming. The rule covers each listed name and all its subdomains,
+including trackers there, for devices in Pi-hole’s Default group. Presets cover common domains
+and you can edit them if a service uses other hosts. **Remove** deletes just that service rule.
+Your individual site rules, other groups and blocklists stay in place.
+
 **Phones** get Pi-hole anywhere, over mobile data, through a WireGuard tunnel the hub runs
 itself (no extra container rights). Forward UDP port 51820 on your router to the server, give the
 name phones reach it at (e.g. your dynamic DNS name), and add a phone to get its QR code. Each
@@ -774,6 +784,21 @@ Photos/Immich backup/                             copies of Immich's database
 **Moving to another PC.** The newest 7 copies of Immich's database are kept in **Immich backup**, with a guide beside them, so there's one folder to copy. Photos that were uploaded to Immich itself aren't in it: they're in Immich's own upload folder.
 
 **Switch it off** under Settings → Services, or for good with `ENABLE_IMMICH=false`. The folder stays.
+
+## SMS Sync
+
+Open **Settings → Services → SMS Sync** to control the owner’s archive. `ENABLE_SMS=false` disables access without erasing data. Only sign in on devices you trust. The archive includes sensitive messages and one-time codes.
+
+1. On each phone with the [SMS Sync build](android/README.md), sign in under **Clipboard** with the owner’s HTTPS hub address. Choose **SMS Sync settings → Enable SMS Sync** and grant the SMS permissions. Each phone opts in independently. A new app sign-in requires enabling sync again.
+2. Open **SMS Sync** in the hub on any signed-in phone or browser. Pick a phone or search across phones. Conversations are separated by phone and exact sender address. This page always reads the server archive. Copy messages or individual web links without opening the links.
+3. Incoming SMS requests an expedited sync. Android may delay the job. Periodic checks pick up sent messages and missed arrivals. **Sync now** requests another check. Turn sync off and back on to rescan history. Deleting a text on the phone leaves the archive intact.
+
+### SMS backup and restore
+
+- **Back up Docker** downloads all synced phones. **Restore Docker** merges a RaidPilot SMS JSON backup into the archive. Identical address, timestamp, direction and body on the same source phone count once.
+- **SMS Sync settings → Back up this phone** saves local sent and received SMS independently of sync. **Restore to this phone** merges a phone or Docker file into Android. A Docker file combines every source phone. Existing messages stay and exact duplicates are skipped across phones. Restored messages are marked read. No automatic writes to your phone inbox.
+- Use a local file and stop syncing before restoring to a phone. Turn on airplane mode and disable Wi-Fi calling, then approve the temporary default SMS role. **Switch back to your messaging app before reconnecting**, even after cancellation or errors. RaidPilot cannot send replies or receive MMS. Retry an interrupted restore with the same file.
+- These are plaintext SMS backups. Protect downloaded files and Docker storage under `/config/sms/messages`. Keep a separate backup before changing phones. The archive accepts up to 200,000 messages and 64 MiB including record overhead. MMS, RCS, drafts, calls and attachments are outside this format.
 
 ## RaidPilot app for Android
 

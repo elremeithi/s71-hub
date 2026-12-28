@@ -1,0 +1,33 @@
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material">
+        <item name="android:colorPrimary">@color/panel</item>
+        <item name="android:colorPrimaryDark">@color/pane</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/pane</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:actionBarStyle">@style/Bar</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/dim</item>
+    </style>
+    <style name="Bar" parent="android:Widget.Material.ActionBar.Solid">
+        <item name="android:background">@color/pane</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:titleTextStyle">@style/BarTitle</item>
+    </style>
+    <style name="BarTitle" parent="android:TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/text</item>
+    </style>
+    <!-- The hub's pages, which have a top bar of their own (BrowseActivity). -->
+    <style name="AppTheme.Shell" parent="AppTheme">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/pane</item>
+        <item name="android:navigationBarColor">@color/pane</item>
+    </style>
+    <!-- The moment the Quick Settings tile or Share needs the app in front to read the clipboard. -->
+    <style name="Invisible" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowNoDisplay">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

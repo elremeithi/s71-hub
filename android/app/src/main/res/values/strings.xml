@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">RaidPilot</string>
+    <string name="widget_apps">Your hub\'s apps, each with its icon. Hold it to choose which.</string>
+    <string name="widget_server">How the server is doing: processor, memory, storage and containers.</string>
+    <string name="widget_pihole">How much Pi-hole blocked in the last 24 hours, and a button to pause it.</string>
+    <string name="widget_clip">What you copied on your other devices: tap to copy it here. Send sends this phone\'s clipboard.</string>
+    <string name="widget_sync">Your sync folders and when they last synced, with Sync now.</string>
+</resources>

@@ -13,7 +13,7 @@
   <Category>Tools: Productivity: Cloud: Network:Web MediaApp:Other Backup:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/unraid-template.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/web/assets/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/elremeithi/s71-hub/main/hub/unraid-icon.png</Icon>
   <ExtraParams>--stop-timeout=60 --cap-add=SYS_PTRACE</ExtraParams>
   <PostArgs/>
   <CPUset/>

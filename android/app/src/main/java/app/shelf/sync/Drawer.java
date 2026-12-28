@@ -1,0 +1,330 @@
+package app.shelf.sync;
+
+import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.Collections;
+import java.util.List;
+
+/** The menu at the left: the hub's own menu, in its order, and what this phone does for the hub. */
+@SuppressLint("ViewConstructor")
+final class Drawer extends FrameLayout {
+    private final BrowseActivity a;
+    private final View shade;
+    private final ScrollView pane;
+    private final LinearLayout list;
+    private boolean open, editing, touched, stale;
+    private String drawn = "";
+    private float downX, downY;
+    private boolean sliding;
+
+    Drawer(BrowseActivity a) {
+        super(a);
+        this.a = a;
+        shade = new View(a);
+        shade.setBackgroundColor(0x99000000);
+        shade.setContentDescription("Close the menu");
+        shade.setOnClickListener(v -> close());
+        addView(shade, new LayoutParams(-1, -1));
+        pane = new ScrollView(a);
+        pane.setBackgroundColor(a.getColor(R.color.pane));
+        pane.setClickable(true);
+        pane.setElevation(Ui.dp(a, 8));
+        list = Ui.column(a);
+        list.setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 12));
+        pane.addView(list);
+        addView(pane, new LayoutParams(1, -1));
+        setVisibility(GONE);
+    }
+
+    /** Keeps the menu clear of the status bar, the camera cutout and the navigation bar. */
+    void insets(int l, int t, int b) { pane.setPadding(l, t, 0, b); }
+
+    boolean isOpen() { return open; }
+
+    void open() {
+        if (open) return;
+        open = true;
+        editing = false;
+        // A page's keyboard would cover the last entries.
+        a.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(), 0);
+        fill();
+        int w = Math.min(Ui.dp(a, 320), getRootView().getWidth() * 86 / 100);
+        pane.setLayoutParams(new LayoutParams(w, -1));
+        setVisibility(VISIBLE);
+        pane.setTranslationX(-w);
+        shade.setAlpha(0);
+        pane.animate().translationX(0).setDuration(180).withEndAction(null);
+        shade.animate().alpha(1).setDuration(180);
+        pane.scrollTo(0, 0);
+        pane.requestFocus();
+        a.menuShown(true);
+    }
+
+    void close() {
+        if (!open) return;
+        open = false;
+        a.menuShown(false);
+        pane.animate().translationX(-pane.getWidth()).setDuration(150).withEndAction(() -> { if (!open) setVisibility(GONE); });
+        shade.animate().alpha(0).setDuration(150);
+    }
+
+    /** Redrawing takes the line away from under a finger, and its tap is lost: that waits until the finger is gone. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) touched = true;
+        boolean out = super.dispatchTouchEvent(e);
+        if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) postDelayed(() -> { // after the tap itself
+            touched = false;
+            if (stale) refresh();
+        }, 100);
+        return out;
+    }
+
+    /** Sliding the menu to the left closes it. */
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); sliding = false; }
+        else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            float dx = e.getX() - downX;
+            if (dx < -ViewConfiguration.get(a).getScaledTouchSlop() && -dx > 2 * Math.abs(e.getY() - downY)) sliding = true;
+        }
+        return sliding;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (!sliding) return super.onTouchEvent(e);
+        float dx = Math.min(0, e.getX() - downX);
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_MOVE) pane.setTranslationX(dx);
+        else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            sliding = false;
+            if (act == MotionEvent.ACTION_UP && -dx > pane.getWidth() / 4f) close(); else pane.animate().translationX(0).setDuration(120);
+        }
+        return true;
+    }
+
+    // ---------- what's in it ----------
+
+    /** Draws the menu again, when it's showing and something in it has changed. */
+    void refresh() {
+        stale = open && touched;
+        if (!open || touched || drawn.equals(state())) return;
+        int at = pane.getScrollY();
+        fill();
+        pane.post(() -> pane.scrollTo(0, at)); // where the finger is about to be
+    }
+
+    /** Everything the menu shows that can change. */
+    private String state() {
+        StringBuilder s = new StringBuilder(a.base).append(a.signedOut).append(editing).append(a.where()).append(Hub.me(a).optString("user")).append(Hub.me(a).optBoolean("assistant"));
+        for (Hub.Item it : Hub.menu(a)) s.append('\n').append(it.id).append(' ').append(it.name).append(' ').append(it.path).append(' ').append(it.state);
+        for (String k : a.windows()) s.append('\n').append(k).append(' ').append(a.name(k));
+        for (Prefs.Server v : Prefs.servers(a)) s.append('\n').append(v.id).append(' ').append(v.label());
+        return s.toString();
+    }
+
+    private void fill() {
+        drawn = state();
+        list.removeAllViews();
+        head();
+        List<Hub.Item> menu = Hub.menu(a);
+        boolean hub = !a.base.isEmpty(), in = hub && !a.signedOut;
+        if (!hub) row(R.drawable.hub_link, "Connect to RaidPilot", null, () -> a.startActivity(new Intent(a, HubActivity.class)));
+        if (hub && !in) row(R.drawable.hub_key, "Sign in", "#/home", () -> a.open("#/home", true));
+        if (in) {
+            page(R.drawable.hub_home, "Dashboard", "#/home");
+            page(R.drawable.hub_clip, "Clipboard", "#/clipboard");
+            if (Hub.me(a).optBoolean("assistant")) page(R.drawable.hub_ai, "Assistant", "#/assistant");
+            if (!menu.isEmpty()) {
+                LinearLayout h = title("Apps");
+                TextView edit = Ui.text(a, editing ? "Done" : "Edit order", 13, R.color.accent, false);
+                edit.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 6));
+                edit.setOnClickListener(v -> { editing = !editing; fill(); });
+                h.addView(edit);
+            }
+            for (int i = 0; i < menu.size(); i++) app(menu, i);
+            if (editing) note("The order is saved on the hub, for every device.");
+        }
+
+        title("This phone");
+        row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
+        row(R.drawable.ic_bell, "Alerts", null, () -> a.startActivity(new Intent(a, AlertsActivity.class)));
+        for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", null, () -> a.startActivity(new Intent(a, WakeActivity.class)));
+        row(R.drawable.ic_sync, "Sync folders", null, () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
+        row(R.drawable.ic_clip, "Clipboard sync", null, () -> a.startActivity(new Intent(a, ClipActivity.class)));
+        row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
+        row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
+        row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
+        row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));
+        row(R.drawable.ic_place, "Timeline recording", null, () -> a.startActivity(new Intent(a, TimelineActivity.class)));
+        row(R.drawable.ic_cast, "Play on a TV", null, () -> a.tv.pick());
+        row(R.drawable.ic_key, "Unlock the server", null, () -> a.startActivity(new Intent(a, UnlockActivity.class)));
+        row(R.drawable.ic_eye, "Privacy check", null, () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
+        row(R.drawable.ic_shield, "Malware check", null, () -> a.startActivity(new Intent(a, MalwareActivity.class)));
+        row(R.drawable.ic_trouble, "Troubleshooter", null, () -> a.startActivity(new Intent(a, TroubleActivity.class)));
+        row(R.drawable.ic_widgets, "Widgets and shortcuts", null, () -> a.startActivity(new Intent(a, AddActivity.class)));
+
+        boolean first = true;
+        for (String k : a.windows()) {
+            if (first) title("Open windows");
+            first = false;
+            row(R.drawable.hub_link, a.name(k), k, () -> a.open(k, true));
+        }
+
+        first = true;
+        for (Prefs.Server s : Prefs.servers(a)) {
+            if (Hub.isHubShelf(a, s)) continue;
+            if (first) title("Shelf servers");
+            first = false;
+            row(R.drawable.hub_shelf, s.label(), "srv:" + s.id, () -> a.open("srv:" + s.id, true));
+        }
+
+        if (in) {
+            title("Server");
+            page(R.drawable.hub_backup, "Backup & restore", "#/backup");
+            page(R.drawable.hub_globe, "Public page", "#/public");
+            page(R.drawable.hub_power, "Server", "#/server");
+            page(R.drawable.hub_shield, "Firewall", "#/firewall");
+            page(R.drawable.hub_logs, "Logs", "#/logs");
+            page(R.drawable.hub_guides, "Setup guides", "#/guides");
+            page(R.drawable.hub_settings, "Settings", "#/settings");
+            row(R.drawable.hub_out, "Sign out", null, a::confirmSignOut);
+        }
+        TextView v = Ui.text(a, "RaidPilot app " + a.version(), 12, R.color.dim, false);
+        v.setPadding(Ui.dp(a, 12), Ui.dp(a, 14), 0, 0);
+        list.addView(v);
+    }
+
+    /** Whose hub, at which address; tapping it changes the address. */
+    private void head() {
+        LinearLayout h = Ui.row(a);
+        h.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10));
+        ImageView logo = new ImageView(a);
+        logo.setImageResource(R.drawable.ic_launcher_fg);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{a.getColor(R.color.red), a.getColor(R.color.orange)});
+        g.setCornerRadius(Ui.dp(a, 7));
+        logo.setBackground(g);
+        logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        h.addView(logo, new LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)));
+        LinearLayout t = Ui.column(a);
+        t.setPadding(Ui.dp(a, 12), 0, 0, 0);
+        String user = a.signedOut ? "" : Hub.me(a).optString("user");
+        t.addView(one(Ui.text(a, "RaidPilot", 16, R.color.text, true)));
+        if (!a.base.isEmpty()) t.addView(one(Ui.text(a, (user.isEmpty() ? "" : user + " at ") + a.base.replaceFirst("^https?://", "") + "  ▾", 12, R.color.dim, false)));
+        h.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!a.base.isEmpty()) {
+            h.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, Ui.rounded(a, R.color.panel, 0, 6)));
+            h.setOnClickListener(this::addresses);
+        }
+        list.addView(h);
+    }
+
+    private void addresses(View at) {
+        PopupMenu m = new PopupMenu(a, at);
+        List<String> all = Hub.addresses(a);
+        for (int i = 0; i < all.size(); i++) m.getMenu().add(1, 100 + i, i, all.get(i)).setChecked(all.get(i).equals(a.base));
+        m.getMenu().setGroupCheckable(1, true, true);
+        m.getMenu().add(2, 1, 50, "Change the hub's addresses…");
+        m.setOnMenuItemClickListener(x -> {
+            if (x.getItemId() == 1) a.startActivity(new Intent(a, HubActivity.class));
+            else if (!all.get(x.getItemId() - 100).equals(a.base)) { close(); a.useAddress(all.get(x.getItemId() - 100)); }
+            return true;
+        });
+        m.show();
+    }
+
+    private void app(List<Hub.Item> menu, int i) {
+        Hub.Item it = menu.get(i);
+        LinearLayout r = row(Hub.icon(a, it.id), it.name, it.key(), editing ? null : () -> { if (Go.ownScreen(a, it.id)) Go.run(a, "do:places"); else a.open(it.key(), true); });
+        if (!editing) {
+            if (it.path.isEmpty()) return; // a page of the hub itself: always there
+            View dot = new View(a);
+            boolean up = it.state.equals("running");
+            dot.setBackground(Ui.rounded(a, up ? R.color.ok : it.state.isEmpty() || it.state.equals("starting") ? R.color.dim : R.color.danger, 0, 4));
+            dot.setContentDescription(it.state);
+            r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(a, 7), Ui.dp(a, 7)));
+            return;
+        }
+        r.addView(move(menu, i, -1));
+        r.addView(move(menu, i, 1));
+    }
+
+    private View move(List<Hub.Item> menu, int i, int by) {
+        ImageView b = new ImageView(a);
+        b.setImageResource(by < 0 ? R.drawable.hub_up : R.drawable.hub_down);
+        b.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
+        b.setMinimumWidth(Ui.dp(a, 48));
+        b.setContentDescription("Move " + menu.get(i).name + (by < 0 ? " up" : " down"));
+        boolean can = i + by >= 0 && i + by < menu.size();
+        b.setAlpha(can ? 1f : .3f);
+        b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46)));
+        if (can) b.setOnClickListener(v -> { Collections.swap(menu, i, i + by); a.saveOrder(menu); });
+        return b;
+    }
+
+    // ---------- lines ----------
+
+    private void page(int icon, String name, String key) { row(icon, name, key, () -> a.open(key, true)); }
+
+    private LinearLayout row(int icon, String name, String key, Runnable tap) {
+        LinearLayout r = Ui.row(a);
+        r.setMinimumHeight(Ui.dp(a, 46));
+        r.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0);
+        ImageView ic = new ImageView(a);
+        ic.setImageResource(icon);
+        boolean here = key != null && key.equals(a.where());
+        ic.setColorFilter(a.getColor(here ? R.color.accent : R.color.text));
+        r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(a, 21), Ui.dp(a, 21)));
+        TextView t = one(Ui.text(a, name, 15, R.color.text, here));
+        t.setPadding(Ui.dp(a, 14), 0, Ui.dp(a, 8), 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), here ? Ui.rounded(a, R.color.picked, 0, 6) : null, Ui.rounded(a, R.color.panel, 0, 6)));
+        r.setSelected(here);
+        if (tap != null) r.setOnClickListener(v -> { close(); tap.run(); });
+        if (tap != null && key != null) r.setOnLongClickListener(v -> a.pin(key));
+        list.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        return r;
+    }
+
+    private LinearLayout title(String s) {
+        LinearLayout r = Ui.row(a);
+        r.setGravity(Gravity.BOTTOM);
+        TextView t = Ui.text(a, s, 13, R.color.dim, true);
+        t.setPadding(Ui.dp(a, 12), Ui.dp(a, 14), 0, Ui.dp(a, 6));
+        if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        list.addView(r);
+        return r;
+    }
+
+    private void note(String s) {
+        TextView t = Ui.text(a, s, 12, R.color.dim, false);
+        t.setPadding(Ui.dp(a, 12), Ui.dp(a, 6), Ui.dp(a, 12), 0);
+        list.addView(t);
+    }
+
+    private static TextView one(TextView t) {
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+}

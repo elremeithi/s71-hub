@@ -1,0 +1,172 @@
+name: RaidPilot Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/app/build.gradle']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version after signing checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: raidpilot-android
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && github.repository == 'elremeithi/s71-hub'
+    runs-on: ubuntu-latest
+    permissions: {}
+    # No checkout or third-party steps here. Test the real key before running Gradle.
+    steps:
+      - name: Verify existing signing identity and private key access
+        env:
+          STORE: ${{ secrets.SHELF_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.SHELF_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SHELF_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SHELF_KEY_PASSWORD }}
+          EXPECTED: ${{ vars.RAIDPILOT_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          missing=()
+          [[ -n "$STORE" ]] || missing+=(SHELF_KEYSTORE_BASE64)
+          [[ -n "$STORE_PASS" ]] || missing+=(SHELF_KEYSTORE_PASSWORD)
+          [[ -n "$KEY_ALIAS" ]] || missing+=(SHELF_KEY_ALIAS)
+          [[ -n "$EXPECTED" ]] || missing+=(RAIDPILOT_CERT_SHA256)
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing signing configuration ${missing[*]}"
+            exit 1
+          fi
+          export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
+          expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
+          work=$(mktemp -d "$RUNNER_TEMP/raidpilot-check.XXXXXX")
+          ks="$work/keystore"
+          trap 'rm -f "$ks" "$work/probe.txt" "$work/probe.jar" "$work/signed.jar"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$ks"
+          unset STORE
+          actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
+          # Reading the public certificate doesn't prove the private key can sign.
+          printf 'RaidPilot signing check\n' > "$work/probe.txt"
+          jar --create --file "$work/probe.jar" -C "$work" probe.txt
+          jarsigner -keystore "$ks" -storepass:env STORE_PASS -keypass:env KEY_PASS \
+            -signedjar "$work/signed.jar" "$work/probe.jar" "$KEY_ALIAS" >/dev/null
+          unset STORE_PASS KEY_PASS KEY_ALIAS
+          jarsigner -verify "$work/signed.jar" >/dev/null
+          echo "Signing key matches the expected certificate and signed the test file."
+
+  build:
+    needs: preflight
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build unsigned and test SMS Sync
+        working-directory: android
+        run: |
+          bash gradlew --no-daemon :app:testDebugUnitTest --tests app.shelf.sync.SmsTest :app:assembleRelease
+      - id: version
+        working-directory: android/app/build/outputs/apk/release
+        run: |
+          set -euo pipefail
+          jq -e '.applicationId == "app.shelf.sync" and (.elements | length == 1)' output-metadata.json
+          version=$(jq -er '.elements[0].versionName' output-metadata.json)
+          code=$(jq -er '.elements[0].versionCode' output-metadata.json)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ && "$code" =~ ^[1-9][0-9]*$ && "$code" -gt 26 ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      # No repository checkout or Gradle in the job holding the signing key.
+      - name: Check original certificate and sign
+        env:
+          STORE: ${{ secrets.SHELF_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.SHELF_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SHELF_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SHELF_KEY_PASSWORD }}
+          EXPECTED: ${{ vars.RAIDPILOT_CERT_SHA256 }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${STORE:?Missing SHELF_KEYSTORE_BASE64}"
+          : "${STORE_PASS:?Missing SHELF_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing SHELF_KEY_ALIAS}"
+          export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
+          expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
+          ks=$(mktemp "$RUNNER_TEMP/raidpilot.XXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$ks"
+          unset STORE
+          actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="raidpilot-android-$CODE-$VERSION.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$apk" app-release-unsigned.apk
+          unset STORE_PASS KEY_PASS KEY_ALIAS
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > verified.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" verified.txt
+          "$tools/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='app.shelf.sync' versionCode='$CODE' versionName='$VERSION'" package.txt
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || inputs.publish
+        with:
+          name: verified-apk
+          path: raidpilot-android-*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' || inputs.publish
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-apk
+      - name: Add a version to the Android update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: |
+          set -euo pipefail
+          apk="raidpilot-android-$CODE-$VERSION.apk"
+          if gh release view android-latest --json assets --jq '.assets[].name' > assets; then
+            if grep -Fxq "$apk" assets; then echo 'Already released'; exit 0; fi
+            last=$(awk -F- '/^raidpilot-android-[0-9]+-/ && $3+0>n {n=$3+0} END {print n+0}' assets)
+            (( CODE > last )) || { echo 'Increase versionCode'; exit 1; }
+            gh release upload android-latest "$apk"
+          else
+            gh release create android-latest "$apk" --target "$GITHUB_SHA" --latest=false --title 'RaidPilot for Android' --notes 'Install the APK with the highest build number. Android verifies the existing app signature.'
+          fi

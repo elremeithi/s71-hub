@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="places" path="places/" />
+    <cache-path name="photos" path="photos/" />
+    <cache-path name="malware" path="malware/ask/" />
+    <cache-path name="trouble" path="trouble/" />
+</paths>

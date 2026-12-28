@@ -263,6 +263,6 @@ jobs:
             echo
             echo "**Windows:** \`S71Hub.exe\` is the tray app (clipboard sync, one-time codes). The hub's Clipboard page offers it too."
             echo
-            echo "**Android:** the phone side is the Shelf app: [Shelf releases](https://github.com/$o/shelf/releases)."
+            echo "**Android:** [RaidPilot APK](https://github.com/$o/s71-hub/releases/tag/android-latest)."
           } > notes.md
           gh release create "v$V" S71Hub.exe s71-hub.xml SHA256SUMS --target "$GITHUB_SHA" --title "RaidPilot $V" --notes-file notes.md

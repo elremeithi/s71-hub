@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="256" height="256">
+  <!-- RaidPilot Android ic_bg and ic_launcher_fg, cropped to the adaptive icon's central 72dp. -->
+  <linearGradient id="background" x2="100%" y2="100%">
+    <stop stop-color="#e22828"/>
+    <stop offset="1" stop-color="#ff8c2f"/>
+  </linearGradient>
+  <rect width="72" height="72" rx="15.75" fill="url(#background)"/>
+  <g transform="translate(12 12) scale(2)" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round">
+    <rect x="4" y="4" width="16" height="6" rx="1.5"/>
+    <rect x="4" y="14" width="16" height="6" rx="1.5"/>
+  </g>
+</svg>

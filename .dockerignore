@@ -6,3 +6,6 @@ apps/*/docs
 apps/*/unraid
 apps/*/README.md
 apps/*/docker-compose.yml
+
+# Android is built independently by its own workflow.
+/android/

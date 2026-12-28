@@ -1,0 +1,373 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Finding TVs on the Wi-Fi (SSDP and mDNS use multicast). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Alarms: ring on the minute, over the lock screen, with the phone's vibration. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Phone apps backs up every app you installed, Keep apps awake lists them, and One-time codes
+         names the one a code came from: all three need to see which apps are there. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Clipboard sync with RaidPilot: a lasting connection so copies and codes arrive at once. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- One-time codes in text messages, sent to the PC as they arrive. SMS Sync is a separate opt-in. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- Sending copies at once (ClipWatch): opening a see-through screen from the background
+         to read a copy needs "Display over other apps". Shizuku turns it on. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- Shizuku hands its connection only to apps that name this, and lists only those with the
+         meta-data below. Its library would add both, but here only its source is used. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Timeline: where the phone goes, sent only to the user's own hub. Android's own
+         LocationManager (GPS and network), not Google Play services. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <!-- For the hub's pages in the web view: asked only when a page of the hub wants them, and only then used. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Only for saving downloads from the web view on Android 8 and 9. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+    <!-- Map apps: whether Vela Maps is there, and the name of the one a place is shared from. -->
+    <queries>
+        <package android:name="app.vela" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="app.organicmaps" />
+        <package android:name="net.osmand" />
+        <package android:name="net.osmand.plus" />
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <!-- What pages do in the web view isn't reported to anyone. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+
+        <!-- The hub: its menu, pages and apps. Kept under this name, which home-screen icons point at. -->
+        <activity
+            android:name=".BrowseActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme.Shell"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|density|uiMode|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Fastmail's own web app on a tablet, beside the hub in the list of recent apps. -->
+        <activity
+            android:name=".FastmailActivity"
+            android:exported="false"
+            android:label="Fastmail"
+            android:theme="@style/AppTheme.Shell"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.shelf.sync.fastmail"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|density|uiMode|fontScale|locale|layoutDirection" />
+        <activity
+            android:name=".MainActivity"
+            android:label="Sync folders"
+            android:parentActivityName=".BrowseActivity" />
+        <activity android:name=".HubActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LoginActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PairActivity" android:windowSoftInputMode="adjustResize" />
+
+        <!-- The list of places, and the map apps on this phone. -->
+        <activity android:name=".PlacesActivity" android:exported="false" android:label="Places" android:windowSoftInputMode="adjustResize" />
+        <!-- Lets the app you pick read one file of a place, and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+        </provider>
+
+        <!-- Widgets and shortcuts on the home screen. -->
+        <activity
+            android:name=".AddActivity"
+            android:exported="true"
+            android:label="Widgets and shortcuts"
+            android:parentActivityName=".BrowseActivity">
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".DoActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+        <activity android:name=".WidgetSetupActivity" android:exported="false" android:excludeFromRecents="true" />
+        <service android:name=".WidgetList" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <receiver android:name=".Widgets$Apps" android:exported="false" android:label="Hub apps">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_apps" />
+        </receiver>
+        <receiver android:name=".Widgets$Server" android:exported="false" android:label="Server">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_server" />
+        </receiver>
+        <receiver android:name=".Widgets$Pihole" android:exported="false" android:label="Pi-hole">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_pihole" />
+        </receiver>
+        <receiver android:name=".Widgets$Clip" android:exported="false" android:label="Clipboard">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_clip" />
+        </receiver>
+        <receiver android:name=".Widgets$Sync" android:exported="false" android:label="Sync folders">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sync" />
+        </receiver>
+
+        <!-- Clipboard sync with RaidPilot. -->
+        <activity android:name=".PromptActivity" android:label="Hub prompt" android:launchMode="singleTop"
+            android:excludeFromRecents="true" android:taskAffinity="app.shelf.sync.prompt" />
+        <receiver android:name=".PromptReceiver" android:exported="false" />
+        <activity android:name=".UnlockActivity" android:label="Unlock the server"
+            android:parentActivityName=".ClipActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ClipActivity" android:label="Clipboard sync"
+            android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ClipSendActivity"
+            android:exported="true"
+            android:label="RaidPilot"
+            android:theme="@style/Invisible"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <!-- several files: into Documents or a Shelf folder -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- any file: into Documents, a Shelf folder or Flowchat -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ClipService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live clipboard sync with the user's own server: copies and one-time codes from the user's PC arrive at once." />
+        </service>
+        <!-- Timeline recording. -->
+        <activity android:name=".TimelineActivity" android:label="Timeline"
+            android:parentActivityName=".BrowseActivity" />
+        <activity android:name=".PlaceActivity" android:label="Where are you?" android:launchMode="singleTop"
+            android:excludeFromRecents="true" android:taskAffinity="app.shelf.sync.place" android:windowSoftInputMode="adjustResize" />
+        <receiver android:name=".PlaceAsk$Tapped" android:exported="false" />
+        <activity android:name=".AwayActivity" android:label="Where are you?" android:parentActivityName=".TimelineActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <receiver android:name=".Away$Keep" android:exported="false" />
+        <activity android:name=".PrivacyActivity" android:label="Privacy check" android:parentActivityName=".BrowseActivity" />
+        <activity android:name=".AlertsActivity" android:label="Alerts" android:parentActivityName=".BrowseActivity" />
+        <activity android:name=".WakeActivity" android:label="Wake a PC" android:exported="false" android:theme="@style/Invisible"
+            android:excludeFromRecents="true" android:taskAffinity="" />
+        <service
+            android:name=".WakeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_wake"
+            android:label="Wake PC"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity android:name=".SmsSettings" android:label="SMS Sync settings" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <receiver android:name=".SmsRole" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_DELIVER"/></intent-filter>
+            <intent-filter><action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED"/></intent-filter>
+        </receiver>
+        <receiver android:name=".SmsRole$Mms" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/>
+                <data android:mimeType="application/vnd.wap.mms-message"/>
+            </intent-filter>
+        </receiver>
+        <activity android:name=".SmsRole$Compose" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".SmsRole$Reply" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
+            </intent-filter>
+        </service>
+        <activity android:name=".CodesActivity" android:label="One-time codes" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AppsActivity" android:label="Phone apps" android:parentActivityName=".BrowseActivity" />
+        <!-- Alarms ring before the phone's first unlock too, so these three start without it. A window of its own:
+             over the lock screen, and as a small picture, it takes nothing else of RaidPilot along. -->
+        <activity
+            android:name=".AlarmsActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:directBootAware="true"
+            android:exported="false"
+            android:label="Alarms"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:taskAffinity="app.shelf.sync.alarms"
+            android:theme="@style/AppTheme.Shell"
+            android:windowSoftInputMode="adjustResize" />
+        <service android:name=".AlarmSound" android:directBootAware="true" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".AlarmClock" android:directBootAware="true" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".MalwareActivity" android:label="Malware check" android:exported="true" android:launchMode="singleTop" android:parentActivityName=".BrowseActivity">
+            <intent-filter android:label="Check for malware">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <intent-filter android:label="Check for malware">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".TroubleActivity" android:label="Troubleshooter" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AwakeActivity" android:label="Keep apps awake" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".WireguardActivity" android:label="Keep WireGuard on" android:parentActivityName=".AwakeActivity" android:windowSoftInputMode="adjustResize" />
+        <service
+            android:name=".WireguardService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the VPN tunnel the user chose on, and restarts it when it stops working." />
+        </service>
+        <activity android:name=".HotspotActivity" android:label="Keep the hotspot connected" android:parentActivityName=".AwakeActivity" android:windowSoftInputMode="adjustResize" />
+        <service
+            android:name=".HotspotService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps this phone connected to the hotspot the user chose, and joins it again when it drops." />
+        </service>
+        <service
+            android:name=".TimelineService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <service
+            android:name=".CodeListener"
+            android:exported="true"
+            android:label="RaidPilot: send one-time codes to your PC"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".ClipTile"
+            android:exported="true"
+            android:icon="@drawable/ic_clip"
+            android:label="Send clipboard"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".ClipActions" android:exported="false" />
+        <receiver
+            android:name=".SmsCodes"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".ClipBoot" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <provider
+            android:name=".ClipImages"
+            android:authorities="app.shelf.sync.clipimages"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Long syncs run as a foreground "data sync" service with a progress notification. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <!-- How Shizuku hands this app its connection. -->
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>

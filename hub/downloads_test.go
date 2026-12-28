@@ -15,9 +15,11 @@ func TestDownloadsServeLatestApk(t *testing.T) {
 	hits := 0
 	gh = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/shelf/releases"):
-			fmt.Fprintf(w, `[{"tag_name":"windows-v1.0","assets":[{"name":"ShelfSync-1.0-x64.exe","browser_download_url":"%[1]s/x","size":3}]},
-				{"tag_name":"android-v1.10","assets":[{"name":"SHA256SUMS","size":1},{"name":"shelf-android-1.10.apk","browser_download_url":"%[1]s/apk","size":7}]}]`, gh.URL)
+		case strings.HasSuffix(r.URL.Path, "/s71-hub/releases/tags/android-latest"):
+			fmt.Fprintf(w, `{"tag_name":"android-latest","assets":[
+            {"name":"raidpilot-android-27-3.3.apk","browser_download_url":"%[1]s/old","size":3},
+            {"name":"raidpilot-android-29-3.10.apk","browser_download_url":"%[1]s/apk","size":7},
+            {"name":"raidpilot-android-28-3.9.apk","browser_download_url":"%[1]s/old","size":3}]}`, gh.URL)
 		case r.URL.Path == "/apk":
 			hits++
 			w.Write([]byte("APKDATA"))
@@ -37,7 +39,7 @@ func TestDownloadsServeLatestApk(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		w := get()
-		if w.Code != 200 || w.Body.String() != "APKDATA" || !strings.Contains(w.Header().Get("Content-Disposition"), "shelf-android-1.10.apk") {
+		if w.Code != 200 || w.Body.String() != "APKDATA" || !strings.Contains(w.Header().Get("Content-Disposition"), "raidpilot-android-29-3.10.apk") {
 			t.Fatalf("download: %d %q %v", w.Code, w.Body.String(), w.Header())
 		}
 	}
@@ -51,7 +53,19 @@ func TestDownloadsServeLatestApk(t *testing.T) {
 	if w := get(); w.Code != 200 || w.Body.String() != "APKDATA" {
 		t.Fatalf("offline: %d %s", w.Code, w.Body.String())
 	}
-	if _, err := os.Stat(filepath.Join(h.downloads.dir(), "shelf-android-1.10.apk")); err != nil {
+	if _, err := os.Stat(filepath.Join(h.downloads.dir(), "raidpilot-android-29-3.10.apk")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRaidPilotBadDigest(t *testing.T) {
+	h := testHub(t)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("damaged")) }))
+	defer gh.Close()
+	def, _ := h.downloads.def("shelf-android")
+	f := filepath.Join(h.downloads.dir(), "raidpilot-android-27-3.3.apk")
+	err := h.downloads.fetch(def, &dlRelease{URL: gh.URL, Size: 7, Digest: "sha256:bad"}, f)
+	if err == nil || h.downloads.cached(def) != nil {
+		t.Fatal("saved damaged APK")
 	}
 }

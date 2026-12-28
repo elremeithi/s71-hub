@@ -1,0 +1,24 @@
+<resources>
+    <!-- The hub's own colours (hub.css), always dark like its pages. -->
+    <color name="accent">#FF8C2F</color>
+    <color name="ink">#1F1205</color>
+    <color name="pane">#1C1C1C</color>
+    <color name="bg">#202020</color>
+    <color name="panel">#2B2B2B</color>
+    <color name="picked">#383838</color>
+    <color name="text">#FFFFFF</color>
+    <color name="dim">#B4B4B4</color>
+    <color name="line">#3D3D3D</color>
+    <color name="ok">#6CCB5F</color>
+    <color name="danger">#FF99A4</color>
+    <color name="warn">#FFC83D</color>
+
+    <!-- Icons and widgets on the home screen: Unraid's gradient, and Plex's gold on charcoal. -->
+    <color name="red">#E22828</color>
+    <color name="orange">#FF8C2F</color>
+    <color name="gold">#E5A00D</color>
+    <color name="coal">#1F2326</color>
+    <color name="coal_light">#33363B</color>
+    <color name="widget">#F21F2326</color>
+    <color name="widget_line">#26FFFFFF</color>
+</resources>

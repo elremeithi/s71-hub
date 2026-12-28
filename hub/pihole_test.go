@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -13,11 +15,13 @@ import (
 
 // a stand-in for Pi-hole 6's API, as its OpenAPI spec describes it
 type fakePihole struct {
-	mu     sync.Mutex
-	logins int
-	sids   map[string]bool
-	calls  []string
-	bodies []string
+	mu          sync.Mutex
+	logins      int
+	sids        map[string]bool
+	calls       []string
+	bodies      []string
+	noRestart   bool
+	serviceRule map[string]any
 }
 
 func (f *fakePihole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +52,37 @@ func (f *fakePihole) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(string(b), "twice.example.com"):
 		io.WriteString(w, `{"domains":[],"processed":{"success":[],"errors":[{"item":"twice.example.com","error":"UNIQUE constraint failed: domainlist.domain, domainlist.type"}]}}`)
+	case r.URL.Path == "/api/action/restartdns" && r.Method == "POST":
+		if f.noRestart {
+			w.WriteHeader(403)
+			io.WriteString(w, `{"error":{"message":"Restarting DNS is not allowed","hint":"Check setting webserver.api.allow_destructive"}}`)
+			return
+		}
+		f.sids = map[string]bool{}
+		io.WriteString(w, `{"status":"success"}`)
+	case r.URL.Path == "/api/domains/allow/regex" && r.Method == "POST":
+		var rule map[string]any
+		_ = json.Unmarshal(b, &rule)
+		if rule["comment"] == "RaidPilot: Service · Refused" {
+			io.WriteString(w, `{"processed":{"success":[],"errors":[{"error":"write failed"}]}}`)
+			return
+		}
+		if f.serviceRule != nil && rule["domain"] == f.serviceRule["domain"] {
+			io.WriteString(w, `{"processed":{"success":[],"errors":[{"error":"UNIQUE constraint failed"}]}}`)
+			return
+		}
+		rule["type"], rule["kind"], rule["enabled"] = "allow", "regex", true
+		f.serviceRule = rule
+		io.WriteString(w, `{"processed":{"success":[{"item":"domain"}],"errors":[]}}`)
+	case r.URL.Path == "/api/domains" && r.Method == "GET":
+		domains := []any{map[string]any{"domain": "login.example.com", "type": "allow", "kind": "exact"}}
+		if f.serviceRule != nil {
+			domains = append(domains, f.serviceRule)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"domains": domains})
+	case r.Method == "DELETE" && f.serviceRule != nil && r.URL.Path == "/api/domains/allow/regex/"+f.serviceRule["domain"].(string):
+		f.serviceRule = nil
+		w.WriteHeader(204)
 	case r.URL.Path == "/api/info/version":
 		io.WriteString(w, `{"version":{"ftl":{"local":{"version":"v6.4"}}}}`)
 	case r.URL.Path == "/api/stats/summary":
@@ -108,6 +143,9 @@ func TestPiholeAPI(t *testing.T) {
 	if do("GET", "/api/pihole", "", &ov) != 200 || ov["summary"] != nil || ov["url"] != "" {
 		t.Fatalf("before setup: %v", ov)
 	}
+	if code := do("POST", "/api/pihole/restart", "", nil); code != 409 {
+		t.Fatalf("restart before setup: %d", code)
+	}
 	// A wrong app password is refused and not kept.
 	if code := do("PUT", "/api/pihole/settings", `{"url":"`+srv.URL+`/admin/","password":"nope"}`, nil); code == 200 {
 		t.Fatal("wrong password accepted")
@@ -132,11 +170,34 @@ func TestPiholeAPI(t *testing.T) {
 		t.Fatalf("dns: %s", h.piholeDNS())
 	}
 
-	// Pi-hole restarted: the session is gone and the hub signs in again.
-	f.mu.Lock()
-	f.sids = map[string]bool{}
+	// Restart goes through the same owner session and request-forgery checks.
+	for _, path := range []string{"/api/pihole/restart", "/api/pihole/domains"} {
+		for _, signedIn := range []bool{false, true} {
+			req := httptest.NewRequest("POST", path, nil)
+			want := http.StatusUnauthorized
+			if signedIn {
+				req.Header.Set("Cookie", cookie)
+				want = http.StatusForbidden
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != want {
+				t.Fatalf("%s without credentials or header: %d", path, w.Code)
+			}
+		}
+	}
+	f.noRestart = true
+	var rejected struct{ Error string }
+	if do("POST", "/api/pihole/restart", "", &rejected) != 502 || !strings.Contains(rejected.Error, "allow_destructive") {
+		t.Fatalf("missing restart refusal: %q", rejected.Error)
+	}
+	f.noRestart = false
 	before := f.logins
-	f.mu.Unlock()
+	start := len(f.calls)
+	if do("POST", "/api/pihole/restart", "", nil) != 200 || len(f.calls) != start+1 || f.calls[start] != "POST /api/action/restartdns" || f.bodies[start] != "" {
+		t.Fatalf("restart: %v", f.calls[start:])
+	}
+	// Pi-hole restarted: the session is gone and the hub signs in again.
 	if do("GET", "/api/pihole", "", &ov) != 200 || ov["error"] != nil || f.logins == before {
 		t.Fatalf("after a Pi-hole restart: %v", ov)
 	}
@@ -181,6 +242,43 @@ func TestPiholeAPI(t *testing.T) {
 	if do("DELETE", "/api/pihole/domains/deny/regex/"+"%5E.%2A%5C.example%5C.com%24", "", nil) != 200 || !strings.HasPrefix(f.calls[len(f.calls)-1], "DELETE /api/domains/deny/regex/%5E.%2A%5C.example%5C.com") {
 		t.Fatalf("delete pattern: %v", f.calls[len(f.calls)-1])
 	}
+	// A service is one allow pattern. It survives a read and comes off as one
+	// rule, without removing the separately allowed login.example.com.
+	const domains = "/api/pihole/domains"
+	for _, bad := range []string{
+		`{"type":"allow","service":{"name":"Wide","domains":["co.uk"]}}`,
+		`{"type":"deny","service":{"name":"Wrong","domains":["example.org"]}}`,
+		`{"type":"allow","domain":"other.com","service":{"name":"Mixed","domains":["example.org"]}}`,
+	} {
+		if do("POST", domains, bad, nil) != 400 {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	const service = `{"type":"allow","service":{"name":"Video","domains":["Media.Example.net.","example.com","example.com"]}}`
+	const pattern = `(^|\.)(example\.com|media\.example\.net)$`
+	start = len(f.calls)
+	if do("POST", domains, service, nil) != 200 || len(f.calls) != start+1 || f.calls[start] != "POST /api/domains/allow/regex" ||
+		f.serviceRule["domain"] != pattern || f.serviceRule["comment"] != "RaidPilot: Service · Video" || !strings.Contains(f.bodies[start], `"groups":[0]`) {
+		t.Fatalf("service creation: %v %v", f.calls[start:], f.serviceRule)
+	}
+	if do("POST", domains, service, nil) != 409 || do("POST", domains, strings.Replace(service, "Video", "Refused", 1), nil) != 502 {
+		t.Error("missed an embedded Pi-hole error")
+	}
+	var saved struct {
+		Domains []struct {
+			Domain  string
+			Service *piholeService
+		}
+		Services []piholeService
+	}
+	if do("GET", domains, "", &saved) != 200 || len(saved.Services) == 0 || len(saved.Domains) != 2 || saved.Domains[0].Service != nil ||
+		saved.Domains[1].Service == nil || saved.Domains[1].Service.Name != "Video" || strings.Join(saved.Domains[1].Service.Domains, ",") != "example.com,media.example.net" {
+		t.Fatalf("saved service: %+v", saved.Domains)
+	}
+	if do("DELETE", domains+"/allow/regex/"+url.PathEscape(pattern), "", nil) != 200 || do("GET", domains, "", &saved) != 200 ||
+		len(saved.Domains) != 1 || saved.Domains[0].Domain != "login.example.com" {
+		t.Fatalf("remove service: %+v", saved.Domains)
+	}
 	if do("POST", "/api/pihole/lists", `{"address":"javascript:alert(1)"}`, nil) != 400 {
 		t.Fatal("accepted a list that isn't a web address")
 	}
@@ -219,7 +317,7 @@ func TestPiholeAPI(t *testing.T) {
 	if err := h.setService("pihole", false); err != nil {
 		t.Fatal(err)
 	}
-	if do("GET", "/api/pihole", "", nil) != 404 {
+	if do("GET", "/api/pihole", "", nil) != 404 || do("POST", "/api/pihole/restart", "", nil) != 404 || do("POST", domains, service, nil) != 404 {
 		t.Fatal("still answering while switched off")
 	}
 }
@@ -232,5 +330,35 @@ func TestPiholeSuggestedLists(t *testing.T) {
 			t.Errorf("bad suggested list %+v", x)
 		}
 		seen[x.URL] = true
+	}
+}
+
+func TestPiholeServicePatterns(t *testing.T) {
+	for _, svc := range piholeServices {
+		t.Run(svc.Name, func(t *testing.T) {
+			pattern, err := svc.pattern()
+			if err != nil {
+				t.Fatal(err)
+			}
+			re, err := regexp.CompilePOSIX(pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range svc.Domains {
+				if !re.MatchString(d) || !re.MatchString("a.b."+d) {
+					t.Errorf("missed %q", d)
+				}
+				for _, other := range []string{"fake" + d, d + ".example.org", strings.ReplaceAll(d, ".", "x"), "unrelated.test"} {
+					if re.MatchString(other) {
+						t.Errorf("also allows %q", other)
+					}
+				}
+			}
+		})
+	}
+	for _, bad := range []string{"", "com", "co.uk", "github.io", "127.0.0.1", "*.example.com", "example.com|.*", "a.example/", "https://example.com", "foo..com", strings.Repeat("a", 64) + ".com"} {
+		if _, err := (piholeService{"Example", []string{bad}}).pattern(); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }
