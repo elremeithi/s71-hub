@@ -24,18 +24,18 @@ jobs:
     steps:
       - name: Verify existing signing identity and private key access
         env:
-          STORE: ${{ secrets.SHELF_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.SHELF_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SHELF_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.SHELF_KEY_PASSWORD }}
+          STORE: ${{ secrets.RAIDPILOT_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RAIDPILOT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RAIDPILOT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RAIDPILOT_KEY_PASSWORD }}
           EXPECTED: ${{ vars.RAIDPILOT_CERT_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
           missing=()
-          [[ -n "$STORE" ]] || missing+=(SHELF_KEYSTORE_BASE64)
-          [[ -n "$STORE_PASS" ]] || missing+=(SHELF_KEYSTORE_PASSWORD)
-          [[ -n "$KEY_ALIAS" ]] || missing+=(SHELF_KEY_ALIAS)
+          [[ -n "$STORE" ]] || missing+=(RAIDPILOT_KEYSTORE_BASE64)
+          [[ -n "$STORE_PASS" ]] || missing+=(RAIDPILOT_KEYSTORE_PASSWORD)
+          [[ -n "$KEY_ALIAS" ]] || missing+=(RAIDPILOT_KEY_ALIAS)
           [[ -n "$EXPECTED" ]] || missing+=(RAIDPILOT_CERT_SHA256)
           if (( ${#missing[@]} )); then
             echo "::error::Missing signing configuration ${missing[*]}"
@@ -105,19 +105,19 @@ jobs:
       # No repository checkout or Gradle in the job holding the signing key.
       - name: Check original certificate and sign
         env:
-          STORE: ${{ secrets.SHELF_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.SHELF_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SHELF_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.SHELF_KEY_PASSWORD }}
+          STORE: ${{ secrets.RAIDPILOT_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RAIDPILOT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RAIDPILOT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RAIDPILOT_KEY_PASSWORD }}
           EXPECTED: ${{ vars.RAIDPILOT_CERT_SHA256 }}
           VERSION: ${{ needs.build.outputs.version }}
           CODE: ${{ needs.build.outputs.code }}
         run: |
           set -euo pipefail
           umask 077
-          : "${STORE:?Missing SHELF_KEYSTORE_BASE64}"
-          : "${STORE_PASS:?Missing SHELF_KEYSTORE_PASSWORD}"
-          : "${KEY_ALIAS:?Missing SHELF_KEY_ALIAS}"
+          : "${STORE:?Missing RAIDPILOT_KEYSTORE_BASE64}"
+          : "${STORE_PASS:?Missing RAIDPILOT_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing RAIDPILOT_KEY_ALIAS}"
           export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
           expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }

@@ -81,10 +81,10 @@ Use the original signing identity for `app.shelf.sync`. In **s71-hub → Setting
 
 | Name | Value |
 |---|---|
-| `SHELF_KEYSTORE_BASE64` | Original release keystore encoded as base64 |
-| `SHELF_KEYSTORE_PASSWORD` | Keystore password |
-| `SHELF_KEY_ALIAS` | Original signing alias |
-| `SHELF_KEY_PASSWORD` | Key password, optional if identical to the store password |
+| `RAIDPILOT_KEYSTORE_BASE64` | Original release keystore encoded as base64 |
+| `RAIDPILOT_KEYSTORE_PASSWORD` | Keystore password |
+| `RAIDPILOT_KEY_ALIAS` | Original signing alias |
+| `RAIDPILOT_KEY_PASSWORD` | Key password, optional if identical to the store password |
 
 Under **Variables**, set `RAIDPILOT_CERT_SHA256` to the signer certificate SHA-256 digest reported by `apksigner verify --print-certs known-good.apk` for a trusted, previously installed release. This is a public certificate fingerprint, distinct from the file checksum. A mismatch stops signing. Never generate a replacement key to work around a failed check.
 
