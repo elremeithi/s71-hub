@@ -149,6 +149,8 @@ type BackupState struct {
 }
 
 type State struct {
+	ImageUpdate imageUpdateState `json:"imageUpdate,omitzero"`
+
 	MenuOrder  []string      `json:"menuOrder,omitempty"`
 	Backup     BackupState   `json:"backup"`
 	DialDeck   DialDeckState `json:"dialdeck"`
@@ -426,6 +428,7 @@ func main() {
 	h.people.Apply()
 	go h.people.Run(context.Background())
 	go h.backups.scheduler()
+	go h.watchImageUpdates(context.Background())
 	watch := []func(*Activity, time.Time){h.transfers.observe}
 	if h.guard.Start() {
 		watch = append(watch, h.guard.observe)

@@ -212,6 +212,8 @@ func (h *Hub) unraidRoutes(mux *http.ServeMux) {
 			fn(w, r)
 		})
 	}
+	mux.HandleFunc("GET /api/unraid/hub-updates", browser(h.imageUpdateSetting))
+	mux.HandleFunc("PUT /api/unraid/hub-updates", browser(h.imageUpdateSetting))
 	mux.HandleFunc("GET /api/unraid/web", browser(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, h.unraidPages(r)) // unraidweb.go
 	}))

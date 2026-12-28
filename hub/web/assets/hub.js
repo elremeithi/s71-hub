@@ -1025,7 +1025,8 @@ async function pageSettings(el, pg) {
     return `<a class="btn sm" href="/api/downloads/${id}" download title="Install it on a phone: open this page there and tap it">${esc(label)}${x?.version ? ' ' + esc(x.version) : ''}</a>`;
   };
   const draw = async () => {
-    const [me, ss, lg] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null)]);
+    const [me, ss, lg, updates] = await Promise.all([loadMe(), api('GET', '/api/sessions'), api('GET', '/api/login/settings').catch(() => null),
+      api('GET', '/api/unraid/hub-updates').catch(() => null)]);
     const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
@@ -1046,6 +1047,11 @@ async function pageSettings(el, pg) {
           <span class="pill ${me.assistant?.on ? 'ok' : ''}">${me.assistant?.on ? 'On' : 'Off'}</span><a class="btn sm" href="#/settings/assistant">Assistant settings</a></div>
         ${me.dialdeck.enabled ? `<div class="setting"><span style="color:var(--muted)">${icon('dialdeck', 22)}</span><div class="txt"><b>DialDeck</b><span>Speed-dial sync, and background screenshots for it</span></div>${getApp('dialdeck-android', 'Android app')}<button class="btn sm" data-logs="dialdeck">Logs</button><button class="btn sm" data-restart="dialdeck">Restart</button></div>` : ''}
       </div>
+      ${updates?.build ? `<h2>Docker updates</h2>
+      <div class="card"><div class="setting"><div class="txt"><b>Update RaidPilot automatically</b>
+        <span>Build ${esc(updates.build)} · Check GitHub every 3 minutes after a push to main. Once the build passes, Unraid updates only S71-Hub. RaidPilot briefly disconnects during the restart.</span>
+        ${updates.on && updates.target > updates.build ? `<span>Build ${esc(updates.target)} requested. ${updates.attempts >= 3 ? 'Retries paused for this build. Check Logs and the Unraid template.' : 'If the update fails, the hub will retry after 30 minutes.'}</span>` : ''}
+        </div><label class="switch"><input id="hubUpdates" type="checkbox" aria-label="Update RaidPilot automatically" ${updates.on ? 'checked' : ''}></label></div></div>` : ''}
       <h2>Versions</h2>
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Part</th><th>Version</th><th></th></tr>
         ${me.apps.map((a) => `<tr><td>${esc(a.name)}</td><td class="mono">${esc(a.version || '–')}</td><td class="dim small">App</td></tr>`).join('')}
@@ -1060,6 +1066,15 @@ async function pageSettings(el, pg) {
     $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
+    const autoUpdate = $('#hubUpdates', el);
+    if (autoUpdate) autoUpdate.onchange = async () => {
+      autoUpdate.disabled = true;
+      try {
+        const saved = await api('PUT', '/api/unraid/hub-updates', { on: autoUpdate.checked });
+        toast(saved.on ? 'Automatic RaidPilot updates on' : 'Automatic RaidPilot updates off');
+      } catch (e) { toast(e.message, 'bad'); }
+      draw();
+    };
     const ck = $('#ckMain', el);
     if (ck) ck.onchange = async () => { try { await api('PUT', '/api/checkup', { on: ck.checked }); toast(ck.checked ? 'Nightly check on' : 'Nightly check off'); } catch (e) { toast(e.message, 'bad'); } draw(); };
     $$('[data-svc]', el).forEach((c) => { c.onchange = async () => {

@@ -67,6 +67,8 @@ then **Apply**.
   instead, then **Docker → Add Container** and pick **S71-Hub** under *Template*.
 - **Updating:** Unraid shows *update ready* on the Docker tab when a new `latest` image is out.
   Click it, or use **Check for Updates**.
+- **Automatic updates on Unraid.** After the first manual update, sign in as the owner and enable **Settings → Docker updates → Update RaidPilot automatically**. Keep the container name `S71-Hub`, its saved template and `ghcr.io/elremeithi/s71-hub:latest`. The hub uses its existing Unraid API keys for Docker read and update access. No inbound webhook, Docker socket or NAS credentials in GitHub are needed.
+- The build workflow moves `latest` only after the startup test passes. Every three minutes the hub checks the newest main build on GitHub. A successful higher build triggers Unraid to re-create only this running container. Backups, restores and panic mode defer the check. Appdata and template settings stay in place. The hub disconnects briefly. After a failed pull it waits 30 minutes and tries at most three times per build. Check **Logs → Hub** and the running build in Settings. Turn the same switch off before reverting to a previous build.
 - **Pinning a version:** set *Repository* to `ghcr.io/elremeithi/s71-hub:1.0.0` instead of `:latest`.
 
 ## 3. Windows: the RaidPilot tray app
