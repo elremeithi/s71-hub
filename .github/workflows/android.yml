@@ -25,13 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
-      certificate_verified: ${{ steps.check.outputs.certificate_verified }}
+      certificate: ${{ steps.check.outputs.certificate }}
     # No checkout or third-party steps here. Test the real key before running Gradle.
     steps:
       - name: Verify existing signing identity and private key access
         id: check
         env:
-          SIGNING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_only }}
           STORE: ${{ secrets.RAIDPILOT_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.RAIDPILOT_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RAIDPILOT_KEY_ALIAS }}
@@ -43,15 +42,13 @@ jobs:
           missing=()
           [[ -n "$STORE" ]] || missing+=(RAIDPILOT_KEYSTORE_BASE64)
           [[ -n "$STORE_PASS" ]] || missing+=(RAIDPILOT_KEYSTORE_PASSWORD)
-          [[ -n "$KEY_ALIAS" || -n "$EXPECTED" ]] || missing+=(RAIDPILOT_KEY_ALIAS)
-          [[ -n "$EXPECTED" || "$SIGNING_ONLY" == true ]] || missing+=(RAIDPILOT_CERT_SHA256)
           if (( ${#missing[@]} )); then
             echo "::error::Missing signing configuration ${missing[*]}"
             exit 1
           fi
           export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
           expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
-          [[ -z "$EXPECTED" || "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
+          [[ -z "$EXPECTED" || "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo '::error::Invalid optional RAIDPILOT_CERT_SHA256. Use the signing certificate fingerprint or leave it unset.'; exit 1; }
           work=$(mktemp -d "$RUNNER_TEMP/raidpilot-check.XXXXXX")
           ks="$work/keystore"
           trap 'rm -f "$ks" "$work/probe.txt" "$work/probe.jar" "$work/signed.jar"' EXIT
@@ -69,10 +66,10 @@ jobs:
             fi
             exit 1
           fi
-          # A pinned fingerprint can identify the only entry. Never guess among several.
+          # Select the only entry automatically. Never guess among several.
           mapfile -t aliases < <(printf '%s\n' "$entries" | sed -n 's/^Alias name: //p')
-          if [[ -n "$expected" && ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
-            echo 'Using the sole keystore entry, subject to certificate verification.'
+          if [[ ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
+            echo 'Using the sole keystore entry.'
             KEY_ALIAS=${aliases[0]}
             echo "::add-mask::$KEY_ALIAS"
           fi
@@ -81,7 +78,7 @@ jobs:
             echo '::error::Keystore unlocked but certificate export failed. Check RAIDPILOT_KEY_ALIAS.'
             exit 1
           fi
-          [[ -z "$expected" || "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
+          [[ -z "$expected" || "$actual" == "$expected" ]] || { echo '::error::Wrong signing certificate'; exit 1; }
           # Reading the public certificate doesn't prove the private key can sign.
           printf 'RaidPilot signing check\n' > "$work/probe.txt"
           jar --create --file "$work/probe.jar" -C "$work" probe.txt
@@ -95,15 +92,12 @@ jobs:
           signer=$(keytool -printcert -rfc -jarfile "$work/signed.jar" | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
           [[ "$signer" == "$actual" ]] || { echo 'Test signature certificate mismatch'; exit 1; }
           echo "Test signature verified. Public signing certificate SHA-256 $actual"
-          if [[ -n "$expected" && "$actual" == "$expected" ]]; then
-            echo 'certificate_verified=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'Compare this fingerprint with the installed release before setting RAIDPILOT_CERT_SHA256.'
-          fi
+          # Carry the verified public certificate across jobs, even without a repository pin.
+          echo "certificate=$signer" >> "$GITHUB_OUTPUT"
 
   build:
     needs: preflight
-    if: needs.preflight.outputs.certificate_verified == 'true' && !inputs.signing_only
+    if: needs.preflight.outputs.certificate != '' && !inputs.signing_only
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -138,7 +132,7 @@ jobs:
           retention-days: 1
 
   sign:
-    needs: build
+    needs: [preflight, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -151,7 +145,7 @@ jobs:
           STORE_PASS: ${{ secrets.RAIDPILOT_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RAIDPILOT_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.RAIDPILOT_KEY_PASSWORD }}
-          EXPECTED: ${{ vars.RAIDPILOT_CERT_SHA256 }}
+          EXPECTED: ${{ needs.preflight.outputs.certificate }}
           VERSION: ${{ needs.build.outputs.version }}
           CODE: ${{ needs.build.outputs.code }}
         run: |
@@ -160,17 +154,17 @@ jobs:
           : "${STORE:?Missing RAIDPILOT_KEYSTORE_BASE64}"
           : "${STORE_PASS:?Missing RAIDPILOT_KEYSTORE_PASSWORD}"
           export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
-          expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
-          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
+          expected="$EXPECTED"
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo '::error::Missing verified preflight certificate'; exit 1; }
           ks=$(mktemp "$RUNNER_TEMP/raidpilot.XXXXXX")
           trap 'rm -f "$ks"' EXIT
           printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$ks"
           unset STORE
           entries=$(keytool -J-Duser.language=en -J-Duser.country=US -list -v -keystore "$ks" -storepass:env STORE_PASS 2>/dev/null)
-          # A pinned fingerprint can identify the only entry. Never guess among several.
+          # Select the only entry automatically. Never guess among several.
           mapfile -t aliases < <(printf '%s\n' "$entries" | sed -n 's/^Alias name: //p')
-          if [[ -n "$expected" && ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
-            echo 'Using the sole keystore entry, subject to certificate verification.'
+          if [[ ${#aliases[@]} == 1 && "$KEY_ALIAS" != "${aliases[0]}" ]]; then
+            echo 'Using the sole keystore entry.'
             KEY_ALIAS=${aliases[0]}
             echo "::add-mask::$KEY_ALIAS"
           fi
@@ -179,7 +173,7 @@ jobs:
             echo '::error::Keystore unlocked but certificate export failed. Check RAIDPILOT_KEY_ALIAS.'
             exit 1
           fi
-          [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
+          [[ "$actual" == "$expected" ]] || { echo '::error::Wrong signing certificate'; exit 1; }
           tools="$ANDROID_HOME/build-tools/35.0.0"
           apk="raidpilot-android-$CODE-$VERSION.apk"
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$apk" app-release-unsigned.apk

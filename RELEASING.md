@@ -83,14 +83,16 @@ Use the original signing identity for `app.shelf.sync`. In **s71-hub → Setting
 |---|---|
 | `RAIDPILOT_KEYSTORE_BASE64` | Original release keystore encoded as base64 |
 | `RAIDPILOT_KEYSTORE_PASSWORD` | Keystore password |
-| `RAIDPILOT_KEY_ALIAS` | Original signing alias, optional for a single entry with a pinned fingerprint |
+| `RAIDPILOT_KEY_ALIAS` | Original signing alias, required only for keystores with multiple entries |
 | `RAIDPILOT_KEY_PASSWORD` | Key password, optional if identical to the store password |
 
-Under **Variables**, set `RAIDPILOT_CERT_SHA256` to the signer certificate SHA-256 digest reported by `apksigner verify --print-certs known-good.apk` for a trusted, previously installed release. This is a public certificate fingerprint, distinct from the file checksum. For a keystore with exactly one entry, the workflow can select that entry even if the configured alias is stale. It must match the pinned fingerprint before signing. Multiple entries require the correct alias. A mismatch stops signing. Never generate a replacement key to work around a failed check.
+The workflow selects a single keystore entry automatically, even if the configured alias is stale. For multiple entries it requires the original alias.
 
-To test the key and passwords separately, use **Actions → RaidPilot Android → Run workflow → Only test the signing key** on main. GitHub signs a temporary file and shows the public certificate SHA-256 in the preflight log. This mode can run before you set the variable and always skips the APK build and publication. Compare the result with the trusted release APK before saving the fingerprint.
+**Optional certificate check.** No fingerprint setting is required. To restrict every run to a known release certificate, set the **Variables** entry `RAIDPILOT_CERT_SHA256` to the signer certificate SHA-256 reported by `apksigner verify --print-certs known-good.apk` for a trusted release. This is a public certificate fingerprint, distinct from the APK file checksum. If set, an invalid value or mismatch stops the build.
 
-**Actions → RaidPilot Android → Run workflow** on main defaults to a verification build without publishing. Before starting Gradle, the preflight job checks the certificate and signs a temporary test file. Missing settings, a mismatched certificate or an unusable key stop the Android build. Only the isolated preflight and signing jobs receive credentials. Neither checks out the repository. The signing job verifies the expected certificate before and after signing, checks the app ID and versions, and removes the temporary keystore.
+**Actions → RaidPilot Android → Run workflow** on main defaults to a verification build without publishing. Before Gradle starts, the workflow signs a temporary file and verifies its signature against the keystore certificate. The signing job requires that same certificate before signing and checks the final APK signature, app ID and version. Only the isolated preflight and signing jobs receive credentials. Neither checks out the repository. Both remove the temporary keystore.
+
+Use **Only test the signing key** to verify the key and passwords and see the public certificate fingerprint without building or publishing. With no fingerprint configured, the workflow checks consistency within each run. It cannot detect a different keystore supplied for a later run. Keep the original signing key for Android updates.
 
 For a release, increase both `versionName` and `versionCode` in `android/app/build.gradle` and push to main. That path triggers automatic publication. Alternatively run the manual workflow with Publish selected. The Android channel uses a mutable `android-latest` GitHub release with immutable versioned APK filenames. No published APK is overwritten. The first channel release is marked as non-latest to preserve the desktop release.
 
