@@ -5,6 +5,10 @@ on:
     paths: ['android/app/build.gradle']
   workflow_dispatch:
     inputs:
+      signing_only:
+        description: Only test the signing key and show its public fingerprint. Skip APK build and publishing.
+        type: boolean
+        default: false
       publish:
         description: Publish this version after signing checks
         type: boolean
@@ -20,10 +24,14 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'elremeithi/s71-hub'
     runs-on: ubuntu-latest
     permissions: {}
+    outputs:
+      certificate_verified: ${{ steps.check.outputs.certificate_verified }}
     # No checkout or third-party steps here. Test the real key before running Gradle.
     steps:
       - name: Verify existing signing identity and private key access
+        id: check
         env:
+          SIGNING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_only }}
           STORE: ${{ secrets.RAIDPILOT_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.RAIDPILOT_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RAIDPILOT_KEY_ALIAS }}
@@ -36,21 +44,21 @@ jobs:
           [[ -n "$STORE" ]] || missing+=(RAIDPILOT_KEYSTORE_BASE64)
           [[ -n "$STORE_PASS" ]] || missing+=(RAIDPILOT_KEYSTORE_PASSWORD)
           [[ -n "$KEY_ALIAS" ]] || missing+=(RAIDPILOT_KEY_ALIAS)
-          [[ -n "$EXPECTED" ]] || missing+=(RAIDPILOT_CERT_SHA256)
+          [[ -n "$EXPECTED" || "$SIGNING_ONLY" == true ]] || missing+=(RAIDPILOT_CERT_SHA256)
           if (( ${#missing[@]} )); then
             echo "::error::Missing signing configuration ${missing[*]}"
             exit 1
           fi
           export KEY_PASS="${KEY_PASS:-$STORE_PASS}"
           expected=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr 'A-F' 'a-f')
-          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
+          [[ -z "$EXPECTED" || "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
           work=$(mktemp -d "$RUNNER_TEMP/raidpilot-check.XXXXXX")
           ks="$work/keystore"
           trap 'rm -f "$ks" "$work/probe.txt" "$work/probe.jar" "$work/signed.jar"' EXIT
           printf '%s' "$STORE" | base64 -d > "$ks"
           unset STORE
           actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
-          [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
+          [[ -z "$expected" || "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
           # Reading the public certificate doesn't prove the private key can sign.
           printf 'RaidPilot signing check\n' > "$work/probe.txt"
           jar --create --file "$work/probe.jar" -C "$work" probe.txt
@@ -58,10 +66,18 @@ jobs:
             -signedjar "$work/signed.jar" "$work/probe.jar" "$KEY_ALIAS" >/dev/null
           unset STORE_PASS KEY_PASS KEY_ALIAS
           jarsigner -verify "$work/signed.jar" >/dev/null
-          echo "Signing key matches the expected certificate and signed the test file."
+          signer=$(keytool -printcert -rfc -jarfile "$work/signed.jar" | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
+          [[ "$signer" == "$actual" ]] || { echo 'Test signature certificate mismatch'; exit 1; }
+          echo "Test signature verified. Public signing certificate SHA-256 $actual"
+          if [[ -n "$expected" && "$actual" == "$expected" ]]; then
+            echo 'certificate_verified=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Compare this fingerprint with the installed release before setting RAIDPILOT_CERT_SHA256.'
+          fi
 
   build:
     needs: preflight
+    if: needs.preflight.outputs.certificate_verified == 'true' && !inputs.signing_only
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
