@@ -55,15 +55,33 @@ jobs:
           work=$(mktemp -d "$RUNNER_TEMP/raidpilot-check.XXXXXX")
           ks="$work/keystore"
           trap 'rm -f "$ks" "$work/probe.txt" "$work/probe.jar" "$work/signed.jar"' EXIT
-          printf '%s' "$STORE" | base64 -d > "$ks"
+          if ! printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$ks"; then
+            echo '::error::RAIDPILOT_KEYSTORE_BASE64 must contain the base64-encoded keystore.'
+            exit 1
+          fi
           unset STORE
-          actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          # keytool can write errors to stdout. Never hash them or log the alias.
+          if ! keytool -list -keystore "$ks" -storepass:env STORE_PASS >/dev/null 2>&1; then
+            if keytool -list -keystore "$ks" </dev/null >/dev/null 2>&1; then
+              echo '::error::Cannot unlock the keystore. Check RAIDPILOT_KEYSTORE_PASSWORD for this keystore.'
+            else
+              echo '::error::Cannot read the keystore. Check that RAIDPILOT_KEYSTORE_BASE64 encodes the complete original keystore.'
+            fi
+            exit 1
+          fi
+          if ! actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" 2>/dev/null | sha256sum | cut -d' ' -f1); then
+            echo '::error::Keystore unlocked but certificate export failed. Check RAIDPILOT_KEY_ALIAS.'
+            exit 1
+          fi
           [[ -z "$expected" || "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
           # Reading the public certificate doesn't prove the private key can sign.
           printf 'RaidPilot signing check\n' > "$work/probe.txt"
           jar --create --file "$work/probe.jar" -C "$work" probe.txt
-          jarsigner -keystore "$ks" -storepass:env STORE_PASS -keypass:env KEY_PASS \
-            -signedjar "$work/signed.jar" "$work/probe.jar" "$KEY_ALIAS" >/dev/null
+          if ! jarsigner -keystore "$ks" -storepass:env STORE_PASS -keypass:env KEY_PASS \
+            -signedjar "$work/signed.jar" "$work/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo '::error::Test signing failed. Check RAIDPILOT_KEY_PASSWORD and that RAIDPILOT_KEY_ALIAS selects a private key.'
+            exit 1
+          fi
           unset STORE_PASS KEY_PASS KEY_ALIAS
           jarsigner -verify "$work/signed.jar" >/dev/null
           signer=$(keytool -printcert -rfc -jarfile "$work/signed.jar" | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
@@ -139,7 +157,7 @@ jobs:
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo 'Set RAIDPILOT_CERT_SHA256 to the existing app certificate fingerprint'; exit 1; }
           ks=$(mktemp "$RUNNER_TEMP/raidpilot.XXXXXX")
           trap 'rm -f "$ks"' EXIT
-          printf '%s' "$STORE" | base64 -d > "$ks"
+          printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$ks"
           unset STORE
           actual=$(keytool -exportcert -keystore "$ks" -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
           [[ "$actual" == "$expected" ]] || { echo 'Wrong signing certificate'; exit 1; }
