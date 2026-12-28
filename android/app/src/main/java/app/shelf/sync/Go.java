@@ -35,6 +35,8 @@ final class Go {
         String id() { return places(key) ? "go-places" : "go-" + key.replaceFirst("^(app:|#/)", "").replace(':', '-'); }
     }
 
+    static final Target SEARCH = new Target("#/search", "Search everything", R.drawable.hub_search, Kind.PAGE);
+
     /** Everything there is, in the menu's order. */
     static List<Target> all(Context c) {
         List<Target> out = new ArrayList<>();
@@ -43,6 +45,7 @@ final class Go {
         boolean places = false;
         for (Hub.Item it : menu) { out.add(of(c, it)); places |= places(it.key()); }
         if (hub) {
+            out.add(SEARCH);
             out.add(new Target("#/home", "Dashboard", R.drawable.hub_home, Kind.PAGE));
             out.add(new Target("#/clipboard", "Clipboard", R.drawable.hub_clip, Kind.PAGE));
             if (Hub.me(c).optBoolean("assistant")) out.add(new Target("#/assistant", "Assistant", R.drawable.hub_ai, Kind.PAGE));

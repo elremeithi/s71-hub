@@ -17,10 +17,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
@@ -84,7 +86,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private ScrollView trouble; // says why a page didn't open, and what to do
     private Drawer drawer;
     private TextView title;
-    private ImageView castBtn, powerBtn, panicBtn, puller;
+    private ImageView searchBtn, castBtn, powerBtn, panicBtn, puller;
     private ProgressBar progress;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenDone;
@@ -243,6 +245,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         panicBtn.setColorFilter(getColor(R.color.danger));
         castBtn = tool(R.drawable.ic_cast, "Play on a TV", v -> tv.pick());
         powerBtn = tool(R.drawable.ic_battery, "Power saving", v -> Power.choose(this, this::update));
+        searchBtn = tool(Go.SEARCH.icon, Go.SEARCH.name, v -> onSearchRequested());
+        bar.addView(searchBtn);
         bar.addView(powerBtn);
         bar.addView(panicBtn);
         bar.addView(castBtn);
@@ -302,6 +306,38 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         return b;
     }
 
+    /** Use the hub's signed-in search page, including its results, filters and deep links. */
+    @Override
+    public boolean onSearchRequested() {
+        if (base.isEmpty() || signedOut || fullscreen != null) return false;
+        drawer.close();
+        HubWeb w = webs.get("hub");
+        if (w == null || !w.error.isEmpty() || !where().equals(Go.SEARCH.key)) {
+            open(Go.SEARCH.key, true);
+            w = webs.get("hub");
+        }
+        if (w != null && w.error.isEmpty() && HubUrl.isPage(base, w.at(), "search")) focusSearch(w);
+        return true;
+    }
+
+    private void focusSearch(HubWeb w) {
+        // A jump back to an existing search doesn't redraw the page. Keep the query and refocus it.
+        w.requestFocus();
+        w.evaluateJavascript("(() => { const q = document.querySelector('.sr-in'); "
+                + "if (!q) return false; q.focus(); q.select(); return true; })()", ok -> {
+            if ("true".equals(ok) && w.isShown() && HubUrl.isPage(base, w.at(), "search"))
+                getSystemService(InputMethodManager.class).showSoftInput(w, 0);
+        });
+    }
+
+    @Override
+    public boolean dispatchKeyShortcutEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_K && event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.hasModifiers(KeyEvent.META_CTRL_ON) || event.hasModifiers(KeyEvent.META_META_ON))
+                && onSearchRequested()) return true;
+        return super.dispatchKeyShortcutEvent(event);
+    }
+
     private void more(View at) {
         HubWeb w = webs.get(cur);
         if (w == null) return;
@@ -343,6 +379,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);
         castBtn.setImageResource(casting ? R.drawable.ic_cast_on : R.drawable.ic_cast);
         castBtn.setContentDescription(casting ? "Casting to " + tv.tvs.tv.name() : "Play on a TV");
+        searchBtn.setVisibility(!base.isEmpty() && !signedOut ? View.VISIBLE : View.GONE);
         int saves = Power.level(this);
         powerBtn.setVisibility(where().equals("#/home") && !signedOut ? View.VISIBLE : View.GONE); // the phone's own, so also while the hub can't be reached
         powerBtn.setImageResource(Power.icon(saves));
@@ -603,6 +640,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 ui.post(() -> open(page, true));
                 return;
             }
+            // Only on entry. Typing changes the hash to #/search/<words> on every edit.
+            if (w.key.equals(cur) && url.equals(base + "/" + Go.SEARCH.key)) focusSearch(w);
             if (w.entry < 0) w.entry = w.index();
         }
         if (w.window() && !cur.equals(w.key) && !w.shown) { w.shown = true; open(w.key, true); return; }

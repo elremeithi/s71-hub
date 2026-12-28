@@ -110,10 +110,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build unsigned and test SMS Sync and Android updates
+      - name: Build unsigned and test the Android app
         working-directory: android
         run: |
-          bash gradlew --no-daemon :app:testDebugUnitTest --tests app.shelf.sync.SmsTest --tests app.shelf.sync.RaidPilotUpdateTest :app:assembleRelease
+          bash gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
       - id: version
         working-directory: android/app/build/outputs/apk/release
         run: |

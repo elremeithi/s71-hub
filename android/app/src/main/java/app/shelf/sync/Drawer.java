@@ -151,6 +151,7 @@ final class Drawer extends FrameLayout {
         if (!hub) row(R.drawable.hub_link, "Connect to RaidPilot", null, () -> a.startActivity(new Intent(a, HubActivity.class)));
         if (hub && !in) row(R.drawable.hub_key, "Sign in", "#/home", () -> a.open("#/home", true));
         if (in) {
+            row(Go.SEARCH.icon, Go.SEARCH.name, Go.SEARCH.key, a::onSearchRequested);
             page(R.drawable.hub_home, "Dashboard", "#/home");
             page(R.drawable.hub_clip, "Clipboard", "#/clipboard");
             if (Hub.me(a).optBoolean("assistant")) page(R.drawable.hub_ai, "Assistant", "#/assistant");

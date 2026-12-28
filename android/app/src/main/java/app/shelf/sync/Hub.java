@@ -157,6 +157,8 @@ final class Hub {
             if (j == null || !j.optString("id").matches("[a-z0-9_-]{1,40}")) continue;
             Item it = new Item();
             it.id = j.optString("id");
+            // Older phone menus can include Search as an app. It now has a fixed spot above Dashboard.
+            if (it.id.equals("search")) continue;
             it.name = j.optString("name").isEmpty() ? it.id : j.optString("name");
             it.path = j.optString("path");
             if (!it.path.isEmpty() && !it.path.startsWith("/app/")) continue;

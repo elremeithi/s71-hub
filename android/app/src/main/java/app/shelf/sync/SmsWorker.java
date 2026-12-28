@@ -1,6 +1,7 @@
 package app.shelf.sync;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -62,8 +63,8 @@ public final class SmsWorker extends Worker {
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build());
     }
     @Override public ForegroundInfo getForegroundInfo() {
-        android.app.NotificationManager nm = getApplicationContext().getSystemService(android.app.NotificationManager.class);
-        nm.createNotificationChannel(new android.app.NotificationChannel("smsSync","SMS Sync",2));
+        NotificationManager nm = getApplicationContext().getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new android.app.NotificationChannel("smsSync","SMS Sync",NotificationManager.IMPORTANCE_LOW));
         return new ForegroundInfo(819,new android.app.Notification.Builder(getApplicationContext(),"smsSync")
             .setContentTitle("Syncing messages with RaidPilot").setSmallIcon(R.drawable.ic_code).build(),
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);

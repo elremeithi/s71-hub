@@ -16,10 +16,12 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SearchView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -28,12 +30,15 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Clipboard sync with RaidPilot: sign-in, this phone's choices, and recent items. */
 public class ClipActivity extends Activity {
     private LinearLayout page;
     private TextView status;
     private LinearLayout recent;
+    private TextView recentHint;
+    private String recentQuery = "";
     private final Handler h = new Handler(Looper.getMainLooper());
     private String shown = "";
     private boolean needCode;
@@ -136,7 +141,11 @@ public class ClipActivity extends Activity {
         status = null;
         shown = "";
         if (ClipClient.signedIn(this)) drawSignedIn();
-        else drawSignIn();
+        else {
+            recentQuery = "";
+            recentHint = null;
+            drawSignIn();
+        }
     }
 
     // ---------- sign-in ----------
@@ -297,6 +306,29 @@ public class ClipActivity extends Activity {
         Ui.add(page, Ui.text(this, Unlocker.setUp(this) ? "Set up: after the panic button, this phone can unlock the server from anywhere." : "After the hub's panic button, the server unlocks only from home, unless a phone is set up to unlock it.", 13, R.color.dim, false), 6);
 
         Ui.add(page, Ui.text(this, "Recent", 13, R.color.dim, true), 22);
+        SearchView search = new SearchView(this);
+        search.setIconifiedByDefault(false);
+        // The first editable field is near the bottom. Don't scroll down and start typing on entry.
+        page.setFocusableInTouchMode(true);
+        page.requestFocus();
+        search.setQueryHint("Search by text or device");
+        search.setBackground(Ui.rounded(this, R.color.panel, R.color.line, 10));
+        search.setSaveFromParentEnabled(false); // includes the query editor inside the SearchView
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setQuery(recentQuery, false);
+        search.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+            @Override public boolean onQueryTextSubmit(String q) { search.clearFocus(); return true; }
+            @Override public boolean onQueryTextChange(String q) {
+                recentQuery = q;
+                filterRecent();
+                return true;
+            }
+        });
+        Ui.add(page, search, 8);
+        recentHint = Ui.text(this, "", 14, R.color.dim, false);
+        recentHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Ui.add(page, recentHint, 8);
         recent = Ui.column(this);
         Ui.add(page, recent, 6);
         drawRecent(true);
@@ -343,14 +375,11 @@ public class ClipActivity extends Activity {
         List<JSONObject> list;
         synchronized (ClipService.items) { list = new ArrayList<>(ClipService.items); }
         StringBuilder key = new StringBuilder();
+        if (list.isEmpty()) key.append(ClipService.state);
         for (JSONObject it : list) key.append(it.optString("id")).append(',');
         if (!force && key.toString().equals(shown)) return;
         shown = key.toString();
         recent.removeAllViews();
-        if (list.isEmpty()) {
-            recent.addView(Ui.text(this, ClipService.state.equals("Connected") ? "Nothing yet. Copy something on your PC." : "Shown once connected.", 14, R.color.dim, false));
-            return;
-        }
         long now = System.currentTimeMillis();
         for (JSONObject it : list) {
             String kind = it.optString("kind"), id = it.optString("id");
@@ -369,6 +398,8 @@ public class ClipActivity extends Activity {
                 });
             }
             String text = it.optString("text");
+            // Match the Windows app, including text beyond the shortened preview.
+            card.setTag((text + " " + it.optString("from")).toLowerCase(Locale.ROOT));
             TextView t = Ui.text(this, text.length() > 300 ? text.substring(0, 300) + "…" : text, "otp".equals(kind) || "image".equals(kind) ? 13 : 15,
                     "otp".equals(kind) || "image".equals(kind) ? R.color.dim : R.color.text, false);
             Ui.add(card, t, 4);
@@ -403,6 +434,23 @@ public class ClipActivity extends Activity {
             Ui.add(card, acts, 10);
             Ui.add(recent, card, 8);
         }
+        filterRecent();
+    }
+
+    /** Keep the original cards and their picture previews while typing. */
+    private void filterRecent() {
+        if (recent == null) return;
+        String q = recentQuery.trim().toLowerCase(Locale.ROOT);
+        boolean any = false;
+        for (int i = 0; i < recent.getChildCount(); i++) {
+            View card = recent.getChildAt(i);
+            boolean hit = ((String) card.getTag()).contains(q);
+            card.setVisibility(hit ? View.VISIBLE : View.GONE);
+            any |= hit;
+        }
+        recentHint.setVisibility(any ? View.GONE : View.VISIBLE);
+        if (!any) recentHint.setText(recent.getChildCount() > 0 ? "Nothing matches."
+                : ClipService.state.equals("Connected") ? "Nothing yet. Copy something on your PC." : "Shown once connected.");
     }
 
     private void toast(String m) {

@@ -4,6 +4,7 @@ import android.app.*;
 import android.media.MediaPlayer;
 import java.io.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.os.*;
 import android.provider.Settings;
 import android.view.*;
@@ -139,9 +140,9 @@ public class AlarmsActivity extends Activity {
         if(i==0 && Build.VERSION.SDK_INT>=31)
             target=new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
         else if(i==1){
-            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0&&!AlarmClock.prefs(this).getBoolean("asked",false)){
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!AlarmClock.prefs(this).getBoolean("asked",false)){
                 AlarmClock.prefs(this).edit().putBoolean("asked",true).apply();
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},12);
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},12);
                 return;
             }
             target=new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName());

@@ -11,8 +11,8 @@ android {
         applicationId 'app.shelf.sync'
         minSdk 26
         targetSdk 35
-        versionCode 27
-        versionName '3.3'
+        versionCode 28
+        versionName '3.4'
     }
 
 
@@ -47,6 +47,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.work:work-runtime:2.10.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
