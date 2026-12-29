@@ -1233,7 +1233,7 @@ const OFFICE_ICON = { wordcraft: 'doc', gridcraft: 'sheet', deckcraft: 'slides',
 async function pageOffice(el, pg, path, service = 'office') {
   const pdf = service === 'pdfcraft';
   const label = pdf ? 'PdfCraft' : 'Office';
-  const endpoint = '/api/' + service;
+  const endpoint = pdf ? '/api/pdfcraft' : '/api/office';
   const folderLink = (p) => '#/' + service + '/' + p.split('/').map(encodeURIComponent).join('/');
   const editor = '/' + service + '/edit?path=';
   path = (path || '').split('/').filter(Boolean).join('/');

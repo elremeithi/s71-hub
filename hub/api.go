@@ -182,7 +182,10 @@ func (h *Hub) routes() http.Handler {
 	// Desktop and phone apps sign in here and get a bearer token (listed under Settings → Signed-in
 	// devices, where it can be signed out). With two-step sign-in on, the app asks for the code.
 	mux.HandleFunc("POST /api/app/login", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ User, Password, Code, Device, Kind string }
+		var in struct {
+			User, Password, Code, Device, Kind string
+			Folders                            bool
+		}
 		if readJSON(r, &in) != nil {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
@@ -211,13 +214,29 @@ func (h *Hub) routes() http.Handler {
 			jsonErr(w, 403, errors.New("this sign-in waits for your approval on your phone: approve it, then sign in again"))
 			return
 		}
-		tok, s := x.auth.NewAppSession(r, in.Device, in.Kind)
+		var tok, folder string
+		var s *Session
+		if in.Folders {
+			if in.Kind != "windows" || !isHTTPS(r) || !validPhoneGrants([]string{"clipboard", "folders"}, x.phoneServices()) {
+				jsonErr(w, 403, errors.New("Windows folder sync needs HTTPS and access to Clipboard and Files"))
+				return
+			}
+			tok, s = x.auth.newPhoneToken(r, in.Device, in.Kind, []string{"clipboard", "folders"}, false)
+			folder, _ = x.auth.issueAppToken(r, "Folders · "+s.Device, "windows", nil, true, s.ID)
+		} else {
+			tok, s = x.auth.NewAppSession(r, in.Device, in.Kind)
+		}
 		if ask {
 			x.approvals.Signed(s.ID, s.Device, s.IP, away)
 		}
 		x.record(SignInRecord{Method: "app", OK: true, Device: s.Device, IP: s.IP, Where: h.where(r)})
 		L.Infof("auth", "app signed in: %s%s (%s) from %s", x.by(), s.Device, map[string]string{"": "app", "windows": "Windows app", "android": "phone app"}[s.Kind], s.IP)
-		writeJSON(w, 200, map[string]any{"token": tok, "id": s.ID, "user": x.cfg.User, "version": version})
+		out := map[string]any{"token": tok, "id": s.ID, "user": x.cfg.User, "version": version}
+		if folder != "" {
+			out["folders"] = "rpf." + folder
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, out)
 	})
 
 	h.logRoutes(mux)

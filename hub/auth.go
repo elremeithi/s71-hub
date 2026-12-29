@@ -49,9 +49,10 @@ type Session struct {
 	Method string `json:"method,omitempty"`
 	// Trusted permits an explicit approval without number entry for this browser session only.
 	// It never supplies proof of the person for protected sites.
-	Trusted     bool     `json:"trusted,omitempty"`
-	PhoneGrants []string `json:"phoneGrants,omitempty"`
-	Folders     bool     `json:"folders,omitempty"`
+	Trusted       bool     `json:"trusted,omitempty"`
+	PhoneGrants   []string `json:"phoneGrants,omitempty"`
+	Folders       bool     `json:"folders,omitempty"`
+	DesktopParent string   `json:"desktopParent,omitempty"`
 	// Verified is when the person last showed it's them in this browser: with the password, a
 	// passkey, or their fingerprint, face or PIN on the phone. An approval typed on another hub
 	// page doesn't count. Sites that ask again go by this (gateway.go).
@@ -446,6 +447,9 @@ func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Ses
 }
 
 func (a *Auth) newPhoneToken(r *http.Request, device, kind string, grants []string, folders bool) (string, *Session) {
+	return a.issueAppToken(r, device, kind, grants, folders, "")
+}
+func (a *Auth) issueAppToken(r *http.Request, device, kind string, grants []string, folders bool, parent string) (string, *Session) {
 	tok := randHex(32)
 	now := time.Now()
 	device = strings.TrimSpace(device)
@@ -455,7 +459,7 @@ func (a *Auth) newPhoneToken(r *http.Request, device, kind string, grants []stri
 	if device == "" {
 		device = "App"
 	}
-	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password", Person: a.person, PhoneGrants: grants, Folders: folders}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password", Person: a.person, PhoneGrants: grants, Folders: folders, DesktopParent: parent}
 	if grants != nil || folders {
 		s.Method = "device"
 	}
@@ -646,6 +650,13 @@ func (a *Auth) Revoke(id string) bool {
 	defer a.mu.Unlock()
 	for k, s := range a.sessions {
 		if s.ID == id && s.Person == a.person {
+			if s.Kind == "windows" && !s.Folders && id != "" {
+				for key, child := range a.sessions {
+					if child.Person == s.Person && child.Folders && child.DesktopParent == id {
+						delete(a.sessions, key)
+					}
+				}
+			}
 			delete(a.sessions, k)
 			a.dirty = true
 			return true
