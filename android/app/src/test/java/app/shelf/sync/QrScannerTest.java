@@ -34,7 +34,7 @@ import static org.robolectric.Shadows.shadowOf;
 public class QrScannerTest {
     // Only the camera hardware is substituted. Use the activity's real QR decoder and callback.
     @Implements(value = CameraPreview.class, isInAndroidSdk = false)
-    public static class Camera {
+    public static class Camera extends org.robolectric.shadows.ShadowViewGroup {
         @Implementation protected void resume() {}
         @Implementation protected void pause() {}
     }
