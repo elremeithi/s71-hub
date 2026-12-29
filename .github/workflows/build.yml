@@ -6,6 +6,7 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore: ['android/**'] # Android releases do not replace the running hub.
   workflow_dispatch:
 permissions:
   contents: write   # the release
