@@ -47,6 +47,7 @@ final class HubWeb extends WebView {
     int tries;
     String target = ""; // the address it was sent to
     private final String browser;
+    final ActivityCopy activityCopy = new ActivityCopy();
 
     @SuppressLint("SetJavaScriptEnabled")
     HubWeb(BrowseActivity a, String key, String base, String shelf) {
@@ -190,6 +191,7 @@ final class HubWeb extends WebView {
             if (!error.isEmpty()) return;
             oneMenu(url); // once more: the first time may have been a moment too soon for the new page
             a.arrived(HubWeb.this);
+            activityCopy.attach(HubWeb.this, key, a.base, url);
         }
 
         @Override
@@ -225,6 +227,15 @@ final class HubWeb extends WebView {
     // ---------- what pages may ask for ----------
 
     private final class Chrome extends WebChromeClient {
+        @Override public boolean onJsPrompt(WebView v, String url, String message, String value, android.webkit.JsPromptResult result) {
+            if (!activityCopy.channel.equals(message)) return super.onJsPrompt(v,url,message,value,result);
+            if (v.isShown() && v.hasWindowFocus() && ActivityCopy.allowed(key,a.base,url)
+                    && ActivityCopy.allowed(key,a.base,v.getUrl()) && ActivityCopy.copy(a,value)) {
+                result.confirm("copied");
+            } else result.cancel();
+            return true;
+        }
+
         @Override public void onProgressChanged(WebView v, int p) { a.progress(HubWeb.this, p); }
         @Override public void onReceivedTitle(WebView v, String t) { a.titled(HubWeb.this); }
         @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return a.choose(cb, p); }
