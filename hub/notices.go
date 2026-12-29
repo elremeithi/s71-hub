@@ -23,6 +23,8 @@ const (
 
 // A Notice is one of them. Prompted: the phones that can answer it were asked as well (approve.go).
 type Notice struct {
+	Critical string `json:"critical,omitempty"`
+	Severity int    `json:"severity,omitempty"`
 	ID       string `json:"id"`
 	At       int64  `json:"at"` // unix, milliseconds
 	Level    string `json:"level"`
@@ -34,9 +36,10 @@ type Notice struct {
 }
 
 type Notices struct {
-	h    *Hub
-	path string
-	now  func() time.Time
+	monitor criticalMonitor
+	h       *Hub
+	path    string
+	now     func() time.Time
 
 	mu   sync.Mutex
 	list []*Notice // the oldest first
@@ -56,14 +59,25 @@ func newNotices(h *Hub, path string) *Notices {
 
 // add keeps a notice and passes it to the phones. done is called with what Unraid said about it.
 func (n *Notices) add(level, page, title, text string, prompted bool) (done func(error)) {
+	return n.emit(level, page, title, text, prompted, "", 0)
+}
+func (n *Notices) emit(level, page, title, text string, prompted bool, category string, severity int) func(error) {
 	if n == nil {
 		return func(error) {}
 	}
 	n.mu.Lock()
 	now := n.now()
+	if category != "" {
+		for _, y := range n.list {
+			if y.Critical == category && y.Severity >= severity && now.Sub(time.UnixMilli(y.At)) < 30*time.Minute {
+				n.mu.Unlock()
+				return func(error) {}
+			}
+		}
+	}
 	var x *Notice
 	for _, y := range n.list {
-		if y.Failed == 0 || y.Title != title {
+		if y.Critical != category || y.Failed == 0 || y.Title != title {
 			continue
 		}
 		if ago := now.Sub(time.UnixMilli(y.Failed)); ago < noticeRetry || ago < noticeRetry2 && y.Text == text {
@@ -72,7 +86,7 @@ func (n *Notices) add(level, page, title, text string, prompted bool) (done func
 	}
 	fresh := x == nil
 	if fresh {
-		x = &Notice{ID: randHex(8), At: now.UnixMilli(), Level: level, Page: page, Title: title, Text: text, Prompted: prompted}
+		x = &Notice{Critical: category, Severity: severity, ID: randHex(8), At: now.UnixMilli(), Level: level, Page: page, Title: title, Text: text, Prompted: prompted}
 		n.list = append(n.list, x)
 		n.list = slices.DeleteFunc(n.list, func(y *Notice) bool { return now.Sub(time.UnixMilli(y.At)) > noticesDays })
 		if k := len(n.list) - noticesMost; k > 0 {
@@ -140,7 +154,12 @@ func (h *Hub) deviceRoutes(mux *http.ServeMux) {
 			jsonErr(w, 404, errors.New("only the owner gets the server's notices"))
 			return
 		}
-		writeJSON(w, 200, map[string]any{"notices": h.notices.view()})
+		w.Header().Set("Cache-Control", "no-store")
+		list := h.notices.view()
+		if r.URL.Query().Get("critical") == "1" {
+			list = slices.DeleteFunc(list, func(x Notice) bool { return x.Critical == "" })
+		}
+		writeJSON(w, 200, map[string]any{"notices": list, "coverage": h.notices.coverage()})
 	}))
 	on := func(fn func(http.ResponseWriter, *http.Request, *Session)) http.HandlerFunc {
 		return h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {

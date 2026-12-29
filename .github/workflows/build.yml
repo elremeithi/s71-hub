@@ -54,6 +54,7 @@ jobs:
       - run: for z in Asia/Dubai Europe/London America/New_York Africa/Casablanca UTC; do TZ=$z node --test hub/webtest/*.test.mjs || exit 1; done
 
   relay:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[hub-only]')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -73,6 +74,7 @@ jobs:
 
   # Mail's other app. On its own: the hub's image and release don't wait for it.
   thunderbird:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[hub-only]')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -108,6 +110,7 @@ jobs:
 
   # Fastmail's web app, kept open. On its own too.
   fastmail:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[hub-only]')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -148,6 +151,7 @@ jobs:
 
   # The isolated browser. On its own too, and only published after its network block and its wiping held.
   browser:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[hub-only]')
     needs: test
     runs-on: ubuntu-latest
     steps:

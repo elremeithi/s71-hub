@@ -41,6 +41,7 @@ func logQuery(r *http.Request) LogQuery {
 }
 
 func (h *Hub) logRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/logs/s61", h.api(h.s61View))
 	mux.HandleFunc("GET /api/logs", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{"entries": L.Find(logQuery(r)), "sources": L.Sources(), "debug": L.debug.Load(),
 			"unraid": h.unraidLogSource(), "started": hubStarted})

@@ -242,6 +242,7 @@ function showFrame(id, src) {
   roomForKeys(id === 'browser' || id === 'notes' || (id === 'mail' && S.me.mail?.app === 'fastmail'));
   setTitle(id === 'raidpilot' ? 'Dashboard' : S.me.menu.find((m) => m.id === id)?.name);
   renderNav();
+  if(id==="raidpilot" && !S.me.person) S.stopCritical=criticalPanel(main);
 }
 // closeGoneFrames takes away the apps that aren't open to this person any more.
 function closeGoneFrames() {
@@ -274,6 +275,7 @@ function showPage(key, render) {
   });
 }
 function stopPage() {
+  S.stopCritical?.(); S.stopCritical=null;
   if (S.page) { S.page.timers.forEach(clearInterval); S.page.dead = true; S.page.onLeave?.(); }
   S.page = null;
 }
@@ -2186,7 +2188,8 @@ function logTime(t) {
 const logRow = (e) => `<div class="lg-row lv-${e.lvl}"><time>${logTime(e.t)}</time><span class="lv">${LV[e.lvl] || ''}</span><span class="src">${esc(logName(e.src))}</span><span class="msg">${esc(e.msg)}</span></div>`;
 
 async function pageLogs(el, pg, preset) {
-  const v = { tab: 'hub', srcs: preset ? [preset] : [], min: 'debug', q: '', live: true, entries: [], sources: [], debug: false, unraid: null, file: '/var/log/syslog', lines: 2000, uq: '', umin: 'debug', ulines: null, tl: null };
+  const direct = preset === 's61';
+  const v = { tab: direct ? 's61' : 'hub', srcs: preset && !direct ? [preset] : [], min: 'debug', q: '', live: true, entries: [], sources: [], debug: false, unraid: null, file: '/var/log/syslog', lines: 2000, uq: '', umin: 'debug', ulines: null, tl: null };
   let es = null, last = 0, follow = true;
   pg.onLeave = () => es?.close();
   const qs = (o) => Object.entries(o).filter(([, x]) => x !== '' && x != null).map(([k, x]) => k + '=' + encodeURIComponent(x)).join('&');
@@ -2255,6 +2258,8 @@ async function pageLogs(el, pg, preset) {
         <div class="row" style="margin-top:6px"><span class="dim small" id="lgCount">${v.entries.length} lines</span><div style="flex:1"></div>${v.live ? '<span class="pill ok">Live</span>' : '<span class="pill">Paused</span>'}</div>
         <div class="setting" style="margin-top:14px"><div class="txt"><b>Detailed logging</b><span>Also log every request and each clipboard item (kind and size, never the text). Turn it on while chasing a problem, then off: it fills the log quickly.</span></div>
           <label class="switch"><input type="checkbox" id="lgDebug" ${v.debug ? 'checked' : ''} aria-label="Detailed logging"></label></div>`;
+    } else if (v.tab === 's61') {
+      body = '<section id="s61Logs"></section>';
     } else if (!v.unraid) {
       body = '<p><span class="spin"></span></p>';
     } else if (!v.unraid.files.length) {
@@ -2273,9 +2278,10 @@ async function pageLogs(el, pg, preset) {
     el.innerHTML = `
       <div class="row" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h1>Logs</h1><p class="sub">The hub, its services and apps, and Unraid, in one place. Passwords, keys and tokens are masked.</p></div>
         <a class="btn primary" href="/api/logs/bundle" download>Download troubleshooting bundle</a></div>
-      <div class="arr-tabs lg-tabs" role="tablist">${[['hub', 'Hub & apps'], ['unraid', 'Unraid'], ['timeline', 'Timeline']].map(([k, t]) => `<button role="tab" aria-selected="${v.tab === k}" class="${v.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
+      <div class="arr-tabs lg-tabs" role="tablist">${[['hub', 'Hub & apps'], ['s61','S61'], ['unraid', 'Unraid'], ['timeline', 'Timeline']].map(([k, t]) => `<button role="tab" aria-selected="${v.tab === k}" class="${v.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
       ${body}`;
     wire();
+    if(v.tab==="s61") s61Panel($("#s61Logs",el),pg);
     const box = $('#lgView', el);
     if (box) { box.scrollTop = box.scrollHeight; box.onscroll = () => { follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 30; }; }
   }
@@ -2284,6 +2290,7 @@ async function pageLogs(el, pg, preset) {
   function wire() {
     $$('[data-tab]', el).forEach((b) => { b.onclick = async () => {
       v.tab = b.dataset.tab; es?.close(); draw();
+      if(v.tab==="s61")return;
       if (v.tab === 'hub') { await loadHub(); draw(); return; }
       if (!v.unraid) { await loadUnraid(); draw(); }
       if (!v.unraid.files.length) return;
@@ -2311,7 +2318,7 @@ async function pageLogs(el, pg, preset) {
     $('#lgUQ', el) && ($('#lgUQ', el).oninput = (e) => { v.uq = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(() => { draw(); const q = $('#lgUQ', el); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); });
   }
 
-  await loadHub();
+  if(!direct)await loadHub();
   draw();
   every(pg, 30000, async () => { if (v.tab === 'hub') { try { v.sources = (await api('GET', '/api/logs?limit=1')).sources; } catch {} } });
 }

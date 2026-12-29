@@ -7,6 +7,7 @@
   --text: #e6edf3;
   --muted: #8b98a7;
   --accent: #f5a524;
+  --unraid-orange: #ff8c2f;
   --accent-ink: #1a1200;
   --ok: #3fb950;
   --warn: #e3b341;
@@ -252,7 +253,7 @@ main.hub { max-width: 1500px; padding-bottom: calc(40px + var(--safe-b)); }
 #unraid-web .item { border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 #sec-activity .act-row, #sec-activity .act-idle { cursor: default; }
 #sec-activity .act-row:hover { background: inherit; }
-#sec-activity .act-copy { align-self: flex-start; flex: 0 0 48px; width: 48px; min-height: 48px; display: grid; place-items: center; }
+#sec-activity .act-copy { align-self: flex-start; flex: 0 0 56px; width: 56px; height: 56px; padding: 0; background: var(--unraid-orange); color: var(--accent-ink); touch-action: manipulation; display: grid; place-items: center; }
 #sec-activity .act-row .grow { overflow-wrap: anywhere; }
 .act-clipboard { position: fixed; top: 0; left: 0; opacity: 0; pointer-events: none; }
 .act-disks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }

@@ -253,6 +253,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // ---------- main ----------
 
 type Hub struct {
+	s61       s61Receiver
 	pairing   phonePairs
 	folderTx  http.Handler // restricted paired-folder transfers, never exposed to ordinary app tokens
 	mux       http.Handler // the hub's routes, for the sign-in on apps' own ports
@@ -442,6 +443,10 @@ func main() {
 	go h.panic.watchHost(context.Background()) // an unlock done with s71-unlock in the Unraid terminal
 	go h.panic.plugin.keepInTouch(context.Background())
 	go h.firewall.Run(context.Background())
+	if err := h.startS61(); err != nil {
+		L.Warnf("hub", "S61 receiver disabled: check private address and TLS settings")
+	}
+	go h.notices.watchHealth(context.Background())
 	go h.status.RunHistory(context.Background())
 	go h.links.Run(context.Background())
 	go h.calendars.hol.run(context.Background())

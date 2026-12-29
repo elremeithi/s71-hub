@@ -197,6 +197,9 @@ func (g *Guard) observe(a *Activity, now time.Time) {
 	cur.Notified = now.UnixMilli() // set first, so a slow send is not repeated
 	snap := *cur
 	g.mu.Unlock()
+	if first {
+		g.notices.signal("rewrite", 1)
+	}
 
 	who := "a computer on the network"
 	if len(snap.Clients) > 0 {

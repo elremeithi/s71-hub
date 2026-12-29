@@ -1068,7 +1068,7 @@ function actRow(r) {
     <div class="grow"><div class="title">${esc(caption)}</div>${unnamed ? `<div class="muted">${esc(r.title.slice(label.length+2))}</div>` : ''}<div class="muted small">${esc(r.sub)}</div>${r.more ? `<div class="muted small act-more">${esc(r.more)}</div>` : ''}
     ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}${r.buttons || ''}</div>
     <button type="button" class="icon-btn act-copy" data-act="copy-activity" data-summary="${esc(summary)}" aria-label="Copy activity for ${esc(label)}" title="Copy activity">
-      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>
+      <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>
     </button></div>`;
 }
 

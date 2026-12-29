@@ -583,6 +583,9 @@ func (h *Hub) loginPassword(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 401, map[string]any{"error": err.Error(), "needCode": true})
 			return
 		}
+		if err.Error() == "wrong username or password" || err.Error() == "wrong username, password or code" {
+			h.notices.loginFailure()
+		}
 		x.record(SignInRecord{Method: "password", Device: deviceName(r), IP: clientIP(r), Where: h.where(r), Note: err.Error()})
 		jsonErr(w, 401, err)
 		return
