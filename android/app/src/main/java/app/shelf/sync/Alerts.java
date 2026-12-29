@@ -63,7 +63,9 @@ final class Alerts {
         SharedPreferences sp = sp(c);
         List<JSONObject> all = new ArrayList<>();
         try {
-            JSONArray a = ClipClient.of(c).notices();
+            JSONObject response = ClipClient.of(c).notices();
+            JSONArray a = response.optJSONArray("notices");
+            sp.edit().putString("coverage", response.optString("coverage", "{}")).apply();
             for (int i = 0; a != null && i < a.length(); i++) if (a.optJSONObject(i) != null) all.add(a.optJSONObject(i));
         } catch (Exception e) {
             Log.w("alerts", "check: " + e);
@@ -75,6 +77,8 @@ final class Alerts {
         List<JSONObject> now = fresh(all, seen, sp.getBoolean("small", true), Unlocker.setUp(c));
         sp.edit().putString("trouble", "").putLong("seen", last).putString("list", new JSONArray(all).toString()).commit();
         channels(c);
+        Critical.receive(c, all);
+        now.removeIf(x -> Critical.valid(x));
         int skip = Math.max(0, now.size() - MOST);
         for (int i = skip; i < now.size(); i++) show(c, now.get(i));
         if (skip > 0) post(c, 7399, new Notification.Builder(c, CH_QUIET).setSmallIcon(R.drawable.ic_bell).setContentTitle(skip == 1 ? "1 more alert from RaidPilot" : skip + " more alerts from RaidPilot")

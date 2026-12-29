@@ -43,6 +43,7 @@ public class AlertsActivity extends Activity {
 
     private void draw() {
         page = Ui.page(this);
+        Critical.panel(this, page, this::draw);
         Ui.add(page, Ui.text(this, "RaidPilot tells this phone when the power goes, a backup fails, an unknown device joins your network, a paper runs out, or the nightly check finds something.", 15, R.color.dim, false), 8);
         if (!ClipClient.allows(this, "clipboard")) {
             Button in = Ui.button(this, "Connect to RaidPilot", true);

@@ -231,7 +231,7 @@ final class ClipClient {
 
     // ---------- alerts, waking a computer, papers and notes ----------
 
-    JSONArray notices() throws IOException { return newer(() -> call("GET", "/api/notices", null, null)).optJSONArray("notices"); }
+    JSONObject notices() throws IOException { return newer(() -> call("GET", "/api/notices", null, null)); }
 
     /** The computers with a Wake button: id, name, here. */
     JSONArray wakeable() throws IOException {
