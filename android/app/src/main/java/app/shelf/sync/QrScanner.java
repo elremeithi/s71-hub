@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -27,15 +28,28 @@ public final class QrScanner extends Activity {
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", true); }
     private static boolean auto(Context c) { return prefs(c).getBoolean("open", true); }
 
+    static void setEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean("enabled", on).apply();
+        // Removing a dynamic entry alone leaves existing home screen copies active.
+        try {
+            ShortcutManager shortcuts = c.getSystemService(ShortcutManager.class);
+            if (on) shortcuts.enableShortcuts(Collections.singletonList(Go.QR.id()));
+            else shortcuts.disableShortcuts(Collections.singletonList(Go.QR.id()),
+                    "Enable QR Scanner in RaidPilot’s QR Scanner settings.");
+        } catch (RuntimeException ignored) {
+            // The launch guard below also covers launchers that keep stale shortcuts.
+        }
+        Hub.used(c, null);
+    }
+
     static void settings(Activity a) {
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("QR Scanner settings")
             .setMultiChoiceItems(new String[]{"Show and enable QR Scanner", "Open web links after copying"},
                 new boolean[]{enabled(a), auto(a)}, (d, index, checked) -> {
-                    prefs(a).edit().putBoolean(index == 0 ? "enabled" : "open", checked).apply();
                     if (index == 0) {
+                        setEnabled(a, checked);
                         ((AlertDialog)d).getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(checked);
-                        Hub.used(a, null);
-                    }
+                    } else prefs(a).edit().putBoolean("open", checked).apply();
                 })
             .setNeutralButton("Add QR Scanner to home screen", (d, w) -> {
                 if (enabled(a)) Go.pin(a, Go.QR);

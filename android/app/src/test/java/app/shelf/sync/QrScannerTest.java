@@ -67,7 +67,7 @@ public class QrScannerTest {
         QrScanner scanner = Robolectric.buildActivity(QrScanner.class, launch).create().start().resume().get();
         scanner.onWindowFocusChanged(true);
         assertFalse(ReflectionHelpers.<Boolean>getField(scanner, "scanning"));
-        app.getSharedPreferences("qr_scanner", 0).edit().putBoolean("enabled", false).apply();
+        QrScanner.setEnabled(app, false);
         find(root, "Menu").performClick();
         assertNull(find(root, "QR Scanner"));
         assertNotNull(find(root, "QR Scanner settings"));
@@ -86,11 +86,25 @@ public class QrScannerTest {
         DoActivity route = Robolectric.buildActivity(DoActivity.class, shortcut).create().get();
         Intent launch = shadowOf(route).getNextStartedActivity();
         assertEquals(new ComponentName(app, QrScanner.class), launch.getComponent());
-        app.getSharedPreferences("qr_scanner", 0).edit().putBoolean("enabled", false).apply();
-        Hub.used(app, null);
+        QrScanner.setEnabled(app, false);
+        assertThrows(IllegalArgumentException.class, () -> manager.createShortcutResultIntent(qr));
         assertNull(Go.find(app, "do:qr"));
         assertFalse(manager.getDynamicShortcuts().stream().anyMatch(s -> s.getId().equals(Go.QR.id())));
-        assertTrue(Robolectric.buildActivity(QrScanner.class, launch).create().get().isFinishing());
+        // Simulate a stale icon starting a fresh task with camera access already granted.
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        DoActivity stale = Robolectric.buildActivity(DoActivity.class, shortcut).create().get();
+        Intent cold = shadowOf(stale).getNextStartedActivity();
+        QrScanner disabled = Robolectric.buildActivity(QrScanner.class, cold).create().get();
+        assertTrue(disabled.isFinishing());
+        assertNull(ReflectionHelpers.getField(disabled, "preview"));
+        QrScanner.setEnabled(app, true);
+        assertNotNull(manager.createShortcutResultIntent(qr));
+        assertNotNull(Go.find(app, "do:qr"));
+        QrScanner restored = Robolectric.buildActivity(QrScanner.class, launch).create().start().resume().get();
+        restored.onWindowFocusChanged(true);
+        assertTrue(ReflectionHelpers.<Boolean>getField(restored, "scanning"));
+        restored.onWindowFocusChanged(false);
+        assertFalse(ReflectionHelpers.<Boolean>getField(restored, "scanning"));
     }
 
     private static BarcodeResult code(BarcodeView view, String text) throws Exception {
