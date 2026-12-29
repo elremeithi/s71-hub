@@ -9,6 +9,8 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -155,7 +157,9 @@ final class ClipClient {
     }
 
     JSONObject sendImage(byte[] data, String source) throws IOException {
-        return call("POST", "/api/clip/image?source=" + URLEncoder.encode(source, "UTF-8"), data, "application/octet-stream");
+        if (data.length > MAX_IMAGE) throw new Refused(413, "The picture is too big (over 25 MB)");
+        return upload("/api/clip/image?source=" + URLEncoder.encode(source, "UTF-8"),
+                Transfer.of(data), data.length, "application/octet-stream");
     }
 
     JSONObject list() throws IOException { return call("GET", "/api/clip", null, null); }
@@ -256,33 +260,56 @@ final class ClipClient {
         try { return new JSONObject().put(key, value).toString().getBytes(StandardCharsets.UTF_8); } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
     }
 
-    /** Fetches a file of a place. */
-    void placeFile(String place, String id, java.io.File to) throws IOException {
-        String at = "/api/places/" + URLEncoder.encode(place, "UTF-8") + "/files/" + URLEncoder.encode(id, "UTF-8");
-        if (pieces()) try (OutputStream o = new java.io.FileOutputStream(to)) {
-            pieces((done, all) -> { if (all > PlaceList.MOST) throw new IOException("the file is larger than it said"); }, null).fetch(at, 0, -1, o);
-            return;
-        } catch (Transfer.Unknown e) {
-            old();
-        } catch (Transfer.Refused e) {
-            throw refused(e);
+    void placeFile(String place, String id, File to) throws IOException {
+        cachedFile("/api/places/" + URLEncoder.encode(place, "UTF-8") + "/files/" + URLEncoder.encode(id, "UTF-8"), to, PlaceList.MOST);
+    }
+
+    void image(String id, File to) throws IOException {
+        cachedFile("/api/clip/image/" + URLEncoder.encode(id, "UTF-8"), to, MAX_IMAGE);
+    }
+
+    // Only for immutable IDs. Never publish a partial download or append to an
+    // unchecked legacy stream. Re-read the trailing piece after a process death.
+    private static final Object[] locks = {new Object(), new Object(), new Object(), new Object()};
+    private void cachedFile(String path, File to, long limit) throws IOException {
+        synchronized (locks[to.hashCode() & 3]) {
+            if (to.isFile() && to.length() > 0) return;
+            File part = new File(to.getPath() + ".part");
+            long length = part.length();
+            long have = length > limit ? 0 : Math.max(0, length - 1) / Transfer.MIN * Transfer.MIN;
+            try {
+                try (FileOutputStream out = new FileOutputStream(part, have > 0)) {
+                    out.getChannel().truncate(have);
+                    pieces(null, null).fetch(path, have, -1, out, limit);
+                }
+            } catch (Transfer.Unknown legacy) {
+                part.delete();
+                part = new File(to.getPath() + ".legacy");
+                try (FileOutputStream out = new FileOutputStream(part)) {
+                    directDownload(path, out, limit);
+                } catch (IOException e) { part.delete(); throw e; }
+            } catch (Transfer.Refused e) {
+                if (e.code == 409 || e.code == 416 || e.code == 413) part.delete();
+                throw refused(e);
+            }
+            if (!part.renameTo(to)) throw new IOException("Could not save the download");
         }
-        HttpURLConnection con = open(hub + at, "GET", token);
+    }
+
+    private void directDownload(String path, OutputStream out, long limit) throws IOException {
+        HttpURLConnection con = open(hub + path, "GET", token);
         try {
             int st = con.getResponseCode();
             if (st == 401) throw new SignedOut();
             if (st != 200) throw new Refused(st, json(con, st).optString("error", "The hub answered HTTP " + st));
-            try (InputStream in = con.getInputStream(); OutputStream o = new java.io.FileOutputStream(to)) {
+            try (InputStream in = con.getInputStream()) {
                 byte[] buf = new byte[64 << 10];
-                long n = 0;
-                for (int k; (k = in.read(buf)) > 0; ) {
-                    if ((n += k) > PlaceList.MOST) throw new IOException("the file is larger than it said");
-                    o.write(buf, 0, k);
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    if ((limit -= n) < 0) throw new Refused(413, "This file is too large");
+                    out.write(buf, 0, n);
                 }
             }
-        } finally {
-            con.disconnect();
-        }
+        } finally { con.disconnect(); }
     }
 
     // ---------- the apps of your phones (PhoneApps) ----------
@@ -315,31 +342,35 @@ final class ClipClient {
         }
     }
 
-    /** Sends a whole file of an app in pieces; false when the hub is too old for it. */
-    boolean phoneAppsFile(String id, PhoneApps.Part p, PhoneApps.Sent sent, ShelfClient.Cancel cancel) throws IOException {
-        if (!pieces()) return false;
+    /** Even an existing legacy prefix can finish with a checked, resumable suffix. */
+    boolean phoneAppsFile(String id, PhoneApps.Part p, long at, PhoneApps.Sent sent, ShelfClient.Cancel cancel) throws IOException {
+        if (at < 0 || at > p.size) throw new IOException("Invalid app backup offset");
+        if (at == p.size) return true;
+        String path = "/api/phoneapps/uploads/" + id + "?part=" + URLEncoder.encode(p.name, "UTF-8") + "&at=" + at;
+        Transfer.Source src = () -> {
+            java.io.FileInputStream in = new java.io.FileInputStream(p.path);
+            try { in.getChannel().position(at); return in; }
+            catch (IOException e) { in.close(); throw e; }
+        };
         try {
-            said(pieces((done, all) -> sent.at(done), cancel).send("PUT", "/api/phoneapps/uploads/" + id + "?part=" + URLEncoder.encode(p.name, "UTF-8") + "&at=0",
-                    "application/octet-stream", p.size, "app|" + p.sha256, () -> new java.io.FileInputStream(p.path)));
+            JSONObject reply = said(pieces((done, all) -> sent.at(at + done), cancel).send("PUT", path,
+                    "application/octet-stream", p.size - at, "app|" + p.sha256, src));
+            if (reply.optLong("at", -1) != p.size) throw new IOException("Incomplete app backup");
             return true;
-        } catch (Transfer.Unknown e) {
-            old();
-            return false;
-        } catch (Transfer.Refused e) {
-            throw refused(e);
-        }
+        } catch (Transfer.Unknown legacy) { return false; }
+        catch (Transfer.Refused e) { throw refused(e); }
     }
 
     /** Fetches one file of an app; returns its SHA-256. What's there of it from before is kept. */
     String phoneAppsFetch(String id, int part, java.io.File to, long size, PhoneApps.Sent sent) throws IOException {
-        if (pieces()) try {
+        try {
             long have = to.length() > size ? 0 : to.length();
             try (OutputStream o = new java.io.FileOutputStream(to, have > 0)) {
                 if (have < size) pieces((done, all) -> sent.at(done), null).fetch("/api/phoneapps/apps/" + id + "/parts/" + part, have, size, o);
             }
             return ShelfClient.sha256(new java.io.FileInputStream(to), null);
         } catch (Transfer.Unknown e) {
-            old();
+            // Only this request falls back. Other endpoints and hubs may support pieces.
         } catch (Transfer.Refused e) {
             throw refused(e);
         }
@@ -366,13 +397,15 @@ final class ClipClient {
     }
 
     byte[] phoneAppsIcon(String pkg) throws IOException {
-        HttpURLConnection con = open(hub + "/api/phoneapps/icons/" + URLEncoder.encode(pkg, "UTF-8"), "GET", token);
+        String path = "/api/phoneapps/icons/" + URLEncoder.encode(pkg, "UTF-8");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
-            if (con.getResponseCode() != 200) throw new IOException("no picture");
-            return readAll(con.getInputStream(), 1 << 20);
-        } finally {
-            con.disconnect();
-        }
+            pieces(null, null).fetch(path, 0, -1, out, 1 << 20);
+        } catch (Transfer.Unknown legacy) {
+            out.reset();
+            directDownload(path, out, 1 << 20);
+        } catch (Transfer.Refused e) { throw refused(e); }
+        return out.toByteArray();
     }
 
     private interface Ask { JSONObject go() throws IOException; }
@@ -418,10 +451,6 @@ final class ClipClient {
         upload("/api/share/flowchat?name=" + URLEncoder.encode(name, "UTF-8"), in, size, type);
     }
 
-    private static volatile long oldUntil; // the hub is from before it took files in pieces; asked again later, it may be updated
-    private static boolean pieces() { return System.currentTimeMillis() > oldUntil; }
-    private static void old() { oldUntil = System.currentTimeMillis() + 10 * 60_000; }
-
     /** Sends and fetches files in small checked pieces, several at once, that go on where they broke off (Transfer). */
     private Transfer pieces(Transfer.Seen seen, ShelfClient.Cancel cancel) {
         return new Transfer((method, path) -> open(hub + path, method, token), null, cancel, seen);
@@ -439,10 +468,11 @@ final class ClipClient {
 
     /** Sends a (possibly big) file, which never has to fit in memory. */
     private JSONObject upload(String path, Transfer.Source src, long size, String type) throws IOException {
-        if (pieces() && size >= 0) try {
+        if (size < 0) throw new IOException("Unknown file size. Prepare the file before sending.");
+        try {
             return said(pieces(null, null).send("POST", path, type == null || type.isEmpty() ? "application/octet-stream" : type, size, print(path, size, src), src));
         } catch (Transfer.Unknown e) {
-            old();
+            // Only this request falls back. Other endpoints and hubs may support pieces.
         } catch (Transfer.Refused e) {
             throw refused(e);
         }
@@ -485,19 +515,6 @@ final class ClipClient {
     }
 
     void logout() throws IOException { call("POST", "/api/app/logout", new byte[0], "application/json"); }
-
-    byte[] image(String id) throws IOException {
-        HttpURLConnection con = open(hub + "/api/clip/image/" + URLEncoder.encode(id, "UTF-8"), "GET", token);
-        try {
-            int st = con.getResponseCode();
-            if (st == 401) throw new SignedOut();
-            if (st == 404) throw new IOException("That picture has expired");
-            if (st != 200) throw new IOException("The hub answered HTTP " + st);
-            return readAll(con.getInputStream(), MAX_IMAGE + 1);
-        } finally {
-            con.disconnect();
-        }
-    }
 
     private JSONObject call(String method, String path, byte[] body, String type) throws IOException {
         HttpURLConnection con = open(hub + path, method, token);

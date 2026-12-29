@@ -37,8 +37,7 @@ public class ClipImages extends ContentProvider {
         if (!validId(id)) throw new IOException("bad picture id");
         File f = new File(dir(c), id);
         if (f.length() > 0) return f;
-        byte[] b = ClipClient.of(c).image(id);
-        ClipService.saveBytes(f, b);
+        ClipClient.of(c).image(id, f);
         prune(c);
         return f;
     }

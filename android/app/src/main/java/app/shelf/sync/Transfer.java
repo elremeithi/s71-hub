@@ -559,12 +559,16 @@ final class Transfer {
      * should be (-1: whatever it is). Pieces that come early wait in memory for the ones before them.
      */
     long fetch(String of, long have, long size, OutputStream out) throws IOException {
-        return watched(() -> new Fetching(of, have, size, out).go());
+        return fetch(of, have, size, out, Long.MAX_VALUE);
+    }
+
+    long fetch(String of, long have, long size, OutputStream out, long limit) throws IOException {
+        return watched(() -> new Fetching(of, have, size, out, limit).go());
     }
 
     private final class Fetching {
         final String of;
-        final long have;
+        final long have, limit;
         final OutputStream out;
         long size;
         String tag = "";
@@ -572,7 +576,8 @@ final class Transfer {
         final ArrayDeque<Integer> back = new ArrayDeque<>(); // to be fetched again
         final Map<Integer, byte[]> early = new HashMap<>();
 
-        Fetching(String of, long have, long size, OutputStream out) {
+        Fetching(String of, long have, long size, OutputStream out, long limit) {
+            this.limit = limit;
             this.of = of;
             this.have = have;
             this.size = size;
@@ -603,7 +608,11 @@ final class Transfer {
                         }
                         String s = r.con.getHeaderField("X-Transfer-Size");
                         if (s == null) { why[0] = "A proxy answered instead of the server"; r.con.disconnect(); return 0; }
-                        long all = Long.parseLong(s);
+                        long all;
+                        try { all = Long.parseLong(s); }
+                        catch (NumberFormatException bad) { throw new Refused(0, "Invalid transfer size"); }
+                        if (all < have || all < 0) throw new Refused(409, "The file changed during download");
+                        if (all > limit) throw new Refused(413, "This file is too large");
                         synchronized (this) {
                             if (size >= 0 && all != size) throw new Refused(409, "The file changed on the server during the download");
                             size = all;

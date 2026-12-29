@@ -27,7 +27,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -365,12 +364,6 @@ public class ClipService extends Service {
         codes.setDescription("Pops up at once with a Copy code button");
         nm.createNotificationChannel(codes);
         nm.createNotificationChannel(new NotificationChannel(CH_ITEMS, "Copies from your other devices", NotificationManager.IMPORTANCE_LOW));
-    }
-
-    static void saveBytes(File f, byte[] b) throws java.io.IOException {
-        File tmp = new File(f.getPath() + ".tmp");
-        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(b); }
-        if (!tmp.renameTo(f)) throw new java.io.IOException("cannot save " + f);
     }
 
     static Bitmap decode(File f, int max) {

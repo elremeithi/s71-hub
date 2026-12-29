@@ -103,7 +103,7 @@ public class AppsWorker extends Worker {
         } finally {
             boolean stopped = isStopped();
             live = null;
-            clean(new File(c.getCacheDir(), "apps"));
+            pruneParts(new File(c.getCacheDir(), "apps"));
             if (good > 0 || !bad.isEmpty() || !auto) {
                 try {
                     PhoneApps.sp(c).edit().putString("last", new JSONObject().put("install", install).put("good", good).put("at", System.currentTimeMillis()).put("stopped", stopped).put("bad", new JSONArray(bad)).toString()).apply();
@@ -161,7 +161,7 @@ public class AppsWorker extends Worker {
         for (PhoneApps.Part p : a.parts) {
             long n = at == null ? 0 : at.optLong(p.name);
             long base = before + sent;
-            if (n == 0 && hub.phoneAppsFile(id, p, d -> { live.done = base + d; show(); }, this::isStopped)) n = p.size;
+            if (hub.phoneAppsFile(id, p, n, d -> { live.done = base + d; show(); }, this::isStopped)) { sent += p.size; continue; }
             int tries = 0;
             byte[] buf = new byte[(int) Math.min(piece, Math.max(1, p.size))];
             try (RandomAccessFile f = new RandomAccessFile(p.path, "r")) {
@@ -210,7 +210,7 @@ public class AppsWorker extends Worker {
             v.app = a.label;
             v.done = before;
             show();
-            clean(dir);
+            pruneParts(dir);
             try {
                 if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("there's no room on this phone");
                 if (dir.getUsableSpace() < a.size() * 2 + (200L << 20)) throw new IOException("there's no room on this phone");
@@ -219,7 +219,8 @@ public class AppsWorker extends Worker {
                 long got = before;
                 for (int i = 0; i < a.parts.size(); i++) {
                     PhoneApps.Part p = a.parts.get(i);
-                    File f = new File(dir, i + ".apk");
+                    if (!p.sha256.matches("[a-f0-9]{64}")) throw new IOException("Missing APK checksum");
+                    File f = new File(dir, p.sha256 + ".apk");
                     fetch(hub, a, i, p, f, got);
                     got += p.size;
                     files.add(f);
@@ -227,6 +228,7 @@ public class AppsWorker extends Worker {
                 }
                 PhoneApps.check(c, files.get(0), a);
                 PhoneApps.install(files, names, (d, t) -> { if (isStopped()) throw new IOException("stopped"); });
+                for (File file : files) file.delete();
                 good++;
             } catch (ClipClient.SignedOut e) {
                 throw e;
@@ -259,10 +261,12 @@ public class AppsWorker extends Worker {
         }
     }
 
-    private static void clean(File dir) {
+    private static void pruneParts(File dir) {
         File[] l = dir.listFiles();
-        if (l != null) for (File f : l) f.delete();
-        dir.delete();
+        long cutoff = System.currentTimeMillis() - 24L * 3600_000;
+        if (l != null) for (File f : l) {
+            if (f.lastModified() < cutoff || !f.getName().matches("[a-f0-9]{64}\\.apk")) f.delete();
+        }
     }
 
     // ---------- saying it ----------

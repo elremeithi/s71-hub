@@ -75,7 +75,6 @@ public class ShelfClient {
         this.user = user;
         this.password = password;
         this.token = token;
-        if (token != null && token.startsWith("rpf.")) noPieces = true; // use the restricted folder API directly
     }
 
     public String baseUrl() { return base; }
@@ -124,6 +123,10 @@ public class ShelfClient {
 
     private JSONObject result(HttpURLConnection c) throws IOException {
         int code = c.getResponseCode();
+        if (code >= 200 && code < 300 && paired() && !folderChecked) {
+            noPieces = !"1".equals(c.getHeaderField("X-RaidPilot-Folder-Pieces"));
+            folderChecked = true;
+        }
         String body = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
         JSONObject j;
         try { j = body.isEmpty() ? new JSONObject() : new JSONObject(body); }
@@ -283,8 +286,11 @@ public class ShelfClient {
                                Source src, Progress progress, Cancel cancel) throws IOException {
         String id = uploadId(dir + "/" + name, size, mtime, sha256);
         String q = "/api/sync/upload?p=" + enc(dir) + "&name=" + enc(name) + "&id=" + id;
-        if (!noPieces) try {
-            Transfer.Answer a = pieces(progress, cancel).send("PUT", q + "&offset=0&final=1&size=" + size + "&mtime=" + mtime + "&sha256=" + sha256 + "&mode=" + mode,
+        if (usePieces()) try {
+            // A legacy upload may already have a partial file under id.
+            String checked = paired() ? q.substring(0, q.length() - id.length())
+                    + uploadId("pieces:" + dir + "/" + name, size, mtime, sha256) : q;
+            Transfer.Answer a = pieces(progress, cancel).send("PUT", checked + "&offset=0&final=1&size=" + size + "&mtime=" + mtime + "&sha256=" + sha256 + "&mode=" + mode,
                     "application/octet-stream", size, id, src::open);
             JSONObject j = a.json();
             if (a.code >= 400) throw new ApiException(a.code, j.optString("error", "HTTP " + a.code));
@@ -335,6 +341,13 @@ public class ShelfClient {
         r.duplicate = j.optBoolean("duplicate");
         if (!sha256.equalsIgnoreCase(r.sha256)) throw new IOException("Server stored different content than was sent");
         return r;
+    }
+
+    private volatile boolean folderChecked;
+    private boolean paired() { return token != null && token.startsWith("rpf."); }
+    private boolean usePieces() throws IOException {
+        if (paired() && !folderChecked) get("/api/me");
+        return !noPieces;
     }
 
     private volatile boolean noPieces; // the server is from before it took files in pieces
@@ -394,7 +407,7 @@ public class ShelfClient {
      */
     public void download(String path, long offset, long size, OutputStream out, Progress progress, Cancel cancel) throws IOException {
         if (offset >= size) return;
-        if (!noPieces) try {
+        if (usePieces()) try {
             pieces(progress, cancel).fetch(fileUrl(path).substring(base.length()), offset, size, out);
             return;
         } catch (Transfer.Unknown e) {

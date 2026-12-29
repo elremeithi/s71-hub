@@ -87,6 +87,7 @@ final class PlaceList {
                 String id = f.optString("id");
                 long size = f.optLong("size");
                 want.add(id);
+                want.add(id + ".part");
                 try {
                     File k = kept(c, id);
                     if (k.length() == size && size > 0) { sum += size; continue; }
@@ -100,15 +101,10 @@ final class PlaceList {
 
     /** One file, fetched if it isn't here yet. */
     static File get(Context c, String place, String id) throws IOException {
-        File k = kept(c, id), part = new File(k.getPath() + ".part");
+        File k = kept(c, id);
         if (k.exists()) return k;
         folder(c).mkdirs();
-        try {
-            ClipClient.of(c).placeFile(place, id, part);
-            if (!part.renameTo(k)) throw new IOException("the file can't be kept on this phone");
-        } finally {
-            part.delete();
-        }
+        ClipClient.of(c).placeFile(place, id, k);
         return k;
     }
 }
