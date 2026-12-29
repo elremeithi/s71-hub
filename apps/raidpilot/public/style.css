@@ -252,6 +252,9 @@ main.hub { max-width: 1500px; padding-bottom: calc(40px + var(--safe-b)); }
 #unraid-web .item { border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
 #sec-activity .act-row, #sec-activity .act-idle { cursor: default; }
 #sec-activity .act-row:hover { background: inherit; }
+#sec-activity .act-copy { align-self: flex-start; flex: 0 0 48px; width: 48px; min-height: 48px; display: grid; place-items: center; }
+#sec-activity .act-row .grow { overflow-wrap: anywhere; }
+.act-clipboard { position: fixed; top: 0; left: 0; opacity: 0; pointer-events: none; }
 .act-disks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .act-disks .pill b { color: var(--text); font-weight: 600; }
 .act-note { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
@@ -260,3 +263,17 @@ main.hub { max-width: 1500px; padding-bottom: calc(40px + var(--safe-b)); }
 #sec-activity { margin-bottom: 18px; }
 .act-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .act-steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.45; }
+
+/* ArrayPilot shares the authenticated Dashboard on web and Android. */
+#arraypilot { margin-bottom: 16px; overflow-wrap: anywhere; }
+#arraypilot summary { padding: 12px 0; cursor: pointer; }
+#arraypilot progress { display: block; width: 100%; margin: 3px 0 10px; accent-color: var(--accent); }
+#arraypilot fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; }
+#arraypilot fieldset label { padding: 10px 4px; }
+#arraypilot .ap-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); gap: 10px; margin: 12px 0; }
+#arraypilot input:not([type=checkbox]), #arraypilot select { display: block; min-width: 0; width: 100%; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 16px; }
+#arraypilot .btn { white-space: normal; min-height: 44px; }
+#arraypilot code { user-select: all; }
+#apHistory, #arraypilot .ap-list { max-height: 38vh; overflow: auto; }
+#apHistory button { width: 100%; margin-bottom: 4px; text-align: left; justify-content: flex-start; }
+#apMessage { color: var(--accent); padding-top: 4px; }

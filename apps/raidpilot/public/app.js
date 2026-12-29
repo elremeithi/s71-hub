@@ -875,12 +875,51 @@ VIEWS.activity = {
   },
 };
 
+// No arbitrary process, VM or container names in shared diagnostics.
+const activityNames = new Set(['jellyfin','plex','emby','ffmpeg','ffprobe','rsync','rclone','inotifywait','s71-hub','raidpilot','arraypilot','immich','sonarr','radarr','prowlarr','sabnzbd','qbittorrent','unraid','docker','dockerd','shfs','nginx','smbd','mover','parity','postgres','redis','pihole','pi-hole']);
+function activityLabel(kind, name) {
+  return typeof name === 'string' && activityNames.has(name.toLowerCase())
+    ? kind + ': ' + name : kind;
+}
+
+async function copyActivity({ summary }) {
+  try {
+    await navigator.clipboard.writeText(summary);
+  } catch {
+    // WebViews and LAN HTTP pages may lack the asynchronous clipboard API.
+    const field = document.createElement('textarea');
+    field.value = summary;
+    field.readOnly = true;
+    field.className = 'act-clipboard';
+    const previous = document.activeElement;
+    document.body.appendChild(field);
+    let copied = false;
+    try {
+      field.focus({ preventScroll: true });
+      field.select();
+      field.setSelectionRange(0, summary.length);
+      copied = document.execCommand('copy');
+    } catch {} finally {
+      field.remove();
+      previous?.focus({ preventScroll: true });
+    }
+    if (!copied) {
+      const sheet = openSheet('<h2>Copy activity manually</h2><textarea readonly aria-label="Activity summary">' + esc(summary) + '</textarea>');
+      $('textarea', sheet).select();
+      return;
+    }
+  }
+  toast('Activity copied', 'ok');
+}
+
 function activityRows({ api, hub }) {
   const out = [];
   const p = api?.parity;
   if (p && (p.running || p.paused)) {
     out.push({ icon: AI.parity, level: 'warn', title: p.paused ? 'Parity check paused' : (p.correcting ? 'Parity check running (correcting)' : 'Parity check running'),
-      sub: `${p.progress ?? 0}% done${p.speed ? ' · ' + p.speed : ''}${p.errors ? ` · ${p.errors} errors` : ''}`, pct: p.progress });
+      sub: `${p.progress ?? 0}% done${p.speed ? ' · ' + p.speed : ''}${p.errors ? ` · ${p.errors} errors` : ''}`, pct: p.progress,
+      detail: [Number.isFinite(p.progress) && p.progress + '% done', /^\d+(?:\.\d+)?\s*[KMGT]?B\/s$/i.test(p.speed) && p.speed,
+        Number.isInteger(p.errors) && p.errors > 0 && p.errors + ' errors'].filter(Boolean).join(' · ') });
   }
   const groups = hub?.available ? hub.groups || [] : [];
   const g = (k) => groups.filter((x) => x.kind === k);
@@ -894,7 +933,7 @@ function activityRows({ api, hub }) {
   }
   // A large copy between a computer and the server, recognised by RaidPilot in the background.
   const big = hub?.available ? hub.transfer : null;
-  if (big) out.push({ icon: AI.pc, level: 'info', title: 'Large file transfer', sub: transferText(big), more: transferWhy(big, hub) });
+  if (big) out.push({ icon: AI.pc, level: 'info', title: 'Large file transfer', detail: transferStats(big), sub: transferText(big), more: transferWhy(big, hub) });
   // File sharing: one row per computer. Disk I/O of user shares lands on shfs, so its direction
   // tells copying to or from the server when SMB is the main thing going on.
   const sharesIO = g('shares')[0];
@@ -908,21 +947,21 @@ function activityRows({ api, hub }) {
     if (w > 2 * r && w > MB) dir = 'copying files to the server';
     else if (r > 2 * w && r > MB) dir = 'copying files from the server';
     else if (r > MB && w > MB) dir = 'reading and writing files';
-    out.push({ icon: AI.pc, level: 'info', title: 'File transfer', sub: `${who} ${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, });
+    out.push({ icon: AI.pc, level: 'info', title: 'File transfer', detail: `${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, sub: `${who} ${dir} (${x.kind === 'nfs' ? 'NFS' : 'SMB'}) · ${rate(speed)}`, });
   }
   for (const x of g('container')) {
     const c = (S.data.containers || []).find((c) => String(c.id).split(':').pop().startsWith(x.ref.slice(0, 12)));
     const name = c ? c.names?.[0]?.replace(/^\//, '') : x.name;
-    out.push({ icon: I.docker, level: '', title: `Container: ${name}`, sub: activitySub(x, containerDoing(x, name, c?.image)) });
+    out.push({ icon: I.docker, level: '', title: `Container: ${name}`, label: activityLabel('Container', name), detail: activitySub(x), sub: activitySub(x, containerDoing(x, name, c?.image)) });
   }
-  for (const x of g('vm')) out.push({ icon: I.vm, level: '', title: `VM: ${x.ref || 'virtual machine'}`, sub: activitySub(x) });
+  for (const x of g('vm')) out.push({ icon: I.vm, level: '', title: `VM: ${x.ref || 'virtual machine'}`, label: activityLabel('VM', x.ref), sub: activitySub(x) });
   for (const x of g('array')) if (!p?.running && x.read + x.write > 5 * MB) out.push({ icon: I.disk, level: '', title: 'Array busy', sub: `Unraid's array driver: ${activitySub(x)}` });
   const other = groups.filter((x) => ['other', 'kernel'].includes(x.kind) && (x.read + x.write >= 2 * MB || x.cpu >= 10));
-  for (const x of other.slice(0, 3)) out.push({ icon: AI.cog, level: '', title: `Other: ${x.kind === 'kernel' ? 'Unraid system' : x.name}`, sub: activitySub(x) + (x.count > 1 ? ` · ${x.count} processes` : '') });
+  for (const x of other.slice(0, 3)) out.push({ icon: AI.cog, level: '', title: `Other: ${x.kind === 'kernel' ? 'Unraid system' : x.name}`, label: x.kind === 'kernel' ? 'Other: Unraid system' : activityLabel('Other', x.name), sub: activitySub(x) + (Number.isInteger(x.count) && x.count > 1 ? ` · ${x.count} processes` : '') });
   // Without the hub's view, say what the network shows.
   if (!hub?.available && api?.metrics?.network) {
     const n = api.metrics.network.filter((i) => /^(eth|bond|br)\d/.test(i.name)).sort((a, b) => b.rxSec + b.txSec - a.rxSec - a.txSec)[0];
-    if (n && n.rxSec + n.txSec > 5 * MB) out.push({ icon: AI.net, level: 'info', title: 'Network transfer', sub: `${rate(n.rxSec)} in · ${rate(n.txSec)} out on ${n.name}` });
+    if (n && n.rxSec + n.txSec > 5 * MB) out.push({ icon: AI.net, level: 'info', title: 'Network transfer', detail: `${rate(n.rxSec)} in · ${rate(n.txSec)} out`, sub: `${rate(n.rxSec)} in · ${rate(n.txSec)} out on ${n.name}` });
   }
   // Ransomware-like activity, watched by RaidPilot in the background (it also sends the Unraid
   // notification), so the warning does not depend on this page being open.
@@ -939,9 +978,10 @@ function activityRows({ api, hub }) {
       <button class="btn" data-act="guard-help" data-who="${esc(who)}">What to do</button></div>`;
     out.unshift(al.active
       ? { icon: AI.alert, level: 'bad', title: 'Files are being read and rewritten' + (who ? ` by ${who}` : ''),
+        label: 'Files are being read and rewritten', detail: `For ${lasted}, at ${rate(al.read)} read and ${rate(al.write)} write.`,
         sub: `For ${lasted}, at ${rate(al.read)} read and ${rate(al.write)} write. Ransomware encrypting files looks like this. If nobody there started a big copy, sync or backup, disconnect that computer from the network now.${sent}${done}`, buttons }
       : { icon: AI.alert, level: 'warn', title: 'Earlier: files were read and rewritten' + (who ? ` by ${who}` : ''),
-        sub: `It lasted ${lasted} and stopped ${ago(new Date(al.last).toISOString())}.${sent}${done}`, buttons });
+        detail: `It lasted ${lasted}`, sub: `It lasted ${lasted} and stopped ${ago(new Date(al.last).toISOString())}.${sent}${done}`, buttons });
   }
   return out;
 }
@@ -950,8 +990,12 @@ function activityRows({ api, hub }) {
 function transferText(t) {
   const who = t.name && t.who.length === 1 ? `${t.name} (${t.who[0]})` : t.who.length === 1 ? `Computer at ${t.who[0]}` : t.who.length ? `One of ${t.who.join(', ')}` : 'A computer';
   const at = [t.places?.length ? t.places[t.places.length - 1] : '', t.disks?.length ? (t.places?.length ? 'on ' : '') + t.disks.join(', ') : ''].filter(Boolean).join(' ') || 'the server';
+  return (t.out ? `${at} → ${who}` : `${who} → ${at}`) + ' · ' + transferStats(t);
+}
+
+function transferStats(t) {
   const secs = (t.last - t.from) / 1000;
-  return [t.out ? `${at} → ${who}` : `${who} → ${at}`, t.active ? (t.rate >= MB ? `${rate(t.rate)} now` : 'hardly moving right now') : '',
+  return [t.active ? (t.rate >= MB ? `${rate(t.rate)} now` : 'hardly moving right now') : '',
     `${bytes(t.bytes)} in ${dur(secs)}`, t.active ? '' : `${rate(t.bytes / Math.max(secs, 1))} on average`].filter(Boolean).join(' · ');
 }
 
@@ -1014,10 +1058,18 @@ function activitySub(x, doing) {
 }
 
 function actRow(r) {
+  const label = r.label ?? r.title;
+  // Android 3.12 reads .title directly. Keep free-form identifiers outside that element.
+  const unnamed = ['Other','Container','VM'].includes(label);
+  const caption = unnamed ? label + ': custom' : r.title;
+  const summary = [label, r.detail ?? r.sub].filter(Boolean).join('\n');
   const tone = { bad: 'var(--bad)', warn: 'var(--warn)', info: 'var(--info)' }[r.level] || 'var(--muted)';
   return `<div class="item act-row ${r.level === 'bad' ? 'act-bad' : ''}"><div class="ico" style="color:${tone}">${sv(r.icon, 20)}</div>
-    <div class="grow"><div class="title">${esc(r.title)}</div><div class="muted small">${esc(r.sub)}</div>${r.more ? `<div class="muted small act-more">${esc(r.more)}</div>` : ''}
-    ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}${r.buttons || ''}</div></div>`;
+    <div class="grow"><div class="title">${esc(caption)}</div>${unnamed ? `<div class="muted">${esc(r.title.slice(label.length+2))}</div>` : ''}<div class="muted small">${esc(r.sub)}</div>${r.more ? `<div class="muted small act-more">${esc(r.more)}</div>` : ''}
+    ${r.pct != null ? `<div class="bar warn" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, r.pct))}%"></i></div>` : ''}${r.buttons || ''}</div>
+    <button type="button" class="icon-btn act-copy" data-act="copy-activity" data-summary="${esc(summary)}" aria-label="Copy activity for ${esc(label)}" title="Copy activity">
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>
+    </button></div>`;
 }
 
 // The busiest disks, named as in Unraid.
@@ -1046,6 +1098,7 @@ VIEWS.home = {
     const tool = (to, title, sub) => `<div class="item" data-act="nav" data-to="${to}"><div class="grow"><div class="title">${title}</div><div class="muted small">${sub}</div></div>${I.chev}</div>`;
     const dockerShell = VIEWS.docker.shell().replace('<div id="v" style="margin-top:12px"></div>', '<div id="v-docker" style="margin-top:12px"></div>');
     return `${sec('activity', "What's happening", '<div id="v-activity"></div>')}
+      ${HUB() ? '<div id="arraypilot" hidden></div>' : ''}
       <div id="v-dashboard"></div>
       <div class="home-grid">
         <div class="home-col">
@@ -1065,7 +1118,7 @@ VIEWS.home = {
         </div>
       </div>`;
   },
-  mount() { VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
+  mount() { if (HUB() && typeof mountArrayPilot === "function") mountArrayPilot($("#arraypilot")); VIEWS.home.last = {}; VIEWS.docker.mount(); unraidWeb(); },
   async load(first) {
     const now = Date.now(), L = VIEWS.home.last;
     const due = HOME_PARTS.filter(([k, every]) => first || !L[k] || now - L[k] >= every);
@@ -1520,6 +1573,7 @@ const ACTIONS = {
     softRefresh();
   },
   'guard-help': (d) => guardHelp(d.who),
+  'copy-activity': copyActivity,
   transfers: () => transfersSheet(),
   nav: (d) => {
     closeTopSheet();

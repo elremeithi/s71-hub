@@ -181,11 +181,14 @@ func TestPDFGuestOnly(t *testing.T) {
 	check(pdfGuestHost, "GET", "/", 200)
 	check(pdfGuestHost, "GET", "/pdfcraft/app/pdfcraft/index.html", 200)
 	check(pdfGuestHost, "POST", "/", 404)
+	for _, path := range []string{"preview", "execute", "resume", "auto", "pause", "stop", "abort", "disarm"} {
+		check(pdfGuestHost, "POST", "/api/arraypilot/"+path, 404)
+	}
 	for _, host := range []string{"hub.s71nas.com", "localhost", "pdf.s71nas.com.attacker.invalid", pdfGuestHost} {
 		if host != pdfGuestHost {
 			check(host, "GET", "/", 404)
 		}
-		for _, p := range []string{"/login", "/api/me", "/api/pdfcraft/list", "/api/pdfcraft/save", "/api/pieces/read", "/app/shelf/", "/pdfcraft/edit", "/pdfcraft/app/versions.json", "/pdfcraft/app/pdfcraft/%2e%2e/versions.json", "/pdfcraft/app/pdfcraft/../../api/me", "//api/me"} {
+		for _, p := range []string{"/login", "/api/arraypilot/dashboard", "/api/arraypilot/history", "/api/me", "/api/pdfcraft/list", "/api/pdfcraft/save", "/api/pieces/read", "/app/shelf/", "/pdfcraft/edit", "/pdfcraft/app/versions.json", "/pdfcraft/app/pdfcraft/%2e%2e/versions.json", "/pdfcraft/app/pdfcraft/../../api/me", "//api/me"} {
 			check(host, "GET", p, 404)
 		}
 	}
@@ -213,7 +216,7 @@ func TestGuestPDFVirtualHost(t *testing.T) {
 		}
 	}
 	for _, host := range []string{pdfGuestHost, "PDF.S71NAS.COM:443", pdfGuestHost + ".", pdfGuestHost + ":8080"} {
-		for _, p := range []string{"/login", "/api/me", "/api/panic", "/api/pdfcraft/session", "/api/pdfcraft/save", "/app/shelf/", "/healthz", "/pdfcraft/edit", "/assets/hub.js", "/pdfcraft/app/pdfcraft/../../../api/me"} {
+		for _, p := range []string{"/login", "/api/arraypilot/dashboard", "/api/arraypilot/history", "/api/me", "/api/panic", "/api/pdfcraft/session", "/api/pdfcraft/save", "/app/shelf/", "/healthz", "/pdfcraft/edit", "/assets/hub.js", "/pdfcraft/app/pdfcraft/../../../api/me"} {
 			check(host, p, 404)
 		}
 	}

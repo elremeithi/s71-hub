@@ -258,6 +258,7 @@ func (h *Hub) routes() http.Handler {
 	h.podcasts.routes(mux)
 	h.office.routes(mux)
 	h.pdfcraft.routes(mux)
+	h.arrayPilotRoutes(mux, nil)
 	h.serviceRoutes(mux)
 	h.guideRoutes(mux)
 	h.pihole.routes(mux)
