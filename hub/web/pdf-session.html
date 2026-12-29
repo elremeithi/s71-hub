@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-guest="false">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PdfCraft</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#11161f;color:#eff4fc;font:15px system-ui}
+header,section,label{display:flex;align-items:center;flex-wrap:wrap;gap:12px}header{padding:12px}h1{font-size:21px;margin:0 auto 0 0}
+button{border:1px solid #506179;color:inherit;font:inherit;background:#243041;border-radius:9px;min-height:44px;padding:8px 14px;cursor:pointer}
+#upload{background:#f9a044;color:#241705;border:0;font-weight:650}button:disabled{opacity:.5}
+small{display:block;color:#c1ccda;font-size:12px}input{accent-color:#ffac54;width:22px;height:22px;margin:0}label{gap:7px}
+[hidden]{display:none!important}#status{padding:0 12px 10px;color:#c1ccda;overflow-wrap:anywhere}main{flex:1;min-height:0;overflow:auto}
+iframe{display:block;border:0;width:100%;height:100%}iframe.wide{min-width:1060px}
+@media(max-width:620px){header{gap:8px;padding:8px}h1{width:100%}section{gap:8px}button{padding:7px 9px}label{flex:1;flex-wrap:nowrap}small{max-width:195px}}
+</style>
+<header><h1>PdfCraft</h1>
+<section id="start"><button id="upload">Upload PDF</button><label><input type="checkbox" role="switch" id="private"><span>Private Mode<small>Files will be deleted after the session ends</small></span></label></section>
+<input hidden type="file" accept="application/pdf,.pdf" id="file">
+<section hidden id="tools"><button id="wide">Wide</button><button id="download">Download saved PDF</button><button id="end">End session</button></section>
+</header>
+<div id="status" role="status"></div><main></main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const guest = document.documentElement.dataset.guest === 'true';
+const mode = el('private'), file = el('file'), limit = 50000000, ttl = 15*60000;
+const note = text => { el('status').textContent = text; };
+mode.checked = mode.disabled = guest;
+let current;
+function intro() {
+  note((mode.checked ? 'This PDF stays in this tab. Download your work before ending the session.' :
+    'Uploaded PDFs and saved versions are kept in your account’s PDF folder.') + ' Up to 50 MB. Sessions expire after 15 minutes of inactivity.');
+}
+mode.onchange = intro;
+intro();
+async function call(s,method,body) {
+  const headers = {'X-S71':'1'};
+  if (s.id) headers['X-PDF-Session'] = s.id;
+  const path = body ? 'save' : 'session?mode=' + (s.private ? 'private' : 'normal');
+  const r = await fetch('/api/pdfcraft/'+path,{method,headers,body,cache:'no-store',keepalive:method==='DELETE'});
+  if (!r.ok) throw Error('Session unavailable or expired');
+  return r;
+}
+function closeSession(s,reason) {
+  if (!s || current!==s) return;
+  current=null;
+  clearInterval(s.timer);
+  for (const release of [...s.exports]) release();
+  s.frame?.remove();
+  s.frame=s.bytes=null;
+  if (s.id) call(s,'DELETE').catch(()=>{});
+  el('tools').hidden=true;
+  el('start').hidden=false;
+  el('upload').disabled=false;
+  el('wide').textContent='Wide';
+  note(reason);
+}
+function active(s) {
+  if (!s || current!==s) return false;
+  if (Date.now()-s.last>=ttl) { closeSession(s,'Session expired.');return false; }
+  return true;
+}
+function download(bytes,name) {
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([bytes],{type:bytes.byteLength>=5 && new TextDecoder().decode(bytes.slice(0,5))==='%PDF-'?'application/pdf':'application/octet-stream'}));
+  a.download=name.replace(/[\\/\x00-\x1f]/g,'_');
+  // Android WebView reads the blob asynchronously from the top document.
+  const exports=current.exports;
+  const release=()=>{URL.revokeObjectURL(a.href);a.remove();exports.delete(release);};
+  a.hidden=true;
+  try { window.top.document.body.append(a); } catch { document.body.append(a); }
+  exports.add(release);
+  a.click();
+  setTimeout(release,30000);
+}
+el('download').onclick=()=>{if(active(current)) download(current.bytes,current.name);};
+el('end').onclick=()=>{if(current && confirm('End this session? Download your work first.')) closeSession(current,'Session ended.');};
+el('wide').onclick=()=>{if(active(current)) el('wide').textContent=current.frame.classList.toggle('wide')?'Normal':'Wide';};
+el('upload').onclick=()=>file.click();
+file.onchange=async()=>{
+  const f=file.files[0];
+  file.value='';
+  if(!f || current) return;
+  if(!f.size || f.size>limit) return note('Choose a PDF up to 50 MB.');
+  const s=current={exports:new Set(),private:guest||mode.checked,name:f.name,last:Date.now(),queue:Promise.resolve()};
+  el('upload').disabled=true;
+  note('Opening PDF…');
+  try {
+    const bytes=await f.arrayBuffer();
+    if(!active(s)) return;
+    if(new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-') return closeSession(s,'Choose a valid PDF.');
+    if(!guest){
+      const lease=await (await call(s,'POST')).json();
+      s.id=lease.id;
+      if(!active(s) || lease.private!==s.private) {await call(s,'DELETE');return;}
+      if(!s.private) await call(s,'PUT',bytes);
+    }
+    if(!active(s)) return;
+    s.bytes=bytes;
+    el('tools').hidden=false;
+    el('download').disabled=false;
+    el('start').hidden=true;
+    const frame=s.frame=document.createElement('iframe');
+    frame.title='PdfCraft editor';
+    frame.src='/pdfcraft/app/pdfcraft/index.html?host=parent';
+    frame.onload=()=>{
+      if(!active(s)) return;
+      const activity=()=>{if(active(s)) s.last=Date.now();};
+      for(const event of ['pointerdown','wheel','keydown','touchstart']) frame.contentWindow.addEventListener(event,activity,true);
+    };
+    document.querySelector('main').append(frame);
+    s.timer=setInterval(async()=>{
+      if(!active(s)||guest||document.hidden||s.pinging) return;
+      s.pinging=true;
+      try{await call(s,'POST');}catch{closeSession(s,'Session ended.');}finally{s.pinging=false;}
+    },30000);
+  } catch {closeSession(s,'Could not open this PDF. Check your connection and sign-in.');}
+};
+addEventListener('message',e=>{
+  const s=current,m=e.data;
+  if(!s?.frame || e.origin!==location.origin || e.source!==s.frame.contentWindow || !active(s) || !m) return;
+  const post=msg=>s.frame.contentWindow.postMessage(msg,location.origin);
+  if(m.type==='pdfcraft:ready'){
+    post({type:'pdfcraft:host',version:'1'});
+    post({type:'pdfcraft:open',name:s.name,bytes:s.bytes});
+    note((s.private?'Private Mode · ':'')+s.name+' · Save in the editor before downloading.');
+  } else if(m.type==='pdfcraft:failed') note('PdfCraft could not process this document.');
+  else if(m.type==='pdfcraft:dirty') {
+    el('download').disabled=!!m.dirty;
+    if(m.dirty) note('Unsaved changes. Save in the editor before downloading.');
+  } else if(m.type==='pdfcraft:save'){
+    const b=m.bytes instanceof ArrayBuffer?m.bytes:new Uint8Array(m.bytes).slice().buffer;
+    if(!b.byteLength||b.byteLength>limit) return note('Cannot save this file. The limit is 50 MB.');
+    s.queue=s.queue.then(async()=>{
+      if(!active(s)) return;
+      const pdf=new TextDecoder().decode(b.slice(0,5))==='%PDF-';
+      if(pdf && !s.private) await call(s,'PUT',b);
+      if(!active(s)) return;
+      if(pdf){s.bytes=b;el('download').disabled=false;}
+      if(!pdf || m.saveAs) download(b,String(m.name||s.name));
+      if(m.id!=null) post({type:'pdfcraft:saved',id:m.id});
+      note(pdf?(s.private?'Saved in this tab. Download before ending the session.':'Saved to your PDF folder.'):'Export downloaded.');
+    }).catch(()=>{if(active(s)) note('Could not save. Try again.');});
+  }
+});
+if(!guest && window.BroadcastChannel) {
+  const logout=new BroadcastChannel('raidpilot-logout');
+  logout.onmessage=()=>closeSession(current,'Signed out.');
+}
+addEventListener('pagehide',()=>closeSession(current,'Session ended.'));
+document.addEventListener('visibilitychange',()=>active(current));
+</script></html>

@@ -468,6 +468,12 @@ func main() {
 			log.Fatal(err)
 		}
 	}()
+	guest := h.pdfcraft.guestServer()
+	go func() {
+		if err := guest.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("PdfCraft guest listener: %v", err)
+		}
+	}()
 	appSrvs := h.appPortServers()
 	serveAppPorts(appSrvs)
 
@@ -482,6 +488,7 @@ func main() {
 	h.apps.StopAll()
 	h.ai.eng.Stop()
 	h.drop.Stop()
+	_ = guest.Close()
 	_ = srv.Close()
 	for _, s := range appSrvs {
 		_ = s.Close()

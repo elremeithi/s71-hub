@@ -99,14 +99,15 @@ type officeOpen struct {
 }
 
 type Office struct {
-	service string
-	h       *Hub
-	mu      sync.Mutex
-	open    *officeOpen
-	inst    officeInstall
-	latest  *officeRelease
-	api     string // GitHub's API, changed in tests
-	nowFunc func() time.Time
+	pdfSessions map[string]*pdfSession
+	service     string
+	h           *Hub
+	mu          sync.Mutex
+	open        *officeOpen
+	inst        officeInstall
+	latest      *officeRelease
+	api         string // GitHub's API, changed in tests
+	nowFunc     func() time.Time
 }
 
 func newOffice(h *Hub) *Office {
@@ -195,6 +196,14 @@ func (o *Office) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base, api(o.apiOverview))
 	if o.h.main == nil {
 		mux.HandleFunc("POST "+base+"/install", api(o.apiInstall))
+	}
+	if o.service == "pdfcraft" {
+		mux.HandleFunc("POST "+base+"/session", api(o.pdfSession))
+		mux.HandleFunc("DELETE "+base+"/session", api(o.pdfSession))
+		mux.HandleFunc("PUT "+base+"/save", api(o.pdfSave))
+		mux.HandleFunc("GET /pdfcraft/edit", o.page(func(w http.ResponseWriter, r *http.Request) { pdfPage(w, false) }))
+		mux.HandleFunc("GET /pdfcraft/app/{rest...}", o.page(o.serveApp))
+		return
 	}
 	mux.HandleFunc("GET "+base+"/list", api(o.apiList))
 	mux.HandleFunc("GET "+base+"/file", api(o.apiGetFile))
@@ -424,11 +433,13 @@ func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session)
 		apps = append(apps, e)
 	}
 	out := map[string]any{"installed": tag, "apps": apps, "local": o.h.main == nil && o.localPackage() != "", "fonts": officeFonts(dir)}
-	if err := o.h.filesReady(); err != nil {
-		L.Once(o.service+":"+o.h.cfg.User, time.Hour, o.service, "warn", "%s: %v", o.h.cfg.User, err)
-	}
-	if fi, err := os.Stat(o.h.shelfRoot()); err != nil || !fi.IsDir() {
-		out["noFolder"] = true
+	if o.service != "pdfcraft" {
+		if err := o.h.filesReady(); err != nil {
+			L.Once(o.service+":"+o.h.cfg.User, time.Hour, o.service, "warn", "%s: %v", o.h.cfg.User, err)
+		}
+		if fi, err := os.Stat(o.h.shelfRoot()); err != nil || !fi.IsDir() {
+			out["noFolder"] = true
+		}
 	}
 	o.mu.Lock()
 	out["install"] = o.inst

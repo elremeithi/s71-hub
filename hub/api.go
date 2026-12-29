@@ -304,11 +304,13 @@ func (h *Hub) sessionRoutes(mux *http.ServeMux) {
 	h.phoneSyncRoutes(mux)
 	h.phonePairRoutes(mux)
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.pdfcraft.closePDF(s.ID)
 		h.auth.EndSession(w, r)
 		L.Infof("auth", "signed out: %s", who(s))
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("POST /api/app/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		h.pdfcraft.closePDF(s.ID)
 		h.auth.Revoke(s.ID)
 		h.clip.Kick(s.ID)
 		writeJSON(w, 200, map[string]bool{"ok": true})

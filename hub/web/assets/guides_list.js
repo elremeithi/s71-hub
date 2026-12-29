@@ -150,8 +150,8 @@ const GUIDES = [
 
   { id: 'pdfcraft', name: 'PdfCraft', page: 'pdfcraft', go: 'pdfcraft', group: 'files', svc: 'pdfcraft',
     short: 'Open and edit PDFs on the hub.',
-    what: 'PdfCraft saves edits and earlier versions in RaidPilot.',
-    steps: [{ id: 'installed', t: 'Install PdfCraft', go: ['pdfcraft', 'Open PdfCraft'], no: 'Install the editor once.', h: '<p>Choose Install on the PdfCraft page, then select or import a PDF.</p>' }],
+    what: 'Upload a PDF to edit it. Private Mode keeps it in this tab only. Download your saved PDF before ending the session.',
+    steps: [{ id: 'installed', t: 'Install PdfCraft', go: ['pdfcraft', 'Open PdfCraft'], no: 'Install the editor once.', h: '<p>Choose Install on the PdfCraft page, then choose Upload PDF.</p>' }],
     tips: '<p>On a phone, turn sideways for more space.</p>' },
   { id: 'office', name: 'Office', page: 'office', go: 'office', group: 'files', svc: 'office',
     short: 'Edit Word, Excel and PowerPoint files in the browser.',

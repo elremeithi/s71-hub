@@ -350,7 +350,7 @@ function renderNav() {
   $('#navSearch').onclick = () => Search.open();
   $('#navToggle').onclick = Nav.toggle;
   $('#editOrder').onclick = () => { S.editing = !S.editing; renderNav(); };
-  $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; };
+  $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); if (window.BroadcastChannel) new BroadcastChannel('raidpilot-logout').postMessage('logout'); location.href = '/login'; };
   $$('[data-go]', $('#side')).forEach((b) => { b.onclick = () => { if (!S.editing || !b.closest('.navrow')) { location.hash = '#/' + b.dataset.go; } }; });
   $$('[data-move]', $('#side')).forEach((b) => { b.onclick = () => moveApp(b.closest('.navrow').dataset.id, Number(b.dataset.move)); });
   if (S.editing) dragOrder();
@@ -1267,6 +1267,12 @@ async function pageOffice(el, pg, path, service = 'office') {
       wireInstall();
       return;
     }
+    if (pdf) {
+      el.innerHTML = `<iframe title="PdfCraft" src="/pdfcraft/edit" style="width:100%;height:calc(100dvh - 110px);min-height:420px;border:0"></iframe>
+        ${S.me.person ? '' : '<button class="btn sm link" id="ofCheck">Check for updates</button>'}<div id="ofUpd"></div>`;
+      wireCheck();
+      return;
+    }
     const list = await api('GET', endpoint + '/list?path=' + encodeURIComponent(path)).catch((e) => ({ error: e.message }));
     if (pg.dead) return;
     const parts = path ? path.split('/') : [];
@@ -1305,6 +1311,9 @@ async function pageOffice(el, pg, path, service = 'office') {
     $$('[data-open]', el).forEach((b) => { b.onclick = () => openFile(b.dataset.open); });
     if (ov.local) wireInstall();
     $$('[data-new]', el).forEach((b) => { b.onclick = () => newFile(b.dataset.new); });
+    wireCheck();
+  };
+  const wireCheck = () => {
     if ($('#ofCheck')) $('#ofCheck').onclick = async () => {
       ov = await api('GET', endpoint + '?check=1');
       if (ov.latest && ov.latest !== ov.installed) { $('#ofUpd').innerHTML = installCard(); wireInstall(); }
