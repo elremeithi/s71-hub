@@ -64,3 +64,11 @@ table.t td.num { text-align: right; white-space: nowrap; }
 .mh-job:first-child { border-top: 0; }
 .mh-job span { overflow-wrap: anywhere; }
 .mh-job span:last-child { text-align: right; }
+.arr-tabs { flex-wrap: wrap; max-width: 100%; }
+.arr-ep .grow { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .arr-top .arr-tabs { order: 2; width: 100%; }
+  .arr-tabs button { flex: 1 0 auto; height: 40px; padding: 0 9px; }
+  .arr-top #arrSrv { flex: 1; min-width: 0; height: 42px; }
+  .arr-chip { min-height: 38px; max-width: 100%; overflow-wrap: anywhere; }
+}

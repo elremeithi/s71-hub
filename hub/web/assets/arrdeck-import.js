@@ -4,7 +4,7 @@
 // It unwraps zip / gzip / base64 / Java serialization, reads JSON, Android prefs XML or key=value
 // text, and looks for groups of settings that mention radarr / sonarr / prowlarr with a URL and key.
 (() => {
-  const SERVICES = ['radarr', 'sonarr', 'prowlarr'];
+  const SERVICES = ['radarr', 'sonarr', 'prowlarr', 'bazarr'];
   const norm = (s) => String(s).toLowerCase().replace(/nzbdrone/g, 'sonarr');
   const normalizeUrl = (u) => { u = String(u || '').trim(); if (!u) return u; if (!/^https?:\/\//i.test(u)) u = 'http://' + u; return u.replace(/\/+$/, ''); };
 
@@ -276,7 +276,7 @@
       const k = norm(k0), v = v0 == null ? '' : String(v0).trim();
       if (keyFilter && !k.includes(svc)) continue;
       if (!v) continue;
-      const t = tokens(k0.replace(/nzbdrone|radarr|sonarr|prowlarr/gi, '_'));
+      const t = tokens(k0.replace(/nzbdrone|radarr|sonarr|prowlarr|bazarr/gi, '_'));
       const local = any(t, 'local', 'lan', 'internal');
       const apiLike = any(t, 'api', 'apikey', 'key', 'token') && !any(t, 'enabled', 'unraid');
       if (apiLike && /^[A-Za-z0-9_-]{16,}$/.test(v)) { const sc = /^[a-fA-F0-9]{32}$/.test(v) ? 3 : 1; if (sc > keyScore) { key = v; keyScore = sc; } }

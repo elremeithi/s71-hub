@@ -18,6 +18,7 @@ const ahKey = (where) => `<b>The API key</b> is a long password for programs. ${
 const ADDR = window.ADDR = {
   radarr: { name: 'Radarr', port: 7878, find: /^(binhex-|hotio-)?radarr/i, next: ahKey('In Radarr: Settings, General, API Key. Copy it into the field next to this one, then press Test.') },
   sonarr: { name: 'Sonarr', port: 8989, find: /sonarr/i, next: ahKey('In Sonarr: Settings, General, API Key. Copy it into the field next to this one, then press Test.') },
+  bazarr: { name: 'Bazarr', port: 6767, find: /bazarr/i, next: ahKey('In Bazarr, open Settings → General and copy the API key.') },
   prowlarr: { name: 'Prowlarr', port: 9696, find: /prowlarr/i, next: ahKey('In Prowlarr: Settings, General, API Key. Copy it into the field for it, then connect.') },
   mangarr: { name: 'Mangarr', port: 8787, find: /mangarr/i, next: ahKey('In Mangarr: Settings, API key. Then press Test.') },
   mangaharbor: { name: 'MangaHarbor', port: 3000, find: /mangaharbor/i, next: 'Press Test to see whether RaidPilot gets through.' },

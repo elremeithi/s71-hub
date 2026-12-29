@@ -1,20 +1,33 @@
 'use strict';
-// ArrDeck web: Radarr, Sonarr, Prowlarr and Mangarr in the hub. Every call goes through the hub
+// ArrDeck web: Radarr, Sonarr, Prowlarr, Bazarr and Mangarr in the hub. Every call goes through the hub
 // (/api/arrdeck/s/<server>/<service>/...), which adds the API keys; the browser never sees them.
-(() => {
+window.ArrDeck = (function start() {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const bytes = (n) => { n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; };
   const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
   const age = (t) => { if (!t) return ''; const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? Math.max(1, Math.round(d * 24)) + ' h' : Math.round(d) + ' d'; };
-  const api = (...a) => window.hubApi(...a);
-  const toast = (...a) => window.hubToast(...a);
-  const dialog = (...a) => window.hubDialog(...a);
-  const confirmBox = (...a) => window.hubConfirm(...a);
-  const pref = (k, d) => { try { const v = localStorage.getItem('arrdeck.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
-  const setPref = (k, v) => localStorage.setItem('arrdeck.' + k, JSON.stringify(v));
-  const SVC = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', mangarr: 'Mangarr', mangaharbor: 'MangaHarbor' };
+  // A fresh closure keeps late responses, dialogs and caches on their original server.
+  function activate(el, servers, person, sid, tab) {
+    retired = true;
+    setPref('sid', sid);
+    start().show(el, servers, person, sid, tab);
+  }
+  let retired = false;
+  const api = async (...args) => {
+    if (retired) throw new Error('Server changed');
+    const result = await window.hubApi(...args);
+    if (retired) throw new Error('Server changed');
+    return result;
+  };
+  const toast = (...a) => !retired && window.hubToast(...a);
+  const dialog = (...a) => !retired && window.hubDialog(...a);
+  const confirmBox = (...a) => !retired && window.hubConfirm(...a);
+  const prefKey = k => ['sid','tab'].includes(k) ? 'arrdeck.' + k : 'arrdeck.server.' + encodeURIComponent(A.sid) + '.' + k;
+  const pref = (k, d) => { try { const v = localStorage.getItem(prefKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const setPref = (k, v) => { try { localStorage.setItem(prefKey(k), JSON.stringify(v)); } catch { /* Private browsing can disable preferences. */ } };
+  const SVC = { radarr: 'Radarr', sonarr: 'Sonarr', prowlarr: 'Prowlarr', bazarr: 'Bazarr', mangarr: 'Mangarr', mangaharbor: 'MangaHarbor' };
   const VER = (svc) => (svc === 'prowlarr' || svc === 'mangarr' ? 'v1' : 'v3');
 
   // person: somebody the owner opened ArrDeck to. They look, add and search; the hub refuses the rest (people_shared.go).
@@ -82,19 +95,20 @@
     draw();
   }
   function draw() {
+    if (retired) return;
     const s = srv();
-    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['settings', 'Settings']].slice(0, A.person ? 3 : 6);
+    const tabs = [['search', 'Search'], ['movies', 'Movies'], ['shows', 'Shows'], ['manga', 'Manga'], ['indexers', 'Indexers'], ['subtitles', 'Bazarr'], ['settings', 'Settings']].slice(0, A.person ? 3 : undefined);
     A.el.innerHTML = `
       <div class="arr-top"><h1>ArrDeck</h1>
         <div class="arr-tabs">${tabs.map(([k, l]) => `<button class="${A.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
         <div style="flex:1"></div>
-        ${A.servers.length > 1 ? `<select class="inp" id="arrSrv" style="width:auto">${A.servers.map((x) => `<option value="${esc(x.id)}" ${x.id === s?.id ? 'selected' : ''}>⇄ ${esc(x.name)}</option>`).join('')}</select>` : s ? `<span class="pill">${esc(s.name)}</span>` : ''}
+        ${A.tab === 'settings' ? '' : A.servers.length > 1 ? `<select class="inp" id="arrSrv" aria-label="Active server" style="width:auto;max-width:100%">${A.servers.map((x) => `<option value="${esc(x.id)}" ${x.id === s?.id ? 'selected' : ''}>${A.servers.indexOf(x)+1} · ${esc(x.name)}</option>`).join('')}</select>` : s ? `<span class="pill">${esc(s.name)}</span>` : ''}
       </div><div id="arrBody"></div>`;
     $$('[data-tab]', A.el).forEach((b) => { b.onclick = () => { A.tab = b.dataset.tab; setPref('tab', A.tab); draw(); }; });
     const sel = $('#arrSrv', A.el);
-    if (sel) sel.onchange = () => { A.sid = sel.value; setPref('sid', A.sid); A.cache = {}; draw(); };
+    if (sel) sel.onchange = () => { activate(A.el, A.servers, A.person, sel.value, A.tab); };
     const body = $('#arrBody', A.el);
-    ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), manga: tabManga, indexers: tabIndexers, settings: tabSettings })[A.tab](body);
+    ({ search: tabSearch, movies: (b) => tabLibrary(b, 'radarr'), shows: (b) => tabLibrary(b, 'sonarr'), manga: tabManga, indexers: tabIndexers, subtitles: tabSubtitles, settings: tabSettings })[A.tab](body);
   }
   const needs = (body, svc) => { if (has(svc)) return false; if (A.person) { body.innerHTML = `<div class="empty">${SVC[svc]} isn't set up here. Ask the owner of this RaidPilot.</div>`; return true; } body.innerHTML = `<div class="empty">${SVC[svc]} is not set up for this server. <a href="#" data-go-settings>Open settings</a></div>`; $('[data-go-settings]', body).onclick = (e) => { e.preventDefault(); A.tab = 'settings'; draw(); }; return true; };
 
@@ -1050,22 +1064,76 @@
   }
 
   // ---------------------------------------------------------------- Settings & nzb360 import
+  // Bazarr returns one wanted row per movie/episode. Its series action covers the entire show.
+  function tabSubtitles(body) {
+    if (needs(body, 'bazarr')) return;
+    const server = srv();
+    let shows = false, offset = 0, serial = 0;
+    const limit = 25;
+    const load = async () => {
+      const version = ++serial;
+      body.innerHTML = `<div class="arr-bar">
+        <button class="arr-chip ${shows ? '' : 'on'}" data-kind="movies">Movies</button>
+        <button class="arr-chip ${shows ? 'on' : ''}" data-kind="episodes">Episodes</button>
+        <button class="btn sm" data-refresh>Refresh</button></div>
+        <h2>Missing subtitles · ${esc(server.name)}</h2><div class="card" aria-live="polite"><span class="spin"></span></div>`;
+      $$('[data-kind]', body).forEach(b => { b.onclick = () => { shows = b.dataset.kind === 'episodes'; offset = 0; load(); }; });
+      $('[data-refresh]', body).onclick = load;
+      const box = $('.card', body);
+      try {
+        const result = await api('GET', base('bazarr') + `api/${shows ? 'episodes' : 'movies'}/wanted?start=${offset}&length=${limit}`);
+        if (version !== serial || !box.isConnected) return;
+        const rows = result.data;
+        if (!Array.isArray(rows)) throw new Error('Unexpected Bazarr response. Check the connection in Settings.');
+        if (!rows.length && offset) { offset = Math.max(0, offset - limit); return load(); }
+        const total = Number(result.total) || rows.length;
+        box.innerHTML = rows.map((o,i) => {
+          const langs = [o.missing_subtitles || []].flat().map(l => l?.name || l?.code2 || l?.code3 || (typeof l === 'string' ? l : '')).filter(Boolean);
+          return `<div class="arr-ep"><div class="grow"><strong>${esc(shows ? o.seriesTitle : o.title)}</strong>
+            <div class="small muted">${esc([shows && o.episode_number, ...langs].filter(Boolean).join(' · '))}</div></div>
+            <button class="btn sm" data-sub="${i}">Search ${shows ? 'series' : 'movie'}</button></div>`;
+        }).join('') || '<div class="empty">No missing subtitles.</div>';
+        if (total > limit) {
+          box.insertAdjacentHTML('beforeend', `<div class="arr-bar"><button class="btn sm" data-prev ${offset ? '' : 'disabled'}>Previous</button>
+            ${offset+1}–${offset+rows.length} of ${total}<button class="btn sm" data-next ${offset+rows.length < total ? '' : 'disabled'}>Next</button></div>`);
+          $('[data-prev]', box).onclick = () => { offset -= limit; load(); };
+          $('[data-next]', box).onclick = () => { offset += limit; load(); };
+        }
+        $$('[data-sub]', box).forEach(b => { b.onclick = async () => {
+          const item = rows[b.dataset.sub];
+          const id = Number(shows ? item.sonarrSeriesId : item.radarrId);
+          if (!Number.isSafeInteger(id) || id <= 0) return toast('Missing Bazarr title ID', 'bad');
+          if (!await confirmBox('Search for missing subtitles?', `Bazarr on <b>${esc(server.name)}</b> will search and download subtitles for ${shows ? 'the entire series' : 'the movie'} <b>${esc(shows ? item.seriesTitle : item.title)}</b>.`, 'Search')) return;
+          if (!b.isConnected || version !== serial) return;
+          b.disabled = true;
+          try {
+            await api('PATCH', base('bazarr') + 'api/' + (shows ? 'series' : 'movies'), {action:'search-missing', [shows ? 'seriesid' : 'radarrid']:id});
+            toast('Bazarr search sent to ' + server.name);
+            if (version === serial && b.isConnected) load();
+          } catch (e) { b.disabled = false; toast(e.message, 'bad'); }
+        }; });
+      } catch (e) { box.textContent = e.message; }
+    };
+    load();
+  }
+
   function tabSettings(body) {
     const servers = JSON.parse(JSON.stringify(A.servers));
+    let saving = false;
     let cur = servers.find((s) => s.id === A.sid) || servers[0];
     const paint = () => {
       body.innerHTML = `
-        <div class="arr-bar">${servers.map((s) => `<button class="arr-chip ${s === cur ? 'on' : ''}" data-s="${servers.indexOf(s)}">${esc(s.name)}</button>`).join('')}<button class="arr-chip" id="sadd">+ Add server</button></div>
+        <div class="arr-bar">${servers.map((s) => `<button class="arr-chip ${s === cur ? 'on' : ''}" data-s="${servers.indexOf(s)}">${servers.indexOf(s)+1} · ${esc(s.name)}</button>`).join('')}<button class="arr-chip" id="sadd">+ Add server</button></div>
         ${cur ? `<div class="card"><label class="f"><span>Server name</span><input class="inp" id="sn" value="${esc(cur.name)}"></label>
-          ${['radarr', 'sonarr', 'prowlarr', 'mangarr', 'mangaharbor'].map((svc) => { const c = cur[svc] || {}; return `<h2 style="margin-top:18px">${SVC[svc]}</h2>
-            <div class="row"><label class="f grow"><span>Address (with URL base, if any)</span><input class="inp" data-k="${svc}.url" data-ah="${svc}" value="${esc(c.url || '')}" placeholder="http://192.168.1.10:${{ radarr: 7878, sonarr: 8989, prowlarr: 9696, mangarr: (c.flavor === 'kiran' ? 6996 : 8787), mangaharbor: 3000 }[svc]}"></label>
+          ${['radarr', 'sonarr', 'prowlarr', 'bazarr', 'mangarr', 'mangaharbor'].map((svc) => { const c = cur[svc] || {}; return `<h2 style="margin-top:18px">${SVC[svc]}</h2>
+            <div class="row"><label class="f grow"><span>Address (with URL base, if any)</span><input class="inp" data-k="${svc}.url" data-ah="${svc}" value="${esc(c.url || '')}" placeholder="http://192.168.1.10:${{ radarr: 7878, sonarr: 8989, prowlarr: 9696, bazarr: 6767, mangarr: (c.flavor === 'kiran' ? 6996 : 8787), mangaharbor: 3000 }[svc]}"></label>
               ${svc === 'mangarr' ? `<label class="f" style="flex:0 0 230px"><span>Which Mangarr</span><select class="inp" data-k="mangarr.flavor">${[['asion', 'Asion001 · port 8787'], ['kiran', 'KiranTheRam · port 6996']].map(([k, l]) => `<option value="${k}" ${(c.flavor || 'asion') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
 
               <label class="f grow" ${svc === 'mangaharbor' ? 'hidden' : ''}><span>API key</span><input class="inp" data-k="${svc}.key" type="password" placeholder="${c.keyHint ? '…' + esc(c.keyHint) + ' (saved, leave empty to keep)' : (svc === 'mangarr' ? 'Mangarr settings → API key' : 'Settings → General → API Key')}" autocomplete="off"></label></div>
             <div class="row"><label class="f grow"><span>Basic auth user (optional)</span><input class="inp" data-k="${svc}.user" value="${esc(c.user || '')}" autocomplete="off"></label>
               <label class="f grow"><span>Basic auth password</span><input class="inp" data-k="${svc}.pass" type="password" placeholder="${c.passSet ? '(saved)' : ''}" autocomplete="new-password"></label></div>
             <div class="row"><label class="switch"><input type="checkbox" data-k="${svc}.selfSigned" ${c.selfSigned ? 'checked' : ''}><span>Allow a self-signed certificate</span></label><div style="flex:1"></div><span class="small" data-res="${svc}"></span><button class="btn sm" data-test="${svc}">Test</button></div>`; }).join('')}
-          <div class="row" style="margin-top:18px"><button class="btn primary" id="ssave">Save</button>${servers.length > 1 || cur.id ? '<button class="btn danger" id="sdel">Delete server</button>' : ''}</div></div>` : '<div class="empty">No servers yet. Add one, or import an nzb360 backup.</div>'}
+          <div class="row" style="margin-top:18px"><button class="btn primary" id="ssave">Save servers</button>${servers.length > 1 || cur.id ? '<button class="btn danger" id="sdel">Delete server</button>' : ''}</div></div>` : '<div class="empty">No servers yet. Add one, or import an nzb360 backup.</div>'}
         <h2>Import an nzb360 backup</h2>
         <div class="card"><p class="muted small" style="margin-top:0">Pick the backup file from nzb360 (Settings → Backup). It is read here in your browser: JSON, Android settings, zip, gzip, base64 and nzb360's own format. You then choose which connections to use.</p>
           <div class="row"><label class="btn"><input type="file" id="imp" class="hidden">Choose backup file…</label><button class="btn" id="impSrv">From the backups folder…</button></div></div>`;
@@ -1083,30 +1151,32 @@
     const collect = () => {
       if (!cur || !$('#sn', body)) return;
       cur.name = $('#sn', body).value.trim() || 'Server';
-      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'mangarr', 'mangaharbor']) {
+      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'bazarr', 'mangarr', 'mangaharbor']) {
         const v = (k) => $(`[data-k="${svc}.${k}"]`, body);
-        const c = cur[svc] || {};
+        const existing = cur[svc];
         const url = v('url').value.trim();
         if (!url) { delete cur[svc]; continue; }
+        const c = existing?.url === url ? existing : {};
         cur[svc] = { ...c, url, user: v('user').value.trim(), selfSigned: v('selfSigned').checked, key: v('key').value.trim() || c.key || '', pass: v('pass').value || c.pass || '' };
         if (svc === 'mangarr') cur[svc].flavor = v('flavor').value;
       }
     };
     const payload = () => servers.map((s) => {
       const o = { id: s.id, name: s.name };
-      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'mangarr', 'mangaharbor']) if (s[svc]?.url) o[svc] = { url: s[svc].url, key: s[svc].key || '', user: s[svc].user || '', pass: s[svc].pass || '', selfSigned: !!s[svc].selfSigned, flavor: s[svc].flavor || '' };
+      for (const svc of ['radarr', 'sonarr', 'prowlarr', 'bazarr', 'mangarr', 'mangaharbor']) if (s[svc]?.url) o[svc] = { url: s[svc].url, key: s[svc].key || '', user: s[svc].user || '', pass: s[svc].pass || '', selfSigned: !!s[svc].selfSigned, flavor: s[svc].flavor || '' };
       return o;
     });
     const persist = async () => {
+      if (saving) return;
+      saving = true;
+      A.el.inert = true;
       try {
-        const name = cur?.name;
-        A.servers = (await api('PUT', '/api/arrdeck/servers', payload())).servers;
-        const again = A.servers.find((s) => s.name === name) || A.servers[0];
-        A.sid = again?.id || null; setPref('sid', A.sid);
-        A.cache = {};
+        const index = servers.indexOf(cur);
+        const saved = (await api('PUT', '/api/arrdeck/servers', payload())).servers;
         toast('Saved');
-        draw();
+        activate(A.el, saved, false, saved[index]?.id || saved[0]?.id || null, 'settings');
       } catch (e) { toast(e.message, 'bad'); }
+      finally { saving = false; A.el.inert = false; }
     };
     const save = () => { collect(); persist(); };
     const test = async (svc) => {
@@ -1117,6 +1187,7 @@
       out.innerHTML = '<span class="spin"></span>';
       try {
         const r = await api('POST', '/api/arrdeck/test', { server: cur.id, svc, conn: { url: c.url, key: c.key || '', user: c.user || '', pass: c.pass || '', selfSigned: !!c.selfSigned } });
+        if (!out.isConnected) return;
         if (r.ok && r.flavor && svc === 'mangarr') { const f = $('[data-k="mangarr.flavor"]', body); if (f && f.value !== r.flavor) { f.value = r.flavor; c.flavor = r.flavor; toast('Switched to ' + MGAPI[r.flavor].name + ': that is what answered. Save to keep it.'); } }
         out.innerHTML = r.ok ? `<span class="pill ok">OK</span> ${esc(r.flavor ? MGAPI[r.flavor].name : r.app || SVC[svc])} ${esc(r.version || '')}` : `<span class="pill bad">Failed</span> ${esc(r.error)}`;
       } catch (e) { out.innerHTML = `<span class="pill bad">Failed</span> ${esc(e.message)}`; }
@@ -1144,19 +1215,19 @@
       let r;
       try { r = await window.ArrDeckImport.parse(new Uint8Array(await file.arrayBuffer())); } catch (e) { return toast('Could not read the backup: ' + e.message, 'bad'); }
       if (!r.found.length) {
-        dialog(`<div class="body"><h3>No connections found</h3><p class="muted">No Radarr, Sonarr or Prowlarr address with an API key was found in this file.</p>${r.keys.length ? `<details><summary class="small muted">Setting names in the file (no values)</summary><pre class="log">${esc(r.keys.slice(0, 200).join('\n'))}</pre></details>` : ''}</div><div class="foot"><button class="btn" data-close>Close</button></div>`);
+        dialog(`<div class="body"><h3>No connections found</h3><p class="muted">No Radarr, Sonarr, Prowlarr or Bazarr address with an API key was found in this file.</p>${r.keys.length ? `<details><summary class="small muted">Setting names in the file (no values)</summary><pre class="log">${esc(r.keys.slice(0, 200).join('\n'))}</pre></details>` : ''}</div><div class="foot"><button class="btn" data-close>Close</button></div>`);
         return;
       }
       const by = (svc) => r.found.filter((f) => f.svc === svc);
       const d = dialog(`<div class="body"><h3>Import from nzb360</h3><p class="muted small">Pick one connection per app. Keys are shown by their last 4 characters.</p>
-        ${['radarr', 'sonarr', 'prowlarr'].map((svc) => by(svc).length ? `<h2 style="margin:14px 0 6px">${SVC[svc]}</h2>${by(svc).map((f, i) => `<label class="radio" style="margin:6px 0;display:flex"><input type="radio" name="${svc}" value="${i}" ${i === 0 ? 'checked' : ''}><span class="mono small">${esc(f.url)}${f.local ? ' (local)' : ''} · key …${esc(f.key.slice(-4))}</span></label>`).join('')}<label class="radio" style="margin:6px 0;display:flex"><input type="radio" name="${svc}" value="-1"><span class="small">Don't import</span></label>` : '').join('')}
+        ${['radarr', 'sonarr', 'prowlarr', 'bazarr'].map((svc) => by(svc).length ? `<h2 style="margin:14px 0 6px">${SVC[svc]}</h2>${by(svc).map((f, i) => `<label class="radio" style="margin:6px 0;display:flex"><input type="radio" name="${svc}" value="${i}" ${i === 0 ? 'checked' : ''}><span class="mono small">${esc(f.url)}${f.local ? ' (local)' : ''} · key …${esc(f.key.slice(-4))}</span></label>`).join('')}<label class="radio" style="margin:6px 0;display:flex"><input type="radio" name="${svc}" value="-1"><span class="small">Don't import</span></label>` : '').join('')}
         <label class="f" style="margin-top:14px"><span>Import into</span><select class="inp" id="into">${cur ? `<option value="cur">${esc(cur.name)} (replaces its connections)</option>` : ''}<option value="new">A new server</option></select></label></div>
         <div class="foot"><button class="btn primary" id="igo">Import and test</button><button class="btn" data-close>Cancel</button></div>`);
       $('#igo', d.el).onclick = async () => {
         collect();
         let target = cur;
         if (!cur || $('#into', d.el).value === 'new') { target = { id: '', name: 'nzb360' + (servers.some((s) => s.name === 'nzb360') ? ' ' + (servers.length + 1) : '') }; servers.push(target); }
-        for (const svc of ['radarr', 'sonarr', 'prowlarr']) {
+        for (const svc of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) {
           const pick = $(`input[name=${svc}]:checked`, d.el);
           if (!pick || pick.value === '-1') continue;
           const f = by(svc)[Number(pick.value)];
@@ -1165,12 +1236,15 @@
         cur = target;
         d.close();
         paint();
-        for (const svc of ['radarr', 'sonarr', 'prowlarr']) if (cur[svc]) test(svc);
+        for (const svc of ['radarr', 'sonarr', 'prowlarr', 'bazarr']) if (cur[svc]) test(svc);
         toast('Imported: check the tests, then Save');
       };
     };
     paint();
   }
 
-  window.ArrDeck = { mount };
+  return { mount, show(el, servers, person, sid, tab) {
+    Object.assign(A, {el, servers, person, sid, tab});
+    draw();
+  }};
 })();

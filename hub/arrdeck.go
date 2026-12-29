@@ -18,7 +18,7 @@ import (
 	"unicode"
 )
 
-// ArrDeck: a web client for Radarr, Sonarr, Prowlarr and Mangarr. Connections (address, API key, optional
+// ArrDeck: a web client for Radarr, Sonarr, Prowlarr, Bazarr and Mangarr. Connections (address, API key, optional
 // basic auth) are kept on the hub; the browser calls /api/arrdeck/<server>/<service>/<path> and the
 // hub adds the key, so API keys never reach the browser.
 
@@ -38,6 +38,7 @@ type ArrServer struct {
 	Name     string   `json:"name"`
 	Radarr   *ArrConn `json:"radarr,omitempty"`
 	Sonarr   *ArrConn `json:"sonarr,omitempty"`
+	Bazarr   *ArrConn `json:"bazarr,omitempty"`
 	Prowlarr *ArrConn `json:"prowlarr,omitempty"`
 	Mangarr  *ArrConn `json:"mangarr,omitempty"`
 	// MangaHarbor: a manga downloader with no login or API key; only its address is used.
@@ -53,7 +54,15 @@ type ArrDeck struct {
 	gid  int
 }
 
-var arrServices = []string{"radarr", "sonarr", "prowlarr", "mangarr", "mangaharbor"}
+var arrServices = []string{"radarr", "sonarr", "prowlarr", "bazarr", "mangarr", "mangaharbor"}
+
+// Bazarr uses unversioned endpoints, including installations under a URL base.
+func arrStatusURL(base, svc, path string) string {
+	if svc == "bazarr" {
+		return base + "/api" + path
+	}
+	return base + "/api/" + apiVersion(svc) + path
+}
 
 // apiVersion is the API path each service uses.
 func apiVersion(svc string) string {
@@ -112,7 +121,7 @@ func (a *ArrDeck) load() {
 				s.set(svc, c)
 			}
 		}
-		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil || s.Mangarr != nil || s.MangaHarbor != nil {
+		if s.Radarr != nil || s.Sonarr != nil || s.Prowlarr != nil || s.Bazarr != nil || s.Mangarr != nil || s.MangaHarbor != nil {
 			a.srv = []ArrServer{s}
 			_ = a.saveLocked()
 		}
@@ -138,6 +147,8 @@ func (s *ArrServer) get(svc string) *ArrConn {
 		return s.Radarr
 	case "sonarr":
 		return s.Sonarr
+	case "bazarr":
+		return s.Bazarr
 	case "prowlarr":
 		return s.Prowlarr
 	case "mangarr":
@@ -154,6 +165,8 @@ func (s *ArrServer) set(svc string, c *ArrConn) {
 		s.Radarr = c
 	case "sonarr":
 		s.Sonarr = c
+	case "bazarr":
+		s.Bazarr = c
 	case "prowlarr":
 		s.Prowlarr = c
 	case "mangarr":
@@ -243,11 +256,18 @@ func (a *ArrDeck) apiSave(w http.ResponseWriter, r *http.Request, _ *Session) {
 	for _, s := range a.srv {
 		old[s.ID] = s
 	}
+	seen := make(map[string]bool)
 	var out []ArrServer
 	for _, s := range in {
 		if s.ID == "" {
 			s.ID = randHex(4)
 		}
+		if seen[s.ID] || strings.ContainsAny(s.ID, "/?#") || s.ID == "." || s.ID == ".." {
+			a.mu.Unlock()
+			jsonErr(w, 400, errors.New("invalid or duplicate server ID"))
+			return
+		}
+		seen[s.ID] = true
 		if strings.TrimSpace(s.Name) == "" {
 			s.Name = "Server"
 		}
@@ -264,6 +284,14 @@ func (a *ArrDeck) apiSave(w http.ResponseWriter, r *http.Request, _ *Session) {
 			}
 			if had {
 				if oc := o.get(svc); oc != nil {
+					if oc.URL != c.URL {
+						if (oc.Key != "" && c.Key == "") || (oc.Pass != "" && c.User == oc.User && c.Pass == "") {
+							a.mu.Unlock()
+							jsonErr(w, 400, errors.New("Re-enter credentials for "+svc+" after changing its address"))
+							return
+						}
+						continue
+					}
 					if c.Key == "" {
 						c.Key = oc.Key
 					}
@@ -275,8 +303,12 @@ func (a *ArrDeck) apiSave(w http.ResponseWriter, r *http.Request, _ *Session) {
 		}
 		out = append(out, s)
 	}
+	before := a.srv
 	a.srv = out
 	err := a.saveLocked()
+	if err != nil {
+		a.srv = before
+	}
 	a.mu.Unlock()
 	if err != nil {
 		jsonErr(w, 500, err)
@@ -305,7 +337,12 @@ func client(selfSigned bool, timeout time.Duration) *http.Client {
 	if selfSigned {
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
-	return &http.Client{Transport: tr, Timeout: timeout}
+	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 || req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 }
 
 // apiTest checks a connection (stored or given) by asking for system/status.
@@ -320,7 +357,8 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 		return
 	}
 	c := in.Conn
-	if stored, err := a.find(in.Server, in.Svc); err == nil {
+	c.URL = normURL(c.URL)
+	if stored, err := a.find(in.Server, in.Svc); err == nil && stored.URL == c.URL {
 		if c.Key == "" {
 			c.Key = stored.Key
 		}
@@ -328,12 +366,11 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 			c.Pass = stored.Pass
 		}
 	}
-	c.URL = normURL(c.URL)
 	if in.Svc == "mangaharbor" {
 		writeJSON(w, 200, testMangaHarbor(c))
 		return
 	}
-	req, err := http.NewRequest("GET", c.URL+"/api/"+apiVersion(in.Svc)+"/system/status", nil)
+	req, err := http.NewRequest("GET", arrStatusURL(c.URL, in.Svc, "/system/status"), nil)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "bad address"})
 		return
@@ -350,8 +387,11 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 	defer res.Body.Close()
 	var st struct {
 		AppName, Version string
-		GoVersion        string `json:"goVersion"`
-		SeriesCount      *int   `json:"series_count"`
+		Data             struct {
+			BazarrVersion string `json:"bazarr_version"`
+		}
+		GoVersion   string `json:"goVersion"`
+		SeriesCount *int   `json:"series_count"`
 	}
 	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&st)
 	flavor := ""
@@ -370,6 +410,10 @@ func (a *ArrDeck) apiTest(w http.ResponseWriter, r *http.Request, _ *Session) {
 		}
 		writeJSON(w, 200, map[string]any{"ok": false, "error": msg})
 		return
+	}
+	if in.Svc == "bazarr" {
+		st.AppName = "Bazarr"
+		st.Version = st.Data.BazarrVersion
 	}
 	if st.AppName == "" && in.Svc == "mangarr" {
 		st.AppName = "Mangarr" // its status has no app name

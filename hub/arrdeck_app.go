@@ -15,7 +15,7 @@ import (
 )
 
 // arrDeckVersion is ArrDeck's own version, shown in Settings (scripts/versions.sh reads it).
-const arrDeckVersion = "1.2.0"
+const arrDeckVersion = "1.3.0"
 
 // selfPath is this program's own file, for starting ArrDeck as an app of its own.
 func selfPath() string {

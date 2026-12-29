@@ -1040,7 +1040,7 @@ func (n *NightCheck) arr(ctx context.Context, s *checkSheet) {
 	h.arrdeck.mu.Lock()
 	srv := slices.Clone(h.arrdeck.srv)
 	h.arrdeck.mu.Unlock()
-	names := map[string]string{"radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "mangarr": "Mangarr", "mangaharbor": "MangaHarbor"}
+	names := map[string]string{"radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "bazarr": "Bazarr", "mangarr": "Mangarr", "mangaharbor": "MangaHarbor"}
 	seen := 0
 	for _, x := range srv {
 		for _, svc := range arrServices {
@@ -1063,7 +1063,7 @@ func (n *NightCheck) arr(ctx context.Context, s *checkSheet) {
 			one, stop := context.WithTimeout(ctx, 12*time.Second)
 			err := arrCheck(one, svc, c, "/system/status", nil)
 			var says []struct{ Type, Message, Source string }
-			if err == nil && svc != "mangarr" {
+			if err == nil && svc != "mangarr" && svc != "bazarr" {
 				_ = arrCheck(one, svc, c, "/health", &says)
 			}
 			stop()
@@ -1086,7 +1086,7 @@ func (n *NightCheck) arr(ctx context.Context, s *checkSheet) {
 }
 
 func arrCheck(ctx context.Context, svc string, c *ArrConn, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/"+apiVersion(svc)+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, arrStatusURL(c.URL, svc, path), nil)
 	if err != nil {
 		return errors.New("bad address")
 	}

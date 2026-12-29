@@ -12,7 +12,7 @@ RaidPilot was called S71 Hub until December 2026, and its Dashboard was called R
 | FastDAV | WebDAV server | Menu (WebDAV over HTTPS on 8443); own port 8183 |
 | Flowchat | Chat, notes and file drop between devices | Menu; own port 8184 |
 | DialDeck | Sync storage and background screenshots for the DialDeck extension | Menu (built into the hub) |
-| ArrDeck | Radarr, Sonarr, Prowlarr and Mangarr in the browser | Menu (its own app, run by the hub) |
+| ArrDeck | Radarr, Sonarr, Prowlarr, Bazarr and Mangarr in the browser | Menu (its own app, run by the hub) |
 | Documents | Papers found by any word on them, with a reminder before one runs out | Menu (built into the hub) |
 | App cleaner | Checks Android apps for malware, and takes their trackers out | Menu, once switched on (built into the hub) |
 | Drop | Links that let guests look at a folder or add files to it | Menu, once switched on (built into the hub); guests use port 8186 |
@@ -115,7 +115,11 @@ The hub stores DialDeck's sync data. The data stays encrypted with your DialDeck
 
 ## ArrDeck
 
-ArrDeck runs as an app of its own inside the container, like the others: it has its own row under Settings → Apps (status, version, **Logs**, **Restart**), and its problems show in its own log, including anything that stops its page from loading in the browser. On the ArrDeck page, add your Radarr, Sonarr, Prowlarr and Mangarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
+ArrDeck runs as an app of its own inside the container, like the others: it has its own row under Settings → Apps (status, version, **Logs**, **Restart**), and its problems show in its own log, including anything that stops its page from loading in the browser. On the ArrDeck page, add your Radarr, Sonarr, Prowlarr, Bazarr and Mangarr servers, or import an nzb360 backup. The hub keeps the API keys and makes the calls for the browser, so the keys never reach the browser.
+
+**Two or more servers.** Open ArrDeck → Settings → Add server. Give each profile a name, enter its own addresses and API keys, test each connection and choose Save servers. Select the active server above the tabs. Each profile has independent search results, indexer filters, quality profiles and root folder choices. Re-enter credentials when changing a service address.
+
+**Bazarr.** Use its base address (usually port 6767, including any reverse proxy prefix) and key from Settings → General. The Bazarr tab lists missing subtitles for movies and episodes. Confirm a search to let the selected server download missing subtitles for a movie or an entire series. Shared users retain their existing movie and show permissions.
 
 **Mangarr (manga).** The Manga tab has the library, new chapters, the download queue, wanted (missing) chapters and Add; manga also show up in ArrDeck's Search. Two different apps are called Mangarr, and their APIs differ, so pick yours under **Which Mangarr** in ArrDeck → Settings. **Test** detects it and switches for you.
 - [Asion001/mangarr](https://github.com/Asion001/mangarr) (port 8787, the default). Adding a title looks it up in your metadata providers, then lets you pick the source to download from (Mangarr's quick search shows the best matches with a score).
@@ -326,7 +330,7 @@ At midnight RaidPilot goes through itself and your server, from the main parts t
 
 - **It only reports.** Nothing is repaired, restarted or changed. What it says comes from trying things, one after the other so that an older processor hardly notices, and not from the assistant's AI model. A round takes a minute or two, and stops after 12 minutes at the latest.
 - **The main parts first:** settings can be saved and there's room left; every part of the pages loads; about 35 of RaidPilot's own addresses are tried without a sign-in, and must all refuse; the https address answers and its certificate isn't about to run out; the internet can be reached and the clock is right; Unraid answers, with its array, disks, temperatures, space, last parity check, UPS and containers; the last backup is recent and opens; the copy outside your home is recent; and every app runs and shows its page.
-- **Then the services:** Pi-hole (with a real lookup), Nginx Proxy Manager's sites and certificates, sites behind RaidPilot's sign-in, the phones' tunnel, the firewall's list of countries, the helper on Unraid, the relay, Radarr, Sonarr, Prowlarr and Mangarr (with what they say about themselves), torrents, mail, the assistant, Drop, and what each page asks for when it's opened.
+- **Then the services:** Pi-hole (with a real lookup), Nginx Proxy Manager's sites and certificates, sites behind RaidPilot's sign-in, the phones' tunnel, the firewall's list of countries, the helper on Unraid, the relay, Radarr, Sonarr, Prowlarr, Bazarr and Mangarr (with what they say about themselves), torrents, mail, the assistant, Drop, and what each page asks for when it's opened.
 - **Then the smaller things:** feeds and podcasts that fail, holiday lists, whether the phone still sends its places, and the errors in the log since the last check, with the same ones counted together.
 - What's switched off or not set up is listed as not tested. Whatever fails is tried again a few seconds later, so a container that's just restarting isn't reported.
 - **Notifications** go out through Unraid, only when something new turns up or is still there after three days. **Ignore this** keeps a finding out of them and off the list.
