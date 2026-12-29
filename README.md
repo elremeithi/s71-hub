@@ -805,10 +805,13 @@ Open **Settings → Services → SMS Sync** to control the owner’s archive. `E
 One app for the whole hub: its menu, pages and apps, plus what the phone does for it (sync folders, clipboard and one-time codes, prompts, unlocking, Timeline, the list of [places](#places), keeping apps awake, backing up its apps, the privacy check and playing on a TV). It is the Shelf app under a new name since version 2.0, so it installs as an update over Shelf 1.x and keeps its settings.
 
 1. Install it from **Settings → Apps → Shelf → Android app**, or update Shelf the way you did before.
-2. Open it. It uses the hub address that clipboard sync or your Shelf server already has; on a new phone, type it. **Address at home** is a second one, for when the usual one doesn't answer.
-3. Sign in once on the hub's own page. A phone set up under **Unlock the server** can approve that sign-in right there with your fingerprint.
+2. On a computer, open your hub over HTTPS. In the Android setup guide or signed-in devices section, choose **Pair phone**, select background services and display the QR. Keep the code private. It expires after two minutes.
+3. On the new phone tap **Scan pairing QR**, check the hub address and services, then **Request pairing**. Compare the text on both screens. Approve on the computer only if it matches and you have the phone in hand. Finish permissions and folder selection on Android.
+4. If already signed in to the web pages on the phone, choose **Pair phone → Use my RaidPilot sign-in** in the menu. An older or unverified session can require the password or authenticator again. You can still enter an address manually. Each alternate address has its own web sign-in.
 
-- **Two sign-ins, on purpose.** The pages inside the app sign in like any browser, listed as "RaidPilot app on Android" under **Settings → Signed-in devices**. Clipboard sync and sync folders keep their own, which can do much less. One is never turned into the other.
+- **One setup, separate access.** The QR pairs a normal web session with selected background services. Your account permissions apply to the web pages. The Android background token has only the selected access. Folder sync has its own read/write token. Revoke each unwanted sign-in under **Settings → Signed-in devices**. Signing out of Clipboard alone leaves the web and folder sessions intact.
+- **Trusted devices.** A passkey sign-in or a browser you explicitly trust after verification can approve a pending login without typing the two-digit number. A previously enrolled phone uses its device key. Check the requesting device and site before approving. Remove trust or sign out when you stop using a browser.
+- **Several phones.** See [setup and conflict handling](android/README.md#pairing-and-multiple-phones) for what syncs, backup retention and when RaidPilot asks before deleting data.
 - **What opens inside.** Only the hub's own address, over a valid certificate. Every other link opens in the browser. The camera, microphone and location are asked for when a hub page wants them.
 - **Alerts from RaidPilot** (app 3.0). What RaidPilot tells Unraid also shows on the phone at once: a power cut, a computer or phone nobody knows, a backup that failed, what the nightly check found, a paper that runs out. It doesn't need Unraid's API keys. The app keeps no other server for it: while clipboard sync is on it comes over that connection, else the app asks every quarter of an hour. Menu → **Alerts** shows the last 30 days and has the switches. Only the owner gets them.
 - **Wake a PC** (app 3.0). A Quick Settings tile and a shortcut wake the computers that have a **Wake** button under [Home network](#home-network).
@@ -819,7 +822,7 @@ One app for the whole hub: its menu, pages and apps, plus what the phone does fo
 
 ### Shelf in the app, sync folders and casting
 
-Shelf is in the menu. **Sync folders** and a Shelf server without a hub use a sign-in of their own:
+Choose **Folder sync** during pairing to connect the hub’s file service, then select the folders on the phone. Existing manual connections remain separate. For manual setup through the hub, use these settings.
 
 - **Server address:** `http://<server>:8080/app/shelf` (or your HTTPS address followed by `/app/shelf`).
 - **Username:** your hub username.

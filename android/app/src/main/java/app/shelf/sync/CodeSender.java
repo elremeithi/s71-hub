@@ -69,7 +69,7 @@ final class CodeSender {
         }
         if (ClipClient.copyCodesHere(app)) Codes.here(app, code, pkg, name, sender); // first, and also when the hub can't be reached
         if (!ClipClient.signedIn(app) || !ClipClient.on(app) || !ClipClient.sendCodes(app)) return true;
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             for (long wait : RETRY_MS) {
                 try {
                     if (wait > 0) Thread.sleep(wait);

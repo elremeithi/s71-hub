@@ -135,6 +135,7 @@ public final class TvManager {
                 TvRenderer t = tv;
                 try {
                     TvRenderer.Status s = t.status();
+                    if (tv != t) continue;
                     if ("ERROR".equals(s.state) && s.error.startsWith("Connection")) {
                         note = s.error;
                         tv = null;
@@ -144,7 +145,7 @@ public final class TvManager {
                     // a missed status is fine; the next one comes in a second
                 }
                 changed();
-                try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
+                try { Thread.sleep(listeners.isEmpty() ? 10000 : 1000); } catch (InterruptedException e) { break; }
             }
             polling = false;
             changed();

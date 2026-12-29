@@ -18,13 +18,22 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Small helpers for building the screens in code, in the hub's colours. */
 final class Ui {
     private Ui() {}
 
-    static final ExecutorService IO = Executors.newCachedThreadPool();
+    static final ExecutorService IO = pool(6);
+    static final ExecutorService FILES = pool(2);
+    static final ExecutorService URGENT = pool(4);
+
+    private static ExecutorService pool(int size) {
+        java.util.concurrent.ThreadPoolExecutor p = new java.util.concurrent.ThreadPoolExecutor(
+                size, size, 30, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>());
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
 
     static int dp(Context c, float v) { return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics())); }
 

@@ -88,7 +88,8 @@ public class WireguardService extends Service {
         running = true;
         if (cb == null) {
             cb = new ConnectivityManager.NetworkCallback() {
-                @Override public void onLost(Network n) { main.post(() -> { if (!trying) plan(4000); }); }
+                @Override public void onLost(Network n) { main.post(() -> { if (trying) lostDuringCheck = true;
+                    else plan(Math.min(4000L, Math.max(0L, next - System.currentTimeMillis()))); }); }
             };
             net.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), cb);
         }
@@ -109,8 +110,12 @@ public class WireguardService extends Service {
         super.onDestroy();
     }
 
+    private boolean lostDuringCheck;
+    private long lastRecovery;
     private void plan(long in) {
         if (!running) return;
+        long stopAt = Wireguard.until(this);
+        if (stopAt > 0) in = Math.min(in, Math.max(0, stopAt - System.currentTimeMillis()));
         next = System.currentTimeMillis() + in;
         alarms.cancel(tick);
         alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + in, "wireguard", tick, main);
@@ -150,7 +155,13 @@ public class WireguardService extends Service {
                 last = e;
                 if (e != Wireguard.End.SILENT) vain = 0;
                 else if (!patient) { vain++; vainAt = SystemClock.elapsedRealtime(); }
-                plan(Wireguard.every(this) * 60_000L);
+                // Coalesce VPN callbacks into one recovery check. Bound retries if the tunnel flaps.
+                long interval = Wireguard.every(this) * 60_000L;
+                long now = SystemClock.elapsedRealtime();
+                boolean recover = lostDuringCheck && !patient && (lastRecovery == 0 || now - lastRecovery >= 60_000);
+                if (recover) lastRecovery = now;
+                plan(recover ? Math.min(4000, interval) : interval);
+                lostDuringCheck = false;
             });
         });
     }
@@ -174,14 +185,12 @@ public class WireguardService extends Service {
         PendingIntent again = PendingIntent.getForegroundService(this, 1, new Intent(this, WireguardService.class).setAction("restart"), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent off = PendingIntent.getForegroundService(this, 2, new Intent(this, WireguardService.class).setAction("off"), PendingIntent.FLAG_IMMUTABLE);
         String line = line(this);
-        return new Notification.Builder(this, CH)
+        return new BackgroundNotice(this, CH)
                 .setSmallIcon(R.drawable.ic_key)
                 .setContentTitle("Keeping WireGuard on")
                 .setContentText(line)
                 .setStyle(new Notification.BigTextStyle().bigText(line))
                 .setContentIntent(open)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "Restart the tunnel", again).build())
                 .addAction(new Notification.Action.Builder(null, "Stop looking", off).build())
                 .build();

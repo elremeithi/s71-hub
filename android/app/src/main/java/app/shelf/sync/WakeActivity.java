@@ -14,7 +14,7 @@ public class WakeActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!ClipClient.signedIn(this)) {
+        if (!ClipClient.allows(this, "clipboard")) {
             Toast.makeText(this, "Sign in to RaidPilot first: menu → Clipboard sync", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, ClipActivity.class));
             finish();

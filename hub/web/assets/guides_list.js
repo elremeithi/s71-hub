@@ -64,7 +64,9 @@ const GUIDES = [
     steps: [
       { id: 'app', t: 'Install the app and sign in', no: 'No phone has signed in with the app yet.',
         h: () => `<ol><li>On the phone, open this address in the browser and sign in:<br>${gdCopy(location.origin)}</li><li>Go to <b>Settings</b>. Under <b>Apps</b>, next to <b>Shelf</b>, tap <b>Android app</b>.</li>
-          <li>Open the downloaded file. Android asks whether this browser may install apps: allow it.</li><li>Open the app, type the same address, and sign in.</li></ol>
+          <li>Open the downloaded file. Android asks whether this browser may install apps: allow it.</li><li>In the app choose <b>Scan pairing QR</b>. On this screen choose <b>Pair phone</b> and select services. Check the phone and matching text before approving.</li></ol>
+          <button type="button" class="btn primary" data-phone-pair>Pair phone</button>
+          <p>Already signed in on the phone? Open <b>Pair phone</b> in its menu to use that session.</p>
           <p class="dim">This page notices by itself when your phone is in.</p>` },
       { id: 'shizuku', opt: true, by: 'me', t: 'Let Shizuku do the hard parts',
         h: '<p><b>Shizuku</b> is a free app that lets RaidPilot do more on the phone without root: send a copy at once, record reliably, back up apps, keep apps awake.</p><ol><li>Install Shizuku and start it, as it explains itself.</li><li>In the RaidPilot app, each page that can use it has a button that asks for it. Choose <b>Allow all the time</b>.</li></ol>' },

@@ -65,7 +65,7 @@ public class PromptActivity extends SignActivity {
 
     private void send(String id, String answer, byte[] sig) {
         err.setText("");
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             String res = null, fail = null;
             try {
                 if (id.isEmpty() && answer.equals("panic")) { Prompts.panic(this); res = "Panic button pressed"; }

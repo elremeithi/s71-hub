@@ -3,9 +3,8 @@ package main
 // One sign-in for the whole hub, in this order:
 //
 //  1. Approve on a signed-in device: the new browser asks, and shows a two-digit number. Every
-//     hub page that's open on a signed-in device (and the phones, as a prompt) is asked; on a
-//     hub page you type the number you see on the new screen, so a prompt can't be approved
-//     blindly. The phone shows the number and needs your fingerprint, face or PIN.
+//     signed-in hub page can ask for the number. Trusted browser sessions can explicitly
+//     approve without typing it. Enrolled phones use a fingerprint, face or PIN and a signed answer.
 //  2. A passkey (passkey.go).
 //  3. A QR code: the new browser shows one; a signed-in phone opens it and approves there.
 //  4. The password (and authenticator code), always there: it's how the hub is first set up,
@@ -435,7 +434,7 @@ func (l *Logins) Peek(id, key string) (map[string]any, error) {
 
 // Answer is a signed-in device's answer. Approving needs the number shown on the new screen
 // (or, for a QR request, the key from its link); a wrong number turns the request down.
-func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, error) {
+func (l *Logins) Answer(id string, approve bool, code, key, by string, trusted bool) (string, error) {
 	l.mu.Lock()
 	l.sweepLocked()
 	q := l.reqs[id]
@@ -456,7 +455,7 @@ func (l *Logins) Answer(id string, approve bool, code, key, by string) (string, 
 		l.mu.Unlock()
 		return "", errors.New("this sign-in request was already " + map[string]string{"approved": "approved", "declined": "turned down", "expired": "out of time"}[st])
 	}
-	wrong := approve && !q.QR && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(q.Code)) != 1
+	wrong := approve && !q.QR && !(trusted && code == "") && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(q.Code)) != 1
 	l.mu.Unlock()
 	if wrong {
 		l.decide(id, false, false, by, "the wrong number was entered")
@@ -695,7 +694,29 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 	})
 	// signed-in devices: see the requests and answer them
 	mux.HandleFunc("GET /api/login/requests", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		writeJSON(w, 200, map[string]any{"pending": l.Pending()})
+		writeJSON(w, 200, map[string]any{"pending": l.Pending(), "trusted": s.Trusted && !s.App})
+	}))
+	mux.HandleFunc("PUT /api/login/trust", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var in struct {
+			Trusted *bool
+			Code    string
+		}
+		if s.App || readJSON(r, &in) != nil || in.Trusted == nil {
+			jsonErr(w, 400, errors.New("choose whether to trust this browser"))
+			return
+		}
+		if *in.Trusted {
+			if err := h.checkCode(r, in.Code); err != nil {
+				jsonErr(w, 403, err)
+				return
+			}
+		}
+		if !h.auth.trustBrowser(r, *in.Trusted) {
+			jsonErr(w, 403, errors.New("sign in again in this browser"))
+			return
+		}
+		L.Infof("auth", "approval without number entry %s for %s", onOff(*in.Trusted), who(s))
+		writeJSON(w, 200, map[string]bool{"trusted": *in.Trusted})
 	}))
 	mux.HandleFunc("POST /api/login/requests/{id}/peek", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct{ Key string }
@@ -708,7 +729,10 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, out)
 	}))
 	mux.HandleFunc("POST /api/login/requests/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
-		var in struct{ Answer, Code, Key string }
+		var in struct {
+			Answer, Code, Key string
+			Quick             bool
+		}
 		if readJSON(r, &in) != nil || in.Answer != "approve" && in.Answer != "decline" {
 			jsonErr(w, 400, errors.New("bad request"))
 			return
@@ -719,7 +743,11 @@ func (h *Hub) loginRoutes(mux *http.ServeMux) {
 			jsonErr(w, 403, errors.New("apps can't approve a sign-in: use a signed-in browser"))
 			return
 		}
-		res, err := l.Answer(r.PathValue("id"), in.Answer == "approve", in.Code, in.Key, s.Device+" ("+clientIP(r)+")")
+		if in.Quick && !s.Trusted {
+			jsonErr(w, 403, errors.New("this browser needs the number again"))
+			return
+		}
+		res, err := l.Answer(r.PathValue("id"), in.Answer == "approve", in.Code, in.Key, s.Device+" ("+clientIP(r)+")", in.Quick && s.Trusted)
 		if err != nil {
 			jsonErr(w, 409, err)
 			return

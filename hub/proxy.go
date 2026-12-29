@@ -25,6 +25,14 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := h.auth.Session(r)
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer rpf.") {
+		if sess == nil || !sess.Folders || id != "shelf" || !isHTTPS(r) {
+			jsonErr(w, 401, errors.New("pair folder sync again"))
+			return
+		}
+		r.Header.Del("Authorization")
+		r.Header.Del("Cookie")
+	}
 	al := p.def.AppLogin
 	if sess == nil && (al == nil || !appRequest(al, r)) {
 		if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {

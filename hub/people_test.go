@@ -159,7 +159,7 @@ func TestPeopleReachOnlyWhatsOpen(t *testing.T) {
 	sara := c.join(key, pplPass)
 	o := h.people.byUser("sara")
 
-	own := regexp.MustCompile(`^/$|^/login$|^/api/(me|menu|search|sessions(/x)?|account(/.*)?|passkeys(/.*)?|login/(settings|requests(/.*)?|scan|look|inspect.*)|approvals|share/targets|logout|app/logout|downloads(/x)?|pieces/)$|^/assets/transfer.js$`)
+	own := regexp.MustCompile(`^/$|^/login$|^/api/(me|menu|search|phone-sync|phone-pair|sessions(/x)?|account(/.*)?|passkeys(/.*)?|login/(settings|trust|requests(/.*)?|scan|look|inspect.*)|approvals|share/targets|logout|app/logout|downloads(/x)?|pieces/)$|^/assets/transfer.js$`)
 	tried := 0
 	for _, mp := range hubPaths(t) {
 		method, path := mp[0], mp[1]
@@ -592,6 +592,23 @@ func TestPeopleApproveTheirOwn(t *testing.T) {
 	w, _ = loginDo(t, mux, loginCall{method: "POST", path: "/api/login/request/wait", body: map[string]any{"id": q["id"], "ticket": q["ticket"]}, ip: "203.0.113.22"})
 	if _, me := c.do(w.Result().Cookies()[0], "GET", "/api/me", nil); me["user"] != "omar" {
 		t.Errorf("signed in as %v", me["user"])
+	}
+}
+
+func TestPeopleTrustedBrowserIsAccountBound(t *testing.T) {
+	_, mux, owner := pplEnv(t)
+	c := pplCase{t, mux}
+	_, key := c.invite(owner, "sara")
+	sara := c.join(key, pplPass)
+	if code, _ := c.do(sara, "PUT", "/api/login/trust", map[string]any{"trusted": true, "code": pplPass}); code != 200 {
+		t.Fatalf("member cannot enroll own browser: %d", code)
+	}
+	q := startReq(t, mux, false)
+	if code, _ := c.do(sara, "POST", "/api/login/requests/"+q["id"].(string), map[string]any{"answer": "approve", "quick": true}); code == 200 {
+		t.Fatal("trusted member approved owner's sign-in")
+	}
+	if _, out := c.do(owner, "GET", "/api/login/requests", nil); out["trusted"] != false {
+		t.Fatal("trust transferred to owner")
 	}
 }
 

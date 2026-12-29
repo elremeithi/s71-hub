@@ -226,6 +226,13 @@ func (p *Places) same(x *plPlace) bool {
 		if !strings.EqualFold(x.Name, y.Name) {
 			return false
 		}
+		// Keep new or conflicting details from another phone. A plain retry or
+		// a less detailed copy of the same place adds nothing.
+		if x.About != "" && x.About != y.About || x.Group != "" && x.Group != y.Group ||
+			x.Address != "" && !strings.EqualFold(x.Address, y.Address) || x.Star && !y.Star ||
+			x.Icon != "" && x.Icon != y.Icon || x.Mode != "" && x.Mode != y.Mode || x.App != "" && x.App != y.App {
+			return false
+		}
 		if x.Lat == nil || y.Lat == nil {
 			return x.Lat == nil && y.Lat == nil && strings.EqualFold(x.Address, y.Address)
 		}

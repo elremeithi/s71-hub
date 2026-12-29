@@ -43,12 +43,17 @@ public class ClipActivity extends Activity {
     private String shown = "";
     private boolean needCode;
 
+    private final java.util.Map<String, LinearLayout> cards = new java.util.HashMap<>();
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (status != null) status.setText(ClipService.state);
             drawRecent(false);
-            h.postDelayed(this, 2000);
         }
+    };
+
+    private final Runnable update = () -> {
+        h.removeCallbacks(tick);
+        h.post(tick);
     };
 
     @Override
@@ -126,11 +131,13 @@ public class ClipActivity extends Activity {
         super.onResume();
         if (ClipWatch.wanted(this) && ClipWatch.shizukuAllowed() && ClipWatch.overlayAllowed(this)) ClipWatch.start(this);
         draw(); // notification access, battery or the overlay may have changed in Settings
-        h.post(tick);
+        ClipService.observers.add(update);
+        update.run();
     }
 
     @Override
     protected void onPause() {
+        ClipService.observers.remove(update);
         super.onPause();
         h.removeCallbacks(tick);
     }
@@ -138,6 +145,7 @@ public class ClipActivity extends Activity {
     private void draw() {
         page = Ui.page(this);
         recent = null;
+        cards.clear();
         status = null;
         shown = "";
         if (ClipClient.signedIn(this)) drawSignedIn();
@@ -151,6 +159,9 @@ public class ClipActivity extends Activity {
     // ---------- sign-in ----------
 
     private void drawSignIn() {
+        Button link = Ui.button(this, "Pair phone", true);
+        link.setOnClickListener(v -> startActivity(new Intent(this, PhonePairActivity.class)));
+        Ui.add(page, link, 10);
         Ui.add(page, Ui.text(this, "Copy on your PC, paste on your phone, and the other way round. One-time codes from your messages pop up on your PC with a Copy button.", 15, R.color.dim, false), 8);
         Prefs.Server s = Prefs.current(this);
         String hubGuess = !ClipClient.hub(this).isEmpty() ? ClipClient.hub(this) : !Hub.usual(this).isEmpty() || s == null ? Hub.usual(this) : ClipClient.hubFromShelf(s.url);
@@ -196,7 +207,7 @@ public class ClipActivity extends Activity {
                 try {
                     String url = ClipClient.normalize(hu);
                     String tok = ClipClient.login(url, us, pw, co, dev.isEmpty() ? Build.MODEL : dev);
-                    ClipClient.sp(this).edit().putString("hub", url).putString("token", tok).putString("device", dev).putBoolean("on", true).apply();
+                    ClipClient.sp(this).edit().remove("grants").putString("hub", url).putString("token", tok).putString("device", dev).putBoolean("on", true).apply();
                 } catch (ClipClient.NeedCode e) {
                     if (!needCode) { needCode = true; runOnUiThread(() -> { codeLabel.setVisibility(View.VISIBLE); code.setVisibility(View.VISIBLE); code.requestFocus(); go.setEnabled(true); go.setText("Sign in"); }); return; }
                     fail = e.getMessage();
@@ -337,9 +348,11 @@ public class ClipActivity extends Activity {
         out.setOnClickListener(v -> {
             ClipClient c = ClipClient.of(this);
             Ui.IO.execute(() -> { try { c.logout(); } catch (Exception ignored) { } });
-            ClipClient.sp(this).edit().remove("token").apply();
+            PhoneSync.toggle(this, false);
+            ClipClient.sp(this).edit().remove("grants").remove("token").apply();
             ClipService.sync(this);
             synchronized (ClipService.items) { ClipService.items.clear(); }
+            cards.clear();
             draw();
         });
         Ui.add(page, out, 24);
@@ -362,6 +375,7 @@ public class ClipActivity extends Activity {
         sw.setContentDescription(title);
         sw.setOnCheckedChangeListener((v, on) -> {
             ClipClient.sp(this).edit().putBoolean(key, on).apply();
+            if (key.equals("notifyAll")) PhoneSync.changed(this);
             if (key.equals("on")) ClipService.sync(this);
         });
         row.addView(sw);
@@ -379,18 +393,36 @@ public class ClipActivity extends Activity {
         for (JSONObject it : list) key.append(it.optString("id")).append(',');
         if (!force && key.toString().equals(shown)) return;
         shown = key.toString();
-        recent.removeAllViews();
+        if (force) cards.clear();
+        java.util.Set<String> active = new java.util.HashSet<>();
+        for (JSONObject item : list) active.add(item.optString("id"));
+        cards.entrySet().removeIf(entry -> {
+            if (active.contains(entry.getKey())) return false;
+            recent.removeView(entry.getValue());
+            return true;
+        });
+        int index = 0;
         long now = System.currentTimeMillis();
         for (JSONObject it : list) {
             String kind = it.optString("kind"), id = it.optString("id");
+            LinearLayout cached = cards.get(id);
+            if (cached != null) {
+                if (recent.indexOfChild(cached) != index) {
+                    recent.removeView(cached);
+                    recent.addView(cached, index);
+                }
+                index++;
+                continue;
+            }
             LinearLayout card = Ui.card(this);
+            cards.put(id, card);
             if ("otp".equals(kind)) card.addView(Ui.text(this, ClipService.spaced(it.optString("code")), 24, R.color.text, true));
             if ("image".equals(kind)) {
                 ImageView iv = new ImageView(this);
                 iv.setAdjustViewBounds(true);
                 iv.setMaxHeight(Ui.dp(this, 220));
                 card.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                Ui.IO.execute(() -> {
+                Ui.FILES.execute(() -> {
                     try {
                         android.graphics.Bitmap bmp = ClipImages.preview(ClipImages.fetch(this, id));
                         if (bmp != null) runOnUiThread(() -> iv.setImageBitmap(bmp));
@@ -432,7 +464,7 @@ public class ClipActivity extends Activity {
                 acts.addView(save, Ui.weight(this, 8));
             }
             Ui.add(card, acts, 10);
-            Ui.add(recent, card, 8);
+            recent.addView(card, index++, Ui.fill(this, 8));
         }
         filterRecent();
     }

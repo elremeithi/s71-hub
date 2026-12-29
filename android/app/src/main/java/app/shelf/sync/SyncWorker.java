@@ -48,9 +48,15 @@ public class SyncWorker extends Worker {
 
     public SyncWorker(@NonNull Context ctx, @NonNull WorkerParameters params) { super(ctx, params); }
 
-    @NonNull
-    @Override
-    public Result doWork() {
+    private static final java.util.concurrent.Semaphore AUTOMATIC = new java.util.concurrent.Semaphore(2);
+    @NonNull @Override public Result doWork() {
+        boolean automatic = !getInputData().getBoolean("manual", false);
+        if (automatic && !AUTOMATIC.tryAcquire()) return Result.retry();
+        try { return syncPairs(); }
+        finally { if (automatic) AUTOMATIC.release(); }
+    }
+
+    private Result syncPairs() {
         Context ctx = getApplicationContext();
         if (Prefs.servers(ctx).isEmpty()) return Result.success();
         long only = getInputData().getLong("pair", -1);
@@ -164,13 +170,11 @@ public class SyncWorker extends Worker {
         Context ctx = getApplicationContext();
         channels(ctx);
         String[] lines = text.split("\n", 2);
-        Notification.Builder b = new Notification.Builder(ctx, CH_PROGRESS)
+        Notification.Builder b = new BackgroundNotice(ctx, CH_PROGRESS)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(lines[0])
                 .setContentText(lines.length > 1 ? lines[1] : "")
                 .setStyle(new Notification.BigTextStyle().bigText(lines.length > 1 ? lines[1] : ""))
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
                 .setContentIntent(openApp(ctx));
         if (total > 0) b.setProgress(1000, (int) (done * 1000 / total), false);
         else b.setProgress(0, 0, true);

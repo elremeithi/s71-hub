@@ -91,7 +91,7 @@ public class PrivacyActivity extends Activity {
         }
         if (!problem.isEmpty()) Ui.add(page, Ui.text(this, problem, 14, R.color.danger, false), 16);
 
-        boolean hub = ClipClient.signedIn(this), ready = ClipWatch.shizukuAllowed();
+        boolean hub = ClipClient.allows(this, "privacy"), ready = ClipWatch.shizukuAllowed();
         Button go = Ui.button(this, !hub ? "Connect to RaidPilot first" : !ready ? "Allow Shizuku and check" : r == null ? "Check this phone" : "Check again", r == null);
         go.setOnClickListener(v -> tap());
         Ui.add(page, go, 18);
@@ -100,7 +100,7 @@ public class PrivacyActivity extends Activity {
     }
 
     private void tap() {
-        if (!ClipClient.signedIn(this)) { startActivity(new Intent(this, ClipActivity.class)); return; }
+        if (!ClipClient.allows(this, "privacy")) { startActivity(new Intent(this, ClipActivity.class)); return; }
         if (!ClipWatch.shizukuRunning()) {
             Intent i = getPackageManager().getLaunchIntentForPackage(SHIZUKU);
             Toast.makeText(this, i != null ? "Start Shizuku, then come back" : "Install Shizuku first", Toast.LENGTH_LONG).show();
@@ -126,7 +126,7 @@ public class PrivacyActivity extends Activity {
                     PrivacyActivity a = shown;
                     if (a != null) a.runOnUiThread(() -> { if (a.bar != null) { a.bar.setMax(n); a.bar.setProgress(d); } });
                 });
-                result = ClipClient.of(c).privacy(facts);
+                result = ClipClient.of(c).privacy(facts.put("install", PhoneApps.installId(c)));
             } catch (ClipClient.SignedOut e) {
                 problem = "RaidPilot signed this phone out. Sign in again under Clipboard sync.";
             } catch (ClipClient.Refused e) {

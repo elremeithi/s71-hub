@@ -81,7 +81,9 @@ final class HubWeb extends WebView {
      * screen, nothing more: any browser could send it, and it gives no access to anything.
      */
     void name() {
-        String n = browser + " S71HubApp/" + a.version() + (Unlocker.canApprove(a) ? " (approve)" : "");
+        boolean ready = Unlocker.canApprove(a);
+        String n = browser + " S71HubApp/" + a.version() + (ready ? " (approve)" : "");
+        if (ready && hub() && HubUrl.inside(ClipClient.hub(a), base)) n += " (review)";
         if (!n.equals(getSettings().getUserAgentString())) getSettings().setUserAgentString(n);
     }
 
@@ -129,7 +131,10 @@ final class HubWeb extends WebView {
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
             if (u.equals("about:blank")) return false;
             if (mine(u)) return !u.startsWith("blob:") && sent(u);
-            if (u.startsWith("s71hub:approve?") && v.getUrl() != null && a.isSignIn(v.getUrl())) a.approveHere(r.getUrl());
+            if (u.startsWith("s71hub:review?")) {
+                if (hub() && r.hasGesture() && HubUrl.reviewPage(ClipClient.hub(a), v.getUrl()))
+                    a.approveHere(r.getUrl(), false);
+            } else if (u.startsWith("s71hub:approve?") && v.getUrl() != null && a.isSignIn(v.getUrl())) a.approveHere(r.getUrl(), true);
             else if (u.startsWith("s71hub:go?")) { if (v.getUrl() != null && a.isPlaces(v.getUrl())) a.goTo(r.getUrl()); }
             else outside(r.getUrl(), r.hasGesture());
             if (window() && !loaded) a.drop(HubWeb.this); // a new tab for another site: it's in the browser now

@@ -39,9 +39,10 @@ var stockAndroid []byte
 
 // PrivacyReport is what a phone sent. Its shape is the app's: PrivacyAudit.run.
 type PrivacyReport struct {
-	V     int   `json:"v"`
-	At    int64 `json:"at"`
-	Phone struct {
+	Install string `json:"install,omitempty"`
+	V       int    `json:"v"`
+	At      int64  `json:"at"`
+	Phone   struct {
 		Maker, Model, Android, Patch, OS string
 	} `json:"phone"`
 	Users []struct {
@@ -786,7 +787,15 @@ func (r *PrivacyReport) check(now time.Time) error {
 }
 
 func (p *PhonePrivacy) add(device string, r *PrivacyReport) (*privacyPhone, *PrivacyReport, error) {
-	sum := sha256.Sum256([]byte(device + "\n" + r.Phone.Maker + "\n" + r.Phone.Model))
+	identity := device + "\n" + r.Phone.Maker + "\n" + r.Phone.Model
+	if len(r.Install) == 32 {
+		if _, err := hex.DecodeString(r.Install); err == nil {
+			identity = "install:" + r.Install
+			device += " · " + r.Install[:6]
+		}
+	}
+	r.Install = "" // only persist the derived key and the short display suffix
+	sum := sha256.Sum256([]byte(identity))
 	id := hex.EncodeToString(sum[:6])
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -912,7 +921,11 @@ func (p *PhonePrivacy) routes(mux *http.ServeMux) {
 			jsonErr(w, http.StatusBadRequest, err)
 			return
 		}
-		x, before, err := p.add(cmp.Or(s.Device, "Phone"), in)
+		device := cmp.Or(s.Device, "Phone")
+		if s.App && in.Install == "" {
+			device += " · " + s.ID[:min(5, len(s.ID))]
+		}
+		x, before, err := p.add(device, in)
 		if err != nil {
 			jsonErr(w, http.StatusInternalServerError, err)
 			return

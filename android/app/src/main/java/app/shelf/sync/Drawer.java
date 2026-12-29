@@ -172,6 +172,8 @@ final class Drawer extends FrameLayout {
         for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", null, () -> a.startActivity(new Intent(a, WakeActivity.class)));
         row(R.drawable.ic_sync, "Sync folders", null, () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
         row(R.drawable.ic_clip, "Clipboard sync", null, () -> a.startActivity(new Intent(a, ClipActivity.class)));
+        row(R.drawable.hub_key, "Pair phone", null, () -> a.startActivity(new Intent(a, PhonePairActivity.class)));
+        row(R.drawable.ic_sync, "Sync phone settings", null, () -> PhoneSync.show(a));
         row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
         row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
         row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));

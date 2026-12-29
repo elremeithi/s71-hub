@@ -29,13 +29,20 @@ function pageSMS(el, pg) {
   }
   function draw() {
     const q = search.value.toLowerCase().trim(), groups = new Map();
+    const seen = new Map();
     for (const m of rows) {
       if (phone.value && phone.value !== m.phone) continue;
-      if (q && !m.address.toLowerCase().includes(q) && !m.body.toLowerCase().includes(q)) continue;
-      const id = JSON.stringify([m.phone, m.address]);
+      if (q && !m.searchKey.includes(q)) continue;
+      const id = m.address;
+      // Combine identical copies in the view only. The archive still retains every source.
+      const key = JSON.stringify([id, m.date, m.sent, m.body]);
+      if (seen.has(key)) { seen.get(key).sources.add(m.phone); continue; }
+      const item = { ...m, sources: new Set([m.phone]) };
+      seen.set(key, item);
       if (!groups.has(id)) groups.set(id, []);
-      groups.get(id).push(m);
+      groups.get(id).push(item);
     }
+    const sources = (m) => [...m.sources].map((id) => phones.get(id)).join(', ');
     const byDate = (a, b) => b.date - a.date;
     const chats = [...groups].map(([id, msgs]) => [id, msgs.sort(byDate)[0]]).sort((a,b) => byDate(a[1],b[1]));
     if (!groups.has(current)) { current = chats[0]?.[0] || ''; count = 80; }
@@ -44,7 +51,7 @@ function pageSMS(el, pg) {
     for (const [id, m] of chats.slice(0, limit)) {
       const b = action(list, '', () => { current = id; count = 80; thread.scrollTop = 0; draw(); });
       b.setAttribute('aria-pressed', String(current === id));
-      b.innerHTML = `<strong dir="auto">${esc(m.address)}</strong><small>${esc(phones.get(m.phone))} · ${esc(when(m.date))}</small><span dir="auto">${esc(m.body.slice(0,100))}</span>`;
+      b.innerHTML = `<strong dir="auto">${esc(m.address)}</strong><small>${esc(sources(m))} · ${esc(when(m.date))}</small><span dir="auto">${esc(m.body.slice(0,100))}</span>`;
     }
     if (chats.length > limit) action(list, 'More conversations', () => { limit += 100; draw(); });
     list.scrollTop = top;
@@ -61,7 +68,7 @@ function pageSMS(el, pg) {
     for (const m of msgs.slice(0, count)) {
       const card = document.createElement('article');
       card.className = 'card' + (m.sent ? ' sms-sent' : '');
-      card.innerHTML = `<small>${m.sent ? 'Sent' : 'Received'} · ${esc(when(m.date))}</small><p dir="auto">${esc(m.body)}</p>`;
+      card.innerHTML = `<small>${m.sent ? 'Sent' : 'Received'} · ${esc(sources(m))} · ${esc(when(m.date))}</small><p dir="auto">${esc(m.body)}</p>`;
       action(card, 'Copy', () => copy(m.body));
       const links = [...new Set((m.body.match(/(?:https?:\/\/|www\.)[^\s<>"']+/gi) || []).map(x => x.replace(/[.,;:!?،)\]]+$/, '')).filter(Boolean))];
       links.forEach((url,i) => {
@@ -72,7 +79,18 @@ function pageSMS(el, pg) {
     if (msgs.length > count) action(thread, 'Older messages', () => { count += 80; draw(); });
     thread.scrollTop = pos;
   }
-  search.oninput = phone.onchange = () => { count = 80; limit = 100; draw(); };
+  let typing;
+  const filter = () => {
+    clearTimeout(typing);
+    if (!el.isConnected) return;
+    count = 80; limit = 100; draw();
+  };
+  search.oninput = () => {
+    clearTimeout(typing);
+    if (!search.value.trim()) filter();
+    else typing = setTimeout(filter, 140);
+  };
+  phone.onchange = filter;
   $('#smsRestore', el).onclick = () => file.click();
   file.onchange = async () => {
     const f = file.files[0]; file.value = '';
@@ -95,6 +113,7 @@ function pageSMS(el, pg) {
       if (pg.dead) return;
       if (data.start !== rows.length) { rows.length = 0; phones.clear(); phone.length = 1; }
       for (const m of data.messages || []) {
+        m.searchKey = m.address.toLowerCase() + '\n' + m.body.toLowerCase();
         rows.push(m);
         if (!phones.has(m.phone)) {
           const name = (m.label || 'Phone') + ' · ' + m.phone.slice(-5);

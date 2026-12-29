@@ -501,7 +501,7 @@ var everybodys = func() *http.ServeMux {
 	for _, p := range []string{
 		"/healthz", "/assets/", "/manifest.webmanifest", "/sw.js", "/login/approve", "/status", "/status/data",
 		"/api/config", "/api/login", "/api/login/request", "/api/login/request/wait", "/api/login/request/cancel", "/api/login/wait",
-		"/api/login/passkey/begin", "/api/login/passkey/finish", "/api/app/login",
+		"/api/login/passkey/begin", "/api/login/passkey/finish", "/api/app/login", "/api/phone-claim",
 		"/join", "/api/join", "/api/join/look", "/gate/", "/oidc/", "/s/", "/qr/",
 		"/dialdeck/connect", "/index.php/login/", "/status.php", "/.well-known/",
 	} {

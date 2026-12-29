@@ -56,19 +56,21 @@ public final class SmsSettings extends Activity {
         }
         boolean on=SmsWorker.enabled(this);
         note(on ? "Syncing to "+ClipClient.hub(this)+"\n"+SmsWorker.prefs(this).getString("status","Waiting for sync")
-            : "Sync is off. To connect, sign in to the phone’s Clipboard account over HTTPS.");
+            : ClipClient.allows(this, "sms") && !SmsWorker.account(this).isEmpty()
+                ? "Sync is off. Enable it below to link this phone."
+                : "Pair this phone over HTTPS with SMS Sync selected.");
         note("SMS Sync in the hub menu shows the shared server archive. This screen manages this phone only.");
         if (on) {
             button("Sync now",()->{SmsWorker.wake(this); status="Sync queued";draw();});
             button("Stop syncing",()->{SmsWorker.toggle(this,false);status="Existing server copies remain.";draw();});
-        } else if (!SmsWorker.account(this).isEmpty()) {
+        } else if (ClipClient.allows(this, "sms") && !SmsWorker.account(this).isEmpty()) {
             String account=SmsWorker.account(this);
             button("Enable SMS Sync",()->new AlertDialog.Builder(this).setTitle("Upload this phone’s SMS history?")
                 .setMessage("Received and sent SMS including codes will be stored unencrypted at "+ClipClient.hub(this)+" and visible to its owner. Phone deletions do not delete server copies.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,i)->{
                     if (account.equals(SmsWorker.account(this))) {approved=account;permit(1);}
                 }).show());
-        }
+        } else button("Pair phone", () -> startActivity(new android.content.Intent(this, PhonePairActivity.class)));
         note("Local backups include sent and received SMS only. Save the unencrypted JSON file somewhere private. You can also restore a Docker backup here. It merges all phones into this inbox as read.");
         button("Back up this phone",()->permit(2));
         note("For restore, stop syncing, turn on airplane mode and turn off Wi-Fi calling first. Use a local file. Switch back to your usual messaging app before going online.");

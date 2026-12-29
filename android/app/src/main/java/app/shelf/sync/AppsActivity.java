@@ -124,7 +124,7 @@ public class AppsActivity extends Activity {
             List<PhoneApps.App> m = PhoneApps.mine(this), b = null;
             JSONArray ph = new JSONArray();
             String wrong = "";
-            if (ClipClient.signedIn(this)) {
+            if (ClipClient.allows(this, "apps")) {
                 try {
                     JSONObject v = ClipClient.of(this).phoneApps();
                     b = PhoneApps.backup(v);
@@ -169,7 +169,7 @@ public class AppsActivity extends Activity {
         Ui.add(page, Ui.text(this, installing ? "Puts the apps from RaidPilot's backup on this phone, all or the ones you tick."
                 : "Sends the apps you installed to RaidPilot, so you can put them on another phone in one go. Only the apps: accounts, settings and messages stay here.", 15, R.color.dim, false), 14);
 
-        if (!ClipClient.signedIn(this)) {
+        if (!ClipClient.allows(this, "apps")) {
             LinearLayout w = Ui.card(this);
             w.addView(Ui.text(this, "Connect this phone to RaidPilot first.", 15, R.color.text, false));
             Button b = Ui.button(this, "Connect", true);

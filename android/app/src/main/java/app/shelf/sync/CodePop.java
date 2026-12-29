@@ -36,7 +36,7 @@ final class CodePop {
     static void show(Context any, String code, String from, String text, boolean copied, int notice) {
         Context c = any.getApplicationContext();
         if (!on(c) || code.isEmpty() || App.inFront()) return;
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             if (!ClipWatch.overlayAllowed(c) && !(ClipWatch.shizukuAllowed() && ClipWatch.grantOverlay(c))) return;
             MAIN.post(() -> { if (!App.inFront()) try { open(c, code, from, text, copied, notice); } catch (RuntimeException e) { Log.w(ClipService.TAG, "code pop-up: " + e); } });
         });

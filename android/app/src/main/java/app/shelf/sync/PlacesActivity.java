@@ -108,11 +108,28 @@ public class PlacesActivity extends Activity {
         if (isFinishing()) return;
         apps = Navigate.apps(this);
         here = TimelineService.lastKnown(this);
+        if (readGeneration == 0) {
+            android.widget.ProgressBar waiting = new android.widget.ProgressBar(this);
+            waiting.setContentDescription("Loading places");
+            setContentView(waiting);
+        }
         load();
-        if (go == null && ClipClient.signedIn(this)) refresh();
+        if (go == null && ClipClient.allows(this, "places")) refresh();
     }
 
-    private void load() { places = PlaceList.read(this).optJSONArray("places"); draw(); }
+    private int readGeneration;
+
+    private void load() {
+        int generation = ++readGeneration;
+        Ui.FILES.execute(() -> {
+            JSONArray cached = PlaceList.read(getApplicationContext()).optJSONArray("places");
+            runOnUiThread(() -> {
+                if (generation != readGeneration || isDestroyed() || isFinishing()) return;
+                places = cached == null ? new JSONArray() : cached;
+                draw();
+            });
+        });
+    }
 
     private void refresh() {
         if (asking) return;
@@ -162,7 +179,7 @@ public class PlacesActivity extends Activity {
         sel = "";
         setTitle("Places");
         LinearLayout page = Ui.page(this);
-        if (!ClipClient.signedIn(this)) {
+        if (!ClipClient.allows(this, "places")) {
             Ui.add(page, Ui.text(this, "Sign in once under Clipboard sync. Then the list is on this phone, also without a connection.", 15, R.color.dim, false), 8);
             Button b = Ui.button(this, "Sign in", true);
             b.setOnClickListener(v -> startActivity(new Intent(this, ClipActivity.class)));

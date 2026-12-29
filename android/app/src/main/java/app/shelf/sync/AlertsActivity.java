@@ -44,7 +44,7 @@ public class AlertsActivity extends Activity {
     private void draw() {
         page = Ui.page(this);
         Ui.add(page, Ui.text(this, "RaidPilot tells this phone when the power goes, a backup fails, an unknown device joins your network, a paper runs out, or the nightly check finds something.", 15, R.color.dim, false), 8);
-        if (!ClipClient.signedIn(this)) {
+        if (!ClipClient.allows(this, "clipboard")) {
             Button in = Ui.button(this, "Connect to RaidPilot", true);
             in.setOnClickListener(v -> startActivity(new Intent(this, ClipActivity.class)));
             Ui.add(page, in, 16);
@@ -93,6 +93,7 @@ public class AlertsActivity extends Activity {
             android.content.SharedPreferences.Editor e = Alerts.sp(this).edit().putBoolean(key, on);
             if (key.equals("on") && on) e.remove("seen"); // the ones from while it was off aren't news
             e.apply();
+            if (key.equals("small")) PhoneSync.changed(this);
             Keeper.plan(this);
             draw();
             if (on) look();

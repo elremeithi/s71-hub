@@ -25,12 +25,16 @@ func (h *Hub) piecesRoutes(mux *http.ServeMux) {
 		State: filepath.Join(h.cfg.ConfigDir, "transfers"),
 		Owner: func(r *http.Request) string {
 			if _, app := sessionToken(r); app {
+				if s := h.auth.Quiet(r); s != nil && len(s.PhoneGrants) > 0 {
+					return "phone-" + s.ID
+				}
 				return "app" // an app never learns what a browser sent
 			}
 			return "browser"
 		},
 		Allow: func(r *http.Request, method string, to *url.URL) error {
-			if _, app := sessionToken(r); app && !appMay(&http.Request{Method: method, URL: to}) {
+			session := h.auth.Quiet(r)
+			if session == nil || session.App && (!appMay(&http.Request{Method: method, URL: to}) || !session.phoneAllows(to.Path)) {
 				return errors.New("an app can't do this: open RaidPilot in a browser")
 			}
 			return nil

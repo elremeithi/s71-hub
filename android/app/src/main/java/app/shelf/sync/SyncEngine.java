@@ -190,7 +190,7 @@ public class SyncEngine {
                     if (!lc && !rc) continue;
                     if (was == null || (lc && rc)) {
                         // New on both sides, or changed on both: equal content is fine.
-                        if (l.size == r[0] && (near(l.mtime, r[1]) || sameContent(root, p, l))) {
+                        if (l.size == r[0] && sameContent(root, p, l)) {
                             next.put(p, rec(l, r[0], r[1]));
                         } else {
                             conflict(root, p, l, r, next);
@@ -205,7 +205,7 @@ public class SyncEngine {
                         next.put(p, rec(l, l.size, l.mtime));
                     } else {
                         status(i + " of " + all.size() + ": downloading " + p);
-                        next.put(p, rec(download(root, p, r, next), r[0], r[1]));
+                        next.put(p, rec(download(root, p, r, next, l), r[0], r[1]));
                     }
                 } else if (l != null) {
                     // On the phone only. If it was synced before, the server copy was deleted there.
@@ -244,7 +244,7 @@ public class SyncEngine {
                         if (deletions != Deletions.BRING_BACK) continue;
                     }
                     status(i + " of " + all.size() + ": downloading " + p);
-                    next.put(p, rec(download(root, p, r, next), r[0], r[1]));
+                    next.put(p, rec(download(root, p, r, next, l), r[0], r[1]));
                 } else {
                     next.remove(p); // gone on both sides
                 }
@@ -336,7 +336,8 @@ public class SyncEngine {
         }
         boolean all = deletions == Deletions.PASS_ALL;
         g.passPhone = all || !many(phone, known, files.isEmpty());
-        g.passServer = all || !many(server, known, tree.files.isEmpty()) && !(made && server > 0);
+        // Unlike server trash, removing the last phone copy cannot be undone.
+        g.passServer = all || server == 0;
         if (!g.passPhone) res.heldPhone = phone;
         if (!g.passServer) res.heldServer = server;
         return g;
@@ -367,7 +368,10 @@ public class SyncEngine {
         res.uploaded++;
         res.bytes += l.size;
         res.conflicts++;
-        if (!u.duplicate) next.put(p, rec(download(root, p, r, next), r[0], r[1]));
+        // A previous pass may have saved the other copy before a download was interrupted.
+        // The server verified the upload hash even if it already had the bytes.
+        if (u.duplicate && l.size == r[0] && sameContent(root, p, l)) next.put(p, rec(l, r[0], r[1]));
+        else next.put(p, rec(download(root, p, r, next, l), r[0], r[1]));
     }
 
     private boolean sameContent(String root, String p, LocalStore.Item l) throws IOException {
@@ -387,7 +391,7 @@ public class SyncEngine {
                 (done, total) -> listener.onFile(path, done, total), cancel);
     }
 
-    private LocalStore.Item download(String root, String p, long[] r, Map<String, StateStore.Rec> next) throws IOException {
+    private LocalStore.Item download(String root, String p, long[] r, Map<String, StateStore.Rec> next, LocalStore.Item previous) throws IOException {
         boolean copy = phoneNames.containsValue(p); // another file has this name on the phone
         String here = copy ? free(p, next) : phoneNames.containsKey(p) ? phoneNames.get(p) : p;
         long have = local.partialSize(here);
@@ -396,6 +400,7 @@ public class SyncEngine {
             final String path = p;
             client.download(join(root, p), have, r[0], out, (done, total) -> listener.onFile(path, done, total), cancel);
         }
+        if (previous != null && !local.unchanged(previous)) throw new IOException("File edited during sync. Keeping both until the next pass.");
         LocalStore.Item f = local.commitPartial(here);
         res.downloaded++;
         res.bytes += r[0];

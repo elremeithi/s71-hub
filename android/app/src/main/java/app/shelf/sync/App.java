@@ -7,6 +7,7 @@ import android.os.Bundle;
 /** Knows whether one of RaidPilot's own screens is in front. */
 public class App extends Application implements Application.ActivityLifecycleCallbacks {
     private static volatile Activity front;
+    final PowerAutomation power = new PowerAutomation();
 
     static boolean inFront() { return front != null; }
 
@@ -14,6 +15,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
     public void onCreate() {
         super.onCreate();
         registerActivityLifecycleCallbacks(this);
+        power.start(this);
     }
 
     @Override public void onActivityResumed(Activity a) { front = a; CodePop.close(); }

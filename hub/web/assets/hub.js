@@ -1059,8 +1059,9 @@ async function pageSettings(el, pg) {
       ${unraidKeysSection(uk)}
       ${lg ? signInSection(lg) : ''}
       <h2>Signed-in devices</h2>
+      ${lg ? trustSetting(ss) : ''}
       <div class="card" style="padding:4px 8px"><table class="t"><tr><th>Device</th><th>Address</th><th>Signed in</th><th>How</th><th>Last seen</th><th></th></tr>
-        ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
+        ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.trusted ? '<span class="pill ok">Trusted</span>' : ''} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">RaidPilot runs Dashboard, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
     $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
@@ -1176,7 +1177,28 @@ async function scanSignIn() {
   };
   look();
 }
+function trustSetting(ss) {
+  const trusted = !!ss.sessions.find((s) => s.id === ss.current)?.trusted;
+  return `<div class="card setting"><div class="txt"><b>Approve without the two-digit number</b>
+    <span>${trusted ? 'This browser is trusted until you sign out or remove trust. Check the requesting device and site before approving.' :
+      'Only trust a private browser. Signing in with a passkey also enables this for that session.'}</span></div>
+    <button type="button" class="btn sm" id="trustBrowser" data-trust="${!trusted}">${trusted ? 'Remove trust' : 'Trust this browser'}</button></div>
+    <div class="card setting"><div class="txt"><b>Pair an Android phone</b><span>Give this account to a phone you control. Each phone has its own sign-ins.</span></div>
+    <button type="button" class="btn primary" data-phone-pair>Pair phone</button></div>`;
+}
 function wireSignIn(el, lg, redraw) {
+  const trust = $('#trustBrowser', el);
+  if (trust) trust.onclick = async () => {
+    const trusted = trust.dataset.trust === 'true';
+    const code = trusted ? await askCode('Trust this browser?', 'Anyone using this session can approve a new sign-in with one tap. Only continue on a private device.', lg.codeKind, false) : '';
+    if (trusted && !code) return;
+    try {
+      await api('PUT', '/api/login/trust', { trusted, code });
+      await Signins.load();
+      toast(trusted ? 'This browser is trusted' : 'Trust removed');
+      redraw();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
   $$('[data-way]', el).forEach((c) => { c.onchange = async () => {
     const ways = { ...lg.ways }; $$('[data-way]', el).forEach((x) => { ways[x.dataset.way] = x.checked; });
     const a = await askSignInCode(lg, 'Change the ways to sign in');
@@ -2391,10 +2413,11 @@ const Codes = {
     try { const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()); if (reg) (await reg.getNotifications({ tag: 'code-' + id })).forEach((n) => n.close()); } catch {}
   },
 };
-// Sign-in requests from a new browser (login.go): type the number it shows to let it in. They
+// Sign-in requests from a new browser (login.go). Every request needs an explicit decision. They
 // come over the live connection; when that's off (clipboard sync off), the list is checked.
 const Signins = {
   items: new Map(),
+  trusted: false,
   start() {
     this.load();
     setInterval(() => { if (!document.hidden && Codes.es?.readyState !== EventSource.OPEN) this.load(); }, 10000);
@@ -2402,6 +2425,10 @@ const Signins = {
   async load() {
     try {
       const d = await api('GET', '/api/login/requests');
+      if (this.trusted !== !!d.trusted) {
+        for (const id of this.items.keys()) this.close(id);
+        this.trusted = !!d.trusted;
+      }
       const ids = new Set(d.pending.map((q) => q.id));
       for (const id of [...this.items.keys()]) if (!ids.has(id)) this.close(id);
       d.pending.forEach((q) => this.show(q));
@@ -2411,23 +2438,31 @@ const Signins = {
     if (this.items.has(q.id) || q.qr) return;
     const el = document.createElement('div');
     el.className = 'code-pop signin-pop';
+    // This marker only selects a UI. The server verifies the phone's signed answer.
+    const phone = / S71HubApp\/\S+ \(approve\) \(review\)/.test(navigator.userAgent);
+    const quick = this.trusted;
+    const number = !phone && !quick;
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="hd">${icon('key', 16)}<b>Someone wants to sign in</b><button class="x" aria-label="Close">×</button></div>
       <div class="who"><b style="color:#fff">${esc(q.device)}</b> · ${esc(q.ip)}${q.where ? ' (' + esc(q.where) + ')' : ''}</div>
-      <div class="fr">${q.site ? 'It\'s to open ' + esc(q.site) + '. ' : ''}If it's you, type the number that shows on that screen. Otherwise turn it down.</div>
-      <div class="row2"><input class="inp" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Number on the new screen"><button class="btn primary ok">Approve</button><button class="btn no">Turn down</button></div>`;
+      <div class="fr">${q.site ? 'It\'s to open ' + esc(q.site) + '. ' : ''}${number ? 'Type the number on the new screen to approve.' : 'Only approve if you just requested access from this device and address.'}</div>
+      <div class="row2">${number ? '<input class="inp" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Number on the new screen">' : ''}<button class="btn primary ok">${phone ? 'Review on phone' : 'Approve'}</button><button class="btn no">Turn down</button></div>`;
     const inp = $('.inp', el);
     const send = async (yes) => {
-      if (yes && !/^\d{2}$/.test(inp.value.trim())) { inp.focus(); toast('Type the two-digit number from the new screen', 'bad'); return; }
+      if (yes && phone) {
+        location.href = 's71hub:review?request=' + encodeURIComponent(q.id);
+        return;
+      }
+      if (yes && number && !/^\d{2}$/.test(inp.value.trim())) { inp.focus(); toast('Type the two-digit number from the new screen', 'bad'); return; }
       $$('button', el).forEach((b) => { b.disabled = true; });
-      try { const r = await api('POST', '/api/login/requests/' + encodeURIComponent(q.id), { answer: yes ? 'approve' : 'decline', code: inp.value.trim() }); toast(r.result === 'Approved' ? 'Approved: that device is signing in' : r.result); }
-      catch (e) { toast(e.message, 'bad'); }
+      try { const r = await api('POST', '/api/login/requests/' + encodeURIComponent(q.id), { answer: yes ? 'approve' : 'decline', code: inp?.value.trim() || '', quick: yes && quick }); toast(r.result === 'Approved' ? 'Approved: that device is signing in' : r.result); }
+      catch (e) { toast(e.message, 'bad'); this.load(); }
       this.close(q.id);
     };
     $('.x', el).onclick = () => this.close(q.id);
     $('.ok', el).onclick = () => send(true);
     $('.no', el).onclick = () => send(false);
-    inp.onkeydown = (e) => { if (e.key === 'Enter') send(true); };
+    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter') send(true); };
     Codes.box().appendChild(el);
     this.items.set(q.id, { el, timer: setTimeout(() => this.close(q.id), Math.max(1000, q.expires - Date.now())) });
     if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {

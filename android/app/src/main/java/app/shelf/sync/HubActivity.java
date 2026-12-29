@@ -27,6 +27,11 @@ public class HubActivity extends Activity {
         boolean set = !Hub.addresses(this).isEmpty();
         setTitle(set ? "Hub addresses" : "Connect to RaidPilot");
         LinearLayout page = Ui.page(this);
+        if (!ClipClient.signedIn(this)) {
+            Button pair = Ui.button(this, "Scan pairing QR", true);
+            pair.setOnClickListener(v -> startActivity(new Intent(this, PhonePairActivity.class).putExtra("scan", true)));
+            Ui.add(page, pair, 10);
+        }
         Ui.add(page, Ui.text(this, "The address you open the hub with in a browser. You sign in on its own page next.", 15, R.color.dim, false), 8);
         usual = field("https://hub.example.com", Hub.usual(this));
         java.util.List<String> all = Hub.addresses(this);

@@ -59,6 +59,11 @@ final class HubUrl {
         return i > 0 && url.substring(i).matches("#/" + name + "([/?].*)?");
     }
 
+    /** Only the enrolled hub's own top-level page may ask to review a remote sign-in. */
+    static boolean reviewPage(String enrolled, String url) {
+        return inside(enrolled, url) && path(url).replaceAll("/+$", "").equals(path(enrolled).replaceAll("/+$", ""));
+    }
+
     /** The path of a web address: "/" when it has none. */
     static String path(String url) {
         Matcher m = HTTP.matcher(url == null ? "" : url);

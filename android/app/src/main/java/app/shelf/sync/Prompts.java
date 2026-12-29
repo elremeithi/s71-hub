@@ -75,7 +75,7 @@ final class Prompts {
     static String answer(Context c, String id, String answer, byte[] sig) throws IOException {
         String s = sig == null ? "" : Base64.encodeToString(sig, Base64.NO_WRAP);
         IOException direct = null;
-        if (ClipClient.signedIn(c)) {
+        if (ClipClient.allows(c, "clipboard")) {
             try {
                 JSONObject out = Unlocker.post(ClipClient.hub(c) + "/api/approvals/" + id,
                         new JSONObject().put("answer", answer).put("key", Unlocker.keyId(c)).put("sig", s), ClipClient.token(c), 20_000);
@@ -101,7 +101,7 @@ final class Prompts {
 
     static void panic(Context c) throws IOException {
         IOException direct = null;
-        if (ClipClient.signedIn(c)) {
+        if (ClipClient.allows(c, "clipboard")) {
             try {
                 Unlocker.post(ClipClient.hub(c) + "/api/approvals/panic", new JSONObject(), ClipClient.token(c), 20_000);
                 return;

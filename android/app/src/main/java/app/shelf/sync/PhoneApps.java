@@ -157,13 +157,18 @@ final class PhoneApps {
         return n.toLowerCase(Locale.ROOT).startsWith(m.toLowerCase(Locale.ROOT)) ? n : (m.isEmpty() ? "" : m.substring(0, 1).toUpperCase(Locale.ROOT) + m.substring(1) + " ") + n;
     }
 
-    static JSONObject report(Context c, Collection<App> apps) throws JSONException {
+    static synchronized String installId(Context c) {
         String me = sp(c).getString("phone", "");
         if (me.length() != 32) {
             byte[] b = new byte[16];
             new java.security.SecureRandom().nextBytes(b);
             sp(c).edit().putString("phone", me = hex(b)).apply();
         }
+        return me;
+    }
+
+    static JSONObject report(Context c, Collection<App> apps) throws JSONException {
+        String me = installId(c);
         JSONArray l = new JSONArray();
         for (App a : apps) l.put(json(a));
         return new JSONObject().put("id", me).put("name", phoneName()).put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT).put("abis", new JSONArray(List.of(Build.SUPPORTED_ABIS))).put("apps", l);

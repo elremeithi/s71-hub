@@ -39,7 +39,7 @@ import java.util.concurrent.Executors;
 public class HotspotService extends Service {
     static final String CH = "hotspot_service";
     static final int ID = 7301;
-    private static final long BEAT = 45_000, AFTER_DROP = 3_000;
+    private static final long AFTER_DROP = 3_000;
     private static final long[] SOON = {20_000, 60_000};
 
     static volatile boolean running, trying;
@@ -132,10 +132,17 @@ public class HotspotService extends Service {
     /** Wakes the phone for it, also while it sleeps: this app is out of battery saving (spare). */
     private void plan(long in) {
         if (!running) return;
+        long stopAt = Hotspot.until(this);
+        if (stopAt > 0) in = Math.min(in, Math.max(0, stopAt - System.currentTimeMillis()));
         next = System.currentTimeMillis() + in;
         alarms.cancel(tick);
         alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + in, "hotspot", tick, main);
         show();
+    }
+
+    private void planHeartbeat() {
+        long remaining = Hotspot.every(this) * 60_000L - (SystemClock.elapsedRealtime() - looked);
+        plan(WorkPolicy.heartbeat(System.currentTimeMillis() - since, Power.level(this), remaining));
     }
 
     private void tick() {
@@ -152,7 +159,7 @@ public class HotspotService extends Service {
             PowerManager.WakeLock awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RaidPilot:hotspot");
             awake.acquire(5_000);
             work.execute(() -> { try { beat(); } finally { if (awake.isHeld()) awake.release(); } });
-            plan(BEAT);
+            planHeartbeat();
             return;
         }
         go();
@@ -187,7 +194,7 @@ public class HotspotService extends Service {
             soon = 0;
         } else since = 0;
         if (again) { again = false; go(); return; }
-        if (r.end == Hotspot.End.CONNECTED) plan(BEAT);
+        if (r.end == Hotspot.End.CONNECTED) planHeartbeat();
         else plan(r.end == Hotspot.End.NOT_THERE && soon < SOON.length ? SOON[soon++] : Hotspot.every(this) * 60_000L);
     }
 
@@ -232,14 +239,12 @@ public class HotspotService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, HotspotActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent off = PendingIntent.getForegroundService(this, 1, new Intent(this, HotspotService.class).setAction("off"), PendingIntent.FLAG_IMMUTABLE);
         String line = line(this);
-        return new Notification.Builder(this, CH)
+        return new BackgroundNotice(this, CH)
                 .setSmallIcon(R.drawable.ic_hotspot)
                 .setContentTitle("Keeping the hotspot connected")
                 .setContentText(line)
                 .setStyle(new Notification.BigTextStyle().bigText(line))
                 .setContentIntent(open)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "Switch off", off).build())
                 .build();
     }

@@ -11,6 +11,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -43,6 +44,14 @@ public class ClipService extends Service {
     /** What the window shows: the hub's recent items and the connection state. */
     static final List<JSONObject> items = new ArrayList<>();
     static volatile String state = "Not connected";
+    static final java.util.Set<Runnable> observers = new java.util.concurrent.CopyOnWriteArraySet<>();
+    static void changed() {
+        for (Runnable observer : observers) observer.run();
+    }
+    private static void statusChanged(String message) {
+        state = message;
+        changed();
+    }
     static volatile String you = "";
 
     private Thread worker;
@@ -63,7 +72,7 @@ public class ClipService extends Service {
             }
         } else {
             c.stopService(i);
-            state = ClipClient.signedIn(c) ? "Off" : "Not signed in";
+            statusChanged(ClipClient.signedIn(c) ? "Off" : "Not signed in");
         }
     }
 
@@ -73,6 +82,7 @@ public class ClipService extends Service {
     public void onCreate() {
         super.onCreate();
         channels(this);
+        Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
         // The phone was unlocked: a good moment for fresh figures on the widgets.
         registerReceiver(unlocked, new IntentFilter(Intent.ACTION_USER_PRESENT));
     }
@@ -83,12 +93,11 @@ public class ClipService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification n = new Notification.Builder(this, CH_SERVICE)
+        Notification n = new BackgroundNotice(this, CH_SERVICE)
                 .setSmallIcon(R.drawable.ic_clip)
                 .setContentTitle("Clipboard sync is on")
                 .setContentText("Copies and codes from your other devices arrive here")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, ClipActivity.class), PendingIntent.FLAG_IMMUTABLE))
-                .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(ID_SERVICE, n);
@@ -101,21 +110,29 @@ public class ClipService extends Service {
         if (worker == null || !worker.isAlive()) {
             worker = new Thread(this::run, "clip-stream");
             worker.start();
-        } else if (slow != (Power.level(this) != Power.OFF)) {
+        }
+        applyPower();
+        return START_STICKY;
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener powerChanged = Power.listener(this::applyPower);
+
+    private void applyPower() {
+        if (slow != (Power.level(this) != Power.OFF)) {
             again = true;
             ClipClient l = line;
-            if (l != null) Ui.IO.execute(l::hangUp);
+            if (l != null) Ui.URGENT.execute(l::hangUp);
         }
         ClipWatch.start(this);
-        return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         if (worker != null) worker.interrupt();
         ClipWatch.stop(this);
+        Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         unregisterReceiver(unlocked);
-        state = "Off";
+        statusChanged("Off");
         super.onDestroy();
     }
 
@@ -123,20 +140,20 @@ public class ClipService extends Service {
         long wait = 2000;
         while (!Thread.currentThread().isInterrupted()) {
             long start = System.currentTimeMillis();
-            state = "Connecting…";
+            statusChanged("Connecting…");
             try {
                 again = false;
                 slow = Power.level(this) != Power.OFF;
                 line = ClipClient.of(this);
                 line.stream(slow, this::onEvent);
                 if (again) continue; // power saving was switched
-                state = "Connection dropped, trying again";
+                statusChanged("Connection dropped, trying again");
             } catch (ClipClient.SignedOut e) {
                 ClipClient.sp(this).edit().remove("token").apply();
-                state = "Signed out by the hub";
+                statusChanged("Signed out by the hub");
                 Widgets.clip(this);
                 if (lockedNow()) {
-                    state = "The server is locked";
+                    statusChanged("The server is locked");
                     post(CH_ITEMS, 7103, new Notification.Builder(this, CH_ITEMS).setSmallIcon(R.drawable.ic_clip)
                             .setContentTitle("The server is locked").setContentText("The panic button was pressed. Tap to unlock it from this phone.")
                             .setContentIntent(PendingIntent.getActivity(this, 3, new Intent(this, UnlockActivity.class), PendingIntent.FLAG_IMMUTABLE))
@@ -152,13 +169,13 @@ public class ClipService extends Service {
                 return;
             } catch (Exception e) {
                 if (again) continue;
-                state = "Can't reach the hub: " + e.getMessage();
+                statusChanged("Can't reach the hub: " + e.getMessage());
                 // can't reach the hub itself: listen for its prompts through the relay meanwhile
                 if (Relay.on(this) && Unlocker.setUp(this)) {
                     long t0 = System.currentTimeMillis();
                     try {
                         showNew(Prompts.waitRelay(this));
-                        state = "Can't reach the hub; listening through the relay";
+                        statusChanged("Can't reach the hub; listening through the relay");
                         long el = System.currentTimeMillis() - t0;
                         if (el < 10_000) Thread.sleep(10_000 - el); // a waiting prompt answers at once
                         continue;
@@ -186,13 +203,13 @@ public class ClipService extends Service {
                     JSONArray a = d.optJSONArray("items");
                     for (int i = 0; a != null && i < a.length(); i++) items.add(a.optJSONObject(i));
                 }
-                state = "Connected";
+                statusChanged("Connected");
                 if (d.has("relay")) Relay.setUrl(this, d.optString("relay"));
-                if (Unlocker.setUp(this)) Ui.IO.execute(this::fetchPrompts); // any that came while it was away
-                Ui.IO.execute(() -> Alerts.check(this));
+                if (Unlocker.setUp(this)) Ui.URGENT.execute(this::fetchPrompts); // any that came while it was away
+                Ui.URGENT.execute(() -> Alerts.check(this));
                 break;
             case "notice":
-                Ui.IO.execute(() -> Alerts.check(this));
+                Ui.URGENT.execute(() -> Alerts.check(this));
                 break;
             case "approval":
                 showNew(new JSONArray().put(d));
@@ -217,7 +234,10 @@ public class ClipService extends Service {
                 break;
             default:
         }
-        if (name.equals("hello") || name.equals("clip") || name.equals("delete")) Widgets.clip(this);
+        if (name.equals("hello") || name.equals("clip") || name.equals("delete")) {
+            changed();
+            Widgets.clip(this);
+        }
     }
 
     /** Something copied on another device. */

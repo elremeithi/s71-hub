@@ -65,7 +65,7 @@ public class UnlockActivity extends SignActivity {
             try { altUrl = al.isEmpty() ? "" : ClipClient.normalize(al.contains("://") ? al : "http://" + al); }
             catch (Exception e) { err.setText(e.getMessage()); return; }
             busy("Setting up…");
-            Ui.IO.execute(() -> {
+            Ui.URGENT.execute(() -> {
                 String fail = null;
                 try {
                     String pub = Unlocker.newKey();
@@ -89,7 +89,7 @@ public class UnlockActivity extends SignActivity {
     private void drawCheck() {
         TextView st = Ui.text(this, "Checking the server…", 18, R.color.text, true);
         Ui.add(page, st, 8);
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             String fail = null;
             Unlocker.State s = null;
             try { s = Unlocker.check(this); } catch (Exception e) { fail = e.getMessage(); }
@@ -124,7 +124,7 @@ public class UnlockActivity extends SignActivity {
         panic.setTextColor(getColor(R.color.danger));
         panic.setOnClickListener(v -> Ui.closable(new android.app.AlertDialog.Builder(this).setTitle("Lock the server down?")
                 .setMessage("Internet, file sharing and containers stop until you unlock it from this phone or at home.")
-                .setPositiveButton("Panic", (d, w) -> Ui.IO.execute(() -> {
+                .setPositiveButton("Panic", (d, w) -> Ui.URGENT.execute(() -> {
                     String fail = null;
                     try { Prompts.panic(this); } catch (Exception e) { fail = e.getMessage(); }
                     String f = fail;
@@ -158,7 +158,7 @@ public class UnlockActivity extends SignActivity {
             boolean rs = restore.isChecked();
             busy("Unlocking…");
             // a fresh challenge each try: they're good for one try and two minutes
-            Ui.IO.execute(() -> {
+            Ui.URGENT.execute(() -> {
                 try {
                     Unlocker.State s = Unlocker.check(this);
                     if (!s.active) { runOnUiThread(() -> { done("Unlock", null); draw(); }); return; }
@@ -191,7 +191,7 @@ public class UnlockActivity extends SignActivity {
 
     private void send(byte[] signed, String code, boolean restore) {
         Unlocker.State st = state;
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             String fail = null;
             try { Unlocker.unlock(this, st, signed, code, restore); } catch (Exception e) { fail = e.getMessage(); }
             String f = fail;

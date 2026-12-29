@@ -95,7 +95,7 @@ public class AppsWorker extends Worker {
         List<String> bad = new ArrayList<>();
         int good = 0;
         try {
-            if (!ClipClient.signedIn(c)) throw new IOException("Sign in to RaidPilot first: menu → Clipboard sync");
+            if (!ClipClient.allows(c, "apps")) throw new IOException("Sign in to RaidPilot first: menu → Clipboard sync");
             good = install ? installAll(c, bad) : backupAll(c, bad);
         } catch (Exception e) {
             Log.w("apps", String.valueOf(e));
@@ -283,9 +283,9 @@ public class AppsWorker extends Worker {
         SyncWorker.channels(c);
         Live v = live;
         boolean install = v != null && v.install;
-        Notification.Builder b = new Notification.Builder(c, SyncWorker.CH_PROGRESS).setSmallIcon(R.drawable.ic_notify)
+        Notification.Builder b = new BackgroundNotice(c, SyncWorker.CH_PROGRESS).setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(install ? "Installing apps" : "Backing up apps").setContentText(v == null || v.of == 0 ? "Looking what's there" : v.at + " of " + v.of + ": " + v.app)
-                .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(c));
+                .setContentIntent(open(c));
         if (v != null && v.total > 0) b.setProgress(1000, (int) (v.done * 1000 / v.total), false); else b.setProgress(0, 0, true);
         return Build.VERSION.SDK_INT >= 29 ? new ForegroundInfo(NOTIFY, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) : new ForegroundInfo(NOTIFY, b.build());
     }

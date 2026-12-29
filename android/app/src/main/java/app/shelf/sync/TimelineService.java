@@ -108,7 +108,7 @@ public class TimelineService extends Service implements LocationListener {
     /** Starts or stops recording, as the switch and the permissions say. */
     static void sync(Context c) {
         Intent i = new Intent(c, TimelineService.class);
-        if (on(c) && ClipClient.signedIn(c) && allowed(c)) {
+        if (on(c) && ClipClient.allows(c, "timeline") && allowed(c)) {
             try {
                 c.startForegroundService(i);
             } catch (Exception e) {
@@ -117,7 +117,7 @@ public class TimelineService extends Service implements LocationListener {
             }
         } else {
             c.stopService(i);
-            state = !on(c) ? "Off" : !ClipClient.signedIn(c) ? "Not signed in to the hub" : "Waiting for location access";
+            state = !on(c) ? "Off" : !ClipClient.allows(c, "timeline") ? "Not signed in to the hub" : "Waiting for location access";
         }
     }
 
@@ -134,12 +134,11 @@ public class TimelineService extends Service implements LocationListener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         channel(this);
-        Notification n = new Notification.Builder(this, CH)
+        Notification n = new BackgroundNotice(this, CH)
                 .setSmallIcon(R.drawable.ic_place)
                 .setContentTitle("Timeline is on")
                 .setContentText("Recording where you go, for your hub only")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, TimelineActivity.class), PendingIntent.FLAG_IMMUTABLE))
-                .setOngoing(true)
                 .build();
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
@@ -150,12 +149,13 @@ public class TimelineService extends Service implements LocationListener {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!on(this) || !ClipClient.signedIn(this) || !allowed(this)) {
+        if (!on(this) || !ClipClient.allows(this, "timeline") || !allowed(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!running) {
             running = true;
+            Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
             lm = getSystemService(LocationManager.class);
             lastMoveAt = SystemClock.elapsedRealtime();
             levels();
@@ -163,12 +163,18 @@ public class TimelineService extends Service implements LocationListener {
             watchNetwork();
             main.postDelayed(tick, 60_000);
             upload();
-        } else if (saves != Power.level(this) || detail != Detail.level(this)) {
+        } else applyPower();
+        return START_STICKY;
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener powerChanged = Power.listener(this::applyPower);
+
+    private void applyPower() {
+        if (running && (saves != Power.level(this) || detail != Detail.level(this))) {
             levels();
             nextUpload = Math.min(nextUpload, SystemClock.elapsedRealtime() + Power.UPLOAD_EVERY[saves]);
             setMoving(moving);
         }
-        return START_STICKY;
     }
 
     private void levels() {
@@ -179,6 +185,7 @@ public class TimelineService extends Service implements LocationListener {
 
     @Override
     public void onDestroy() {
+        Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         running = false;
         feel(false);
         main.removeCallbacks(tick);
@@ -207,6 +214,7 @@ public class TimelineService extends Service implements LocationListener {
         }
     };
 
+    private boolean driving;
     private void setMoving(boolean m) {
         moving = m;
         lm.removeUpdates(this);
@@ -214,7 +222,11 @@ public class TimelineService extends Service implements LocationListener {
         boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) && fine(this);
         boolean net = lm.getAllProviders().contains(LocationManager.NETWORK_PROVIDER) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         boolean fast = m && (net || saves != Power.SUPER); // GPS alone never goes fast in super saving
-        long ms = fast ? plan.movingMs : plan.stillMs;
+        android.os.BatteryManager battery = getSystemService(android.os.BatteryManager.class);
+        long preferred = fast ? plan.movingMs : plan.stillMs;
+        long ms = detail == Detail.MEDIUM
+                ? WorkPolicy.location(preferred, fast, driving, saves, battery != null && battery.isCharging())
+                : preferred;
         float metres = fast ? plan.movingM : plan.stillM;
         feel(!m && plan.close);
         try {
@@ -374,6 +386,13 @@ public class TimelineService extends Service implements LocationListener {
                 if (!moving && (d > 150 || (!Float.isNaN(speed) && speed > 1.5f))) setMoving(true);
             }
         }
+        if (moving && detail == Detail.MEDIUM && saves == Power.OFF && l.hasSpeed() && acc <= 75) {
+            boolean nowDriving = speed >= DRIVING || driving && speed >= DRIVING / 2f;
+            if (nowDriving != driving) {
+                driving = nowDriving;
+                setMoving(true);
+            }
+        }
         last = l;
         stayed(l, acc, speed);
         TimelineStore.add(this, TimelineStore.line(t, l.getLatitude(), l.getLongitude(), acc, speed,
@@ -421,7 +440,7 @@ public class TimelineService extends Service implements LocationListener {
         Ui.IO.execute(() -> {
             String err = null;
             try {
-                if (!ClipClient.signedIn(c)) { err = "Not signed in to the hub"; return; }
+                if (!ClipClient.allows(c, "timeline")) { err = "Not signed in to the hub"; return; }
                 ClipClient cl = ClipClient.of(c);
                 for (int guard = 0; guard < 200; guard++) {
                     List<String> batch = TimelineStore.peek(c, BATCH);

@@ -28,7 +28,7 @@ final class Alerts {
 
     static SharedPreferences sp(Context c) { return c.getSharedPreferences("alerts", Context.MODE_PRIVATE); }
     static boolean on(Context c) { return sp(c).getBoolean("on", true); }
-    static boolean wanted(Context c) { return on(c) && ClipClient.signedIn(c); }
+    static boolean wanted(Context c) { return on(c) && ClipClient.allows(c, "clipboard"); }
     /** Why there are none, or empty. */
     static String trouble(Context c) { return sp(c).getString("trouble", ""); }
 

@@ -19,7 +19,7 @@ public class SmsCodes extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent in) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(in.getAction())) return;
-        SmsWorker.wake(c);
+        SmsWorker.wake(c, true);
         SmsMessage[] parts;
         try {
             parts = Telephony.Sms.Intents.getMessagesFromIntent(in);

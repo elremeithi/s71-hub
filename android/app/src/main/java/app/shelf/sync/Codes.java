@@ -223,7 +223,7 @@ final class Codes {
     static void check(Context ctx, Runnable changed) {
         Context c = ctx.getApplicationContext();
         if (!wanted(c)) return;
-        Ui.IO.execute(() -> {
+        Ui.URGENT.execute(() -> {
             try {
                 boolean shizuku = ClipWatch.shizukuAllowed(), was = sp(c).getBoolean("worked", false);
                 if (ready(c)) {

@@ -56,16 +56,20 @@ public final class SmsWorker extends Worker {
     static Constraints network() {
         return new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
     }
-    static void wake(Context c) {
+    static void wake(Context c) { wake(c, false); }
+    static void wake(Context c, boolean arriving) {
         if (!enabled(c)) return;
+        String event = arriving ? UUID.randomUUID().toString() : "";
+        if (arriving) prefs(c).edit().putString("latestEvent", event).apply();
         WorkManager.getInstance(c).enqueueUniqueWork(NOW,ExistingWorkPolicy.APPEND_OR_REPLACE,
             new OneTimeWorkRequest.Builder(SmsWorker.class).setConstraints(network())
+                .setInputData(new androidx.work.Data.Builder().putString("event", event).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build());
     }
     @Override public ForegroundInfo getForegroundInfo() {
         NotificationManager nm = getApplicationContext().getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new android.app.NotificationChannel("smsSync","SMS Sync",NotificationManager.IMPORTANCE_LOW));
-        return new ForegroundInfo(819,new android.app.Notification.Builder(getApplicationContext(),"smsSync")
+        return new ForegroundInfo(819,new BackgroundNotice(getApplicationContext(),"smsSync")
             .setContentTitle("Syncing messages with RaidPilot").setSmallIcon(R.drawable.ic_code).build(),
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
     }
@@ -89,7 +93,11 @@ public final class SmsWorker extends Worker {
             String id=id(c);
             try {
                 // The broadcast can arrive just before the default app writes to the provider.
-                for (int attempt=0;attempt<3;attempt++) {
+                String event = getInputData().getString("event");
+                boolean incoming = event != null && !event.isEmpty();
+                for (int attempt=0;attempt<(incoming ? 3 : 1);attempt++) {
+                    // A later expedited event will cover the whole burst, including earlier rows.
+                    if (incoming && !event.equals(p.getString("latestEvent", ""))) return Result.success();
                     if (attempt>0) Thread.sleep(attempt*1000L);
                     try (Cursor cur=c.getContentResolver().query(Telephony.Sms.CONTENT_URI,FIELDS,
                             SMS+" AND _id > ?",new String[]{Long.toString(cursor)},"_id ASC")) {

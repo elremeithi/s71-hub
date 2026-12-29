@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Insets;
@@ -113,7 +114,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        Scheduler.scheduleAll(this);
+        Scheduler.recover(getApplicationContext());
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         // Shelf 1.x gave its pages the phone's Shelf token as a cookie. Behind the hub the pages have
@@ -192,6 +193,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onResume() {
         super.onResume();
         front = true;
+        Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
+        updatePowerIcon();
         for (HubWeb w : webs.values()) w.name(); // back from Unlock the server, perhaps set up now
         if (tv != null) { tv.tvs.addListener(this); tv.changed(); }
     }
@@ -199,9 +202,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         front = false;
         if (tv != null) tv.tvs.removeListener(this);
-        CookieManager.getInstance().flush(); // so a sign-in made just now is kept
+        Ui.FILES.execute(() -> CookieManager.getInstance().flush());
     }
 
     @Override
@@ -370,6 +374,16 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         return t != null;
     }
 
+    private final SharedPreferences.OnSharedPreferenceChangeListener powerChanged = Power.listener(this::updatePowerIcon);
+
+    private void updatePowerIcon() {
+        if (powerBtn == null) return;
+        int saves = Power.level(this);
+        powerBtn.setImageResource(Power.icon(saves));
+        powerBtn.setColorFilter(getColor(saves == Power.OFF ? R.color.text : R.color.accent));
+        powerBtn.setContentDescription("Power saving: " + Power.NAMES[saves]);
+    }
+
     /** The title, the buttons and the page or the problem, for the section that's showing. */
     private void update() {
         HubWeb w = webs.get(cur);
@@ -380,11 +394,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         castBtn.setImageResource(casting ? R.drawable.ic_cast_on : R.drawable.ic_cast);
         castBtn.setContentDescription(casting ? "Casting to " + tv.tvs.tv.name() : "Play on a TV");
         searchBtn.setVisibility(!base.isEmpty() && !signedOut ? View.VISIBLE : View.GONE);
-        int saves = Power.level(this);
+        updatePowerIcon();
         powerBtn.setVisibility(where().equals("#/home") && !signedOut ? View.VISIBLE : View.GONE); // the phone's own, so also while the hub can't be reached
-        powerBtn.setImageResource(Power.icon(saves));
-        powerBtn.setColorFilter(getColor(saves == Power.OFF ? R.color.text : R.color.accent));
-        powerBtn.setContentDescription("Power saving: " + Power.NAMES[saves]);
         panicBtn.setVisibility(where().equals("#/home") && w != null && w.loaded && w.error.isEmpty() && !signedOut ? View.VISIBLE : View.GONE);
         if (w != null && w.error.isEmpty()) trouble.setVisibility(View.GONE);
         if (w == null || !w.error.isEmpty()) progress.setVisibility(View.GONE);
@@ -870,8 +881,9 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
      * the prompt opens right here instead of as a notification. It's the same prompt: it needs
      * your fingerprint, and the phone's key signs the answer. The token only fetches the prompt.
      */
-    void approveHere(Uri u) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("s71hub:approve\\?(request|prompt)=([A-Za-z0-9_-]{1,80})").matcher(u.toString());
+    void approveHere(Uri u, boolean own) {
+        String pattern = own ? "s71hub:approve\\?(request|prompt)=" : "s71hub:review\\?(request)=";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(pattern + "([A-Za-z0-9_-]{1,80})").matcher(u.toString());
         if (!m.matches()) return;
         if (!Unlocker.canApprove(this)) {
             Toast.makeText(this, "This phone can't approve sign-ins yet. Set it up in the menu, under Unlock the server.", Toast.LENGTH_LONG).show();
@@ -894,7 +906,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 if (!front) { Prompts.show(this, f); return; }
                 Prompts.here = f.optString("id");
                 Prompts.clear(this, Prompts.here);
-                startActivity(new Intent(this, PromptActivity.class).putExtra("prompt", f.toString()).putExtra("answer", "me").putExtra("here", true));
+                Intent prompt = new Intent(this, PromptActivity.class).putExtra("prompt", f.toString());
+                // A remote browser must be reviewed before presenting the biometric challenge.
+                if (own) prompt.putExtra("answer", "me").putExtra("here", true);
+                startActivity(prompt);
             });
         });
     }

@@ -59,6 +59,15 @@ public class SearchTest {
         return new KeyEvent(1, 1, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_K, 0, modifiers);
     }
 
+    @Test public void onlyEnrolledHubCanPresentRemotePhoneApprovals() {
+        assertTrue(HubUrl.reviewPage(HUB, HUB + "/#/home"));
+        assertFalse(HubUrl.reviewPage(HUB, HUB + "/app/shelf/"));
+        assertFalse(HubUrl.reviewPage(HUB, HUB + ".example/#/home"));
+        assertFalse(HubUrl.reviewPage(HUB, HUB + ":8443/#/home"));
+        assertFalse(HubUrl.reviewPage(HUB, "http://raidpilot.example/#/home"));
+        assertFalse(HubUrl.reviewPage(HUB, null));
+    }
+
     @Test public void toolbarAndKeyboardUseTheSignedInHub() {
         Hub.saveAddresses(context, HUB, "");
         BrowseActivity a = Robolectric.buildActivity(BrowseActivity.class).create().get();

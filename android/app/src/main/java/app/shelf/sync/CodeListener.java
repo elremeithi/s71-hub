@@ -92,7 +92,7 @@ public class CodeListener extends NotificationListenerService {
         Message m = messageOf(n);
         List<String> hints = hints(sbn, ranks);
         if (hidden(m.text, hints) && ClipWatch.shizukuAllowed()) { // Android blacked it out: Shizuku can still read it
-            Ui.IO.execute(() -> {
+            Ui.URGENT.execute(() -> {
                 try {
                     StringBuilder dump = new StringBuilder();
                     PrivacyActivity.ask("dumpsys notification --noredact", l -> dump.append(l).append('\n'));

@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 public final class Scheduler {
     private Scheduler() {}
 
-    public static void schedule(Context ctx, Db.Pair p) {
+    public static synchronized void schedule(Context ctx, Db.Pair p) {
         WorkManager wm = WorkManager.getInstance(ctx);
         if (p.intervalMinutes <= 0) {
             wm.cancelUniqueWork("auto-" + p.id);
@@ -26,7 +26,7 @@ public final class Scheduler {
         }
         Constraints c = new Constraints.Builder()
                 .setRequiredNetworkType(p.wifiOnly ? NetworkType.UNMETERED : NetworkType.CONNECTED)
-                .setRequiresCharging(p.chargingOnly)
+                .setRequiresCharging(p.chargingOnly || Power.level(ctx) == Power.SUPER)
                 .setRequiresBatteryNotLow(true)
                 .build();
         PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(SyncWorker.class, Math.max(15, Power.syncMinutes(Power.level(ctx), p.intervalMinutes)), TimeUnit.MINUTES)
@@ -37,7 +37,14 @@ public final class Scheduler {
         wm.enqueueUniquePeriodicWork("auto-" + p.id, ExistingPeriodicWorkPolicy.UPDATE, req);
     }
 
-    public static void scheduleAll(Context ctx) {
+    private static final java.util.concurrent.atomic.AtomicBoolean recovered =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    static void recover(Context app) {
+        if (recovered.compareAndSet(false, true)) Ui.FILES.execute(() -> scheduleAll(app));
+    }
+
+    public static synchronized void scheduleAll(Context ctx) {
         for (Db.Pair p : Db.get(ctx).pairs()) schedule(ctx, p);
     }
 

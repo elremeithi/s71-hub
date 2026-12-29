@@ -171,7 +171,7 @@ public class TimelineActivity extends Activity {
         page = Ui.page(this);
         Ui.add(page, Ui.text(this, "Your own location history, instead of Google Timeline. This app records where the phone goes and sends it to your hub, where each day shows on a map with your stays and trips. Nothing goes anywhere else.", 15, R.color.dim, false), 8);
 
-        if (!ClipClient.signedIn(this)) {
+        if (!ClipClient.allows(this, "timeline")) {
             Ui.add(page, Ui.text(this, "First sign this phone in to the hub, under Clipboard sync.", 15, R.color.text, false), 16);
             Button sign = Ui.button(this, "Sign in to the hub", true);
             sign.setOnClickListener(v -> startActivity(new Intent(this, ClipActivity.class)));

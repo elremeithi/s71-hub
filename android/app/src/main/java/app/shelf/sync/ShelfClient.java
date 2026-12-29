@@ -75,6 +75,7 @@ public class ShelfClient {
         this.user = user;
         this.password = password;
         this.token = token;
+        if (token != null && token.startsWith("rpf.")) noPieces = true; // use the restricted folder API directly
     }
 
     public String baseUrl() { return base; }
@@ -100,7 +101,13 @@ public class ShelfClient {
         c.setConnectTimeout(15000);
         c.setReadTimeout(120000);
         c.setRequestProperty("X-Shelf", "1");
-        if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + token);
+        if (token != null && !token.isEmpty()) {
+            if (token.startsWith("rpf.")) {
+                if (!url.startsWith("https://") || !HubUrl.inside(base, url)) throw new IOException("Use the paired HTTPS server");
+                c.setInstanceFollowRedirects(false);
+            }
+            c.setRequestProperty("Authorization", "Bearer " + token);
+        }
         if (cookie != null) { c.setRequestProperty("Cookie", cookie); c.setInstanceFollowRedirects(false); }
         return c;
     }

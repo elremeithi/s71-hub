@@ -47,6 +47,11 @@ type Session struct {
 	Kind string `json:"kind,omitempty"`
 	// Method is how it signed in: password, device (approved on a signed-in device), qr or passkey.
 	Method string `json:"method,omitempty"`
+	// Trusted permits an explicit approval without number entry for this browser session only.
+	// It never supplies proof of the person for protected sites.
+	Trusted     bool     `json:"trusted,omitempty"`
+	PhoneGrants []string `json:"phoneGrants,omitempty"`
+	Folders     bool     `json:"folders,omitempty"`
 	// Verified is when the person last showed it's them in this browser: with the password, a
 	// passkey, or their fingerprint, face or PIN on the phone. An approval typed on another hub
 	// page doesn't count. Sites that ask again go by this (gateway.go).
@@ -418,6 +423,9 @@ func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string,
 	}
 	id := s.ID
 	s.Device, s.IP, s.Seen, s.Method = deviceName(r), clientIP(r), now, method
+	if method == "passkey" && by == proofHeld {
+		s.Trusted = true
+	}
 	if by >= proofPassword {
 		s.Verified = now
 	}
@@ -434,6 +442,10 @@ func (a *Auth) newSession(w http.ResponseWriter, r *http.Request, method string,
 
 // NewAppSession signs in a desktop or phone app and returns its bearer token.
 func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Session) {
+	return a.newPhoneToken(r, device, kind, nil, false)
+}
+
+func (a *Auth) newPhoneToken(r *http.Request, device, kind string, grants []string, folders bool) (string, *Session) {
 	tok := randHex(32)
 	now := time.Now()
 	device = strings.TrimSpace(device)
@@ -443,7 +455,10 @@ func (a *Auth) NewAppSession(r *http.Request, device, kind string) (string, *Ses
 	if device == "" {
 		device = "App"
 	}
-	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password", Person: a.person}
+	s := &Session{ID: randHex(6), Device: device, IP: clientIP(r), Created: now, Seen: now, App: true, Kind: appKind(kind), Method: "password", Person: a.person, PhoneGrants: grants, Folders: folders}
+	if grants != nil || folders {
+		s.Method = "device"
+	}
 	a.mu.Lock()
 	a.sessions[hashToken(tok)] = s
 	a.dirty = true
@@ -468,8 +483,9 @@ var appCalls = func() *http.ServeMux {
 		"POST /api/timeline/points", "POST /api/timeline/suggestions",
 		"POST /api/timeline/near", "POST /api/timeline/answers", // public names near a point, and what you said
 		"POST /api/timeline/away", // vacation mode
-		"POST /api/sms/sync",      // append only, Android owner session
-		"POST /api/phoneprivacy",  // the phone's privacy check
+		"POST /api/phone-sync",
+		"POST /api/sms/sync",     // append only, Android owner session
+		"POST /api/phoneprivacy", // the phone's privacy check
 		// the phones' apps (phoneapps.go): what's there, adding to it, and fetching it. Nothing is
 		// deleted or replaced from an app.
 		"GET /api/phoneapps", "POST /api/phoneapps/phones", "POST /api/phoneapps/uploads", "PUT /api/phoneapps/uploads/{id}", "POST /api/phoneapps/uploads/{id}/done",
@@ -506,6 +522,9 @@ func (a *Auth) Quiet(r *http.Request) *Session { return a.session(r, false) }
 
 // sessionToken is the token a request came with, and whether it's an app's.
 func sessionToken(r *http.Request) (tok string, app bool) {
+	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer rpf."); ok && strings.HasPrefix(r.URL.Path, "/app/shelf/") {
+		return b, true
+	}
 	if c, err := r.Cookie(cookieName); err == nil {
 		return c.Value, false
 	}
@@ -535,14 +554,15 @@ func (a *Auth) session(r *http.Request, use bool) *Session {
 		return &Session{ID: "nightcheck", Device: "Nightly check", Created: time.Now(), Seen: time.Now()}
 	}
 	tok, app := sessionToken(r)
-	if len(tok) != 64 || app && !appMay(r) {
+	folder := app && folderCall(r)
+	if len(tok) != 64 || app && !folder && !appMay(r) {
 		return nil
 	}
 	k := hashToken(tok)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.sessions[k]
-	if s == nil || s.App != app || s.Person != a.person {
+	if s == nil || s.App != app || s.Person != a.person || s.Folders != folder || app && !folder && !s.phoneAllows(r.URL.Path) {
 		return nil
 	}
 	if time.Since(s.Seen) > s.ttl() {
@@ -563,6 +583,23 @@ func (a *Auth) session(r *http.Request, use bool) *Session {
 		cp.user = a.cfg.User
 	}
 	return &cp
+}
+
+// Change only the current browser's session. Recheck it after the password or code check.
+func (a *Auth) trustBrowser(r *http.Request, trusted bool) bool {
+	tok, app := sessionToken(r)
+	if app || len(tok) != 64 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessions[hashToken(tok)]
+	if s == nil || s.App || s.Person != a.person || time.Since(s.Seen) > s.ttl() {
+		return false
+	}
+	s.Trusted = trusted
+	a.dirty = true
+	return true
 }
 
 func (a *Auth) EndSession(w http.ResponseWriter, r *http.Request) {

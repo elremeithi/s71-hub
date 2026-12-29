@@ -168,6 +168,57 @@ func TestHubAppNameGivesNothing(t *testing.T) {
 	}
 }
 
+func TestTrustedBrowserApproval(t *testing.T) {
+	h, mux, _, browser := loginEnv(t)
+	r := httptest.NewRecorder()
+	h.auth.NewSession(r, httptest.NewRequest("POST", "/api/login", nil))
+	other := r.Result().Cookies()[0]
+	trust := func(on bool, code string, want int) {
+		t.Helper()
+		w, _ := loginDo(t, mux, loginCall{method: "PUT", path: "/api/login/trust", cookie: browser,
+			body: map[string]any{"trusted": on, "code": code}})
+		if w.Code != want {
+			t.Fatalf("trust %t: %d %s", on, w.Code, w.Body)
+		}
+	}
+	answer := func(ck *http.Cookie, q map[string]any, want int) {
+		t.Helper()
+		w, _ := loginDo(t, mux, loginCall{method: "POST", path: "/api/login/requests/" + q["id"].(string),
+			cookie: ck, body: map[string]any{"answer": "approve", "quick": true, "trusted": true}})
+		if w.Code != want {
+			t.Fatalf("approve: %d %s", w.Code, w.Body)
+		}
+	}
+	q := startReq(t, mux, false)
+	trust(true, "wrong", 403)
+	answer(browser, q, 403)
+	trust(true, h.cfg.Password, 200)
+	answer(other, q, 403)
+	_, list := loginDo(t, mux, loginCall{method: "GET", path: "/api/login/requests", cookie: browser})
+	if list["trusted"] != true || len(list["pending"].([]any)) != 1 {
+		t.Fatal("trust did not leave a pending decision")
+	}
+	answer(browser, q, 200)
+	answer(browser, q, 409)
+	state, result := waitReq(t, mux, q)
+	if state != "approved" {
+		t.Fatalf("state %s", state)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(result.Result().Cookies()[0])
+	if s := h.auth.Session(req); s == nil || s.Trusted || !s.Proved.IsZero() || !s.Verified.IsZero() {
+		t.Fatal("trust or proof transferred to the new browser")
+	}
+	answer(browser, startReq(t, mux, true), 409) // the QR key is still required
+	held, err := h.logins.start(httptest.NewRequest("POST", "/", nil), false, loginFor{Person: true}, h.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer(browser, map[string]any{"id": held.ID}, 409)
+	trust(false, "", 200)
+	answer(browser, startReq(t, mux, false), 403)
+}
+
 func TestDeviceLoginDecline(t *testing.T) {
 	_, mux, _, cookie := loginEnv(t)
 	j := startReq(t, mux, false)
@@ -275,7 +326,7 @@ func TestDeviceLoginFromPhone(t *testing.T) {
 	if len(h.approvals.Pending()) != 1 {
 		t.Fatal("no prompt")
 	}
-	if _, err := h.logins.Answer(j2["id"].(string), true, j2["code"].(string), "", "PC"); err != nil {
+	if _, err := h.logins.Answer(j2["id"].(string), true, j2["code"].(string), "", "PC", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.approvals.Pending()) != 0 {
@@ -492,7 +543,7 @@ func TestPasskeyRegisterAndLogin(t *testing.T) {
 	for _, c := range w.Result().Cookies() {
 		r.AddCookie(c)
 	}
-	if s := h.auth.Session(r); s == nil || s.Method != "passkey" {
+	if s := h.auth.Session(r); s == nil || s.Method != "passkey" || !s.Trusted {
 		t.Fatalf("session %+v", s)
 	}
 	pks := h.store.Get().Login.Passkeys

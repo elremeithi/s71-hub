@@ -253,6 +253,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // ---------- main ----------
 
 type Hub struct {
+	pairing   phonePairs
 	mux       http.Handler // the hub's routes, for the sign-in on apps' own ports
 	panic     *Panic
 	approvals *Approvals

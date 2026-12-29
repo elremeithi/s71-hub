@@ -45,7 +45,11 @@ final class ClipClient {
     static String hub(Context c) { return sp(c).getString("hub", ""); }
     static String token(Context c) { return sp(c).getString("token", ""); }
     static boolean signedIn(Context c) { return !token(c).isEmpty() && !hub(c).isEmpty(); }
-    static boolean on(Context c) { return sp(c).getBoolean("on", true); }
+    static boolean allows(Context c, String key) {
+        java.util.Set<String> grants = sp(c).getStringSet("grants", null);
+        return signedIn(c) && (grants == null || grants.contains(key));
+    }
+    static boolean on(Context c) { return sp(c).getBoolean("on", true) && allows(c, "clipboard"); }
     /** Put what other devices copy on this phone's clipboard. */
     static boolean receive(Context c) { return sp(c).getBoolean("receive", true); }
     /** Send codes found in this phone's notifications. */
@@ -125,6 +129,10 @@ final class ClipClient {
         } finally {
             con.disconnect();
         }
+    }
+
+    JSONObject phoneSettings(JSONObject request) throws IOException {
+        return call("POST", "/api/phone-sync", request.toString().getBytes(StandardCharsets.UTF_8), "application/json");
     }
 
     JSONObject send(String text, String source, String kind) throws IOException {
@@ -494,7 +502,6 @@ final class ClipClient {
     private JSONObject call(String method, String path, byte[] body, String type) throws IOException {
         HttpURLConnection con = open(hub + path, method, token);
         try {
-            if (path.equals("/api/sms/sync")) con.setInstanceFollowRedirects(false);
             if (body != null) write(con, body, type);
             int st = con.getResponseCode();
             if (st == 401) throw new SignedOut();
@@ -567,7 +574,10 @@ final class ClipClient {
         con.setConnectTimeout(15_000);
         con.setReadTimeout(120_000);
         con.setRequestProperty("X-S71", "1");
-        if (token != null && !token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);
+        if (token != null && !token.isEmpty()) {
+            con.setInstanceFollowRedirects(false);
+            con.setRequestProperty("Authorization", "Bearer " + token);
+        }
         return con;
     }
 

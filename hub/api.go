@@ -281,6 +281,8 @@ func (h *Hub) routes() http.Handler {
 
 // sessionRoutes are signing out, and the devices signed in: the owner's, or a person's (people.go).
 func (h *Hub) sessionRoutes(mux *http.ServeMux) {
+	h.phoneSyncRoutes(mux)
+	h.phonePairRoutes(mux)
 	mux.HandleFunc("POST /api/logout", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		h.auth.EndSession(w, r)
 		L.Infof("auth", "signed out: %s", who(s))

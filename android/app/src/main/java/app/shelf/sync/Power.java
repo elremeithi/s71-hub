@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.location.LocationManager;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
@@ -29,24 +30,43 @@ final class Power {
     static final int[] FIGURES = {30, 120, 0}, FIGURES_OLD = {5, 60, 0};
     private static final int[] SYNC = {15, 60, 360};
 
-    private static SharedPreferences sp(Context c) { return c.getSharedPreferences("power", Context.MODE_PRIVATE); }
+    static SharedPreferences sp(Context c) { return c.getSharedPreferences("power", Context.MODE_PRIVATE); }
 
     static int level(Context c) { return Math.max(OFF, Math.min(SUPER, sp(c).getInt("level", OFF))); }
 
     /** Minutes between two runs of a sync folder that is set to `wanted`. */
     static int syncMinutes(int level, int wanted) { return wanted <= 0 ? wanted : Math.max(SYNC[level], wanted); }
 
-    /** Changes the level, and what's running with it. */
-    static void set(Context ctx, int level) {
+    static SharedPreferences.OnSharedPreferenceChangeListener listener(Runnable changed) {
+        return (prefs, key) -> { if ("level".equals(key)) changed.run(); };
+    }
+
+    static int target(Context c) { return sp(c).getInt("automatic", OFF); }
+
+    /** Remember the manual setting on entry. A tap during a rule lasts until the target changes. */
+    static void automatic(Context c, int target, PowerPlan saved) {
+        int previous = target(c);
+        if (previous == target && saved == null) return;
+        SharedPreferences.Editor edit = sp(c).edit();
+        if (saved != null) {
+            saved.saving.write(edit);
+            saved.superSaving.write(edit);
+        }
+        int manual = previous == OFF ? level(c) : sp(c).getInt("manual", OFF);
+        edit.putInt("manual", manual).putInt("automatic", target);
+        apply(c, target == OFF ? manual : target, edit);
+    }
+
+    static void set(Context c, int level) {
+        apply(c, level, sp(c).edit());
+    }
+
+    private static void apply(Context ctx, int level, SharedPreferences.Editor edit) {
         Context c = ctx.getApplicationContext();
-        if (level == level(c)) return;
-        sp(c).edit().putInt("level", level).commit();
-        if (TimelineService.on(c)) TimelineService.sync(c);
-        if (ClipClient.signedIn(c) && ClipClient.on(c)) ClipService.sync(c);
-        Ui.IO.execute(() -> {
-            Scheduler.scheduleAll(c);
-            GlanceWorker.plan(c);
-        });
+        boolean changed = level != level(c);
+        edit.putInt("level", level).apply();
+        if (!changed) return;
+        PowerAutomation.replan(c);
     }
 
     /** What a level changes, in a few lines. */
@@ -54,12 +74,12 @@ final class Power {
         if (level == OFF) return "Everything runs as usual.";
         if (level == SAVING) return "• Timeline: a position every " + new Detail.Plan(Detail.level(c), level).movingMs / 60_000 + " minutes on the way, sent once an hour\n"
                 + "• Folder sync: at most once an hour\n"
-                + "• Widgets: new figures every 2 hours\n"
+                + "• Shared settings every 3 hours and after edits\n• Widgets: new figures every 2 hours\n"
                 + "• Half as many signals to keep the connection to RaidPilot open";
-        return "• Timeline: " + (towers(c) ? "no GPS, only rough positions from Wi-Fi and cell towers" : "one GPS position every 10 minutes")
+        return "• Timeline: " + (towers(c) ? "no GPS, only rough positions from Wi-Fi and cell towers" : "reduced GPS sampling")
                 + ", sent every 3 hours. It doesn't ask which place you're at\n"
-                + "• Folder sync: at most every 6 hours\n"
-                + "• Widgets: new figures only when you open the app or tap them\n"
+                + "• Automatic folder sync while charging, at most every 6 hours\n"
+                + "• Shared settings every 6 hours and after edits\n• Widgets: new figures only when you open the app or tap them\n"
                 + "• What you copy on this phone goes to other devices only with the tile or Share. Pictures from them come when you tap them\n"
                 + "• Half as many signals to keep the connection to RaidPilot open";
     }
@@ -80,6 +100,28 @@ final class Power {
         sv.addView(l);
         AlertDialog d = new AlertDialog.Builder(a).setTitle("Power saving").setView(sv).setNegativeButton("Close", null).create();
         int now = level(a);
+        int automatic = target(a);
+        Button settings = Ui.button(a, "Schedule & battery", false);
+        settings.setOnClickListener(v -> {
+            d.dismiss();
+            PowerSettings.show(a, changed);
+        });
+        Ui.add(l, settings, 4);
+        if (new PowerPlan(sp(a)).enabled()) {
+            String status = automatic == OFF ? "Automation on · No rules active"
+                    : (automatic == now ? NAMES[now] + " is on automatically." : "Manual override is on.")
+                    + " Your choice lasts until the automatic mode changes.";
+            Ui.add(l, Ui.text(a, status, 13, R.color.dim, false), 8);
+            if (automatic != OFF && automatic != now) {
+                Button resume = Ui.button(a, "Resume automation", false);
+                resume.setOnClickListener(v -> {
+                    d.dismiss();
+                    if (target(a) != OFF) set(a, target(a));
+                    changed.run();
+                });
+                Ui.add(l, resume, 8);
+            }
+        }
         for (int i = OFF; i <= SUPER; i++) {
             int level = i;
             LinearLayout card = Ui.card(a);
@@ -97,7 +139,7 @@ final class Power {
                 Toast.makeText(a, level == OFF ? "Power saving is off" : NAMES[level] + " is on", Toast.LENGTH_SHORT).show();
                 changed.run();
             });
-            Ui.add(l, card, i == OFF ? 4 : 10);
+            Ui.add(l, card, 10);
         }
         Ui.add(l, Ui.text(a, "Never slowed: the panic button, unlocking the server, sign-in prompts, one-time codes, everything under Keep apps awake (your apps, the hotspot and WireGuard), and what you start yourself, like Sync now.", 13, R.color.dim, false), 14);
         Ui.closable(d);

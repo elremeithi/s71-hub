@@ -385,19 +385,26 @@ func (t *Timeline) put(in []tlIn, device string, dry bool) (tlResult, error) {
 	for d, add := range byDay {
 		old := t.readDayLocked(d)
 		was := slices.Clone(old)
-		seen := make(map[int64]bool, len(old)+len(add))
+		// Two phones can report distinct fixes at the same millisecond. Use the
+		// precision written to the day file so a retry after a restart still matches.
+		type fix struct {
+			at       int64
+			lat, lon float64
+		}
+		key := func(p tlPoint) fix { return fix{p.T, round6(p.Lat), round6(p.Lon)} }
+		seen := make(map[fix]bool, len(old)+len(add))
 		for _, p := range old {
-			seen[p.T] = true
+			seen[key(p)] = true
 		}
 		n := 0
 		for _, p := range add {
 			switch {
-			case seen[p.T] || p.Fill && known(was, p):
+			case seen[key(p)] || p.Fill && known(was, p):
 				res.Duplicates++
 			case len(old) >= tlMaxPerDay:
 				res.Rejected++
 			default:
-				seen[p.T] = true
+				seen[key(p)] = true
 				old = append(old, p)
 				n++
 				last = max(last, p.T)
