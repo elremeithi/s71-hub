@@ -20,9 +20,9 @@
         button.setAttribute('data-rp-native', '');
         button.setAttribute('aria-label', 'Copy activity for ' + title.textContent.slice(0,80));
         button.title = 'Copy activity';
-        Object.assign(button.style, {alignSelf:'flex-start',flex:'0 0 48px',width:'48px',height:'48px',
-          display:'grid',placeItems:'center',padding:'0',color:'var(--accent)',touchAction:'manipulation'});
-        button.innerHTML = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>';
+        Object.assign(button.style, {alignSelf:'flex-start',flex:'0 0 56px',width:'56px',height:'56px',
+          display:'grid',placeItems:'center',padding:'0',background:'var(--unraid-orange, #ff8c2f)',color:'var(--accent-ink, #1a1200)',touchAction:'manipulation'});
+        button.innerHTML = '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>';
         button.addEventListener('click', function (event) {
           event.stopPropagation();
           if (!event.isTrusted || !button.isConnected || !button.getClientRects().length) return;

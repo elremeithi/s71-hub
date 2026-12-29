@@ -39,6 +39,9 @@ public class ActivityCopyTest {
         w.loadUrl(page);
         w.getWebViewClient().onPageFinished(w,page);
         assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("#v-activity .act-row"));
+        String js=shadowOf(w).getLastEvaluatedJavascript();
+        assertTrue(js.contains("56px") && js.contains("--unraid-orange"));
+        assertEquals("Other\n13% CPU", ActivityCopy.format("[\"Other: /private/hidden-scan.jpg\",\"13% CPU · hidden-scan.jpg\"]"));
         String text="probably a library scan or another scheduled task (jellyfin) · moving about 1.1 GB/s, mostly in memory (not the disks) · 13% CPU";
         String payload=new JSONArray().put("Container: Jellyfin").put(text).toString();
         ClipboardManager cb=a.getSystemService(ClipboardManager.class);

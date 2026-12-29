@@ -36,7 +36,7 @@ import java.util.TreeMap;
 
 import rikka.shizuku.Shizuku;
 
-/** Troubleshooter: say what's wrong, and get one text file for Claude or ChatGPT. The work is in {@link Trouble}. */
+/** Troubleshooter: say what's wrong, and get one text file for ChatGPT or Codex. The work is in {@link Trouble}. */
 public class TroubleActivity extends Activity {
     private static final int SHIZUKU_REQ = 47, SAVE_REQ = 48;
     private static final String SHIZUKU = "moe.shizuku.privileged.api";
@@ -76,7 +76,7 @@ public class TroubleActivity extends Activity {
         SharedPreferences p = sp(this);
         LinearLayout page = Ui.page(this);
         bar = null;
-        Ui.add(page, Ui.text(this, "Something on this phone doesn't work? RaidPilot reads the phone's own logs, and makes one text file of what belongs to the problem. Give that file to Claude or ChatGPT.", 15, R.color.dim, false), 8);
+        Ui.add(page, Ui.text(this, "Something on this phone doesn't work? RaidPilot collects relevant phone logs in one text file. You can share the file with ChatGPT or Codex.", 15, R.color.dim, false), 8);
 
         if (!ClipWatch.shizukuAllowed()) {
             LinearLayout w = Ui.card(this);
@@ -157,12 +157,12 @@ public class TroubleActivity extends Activity {
         sb.setOnClickListener(v -> Ui.closable(new AlertDialog.Builder(this).setTitle("When did it happen?").setSingleChoiceItems(SPANS, span, (d, i) -> { p.edit().putInt("span", i).apply(); d.dismiss(); draw(); }).show()));
         Ui.add(t, sb, 8);
         LinearLayout r = Ui.row(this), rt = Ui.column(this);
-        rt.addView(Ui.text(this, "Everything, for Claude Code or Codex", 15, R.color.text, false));
+        rt.addView(Ui.text(this, "Full report for ChatGPT or Codex", 15, R.color.text, false));
         rt.addView(Ui.text(this, "Off: a shorter file that fits into a chat.", 13, R.color.dim, false));
         r.addView(rt, Ui.weight(this, 0));
         Switch full = new Switch(this);
         full.setChecked(p.getBoolean("full", false));
-        full.setContentDescription("Everything, for Claude Code or Codex");
+        full.setContentDescription("Full report for ChatGPT or Codex");
         full.setOnCheckedChangeListener((v, on) -> p.edit().putBoolean("full", on).apply());
         r.addView(full);
         Ui.add(t, r, 14);
@@ -183,7 +183,7 @@ public class TroubleActivity extends Activity {
         LinearLayout c = Ui.card(this);
         c.addView(Ui.text(this, "Your file is ready", 17, R.color.text, true));
         Ui.add(c, Ui.text(this, Ui.size(f.length()) + ", made " + Ui.ago(f.lastModified()) + (r == null ? "" : ". " + r.hidden + " private things taken out."), 14, R.color.dim, false), 4);
-        Button share = Ui.button(this, "Give it to Claude, ChatGPT…", true);
+        Button share = Ui.button(this, "Share with ChatGPT or Codex", true);
         share.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri()).putExtra(Intent.EXTRA_SUBJECT, "A problem on my phone").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             i.setClipData(ClipData.newRawUri("", uri())); // or the chooser's picture of it isn't allowed to read

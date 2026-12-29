@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 
 /**
  * The Troubleshooter: reads the phone's own logs and the state of its parts through Shizuku, keeps what
- * belongs to the problem, takes out what's private, and writes one text that Claude or ChatGPT can work with.
+ * belongs to the problem, takes out what's private, and writes one text that ChatGPT or Codex can work with.
  * It only reads. Nothing here needs Android, so all of it is tested without a phone.
  */
 final class Trouble {
