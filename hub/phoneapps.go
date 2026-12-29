@@ -917,7 +917,9 @@ func (p *PhoneApps) routes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, max-age=86400")
-		_, _ = w.Write(b)
+		// The piece reader requests byte ranges. Keep ordinary icon GETs working too.
+		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(b)))
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 		return nil
 	})
 
