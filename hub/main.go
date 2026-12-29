@@ -459,7 +459,7 @@ func main() {
 	go h.apk.Run(context.Background())
 	go h.check.Run(context.Background())
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes()))))), ReadHeaderTimeout: 20 * time.Second,
+	srv := &http.Server{Addr: cfg.Listen, Handler: h.pdfcraft.withGuestPDF(requestLog(h.panic.Wrap(h.firewall.Wrap(h.gateway.Wrap(h.status.Wrap(h.routes())))))), ReadHeaderTimeout: 20 * time.Second,
 		ConnState: h.panic.ConnState,
 		ErrorLog:  log.New(L, "[http] ", 0)}
 	go func() {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -188,4 +189,37 @@ func TestPDFGuestOnly(t *testing.T) {
 			check(host, "GET", p, 404)
 		}
 	}
+}
+
+func TestGuestPDFVirtualHost(t *testing.T) {
+	t.Setenv("ENABLE_PDFCRAFT", "true")
+	h, _, cookie := pplEnv(t)
+	handler := h.pdfcraft.withGuestPDF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(202)
+	}))
+	check := func(host, path string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = host
+		r.Header.Set("X-Forwarded-Host", "hub.s71nas.com")
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Location") != "" {
+			t.Fatalf("%s %s: %d", host, path, w.Code)
+		}
+		if want == 200 && !strings.Contains(w.Body.String(), `data-guest="true"`) {
+			t.Fatal("expected private-only editor")
+		}
+	}
+	for _, host := range []string{pdfGuestHost, "PDF.S71NAS.COM:443", pdfGuestHost + ".", pdfGuestHost + ":8080"} {
+		for _, p := range []string{"/login", "/api/me", "/api/panic", "/api/pdfcraft/session", "/api/pdfcraft/save", "/app/shelf/", "/healthz", "/pdfcraft/edit", "/assets/hub.js", "/pdfcraft/app/pdfcraft/../../../api/me"} {
+			check(host, p, 404)
+		}
+	}
+	check(pdfGuestHost, "/", 200)
+	check("hub.s71nas.com", "/api/me", 202)
+	check("localhost:8080", "/healthz", 202)
+	t.Setenv("ENABLE_PDFCRAFT", "false")
+	check(pdfGuestHost, "/", 404)
 }
