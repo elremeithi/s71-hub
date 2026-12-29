@@ -131,6 +131,13 @@ final class HubWeb extends WebView {
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
             if (u.equals("about:blank")) return false;
             if (mine(u)) return !u.startsWith("blob:") && sent(u);
+            if (u.equals("s71hub:partscan-pair") || u.equals("s71hub:partscan-open")) {
+                if (hub() && r.hasGesture() && base.startsWith("https://") && HubUrl.isPage(base,v.getUrl(),"partscan")) {
+                    if (u.endsWith("-open")) PartScan.launch(a,null,0);
+                    else PartScan.request(a,base);
+                }
+                return true;
+            }
             if (u.startsWith("s71hub:review?")) {
                 if (hub() && r.hasGesture() && HubUrl.reviewPage(ClipClient.hub(a), v.getUrl()))
                     a.approveHere(r.getUrl(), false);

@@ -57,6 +57,7 @@
 
     <!-- Map apps: whether Vela Maps is there, and the name of the one a place is shared from. -->
     <queries>
+        <package android:name="com.partscan.mobile" />
         <package android:name="app.vela" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="app.organicmaps" />

@@ -226,6 +226,11 @@ public final class QrScanner extends Activity {
         if (!scanning || !resumed || !focused || isFinishing() || !enabled(this)) return;
         if (text == null || text.isEmpty()) { done("Empty QR code."); return; }
         stop();
+        if (text.startsWith(PartScan.QR)) {
+            done("Private PartScan code. No history or clipboard copy.");
+            PartScan.scan(this, text);
+            return;
+        }
         QrHistory.record(this, text);
         if (!copy(this, text)) { done("Could not copy this code. Try again."); return; }
         if (!web(text)) { done("QR text copied."); return; }

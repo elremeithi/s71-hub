@@ -251,4 +251,23 @@ public class QrScannerTest {
         assertEquals(0, QrScanner.zoomIndex(5, -200, 100, 10));
         assertEquals(6, QrScanner.zoomIndex(5, 10, 100, 10));
     }
+
+    @Test public void partScanCodeIsNeverCopiedOrStored() throws Exception {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        QrScanner scanner=Robolectric.buildActivity(QrScanner.class).create().start().resume().get();
+        scanner.onWindowFocusChanged(true);
+        BarcodeView view=ReflectionHelpers.getField(scanner,"preview");
+        BarcodeCallback callback=ReflectionHelpers.getField(view,"callback");
+        ClipboardManager clips=scanner.getSystemService(ClipboardManager.class);
+        clips.setPrimaryClip(ClipData.newPlainText("test","unchanged"));
+        callback.barcodeResult(code(view,PartScan.QR+"v1:01234567:"+java.time.Instant.now().plusSeconds(90)));
+        assertEquals("unchanged",clips.getPrimaryClip().getItemAt(0).getText().toString());
+        assertTrue(QrHistory.entries(app).isEmpty());
+        assertNull(shadowOf(scanner).getNextStartedActivity());
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        assertFalse(PartScan.valid("00000000",42,42));
+        assertFalse(PartScan.valid("1234567",99,42));
+        assertFalse(PartScan.valid("00000000",200000,42));
+        assertTrue(PartScan.valid("01234567",99,42));
+    }
 }
