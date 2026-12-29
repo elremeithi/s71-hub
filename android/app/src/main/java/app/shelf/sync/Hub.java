@@ -184,7 +184,16 @@ final class Hub {
         all.sort((x, y) -> sp.getInt("n:" + y.key(), 0) - sp.getInt("n:" + x.key(), 0)); // ties keep the menu's order
         List<ShortcutInfo> list = new ArrayList<>();
         StringBuilder sig = new StringBuilder("gold\n"); // another word here draws every icon again
-        for (Item it : all.subList(0, Math.min(4, all.size()))) {
+        int limit = 4;
+        try {
+            limit = c.getSystemService(ShortcutManager.class).getMaxShortcutCountPerActivity();
+        } catch (RuntimeException ignored) { }
+        if (QrScanner.enabled(c) && limit > 0) {
+            sig.append(Go.QR.key).append('\n');
+            list.add(Go.info(c, Go.QR, 0));
+        }
+        int apps = Math.min(4, Math.max(0, limit - list.size()));
+        for (Item it : all.subList(0, Math.min(apps, all.size()))) {
             Go.Target t = Go.of(c, it);
             sig.append(t.key).append(t.name).append('\n');
             list.add(Go.info(c, t, list.size()));
@@ -198,7 +207,7 @@ final class Hub {
     /** Forgets the menu and its shortcuts: signed out, or another hub. The ones on the home screen stay, and ask to sign in. */
     static void forget(Context c) {
         sp(c).edit().remove("me").remove("shortcuts").apply();
-        try { c.getSystemService(ShortcutManager.class).removeAllDynamicShortcuts(); } catch (Exception ignored) { }
+        used(c, null); // Keep the local scanner available after sign-out.
         Widgets.forget(c);
     }
 }

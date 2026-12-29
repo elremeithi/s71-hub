@@ -136,6 +136,7 @@ final class Drawer extends FrameLayout {
     /** Everything the menu shows that can change. */
     private String state() {
         StringBuilder s = new StringBuilder(a.base).append(a.signedOut).append(editing).append(a.where()).append(Hub.me(a).optString("user")).append(Hub.me(a).optBoolean("assistant"));
+        s.append(QrScanner.enabled(a));
         for (Hub.Item it : Hub.menu(a)) s.append('\n').append(it.id).append(' ').append(it.name).append(' ').append(it.path).append(' ').append(it.state);
         for (String k : a.windows()) s.append('\n').append(k).append(' ').append(a.name(k));
         for (Prefs.Server v : Prefs.servers(a)) s.append('\n').append(v.id).append(' ').append(v.label());
@@ -167,6 +168,8 @@ final class Drawer extends FrameLayout {
         }
 
         title("This phone");
+        if (QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, null, () -> a.startActivity(new Intent(a, QrScanner.class)));
+        row(R.drawable.hub_settings, "QR Scanner settings", null, () -> QrScanner.settings(a));
         row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
         row(R.drawable.ic_bell, "Alerts", null, () -> a.startActivity(new Intent(a, AlertsActivity.class)));
         for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", null, () -> a.startActivity(new Intent(a, WakeActivity.class)));

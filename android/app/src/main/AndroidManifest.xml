@@ -105,6 +105,7 @@
             android:label="Sync folders"
             android:parentActivityName=".BrowseActivity" />
         <activity android:name=".PhonePairActivity" android:label="Pair phone" android:exported="false" />
+        <activity android:name=".QrScanner" android:label="QR Scanner" android:exported="false" android:parentActivityName=".BrowseActivity" />
         <activity android:name=".HubActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LoginActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PairActivity" android:windowSoftInputMode="adjustResize" />

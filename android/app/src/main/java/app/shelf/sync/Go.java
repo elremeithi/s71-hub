@@ -35,6 +35,7 @@ final class Go {
         String id() { return places(key) ? "go-places" : "go-" + key.replaceFirst("^(app:|#/)", "").replace(':', '-'); }
     }
 
+    static final Target QR = new Target("do:qr", "QR Scanner", R.drawable.ic_qr, Kind.PHONE);
     static final Target SEARCH = new Target("#/search", "Search everything", R.drawable.hub_search, Kind.PAGE);
 
     /** Everything there is, in the menu's order. */
@@ -57,6 +58,7 @@ final class Go {
             out.add(new Target("#/guides", "Setup guides", R.drawable.hub_guides, Kind.PAGE));
             out.add(new Target("#/settings", "Settings", R.drawable.hub_settings, Kind.PAGE));
         }
+        if (QrScanner.enabled(c)) out.add(QR);
         out.add(new Target("do:send", "Send clipboard", R.drawable.ic_send, Kind.PHONE));
         if (has(menu, "documents")) out.add(new Target("do:scan", "Scan a paper", R.drawable.ic_scan, Kind.PHONE));
         if (has(menu, "homenet")) out.add(new Target("do:wake", "Wake a PC", R.drawable.ic_wake, Kind.PHONE));
@@ -111,6 +113,7 @@ final class Go {
         Intent i;
         switch (key) {
             case "do:send": i = new Intent(c, ClipClient.signedIn(c) ? ClipSendActivity.class : ClipActivity.class); break;
+            case "do:qr": i = new Intent(c, QrScanner.class); break;
             case "do:scan": i = BrowseActivity.at(c, "#/documents/scan"); break;
             case "do:wake": i = new Intent(c, WakeActivity.class); break;
             case "do:alarms": i = new Intent(c, AlarmsActivity.class); break;

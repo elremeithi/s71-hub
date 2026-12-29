@@ -105,6 +105,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Hub.used(this, null); // Publish local shortcuts even before phone pairing.
         if (ClipClient.signedIn(this) && ClipClient.on(this)) ClipService.sync(this); // clipboard sync, if set up
         List<String> all = Hub.addresses(this);
         if (all.isEmpty() && !Prefs.configured(this)) {
