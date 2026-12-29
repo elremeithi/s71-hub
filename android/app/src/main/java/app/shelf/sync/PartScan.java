@@ -11,16 +11,16 @@ import org.json.JSONObject;
 
 /** No PIN in a URI, broadcast, saved state, browser history or clipboard. */
 final class PartScan {
-    static final String PACKAGE = "com.partscan.mobile";
+    static final String PACKAGE = "com.s71nas.partscan";
     static final String SERVER = "https://partscan.s71nas.com";
     static final String QR = "partscan-pair:";
-    static final String CERT = "f1b9fe579798603e67ba1e2cb0ec1b3b0cb333ee5f7f92207d77bf3de8de060b";
+    static final String CERT = "afd9094d3de9a66e7ae3c85e1dbe9d583e77ce7922cfe72886570e6fbf4b4a08";
 
     @SuppressWarnings("deprecation")
     private static boolean verified(Activity a, boolean pair) {
         try {
             var pkg = a.getPackageManager().getPackageInfo(PACKAGE, PackageManager.GET_SIGNATURES);
-            return (!pair || pkg.versionCode >= 4) && pkg.signatures.length == 1 &&
+            return (!pair || pkg.versionCode >= 5) && pkg.signatures.length == 1 &&
                 CERT.equals(ShelfClient.hex(MessageDigest.getInstance("SHA-256").digest(pkg.signatures[0].toByteArray())));
         } catch (Exception e) { return false; }
     }

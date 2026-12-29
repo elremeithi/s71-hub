@@ -13,12 +13,12 @@ import static org.junit.Assert.*;
 @Config(sdk=34)
 public class HandoffTest {
     // Public X.509 from the other app's existing APK.
-    static final String DER="MIIDADCCAeigAwIBAgIJAN5tQF3s4YvbMA0GCSqGSIb3DQEBDAUAMC4xFDASBgNVBAoTC0RldmVsb3BtZW50MRYwFAYDVQQDEw1QYXJ0U2NhbiB0ZXN0MB4XDTI2MTIyOTA1MTYzMloXDTM2MTIyNjA1MTYzMlowLjEUMBIGA1UEChMLRGV2ZWxvcG1lbnQxFjAUBgNVBAMTDVBhcnRTY2FuIHRlc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDyDBuGrEl/ykouo3Ae7085OWbdEy2LIozMiLpTeD3B1iKbzrMhDvNfZShuQ/zMMFZN7vcy79a7HZDqfhDkP2WTyq6i0jHlhKmrYUtaaZeD4+qsIGdT5wltsEDlzMBTTSlQkU1E7JL4PmtovRsdCAMnbStZ8J9nQ/M1y0bUlhvQpr2iuX2i5uN7O65G8SC8Tre6VWL5in8z1NsEXZo2Dj92FcXtGLtgek4A/zvqh0VOLwueITcHRYbK9Lf4aN9A9hcTEnj4EuWiI07s7ANsueSNryWV3sL/XfzPm/MCxruS4x40FStPmRIxZLwvCB5ay1OJR/MQrkfSzXR9OGn2HvSVAgMBAAGjITAfMB0GA1UdDgQWBBT2cNSzHMRA/Hjo3+sHnPdLDxlSAjANBgkqhkiG9w0BAQwFAAOCAQEA1Im7l0oMSxn/Y2xYgtc0NekwhKp2yWEUYT/l+rODhPWXs/RythTW2fIiL2dW1lmC6dqWkP98gTOBT2Am8i571AiewGp/Itf4SSbRVVAlNXGKP62mcAE5aV7GeGoleI4GNzXN3J/SdC4lpxREBUNC+naq6OABTpPKYD70v5sn0xNervNzjSN+PHRwE334DdqLHlVytAI80/9QsMJzuDYhvorzJqErid5nKOu5XEPmzNXPpPfPXYE7Kj5sSrPcX1y7lE8C1pygRRV1C6VuIgj5hdC1JBBNosW10LDcO8DU6QMq9B6vc/d3QcVLRkZ1rKVC9iZv9UUHzqrHRNyqNG5/sw==";
+    static final String DER="MIIE+DCCAuCgAwIBAgIJAM9VSTkqCp0rMA0GCSqGSIb3DQEBDAUAMCkxDDAKBgNVBAoTA1M3MTEZMBcGA1UEAxMQUGFydFNjYW4gUmVsZWFzZTAgFw0yNjEyMjkwODU2MTlaGA8yMDgxMTAwMTA4NTYxOVowKTEMMAoGA1UEChMDUzcxMRkwFwYDVQQDExBQYXJ0U2NhbiBSZWxlYXNlMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAvxGl8JEjNcLUlh0N/GqQAoq5B1MHC6rGfuMaU65A0Py1Eeqz0LChd1jGj5ELH+dTIUUvO1bXvweorxJ58zRy3YmiAgghpFQuTi8F55LWYj5KPPqA1+68ciA6Qv4GLfo/BoNgVNsW4AJHNKOgDjMpJKXvzcs8uMRm58vWStfjwdlfffE6dfvcX0frVsDgqVpvJNvcVG3HDGZ3N5uBn+x1MN62c/rOWIQn6Pcr2g0peoFWxqpDxoMiwOc1tqrO5obZDtaY569zn8icjCl8LYzLewuJoA8ZEbaxpt+b0vXGWc3Drcfi6/RkaK+E4WqQ/UyPqGp3RYoeLsdeLlmkxWX89n8lsMwQcEzw/GPsXxvXEaIyowmEYdOPuJXVGO0Om1IP0sqtvjXlvCc9HZ8BP4pgXyDAZ+4qSsXTNONhu5UZDzTXwOdXrVOrJN+hTA50qVe4Jo3eQe6/8NvoDlSx9liSY8e3JHSNVywGosV+WEZpfN9E3SdrmSs5d0tjx760uCmTi4AoOTZ/uxq2jscQR1phr4kFJvhnQbYqXwWDUjNIJnAuAnoqx8rHkt0L2sxBRPWgPGNwgt4McvXb3ekKI0w4FZr5tT858k5gRXcDJBLegePD/jGconnOPCElMiUb/zZxTxdZR/k9h4Cr1PF5ntE/jK2pUWZrxWS/TQv8MudVr4cCAwEAAaMhMB8wHQYDVR0OBBYEFLftvsQCsLuI+mGTe4Y++U5lVm4BMA0GCSqGSIb3DQEBDAUAA4ICAQBPfdS50KK7BebO4A4+0s10NaBbPk457tj3gCRN73cZyjfkzmH2fA+WKVIAVJubAPaN/laCSxm2xiy67qgYMWsGe9OXU6JE5xQyvmTBtL2JI4idhzMHo035Ox+HY0Lds7HbdDdWPspJQOBdiWrBseyHL/4x2kBowqKQb8C+8MGu3f02mHCGc9nrRzQico7BQqKtoPXYw5NECuyQFL5djPGOurstKvTN28WLq3R1qECPpqmkrYrpNJ3UOdaWNBbmjOSPsJDHIyi5yf9t8AgyTe0vTMRiR5evn28wkZu4KdIuUzSEWLbW7mTtwM6YLAtDIvvW5w7OKkSoWTUZUeWw3OsTxQGimp+C9O9WqMkCjhzh78DopVZxLuTGOPWIYRb4SG7bOJcbzN0VnWz7v4zB90W2eyiIsn5F12Ve4c9nnm+Go66jnsUY0XnilKvA6hQiOt3q/nzXgdByuwaKguuPJBb54O2T1lFV7F2l0gwc2sKubpWnpNvd8QTWBwLZ+vbUvqvA3ek2r15/X84qDSPPCO51H83EYlySdahakapFpWLtjSWbwOZTXr65bfd9Mr3Ke3j9ZZzd+ii6ukIueJmgYd8N05QHj1ObG0brGRj1/dG6onMREVtbgw7hBQT+88mzleQJutb33xOzEaQpfIApCa3vbgeYVGbZkGaMK9pX0JHTkQ==";
 
     @Test public void confirmedTransfer() {
         PackageInfo pkg=new PackageInfo();
-        pkg.packageName="com.partscan.mobile";
-        pkg.versionCode=4;
+        pkg.packageName="com.s71nas.partscan";
+        pkg.versionCode=5;
         pkg.signatures=new Signature[]{new Signature(java.util.Base64.getDecoder().decode(DER))};
         shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).installPackage(pkg);
         long expires=System.currentTimeMillis()+90000;
@@ -26,7 +26,7 @@ public class HandoffTest {
         PartScan.launch(a,"01234567",expires);
         Intent i=shadowOf(a).getNextStartedActivity();
         assertEquals(pkg.packageName,i.getPackage());
-        assertEquals("com.partscan.mobile.PairActivity",i.getComponent().getClassName());
+        assertEquals("com.s71nas.partscan.PairActivity",i.getComponent().getClassName());
         assertNull(i.getData());
         assertEquals("01234567",i.getStringExtra("pin"));
         assertEquals(expires,i.getLongExtra("until",0));
