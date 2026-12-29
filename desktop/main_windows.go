@@ -1,6 +1,6 @@
 // RaidPilot for Windows: a tray app that signs in to your RaidPilot. It starts with clipboard sync
 // (copy here, paste on your phone, and the other way; one-time codes are copied at once and
-// shown in its pop-up by the tray); more hub services join it later.
+// shown in its pop-up by the tray); folder sync is opt-in.
 package main
 
 import (

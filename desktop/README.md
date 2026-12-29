@@ -1,8 +1,12 @@
 # RaidPilot for Windows
 
-A tray app that signs in to your RaidPilot. It starts with clipboard sync; file sync and other hub services will join it later.
+A tray app that signs in to your RaidPilot. The tray popup fits a 468 × 832 portrait layout to the monitor work area. Sign in with the hub address. Check **Enable folder sync** to request clipboard and folder access in one sign-in.
 
-- **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the Shelf phone app, other PCs, and the hub's Clipboard page). Ctrl+C on one picture file in File Explorer (PNG, JPEG, GIF or BMP) sends that picture. Other files are not sent, and a copy of two or more files or pictures is ignored as a whole: at most one picture is synced at a time.
+**Folders** links dedicated local data folders with named folders under your RaidPilot account. Both directions run every five minutes or on demand. Removing a pair leaves the files intact. Deletes do not propagate. A file missing on one side is copied back. Concurrent edits preserve both versions. Earlier Windows copies are kept in .raidpilot-history. Dot folders and links are skipped. Use an NTFS data folder and avoid system and startup directories.
+
+Sign out from the PC or revoke the Windows session in RaidPilot Settings to revoke both grants. Folder access can also be revoked on its own.
+
+- **Sending:** copy text, or take a picture with PrintScreen or the Snipping Tool, or use "Copy image", and it goes to your other devices (the RaidPilot phone app, other PCs, and the hub's Clipboard page). Ctrl+C on one picture file in File Explorer (PNG, JPEG, GIF or BMP) sends that picture. Other files are not sent, and a copy of two or more files or pictures is ignored as a whole: at most one picture is synced at a time.
 - **Receiving:** text and pictures copied on your phone go on this PC's clipboard, ready to paste.
 - **The pop-up:** the app is a pop-up by the tray, like Windows' own flyouts: a click on the tray icon opens and closes it, and it closes by itself when you click anywhere else or press Esc. It doesn't use Windows notifications.
 - **One-time codes:** a code from your phone goes on the clipboard at once, ready to paste, and the pop-up opens with the code in large type (with **Copy again**). It opens without taking the keyboard from where you're typing.

@@ -4,6 +4,7 @@ const hashArgs = new URLSearchParams(location.hash.slice(1));
 const key = hashArgs.get('k') || '';
 let tab = hashArgs.get('tab') === 'settings' ? 'settings' : 'history';
 let banner = window.s71First && (window.s71First.Title || window.s71First.Code) ? window.s71First : null; // what the pop-up was opened for (a code, a notice), shown at the top
+let localPath = "", remotePath = "";
 let search = '';
 window.addEventListener('hashchange', () => { const t = new URLSearchParams(location.hash.slice(1)).get('tab'); if (t) { tab = t === 'settings' ? 'settings' : 'history'; draw(); } });
 const day = (t) => { const d = new Date(t), n = new Date(); const y = new Date(n); y.setDate(n.getDate() - 1);
@@ -67,24 +68,24 @@ let st = null, needCode = false, busy = false, form = {}, typed = '';
 
 function draw() {
   const pill = $('#status');
-  if (!st.signedIn) { pill.className = 'pill'; pill.textContent = 'Not signed in'; return drawSignIn(); }
+  if (!st.signedIn) { localPath = remotePath = ''; pill.className = 'pill'; pill.textContent = 'Not signed in'; return drawSignIn(); }
   pill.className = 'pill ' + (st.connected ? 'ok' : 'warn');
   pill.textContent = st.connected ? 'Connected' : 'Connecting…';
   const s = st.settings;
   const at = document.activeElement, focus = at?.id, caret = at?.selectionStart;
   const warn = `${st.hubOff ? '<div class="card" style="border:1px solid #fce10055">Clipboard sync is turned off on the hub (Clipboard page → Rules).</div>' : ''}
     ${!st.connected && st.error ? `<div class="card" style="border:1px solid #ff99a455">${esc(st.error)}. Trying again by itself.</div>` : ''}`;
-  const tabs = `<nav class="tabs"><button data-tab="history" class="${tab === 'history' ? 'on' : ''}">History</button><button data-tab="settings" class="${tab === 'settings' ? 'on' : ''}">Settings</button></nav>`;
-  $('#main').innerHTML = (tab === 'history' ? bannerView() : '') + warn + tabs + (tab === 'history' ? historyView(s) : settingsView(s));
+  const tabs = `<nav class="tabs"><button data-tab="history" class="${tab === 'history' ? 'on' : ''}">History</button><button data-tab="folders" class="${tab === 'folders' ? 'on' : ''}">Folders</button><button data-tab="settings" class="${tab === 'settings' ? 'on' : ''}">Settings</button></nav>`;
+  $('#main').innerHTML = (tab === 'history' ? bannerView() : '') + warn + tabs + (tab === 'history' ? historyView(s) : tab === 'folders' ? foldersView() : settingsView(s));
   if ($('#nb')) $('#nb').onclick = () => { banner = null; draw(); };
   if (focus && $('#' + focus)) { $('#' + focus).focus(); if (caret != null) $('#' + focus).setSelectionRange(caret, at.selectionEnd); }
   document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
-  if (tab === 'history') wireHistory(); else wireSettings();
+  if (tab === 'history') wireHistory(); else if (tab === 'folders') wireFolders(); else wireSettings();
 }
 
 function historyView(s) {
   const q = search.trim().toLowerCase();
-  const items = st.items.filter((it) => !q || (it.text + ' ' + it.from).toLowerCase().includes(q));
+  const items = (st.items || []).filter((it) => !q || (it.text + ' ' + it.from).toLowerCase().includes(q));
   let last = '', rows = '';
   for (const it of items) {
     const d = day(it.at);
@@ -106,6 +107,45 @@ function historyView(s) {
       ${st.items.length && !s.noHistory ? '<button class="btn link" id="clearHist">Clear history</button>' : ''}</div>
     ${rows || (q ? '<p class="dim">Nothing matches.</p>' : '<p class="dim">Nothing yet. Copy something here or on another device.</p>')}
     <p class="dim small">${s.noHistory ? 'History on this PC is off: only what the hub still holds is shown.' : 'Kept on this PC for 30 days, sealed for your Windows user. Codes and pictures leave when they expire on the hub.'}</p>`;
+}
+
+function foldersView() {
+  const f = st.folders;
+  if (!f.linked) return '<div class="card"><b>Connect folders</b><p>Sign out under Settings, then sign in to RaidPilot with Folder sync selected. Your clipboard-only sign-in cannot read your files.</p></div>';
+  return `<h2>Folder sync</h2>
+    <p class="muted">Both directions every five minutes. Deleted files return from the other side. Conflicting edits keep both copies. Names starting with a dot are skipped.</p>
+    ${(f.pairs || []).map((p,i) => `<div class="card pair"><b>${esc(p.Remote)}</b><div class="muted">${esc(p.Local)}</div><button class="btn link" data-remove="${i}">Stop syncing</button></div>`).join('')}
+    <div class="row"><button class="btn" id="runSync" ${f.pairs?.length ? '' : 'disabled'}>Sync now</button><span class="small muted" id="syncInfo">${esc(f.status)}</span></div>
+    <h2>Add a pair</h2>
+    <form id="pair" class="card">
+      <label class="f" for="localPath">Existing NTFS folder on this PC</label>
+      <input class="inp" id="localPath" required placeholder="C:\Users\Abdulla\Documents\Receipts" value="${esc(localPath)}">
+      <label class="f" for="remotePath">Folder in RaidPilot</label>
+      <input class="inp" id="remotePath" required placeholder="Documents/Receipts" value="${esc(remotePath)}">
+      <p class="small muted">Use a dedicated data folder. Files in both folders and their subfolders will be shared.</p>
+      <button class="btn primary">Start sync</button>
+    </form>`;
+}
+
+function wireFolders() {
+  if (!$('#pair')) return;
+  const change = async (action, index) => {
+    try {
+      await api('POST','/api/folders',{action,index,local:localPath,remote:remotePath});
+      if (action === 'add') localPath = remotePath = '';
+      await refresh(true);
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+  $('#runSync').onclick = () => change('sync');
+  $('#localPath').oninput = e => localPath = e.target.value;
+  $('#remotePath').oninput = e => remotePath = e.target.value;
+  $('#pair').onsubmit = e => {
+    e.preventDefault();
+    if (confirm(`Sync both ways?\n${localPath}\n↔ ${remotePath}`)) change('add');
+  };
+  document.querySelectorAll('[data-remove]').forEach(b => {
+    b.onclick = () => { if (confirm('Stop this pair? All files will stay in place.')) change('remove', Number(b.dataset.remove)); };
+  });
 }
 
 function settingsView(s) {
@@ -146,30 +186,33 @@ function wireSettings() {
     try { st = await api('PUT', '/api/settings', { ...st.settings, noCodePopup: !on, popText: on, popImages: on }); draw(); } catch (e) { toast(e.message, 'bad'); }
   }; });
   $('#openHub').onclick = () => api('POST', '/api/open-hub');
-  $('#signout').onclick = async () => { if (confirm('Sign this PC out of the hub? Clipboard sync stops until you sign in again.')) { await api('POST', '/api/signout'); refresh(); } };
+  $('#signout').onclick = async () => { if (confirm('Sign this PC out of the hub? Clipboard and folder sync stop. If this PC is offline, revoke it in RaidPilot Settings too.')) { await api('POST', '/api/signout'); refresh(); } };
 }
 
 function drawSignIn() {
   if (busy) return;
   $('#main').innerHTML = `
-    <h2>Sign in to your hub</h2>
-    <p class="muted">Use the address you open the hub at, and your hub user. This PC gets its own sign-in, which you can sign out any time under Settings in the hub.</p>
+    <h2>Sign in to RaidPilot</h2>
+    <p class="muted">Use your RaidPilot account for one-time codes, clipboard history and optional folder sync.</p>
     <form class="card" id="f">
-      <label class="f" for="server">Hub address</label><input class="inp" id="server" placeholder="hub.example.com" value="${esc(form.server ?? st.server)}" autocomplete="url" required>
+      <label class="f" for="server">Hub address</label><input class="inp" id="server" placeholder="hub.s71nas.com" value="${esc(form.server ?? (st.server || 'https://hub.s71nas.com'))}" autocomplete="url" required>
       <label class="f" for="user">User</label><input class="inp" id="user" value="${esc(form.user ?? st.user)}" autocomplete="username" required>
       <label class="f" for="password">Password</label><input class="inp" id="password" type="password" autocomplete="current-password" required>
       ${needCode ? '<label class="f" for="code">Code from your authenticator app</label><input class="inp" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>' : ''}
       <label class="f" for="device">Show this PC as</label><input class="inp" id="device" value="${esc(form.device ?? st.device)}">
+      <label class="row"><input type="checkbox" id="folders" ${form.folders ? 'checked' : ''}> Enable folder sync (read and write)</label>
+      <p class="small muted">Uses one RaidPilot sign-in over HTTPS. No files move until you choose folders.</p>
       <div class="row"><button class="btn primary" id="go">Sign in</button></div>
       <div class="err" id="err"></div>
     </form>`;
   const f = $('#f');
+  $('#folders').onchange = e => form.folders = e.target.checked;
   ['server', 'user', 'device'].forEach((k) => { $('#' + k).oninput = (e) => { form[k] = e.target.value; }; });
   (needCode ? $('#code') : $('#server').value ? $('#password') : $('#server')).focus();
   f.onsubmit = async (e) => {
     e.preventDefault(); busy = true; $('#go').disabled = true; $('#go').textContent = 'Signing in…'; $('#err').textContent = '';
     try {
-      await api('POST', '/api/signin', { server: $('#server').value, user: $('#user').value, password: $('#password').value, code: needCode ? $('#code').value : '', device: $('#device').value });
+      await api('POST', '/api/signin', { server: $('#server').value, user: $('#user').value, password: $('#password').value, code: needCode ? $('#code').value : '', device: $('#device').value, folders: $('#folders').checked });
       needCode = false; form = {}; busy = false; refresh();
     } catch (er) {
       busy = false;
@@ -184,7 +227,7 @@ async function refresh(all) {
   drawAsks();
   const editing = !all && document.activeElement && document.activeElement.matches('input:not([type=checkbox]),textarea');
   if (!st.signedIn && $('#f')) { $('#status').textContent = 'Not signed in'; return; } // don't wipe the form being typed
-  if (editing && st.signedIn && ($('#text') || $('#search'))) { // keep typing; only the status pill changes
+  if (editing && st.signedIn && ($('#text') || $('#search') || $('#pair'))) { // keep typing; only the status pill changes
     $('#status').className = 'pill ' + (st.connected ? 'ok' : 'warn'); $('#status').textContent = st.connected ? 'Connected' : 'Connecting…'; return;
   }
   draw();

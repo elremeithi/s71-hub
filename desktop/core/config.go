@@ -34,13 +34,16 @@ type Settings struct {
 }
 
 type Config struct {
-	mu       sync.Mutex
-	path     string
-	Server   string   `json:"server"`
-	User     string   `json:"user"`
-	Device   string   `json:"device"`
-	TokenEnc string   `json:"token,omitempty"` // sealed with Protect
-	Settings Settings `json:"settings"`
+	saveMu       sync.Mutex
+	FolderSecret string       `json:"folderSecret,omitempty"`
+	Pairs        []FolderPair `json:"pairs,omitempty"`
+	mu           sync.Mutex
+	path         string
+	Server       string   `json:"server"`
+	User         string   `json:"user"`
+	Device       string   `json:"device"`
+	TokenEnc     string   `json:"token,omitempty"` // sealed with Protect
+	Settings     Settings `json:"settings"`
 }
 
 func LoadConfig(dir string) (*Config, error) {
@@ -62,6 +65,8 @@ func LoadConfig(dir string) (*Config, error) {
 }
 
 func (c *Config) Save() error {
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
 	c.mu.Lock()
 	b, _ := json.MarshalIndent(c, "", "  ")
 	c.mu.Unlock()
@@ -101,6 +106,8 @@ func (c *Config) SetToken(t string) error {
 	}
 	c.mu.Lock()
 	c.TokenEnc = enc
+	c.FolderSecret = ""
+	c.Pairs = nil
 	c.mu.Unlock()
 	return c.Save()
 }

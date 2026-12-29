@@ -87,14 +87,30 @@ func (u *UI) handler() http.Handler {
 	}
 	api("GET /api/state", func(r *http.Request) (any, error) { return u.App.State(), nil })
 	api("POST /api/signin", func(r *http.Request) (any, error) {
-		var in struct{ Server, User, Password, Code, Device string }
+		var in struct {
+			Server, User, Password, Code, Device string
+			Folders                              bool
+		}
 		if err := read(r, &in); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Device) != "" {
 			u.App.Cfg.Update(func(c *Config) { c.Device = strings.TrimSpace(in.Device) })
 		}
+		if in.Folders {
+			return nil, u.App.signWithFolders(in.Server, strings.TrimSpace(in.User), in.Password, strings.TrimSpace(in.Code))
+		}
 		return nil, u.App.SignIn(in.Server, strings.TrimSpace(in.User), in.Password, strings.TrimSpace(in.Code))
+	})
+	api("POST /api/folders", func(r *http.Request) (any, error) {
+		var in struct {
+			Action, Local, Remote string
+			Index                 int
+		}
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, u.App.changeFolders(in.Action, in.Local, in.Remote, in.Index)
 	})
 	api("POST /api/signout", func(r *http.Request) (any, error) { u.App.SignOut(); return nil, nil })
 	api("PUT /api/settings", func(r *http.Request) (any, error) {

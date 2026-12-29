@@ -49,8 +49,8 @@ const (
 	swHide        = 0
 	wmActivate    = 0x0006
 	wmClose       = 0x0010
-	popupW        = 400 // at 100% scale
-	popupH        = 620
+	popupW        = 468 // at 100% scale
+	popupH        = 832
 	margin        = 12
 )
 
@@ -109,10 +109,7 @@ func (s *shell) place(hwnd uintptr) (x, y, w, h int32) {
 	}
 	sc := func(v int32) int32 { return v * int32(dpi) / 96 }
 	wk, mn, m := mi.Work, mi.Monitor, sc(margin)
-	w, h = sc(popupW), sc(popupH)
-	if max := wk.B - wk.T - 2*m; h > max {
-		h = max
-	}
+	w, h = core.PopupSize(sc(popupW), wk.R-wk.L-2*m, wk.B-wk.T-2*m)
 	clamp := func(v, lo, hi int32) int32 { return min(max(v, lo), hi) }
 	if !known {
 		at = point{wk.R, wk.B}

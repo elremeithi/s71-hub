@@ -43,6 +43,7 @@ type Platform struct {
 const maxBytes = 64 << 10
 
 type App struct {
+	folders folderRunner
 	Cfg     *Config
 	Version string
 	P       Platform
@@ -97,6 +98,7 @@ func (a *App) Start() {
 		return
 	}
 	go a.run(ctx, id)
+	a.startFolders(ctx)
 }
 
 func (a *App) Stop() {
@@ -126,6 +128,7 @@ func (a *App) run(ctx context.Context, id int) {
 			a.mu.Lock()
 			a.signins = nil
 			a.mu.Unlock()
+			a.Stop()
 			a.Cfg.SetToken("")
 			a.notify(Note{Title: "RaidPilot", Body: "This PC was signed out of the hub. Open RaidPilot to sign in again."})
 			return
@@ -601,7 +604,7 @@ func (a *App) State() map[string]any {
 	} else {
 		items = a.Hist.List() // the log: everything synced this month
 	}
-	return map[string]any{"signedIn": a.Cfg.Token() != "", "server": server, "user": user, "device": firstNonEmpty(device, DefaultDeviceName()),
+	return map[string]any{"folders": a.folderState(), "signedIn": a.Cfg.Token() != "", "server": server, "user": user, "device": firstNonEmpty(device, DefaultDeviceName()),
 		"connected": a.connected, "error": a.lastErr, "others": others, "items": items, "settings": s,
 		"hubOff": a.rules.Off, "version": a.Version, "you": a.you, "note": a.note, "signins": a.waitingSignins()}
 }

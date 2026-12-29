@@ -87,11 +87,19 @@ var ErrNeedCode = errors.New("enter the code from your authenticator app")
 
 // SignIn asks the hub for this PC's own sign-in token.
 func SignIn(server, user, password, code, device string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"user": user, "password": password, "code": code, "device": device, "kind": "windows"})
-	c := &http.Client{Timeout: 20 * time.Second}
+	login, err := appLogin(server, user, password, code, device, false)
+	return login.Token, err
+}
+
+type loginResult struct{ Token, Folders, User string }
+
+func appLogin(server, user, password, code, device string, folders bool) (loginResult, error) {
+	var out loginResult
+	body, _ := json.Marshal(map[string]any{"user": user, "password": password, "code": code, "device": device, "kind": "windows", "folders": folders})
+	c := &http.Client{Timeout: 20 * time.Second, CheckRedirect: noFolderRedirect}
 	res, err := c.Post(server+"/api/app/login", "application/json", bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("cannot reach the hub at %s", server)
+		return loginResult{}, fmt.Errorf("cannot reach the hub at %s", server)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
@@ -99,20 +107,20 @@ func SignIn(server, user, password, code, device string) (string, error) {
 		var e hubError
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
 			if e.NeedCode {
-				return "", ErrNeedCode
+				return loginResult{}, ErrNeedCode
 			}
-			return "", errors.New(e.Error)
+			return loginResult{}, errors.New(e.Error)
 		}
 		if res.StatusCode == 404 {
-			return "", errors.New("this address is not a RaidPilot, or the hub is too old for the app")
+			return loginResult{}, errors.New("this address is not a RaidPilot, or the hub is too old for the app")
 		}
-		return "", fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
+		return loginResult{}, fmt.Errorf("the hub answered HTTP %d", res.StatusCode)
 	}
-	var out struct{ Token string }
+
 	if err := json.Unmarshal(b, &out); err != nil || len(out.Token) != 64 {
-		return "", errors.New("this address is not a RaidPilot")
+		return loginResult{}, errors.New("this address is not a RaidPilot")
 	}
-	return out.Token, nil
+	return out, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
