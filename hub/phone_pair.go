@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -96,6 +97,9 @@ func folderCall(r *http.Request) bool {
 		return false
 	}
 	p = strings.TrimPrefix(p, "/app/shelf")
+	if strings.HasPrefix(p, "/api/pieces/") {
+		return isHTTPS(r) && appMay(&http.Request{Method: r.Method, URL: &url.URL{Path: p}})
+	}
 	switch r.Method {
 	case "GET":
 		return p == "/api/me" || p == "/api/ls" || p == "/api/sync/tree" || p == "/api/sync/hash" || p == "/api/sync/upload" || strings.HasPrefix(p, "/files/")

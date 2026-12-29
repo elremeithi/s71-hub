@@ -20,6 +20,7 @@ import (
 // no more than 100 MB through.
 
 func (h *Hub) piecesRoutes(mux *http.ServeMux) {
+	h.setupFolderPieces()
 	mux.HandleFunc("GET /assets/transfer.js", transferJS)
 	s, err := transfer.New("/api/pieces", transfer.Options{
 		State: filepath.Join(h.cfg.ConfigDir, "transfers"),
@@ -84,4 +85,54 @@ func takePiece(r *http.Request, f *os.File, path string, at, size int64) (int64,
 		}
 	}
 	return io.Copy(f, io.LimitReader(r.Body, size-at+1))
+}
+
+const folderPiecePrefix = "/app/shelf/api/pieces"
+
+// Paired folders have a separate credential and transfer namespace. Only checked
+// sync uploads and file reads can cross this boundary. The final request must
+// pass the normal folder proxy again, including revocation and account checks.
+func folderTarget(method string, to *url.URL) (*url.URL, bool) {
+	if !(method == http.MethodPut && to.Path == "/api/sync/upload" || method == http.MethodGet && strings.HasPrefix(to.Path, "/files/")) {
+		return nil, false
+	}
+	dest := *to
+	dest.Path = "/app/shelf" + to.Path
+	if dest.RawPath != "" {
+		dest.RawPath = "/app/shelf" + dest.RawPath
+	}
+	return &dest, folderCall(&http.Request{Method: method, URL: &dest})
+}
+
+func (h *Hub) setupFolderPieces() {
+	s, err := transfer.New(folderPiecePrefix, transfer.Options{
+		State: filepath.Join(h.cfg.ConfigDir, "folder-transfers"),
+		Owner: func(r *http.Request) string { tok, _ := sessionToken(r); return hashToken(tok) },
+		Allow: func(r *http.Request, method string, to *url.URL) error {
+			if _, ok := folderTarget(method, to); !ok {
+				return errors.New("only folder transfers are allowed")
+			}
+			return nil
+		},
+		Inner: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			dest, ok := folderTarget(r.Method, r.URL)
+			if !ok {
+				http.Error(w, "invalid folder destination", 403)
+				return
+			}
+			r.URL = dest
+			r.RequestURI = dest.RequestURI()
+			r.Header.Del("Cookie")
+			if session := h.auth.Quiet(r); session == nil || !session.Folders || !isHTTPS(r) {
+				http.Error(w, "pair folder sync again", 401)
+				return
+			}
+			h.front().ServeHTTP(w, r)
+		}),
+	})
+	if err != nil {
+		L.Warnf("transfer", "paired folder pieces unavailable: %v", err)
+		return
+	}
+	h.folderTx = s
 }

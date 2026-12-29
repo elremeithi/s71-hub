@@ -30,6 +30,18 @@ func (h *Hub) appProxy(w http.ResponseWriter, r *http.Request) {
 			jsonErr(w, 401, errors.New("pair folder sync again"))
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, folderPiecePrefix+"/") {
+			// Never forward the outer envelope to Shelf's unrestricted transfer router.
+			if h.folderTx == nil || !h.appOn(id) || r.Header.Get("X-Shelf") != "1" {
+				jsonErr(w, 403, errors.New("folder transfers unavailable"))
+				return
+			}
+			h.folderTx.ServeHTTP(w, r)
+			return
+		}
+		if h.folderTx != nil {
+			w.Header().Set("X-RaidPilot-Folder-Pieces", "1")
+		}
 		r.Header.Del("Authorization")
 		r.Header.Del("Cookie")
 	}

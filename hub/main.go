@@ -254,6 +254,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 
 type Hub struct {
 	pairing   phonePairs
+	folderTx  http.Handler // restricted paired-folder transfers, never exposed to ordinary app tokens
 	mux       http.Handler // the hub's routes, for the sign-in on apps' own ports
 	panic     *Panic
 	approvals *Approvals
