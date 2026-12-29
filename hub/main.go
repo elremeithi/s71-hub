@@ -269,6 +269,7 @@ type Hub struct {
 	downloads *Downloads
 	podcasts  *Podcasts
 	office    *Office
+	pdfcraft  *Office
 	arrdeck   *ArrDeck
 	backups   *Backups
 	sampler   *Sampler
@@ -377,6 +378,7 @@ func main() {
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)
 	h.office = newOffice(h)
+	h.pdfcraft = newPDFCraft(h)
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.nginx = newNginx(h)

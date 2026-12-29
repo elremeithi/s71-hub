@@ -26,6 +26,20 @@ import java.util.Map;
 public class CodeListener extends NotificationListenerService {
     private static volatile CodeListener live;
 
+    static StatusBarNotification[] currentNotices() {
+        CodeListener l = live;
+        if (l != null) try {
+            StatusBarNotification[] all = l.getActiveNotifications();
+            if (all != null) return all;
+        } catch (RuntimeException ignored) { }
+        return new StatusBarNotification[0];
+    }
+
+    static void applyRules() {
+        CodeListener l = live;
+        if (l != null) for (StatusBarNotification s : currentNotices()) NoticeFilter.apply(l, s);
+    }
+
     static boolean connected() { return live != null; }
 
     @Override
@@ -35,6 +49,7 @@ public class CodeListener extends NotificationListenerService {
         if (n == null) return;
         if (lasting(n)) MapApps.notified(sbn.getPackageName(), true);
         look(sbn, ranks);
+        NoticeFilter.apply(this, sbn);
     }
 
     @Override
@@ -58,6 +73,7 @@ public class CodeListener extends NotificationListenerService {
                 if (lasting(s.getNotification())) MapApps.notified(s.getPackageName(), true);
                 // one that came while it wasn't connected
                 if (System.currentTimeMillis() - s.getPostTime() < 3 * 60_000) look(s, ranks);
+                NoticeFilter.apply(this, s);
             }
         } catch (Exception ignored) { } // Android can refuse while it's still connecting
     }

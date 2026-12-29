@@ -175,6 +175,7 @@ final class Drawer extends FrameLayout {
         row(R.drawable.hub_key, "Pair phone", null, () -> a.startActivity(new Intent(a, PhonePairActivity.class)));
         row(R.drawable.ic_sync, "Sync phone settings", null, () -> PhoneSync.show(a));
         row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
+        row(R.drawable.ic_bell, "Notifications & toasts", null, () -> a.startActivity(new Intent(a, NoticeActivity.class)));
         row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
         row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
         row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));

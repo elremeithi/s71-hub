@@ -89,6 +89,10 @@ func (h *Hub) setupDone() []string {
 	if h.podcasts != nil && h.podcasts.Enabled() {
 		is("podcasts.one", len(h.podcasts.subscribed()) > 0)
 	}
+	if h.pdfcraft.Enabled() {
+		_, dir := h.pdfcraft.installed()
+		is("pdfcraft.installed", dir != "")
+	}
 	if h.office != nil && h.office.Enabled() {
 		_, dir := h.office.installed()
 		is("office.installed", dir != "")

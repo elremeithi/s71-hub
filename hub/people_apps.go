@@ -301,7 +301,7 @@ func (p *People) goodFolder(x Person, in string) (string, error) {
 }
 
 func usesFiles(may []string) bool {
-	return slices.Contains(may, "shelf") || slices.Contains(may, "office")
+	return slices.Contains(may, "shelf") || slices.Contains(may, "office") || slices.Contains(may, "pdfcraft")
 }
 
 // ---------- Shelf's own sign-ins ----------

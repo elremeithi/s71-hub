@@ -22,7 +22,7 @@ const peopleBoxes = (d, may) => `<div class="may">${d.services.map((v) => `<labe
 // Their files: a folder in the owner's Shelf, asked for only when something open to them shows files.
 const peopleFolder = (value) => `<label class="f hidden" id="ppFolderBox"><span>Their folder in your Shelf</span><input class="inp" id="ppFolder" maxlength="400" spellcheck="false" autocapitalize="none" value="${esc(value)}"><span class="dim small" style="margin-top:4px">Shelf and Office show them this folder and nothing outside it. It's made if it isn't there, and you see it in your own Shelf.</span></label>`;
 function peopleFolderShows(el) {
-  const show = () => $('#ppFolderBox', el).classList.toggle('hidden', !peoplePicked(el).some((id) => id === 'shelf' || id === 'office'));
+  const show = () => $('#ppFolderBox', el).classList.toggle('hidden', !peoplePicked(el).some((id) => id === 'shelf' || id === 'office' || id === 'pdfcraft'));
   $$('.may input', el).forEach((c) => c.addEventListener('change', show));
   show();
 }
@@ -48,7 +48,7 @@ async function pagePeople(el, pg) {
       <div class="cards"><div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span><div class="txt"><b>${esc(d.owner)}</b><span>You, the owner. Your password is set in the container settings.</span></div><span class="pill accent">Everything</span></div>
       ${d.people.map((p) => { const [k, t] = state(p); return `<div class="setting"><span style="color:var(--muted)">${icon('users', 22)}</span>
         <div class="txt"><b>${esc(p.name || p.user)}${p.name && p.name.toLowerCase() !== p.user ? ` <span class="dim small">${esc(p.user)}</span>` : ''}</b>
-          <span>${[...p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)), ...p.doors.map((id) => esc(d.doors.find((v) => v.id === id)?.name || id))].join(', ') || 'Nothing is open to them yet'}${p.may.includes('shelf') || p.may.includes('office') ? `<br>Files in Shelf: ${esc(p.folder)}` : ''}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
+          <span>${[...p.may.map((id) => esc(d.services.find((v) => v.id === id)?.name || id)), ...p.doors.map((id) => esc(d.doors.find((v) => v.id === id)?.name || id))].join(', ') || 'Nothing is open to them yet'}${p.may.includes('shelf') || p.may.includes('office') || p.may.includes('pdfcraft') ? `<br>Files in Shelf: ${esc(p.folder)}` : ''}<br>${p.devices ? `${p.devices} signed-in device${p.devices === 1 ? '' : 's'}, last seen ${ago(p.seen)}` : 'No signed-in devices'}${p.codes ? ' · authenticator app' : ''}${p.passkeys ? ' · passkey' : ''}</span></div>
         <span class="pill ${k}">${esc(t)}</span><button class="btn sm" data-edit="${esc(p.id)}">Change</button></div>`; }).join('')}</div>
       ${d.people.length ? '' : '<p class="muted">Nobody else yet.</p>'}`;
     $('#ppNew', el).onclick = add;

@@ -78,6 +78,7 @@ var personServices = []personService{
 	{"shelf", "Shelf", ""},
 	{"flowchat", "Flowchat", "Together with Shelf they get Notes too: files in a folder of their own."},
 	{"office", "Office", ""},
+	{"pdfcraft", "PdfCraft", ""},
 	{"arrdeck", "ArrDeck", "Your movies and shows. They can look, add titles and have them searched for. They can't delete anything, or see manga, indexers and settings."},
 	{"torrents", "Torrents", "They search with your indexers and download with your qBittorrent, into a folder of their own. They see and remove only what they added."},
 	{calendarsApp, "Calendar & contacts", ""},
@@ -402,6 +403,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	h.auth = m.auth.forPerson(x.ID, &cfg, func() (Person, bool) { return p.person(x.ID) })
 	o.setApps()
 	h.office = newOffice(h)
+	h.pdfcraft = newPDFCraft(h)
 	h.dialdeck = newDialDeck(h)
 	h.calendars = newCalendars(h)
 	h.podcasts = newPodcasts(h)
@@ -425,6 +427,7 @@ func (p *People) open(x Person) (*personHub, error) {
 	part("shelf", func(mux *http.ServeMux) { h.personApp(mux, "shelf"); h.shareShelfRoutes(mux) })
 	part("flowchat", func(mux *http.ServeMux) { h.personApp(mux, "flowchat"); h.shareFlowchatRoutes(mux) })
 	part("office", h.office.routes)
+	part("pdfcraft", h.pdfcraft.routes)
 	part("arrdeck", o.arrRoutes)
 	part("torrents", o.torrentRoutes)
 	part(calendarsApp, h.calendars.routes)
@@ -587,7 +590,7 @@ func (o *personHub) routes(mux *http.ServeMux) {
 		x, _ := h.main.people.person(h.person)
 		on := func(id string) map[string]any { return map[string]any{"enabled": o.open(id)} }
 		writeJSON(w, 200, map[string]any{
-			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": searchFirst(r, h.menu()), "apps": o.appList(), "office": on("office"), "torrents": on("torrents"),
+			"person": true, "user": x.User, "name": x.shown(), "version": hubVersion(), "session": s.ID, "menu": searchFirst(r, h.menu()), "apps": o.appList(), "office": on("office"), "pdfcraft": on("pdfcraft"), "torrents": on("torrents"),
 			"doors": h.main.doorsOf(x), "clip": on(clipApp), "calendars": on(calendarsApp), "podcasts": on("podcasts"), "links": on("links"), "timeline": on("timeline"), placesApp: on(placesApp), documentsApp: on(documentsApp), "dialdeck": on("dialdeck"),
 		})
 	}))

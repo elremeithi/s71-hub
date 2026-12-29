@@ -69,6 +69,7 @@ final class Go {
         out.add(new Target("do:unlock", "Unlock the server", R.drawable.ic_key, Kind.PHONE));
         if (!places) out.add(new Target("do:places", "Places", R.drawable.hub_places, Kind.PHONE)); // else it's among the apps
         out.add(new Target("do:record", "Timeline recording", R.drawable.ic_place, Kind.PHONE));
+        out.add(new Target("do:notices", "Notifications & toasts", R.drawable.ic_bell, Kind.PHONE));
         out.add(new Target("do:codes", "One-time codes", R.drawable.ic_code, Kind.PHONE));
         out.add(new Target("do:awake", "Keep apps awake", R.drawable.ic_awake, Kind.PHONE));
         out.add(new Target("do:apps", "Phone apps", R.drawable.ic_apps, Kind.PHONE));
@@ -121,6 +122,7 @@ final class Go {
             case "do:unlock": i = new Intent(c, UnlockActivity.class); break;
             case "do:places": i = new Intent(c, PlacesActivity.class); Hub.used(c, "#/places"); break;
             case "do:record": i = new Intent(c, TimelineActivity.class); break;
+            case "do:notices": i = new Intent(c, NoticeActivity.class); break;
             case "do:codes": i = new Intent(c, CodesActivity.class); break;
             case "do:awake": i = new Intent(c, AwakeActivity.class); break;
             case "do:apps": i = new Intent(c, AppsActivity.class); break;

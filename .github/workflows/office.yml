@@ -1,7 +1,7 @@
 # The office apps for the hub's Office page: ArtCraft's WordCraft, GridCraft, DeckCraft and
 # PdfCraft (MIT or Apache-2.0), built for the browser at the commits pinned in
 # office/versions.json, and published as one release "office-<date>-<run>" with
-# office-apps.tar.gz. Hubs install it from their Office page. Updating an app is just: change
+# office-apps.tar.gz and pdfcraft.tar.gz for separate installs. Updating an app is just: change
 # its ref and version in office/versions.json, push. (Or run it by hand under Actions.)
 name: office apps
 on:
@@ -90,6 +90,11 @@ jobs:
             curl -fsSL --retry 3 -o "office-apps/fonts/OFL-$(basename "$(dirname "$f")").txt" "https://raw.githubusercontent.com/google/fonts/$ref/$f"
           done
           ls -la office-apps/fonts
+          mkdir pdf-package
+          mv office-apps/pdfcraft pdf-package/
+          jq '{pdfcraft}' office/versions.json > pdf-package/versions.json
+          jq 'del(.pdfcraft)' office/versions.json > office-apps/versions.json
+          tar -C pdf-package -czf pdfcraft.tar.gz .
           tar -C office-apps -czf office-apps.tar.gz .
           ls -la office-apps.tar.gz
       - name: Publish the release
@@ -98,5 +103,5 @@ jobs:
         run: |
           tag="office-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
           notes=$(jq -r 'to_entries | map("- \(.key) \(.value.version) (storytold/\(.key)@\(.value.ref[0:12]))") | join("\n")' office/versions.json)
-          printf 'The office apps for the hub'"'"'s Office page, built for the browser:\n\n%s\n\nArtCraft'"'"'s apps are dual-licensed MIT or Apache-2.0; the ArtCraft name and logos are their trademarks. Install from the hub: Office -> Install.\n' "$notes" > notes.md
-          gh release create "$tag" office-apps.tar.gz --title "Office apps ($tag)" --notes-file notes.md --latest=false
+          printf 'The office apps for the hub'"'"'s Office page, built for the browser:\n\n%s\n\nArtCraft'"'"'s apps are dual-licensed MIT or Apache-2.0; the ArtCraft name and logos are their trademarks. Install from the hub: Office or PdfCraft -> Install.\n' "$notes" > notes.md
+          gh release create "$tag" office-apps.tar.gz pdfcraft.tar.gz --title "Office apps ($tag)" --notes-file notes.md --latest=false

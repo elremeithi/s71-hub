@@ -18,7 +18,7 @@ import (
 func envOn(id string) bool { return envBool("ENABLE_"+strings.ToUpper(id), true) }
 
 // nativeServices are the services the hub runs itself, apart from the assistant.
-var nativeServices = []string{notesApp, documentsApp, "dialdeck", "podcasts", "office", "pihole", nginxService, "mail", "torrents", "links", "timeline", placesApp, photosService, homenetApp, "pctools", phonePrivacy, "sms"}
+var nativeServices = []string{notesApp, documentsApp, "dialdeck", "podcasts", "office", "pdfcraft", "pihole", nginxService, "mail", "torrents", "links", "timeline", placesApp, photosService, homenetApp, "pctools", phonePrivacy, "sms"}
 
 // mailServices are the mail apps, each with a switch of its own. Mail is one of them at a time:
 // switching one on switches the other off, and with both off there is no Mail in the hub.
@@ -62,7 +62,7 @@ func (h *Hub) services() []Service {
 		}
 		out = append(out, Service{ID: d.ID, Name: d.Name, On: on, Locked: d.Locked})
 	}
-	names := map[string]string{notesApp: "Notes", documentsApp: "Documents", "dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", placesApp: "Places", photosService: "Immich", homenetApp: "Home network", "pctools": "Tools", phonePrivacy: "Phone privacy", "sms": "SMS Sync"}
+	names := map[string]string{notesApp: "Notes", documentsApp: "Documents", "dialdeck": "DialDeck", "podcasts": "Podcasts", "office": "Office", "pdfcraft": "PdfCraft", "pihole": "Pi-hole", nginxService: "Nginx", "torrents": "Torrents", "links": "Reader & Links", "timeline": "Timeline", placesApp: "Places", photosService: "Immich", homenetApp: "Home network", "pctools": "Tools", phonePrivacy: "Phone privacy", "sms": "SMS Sync"}
 	for _, id := range nativeServices {
 		if id == "mail" {
 			for _, app := range mailServices {

@@ -8,7 +8,7 @@ const SR_WORDS = {
   home: 'dashboard unraid server disks array cpu', shelf: 'files folders photos upload download share drive', flowchat: 'chat messages notes send to myself', syncking: 'syncthing sync folders devices',
   fastdav: 'webdav network drive', arrdeck: 'sonarr radarr lidarr prowlarr movies shows series music requests downloads', dialdeck: 'speed dial bookmarks new tab', immich: 'photos pictures camera backup',
   notes: 'markdown write to-do journal', documents: 'papers scan bills contracts invoices warranty reminders ocr', places: 'locations addresses navigate map waze vela', calendars: 'events appointments contacts phone numbers birthdays tasks holidays',
-  podcasts: 'episodes antennapod listen', links: 'rss feeds reader short links qr codes', timeline: 'location history where was i map drives', office: 'word excel powerpoint documents spreadsheets', mail: 'email fastmail thunderbird',
+  podcasts: 'episodes antennapod listen', links: 'rss feeds reader short links qr codes', timeline: 'location history where was i map drives', pdfcraft: 'pdf edit annotate sign documents', office: 'word excel powerpoint documents spreadsheets', mail: 'email fastmail thunderbird',
   homenet: 'internet speed test wake on lan wol ups power cut battery devices router wifi outage nut',
   torrents: 'magnet qbittorrent prowlarr download', pihole: 'dns blocking lists domains', nginx: 'proxy hosts certificates domains ssl', vaultwarden: 'passwords bitwarden', browser: 'isolated web links safe', pctools: 'windows android apps apk backup install tweaks debloat',
   phoneprivacy: 'google audit trackers grapheneos', apkclean: 'apk trackers repack', drop: 'upload files from others share link', clipboard: 'copy paste codes otp', assistant: 'ai chat ask model',

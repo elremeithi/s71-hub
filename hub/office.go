@@ -99,6 +99,7 @@ type officeOpen struct {
 }
 
 type Office struct {
+	service string
 	h       *Hub
 	mu      sync.Mutex
 	open    *officeOpen
@@ -109,15 +110,41 @@ type Office struct {
 }
 
 func newOffice(h *Hub) *Office {
-	o := &Office{h: h, open: &officeOpen{locks: map[string]map[string]*officeLock{}}, api: "https://api.github.com", nowFunc: time.Now}
+	o := &Office{service: "office", h: h, open: &officeOpen{locks: map[string]map[string]*officeLock{}}, api: "https://api.github.com", nowFunc: time.Now}
 	if h.main != nil && h.main.office != nil {
 		o.open = h.main.office.open
 	}
 	return o
 }
 
-func (o *Office) Enabled() bool { return o.h.serviceOn("office") }
-func (o *Office) dir() string   { return filepath.Join(o.h.cfg.ConfigDir, "office") }
+func newPDFCraft(h *Hub) *Office {
+	o := newOffice(h)
+	o.service = "pdfcraft"
+	if h.main != nil && h.main.pdfcraft != nil {
+		o.open = h.main.pdfcraft.open
+	}
+	return o
+}
+
+func (o *Office) Enabled() bool          { return o != nil && o.h.serviceOn(o.service) }
+func (o *Office) accepts(id string) bool { return (id == "pdfcraft") == (o.service == "pdfcraft") }
+func (o *Office) asset(name string) bool {
+	first, _, _ := strings.Cut(strings.TrimPrefix(name, "/"), "/")
+	if first == "versions.json" {
+		return true
+	}
+	if first == "fonts" {
+		return o.service == "office"
+	}
+	return officeAppByID(first) != nil && o.accepts(first)
+}
+func (o *Office) packageName() string {
+	if o.service == "pdfcraft" {
+		return "pdfcraft.tar.gz"
+	}
+	return "office-apps.tar.gz"
+}
+func (o *Office) dir() string { return filepath.Join(o.h.cfg.ConfigDir, o.service) }
 func (o *Office) repo() string {
 	return env("OFFICE_GITHUB_REPO", env("DOWNLOADS_GITHUB_OWNER", "elremeithi")+"/s71-hub")
 }
@@ -125,9 +152,21 @@ func (o *Office) repo() string {
 // installed: the release the apps come from now, and the folder holding them.
 func (o *Office) installed() (tag, dir string) {
 	if o.h.main != nil { // the owner's, for everybody
+		if o.service == "pdfcraft" {
+			return o.h.main.pdfcraft.installed()
+		}
 		return o.h.main.office.installed()
 	}
 	b, err := os.ReadFile(filepath.Join(o.dir(), "apps", "current"))
+	// Existing installations bundled PdfCraft. Reuse those files until a standalone install.
+	if os.IsNotExist(err) && o.service == "pdfcraft" {
+		legacy, folder := o.h.office.installed()
+		if folder != "" {
+			if _, e := os.Stat(filepath.Join(folder, "pdfcraft", "index.html")); e == nil {
+				return "bundled-" + legacy, folder
+			}
+		}
+	}
 	if err != nil {
 		return "", ""
 	}
@@ -143,21 +182,30 @@ func (o *Office) installed() (tag, dir string) {
 }
 
 func (o *Office) routes(mux *http.ServeMux) {
-	api := o.h.api
-	mux.HandleFunc("GET /api/office", api(o.apiOverview))
-	if o.h.main == nil {
-		mux.HandleFunc("POST /api/office/install", api(o.apiInstall))
+	api := func(fn func(http.ResponseWriter, *http.Request, *Session)) http.HandlerFunc {
+		return o.h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+			if !o.Enabled() {
+				http.NotFound(w, r)
+				return
+			}
+			fn(w, r, s)
+		})
 	}
-	mux.HandleFunc("GET /api/office/list", api(o.apiList))
-	mux.HandleFunc("GET /api/office/file", api(o.apiGetFile))
-	mux.HandleFunc("PUT /api/office/file", api(o.apiPutFile))
-	mux.HandleFunc("POST /api/office/file", api(o.apiNewFile))
-	mux.HandleFunc("POST /api/office/lock", api(o.apiLock))
-	mux.HandleFunc("DELETE /api/office/lock", api(o.apiUnlock))
-	mux.HandleFunc("GET /api/office/versions", api(o.apiVersions))
-	mux.HandleFunc("GET /api/office/versions/file", api(o.apiVersionFile))
-	mux.HandleFunc("POST /api/office/versions/restore", api(o.apiRestore))
-	mux.HandleFunc("GET /office/edit", o.page(func(w http.ResponseWriter, r *http.Request) {
+	base := "/api/" + o.service
+	mux.HandleFunc("GET "+base, api(o.apiOverview))
+	if o.h.main == nil {
+		mux.HandleFunc("POST "+base+"/install", api(o.apiInstall))
+	}
+	mux.HandleFunc("GET "+base+"/list", api(o.apiList))
+	mux.HandleFunc("GET "+base+"/file", api(o.apiGetFile))
+	mux.HandleFunc("PUT "+base+"/file", api(o.apiPutFile))
+	mux.HandleFunc("POST "+base+"/file", api(o.apiNewFile))
+	mux.HandleFunc("POST "+base+"/lock", api(o.apiLock))
+	mux.HandleFunc("DELETE "+base+"/lock", api(o.apiUnlock))
+	mux.HandleFunc("GET "+base+"/versions", api(o.apiVersions))
+	mux.HandleFunc("GET "+base+"/versions/file", api(o.apiVersionFile))
+	mux.HandleFunc("POST "+base+"/versions/restore", api(o.apiRestore))
+	mux.HandleFunc("GET /"+o.service+"/edit", o.page(func(w http.ResponseWriter, r *http.Request) {
 		b, err := webFS.ReadFile("web/office-edit.html")
 		if err != nil {
 			http.Error(w, "missing page", 500)
@@ -167,7 +215,7 @@ func (o *Office) routes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)
 	}))
-	mux.HandleFunc("GET /office/app/{rest...}", o.page(o.serveApp))
+	mux.HandleFunc("GET /"+o.service+"/app/{rest...}", o.page(o.serveApp))
 }
 
 // page: signed-in browsers only; others go to the sign-in page and come back.
@@ -178,7 +226,7 @@ func (o *Office) page(fn http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if o.h.auth.Session(r) == nil {
-			if strings.HasPrefix(r.URL.Path, "/office/app/") && !strings.HasSuffix(r.URL.Path, "/") && !strings.HasSuffix(r.URL.Path, ".html") {
+			if strings.HasPrefix(r.URL.Path, "/"+o.service+"/app/") && !strings.HasSuffix(r.URL.Path, "/") && !strings.HasSuffix(r.URL.Path, ".html") {
 				http.Error(w, "sign in first", http.StatusUnauthorized)
 				return
 			}
@@ -210,6 +258,10 @@ func (o *Office) serveApp(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+	}
+	if !o.asset(rest) {
+		http.NotFound(w, r)
+		return
 	}
 	file := filepath.Join(dir, filepath.FromSlash(rest))
 	h := w.Header()
@@ -303,8 +355,14 @@ func (o *Office) latestRelease() (*officeRelease, error) {
 		if r.Draft || !strings.HasPrefix(r.Tag, "office-") {
 			continue
 		}
+		hasPDF := false
 		for _, a := range r.Assets {
-			if a.Name == "office-apps.tar.gz" {
+			if a.Name == "pdfcraft.tar.gz" {
+				hasPDF = true
+			}
+		}
+		for _, a := range r.Assets {
+			if a.Name == o.packageName() || (o.service == "pdfcraft" && a.Name == "office-apps.tar.gz" && !hasPDF) {
 				l := &officeRelease{Tag: r.Tag, URL: a.URL, Size: a.Size, checked: time.Now()}
 				o.mu.Lock()
 				o.latest = l
@@ -318,7 +376,7 @@ func (o *Office) latestRelease() (*officeRelease, error) {
 
 // localPackage: an office-apps.tar.gz put in /config/office by hand, for a hub that can't reach GitHub.
 func (o *Office) localPackage() string {
-	p := filepath.Join(o.dir(), "office-apps.tar.gz")
+	p := filepath.Join(o.dir(), o.packageName())
 	if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
 		return p
 	}
@@ -354,6 +412,9 @@ func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session)
 		}
 	}
 	for _, a := range officeApps {
+		if !o.accepts(a.ID) {
+			continue
+		}
 		e := map[string]any{"id": a.ID, "name": a.Name, "kind": a.Kind, "exts": a.Exts, "new": a.New}
 		if dir != "" {
 			_, err := os.Stat(filepath.Join(dir, a.ID, "index.html"))
@@ -364,7 +425,7 @@ func (o *Office) apiOverview(w http.ResponseWriter, r *http.Request, s *Session)
 	}
 	out := map[string]any{"installed": tag, "apps": apps, "local": o.h.main == nil && o.localPackage() != "", "fonts": officeFonts(dir)}
 	if err := o.h.filesReady(); err != nil {
-		L.Once("office:"+o.h.cfg.User, time.Hour, "office", "warn", "%s: %v", o.h.cfg.User, err)
+		L.Once(o.service+":"+o.h.cfg.User, time.Hour, o.service, "warn", "%s: %v", o.h.cfg.User, err)
 	}
 	if fi, err := os.Stat(o.h.shelfRoot()); err != nil || !fi.IsDir() {
 		out["noFolder"] = true
@@ -398,7 +459,7 @@ func (o *Office) apiInstall(w http.ResponseWriter, r *http.Request, _ *Session) 
 		o.inst.Running = false
 		if err != nil {
 			o.inst.Error = err.Error()
-			L.Errorf("office", "installing the office apps failed: %v", err)
+			L.Errorf(o.service, "editor installation failed: %v", err)
 		} else {
 			o.inst.Finished = true
 		}
@@ -438,7 +499,7 @@ func (o *Office) install() error {
 		}
 		defer f.Close()
 		fi, _ := f.Stat()
-		tag = "office-local-" + time.Now().Format("20060102-150405")
+		tag = o.service + "-local-" + time.Now().Format("20060102-150405")
 		o.mu.Lock()
 		o.inst.Tag, o.inst.Total = tag, fi.Size()
 		o.mu.Unlock()
@@ -467,12 +528,15 @@ func (o *Office) install() error {
 	tmp := filepath.Join(appsDir, "."+tag+".part")
 	_ = os.RemoveAll(tmp)
 	o.setPhase("Unpacking")
-	if err := officeUnpack(src, tmp); err != nil {
+	if err := unpackEditors(src, tmp, o.asset); err != nil {
 		_ = os.RemoveAll(tmp)
 		return err
 	}
 	ok := false
 	for _, a := range officeApps {
+		if !o.accepts(a.ID) {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(tmp, a.ID, "index.html")); err == nil {
 			ok = true
 		}
@@ -480,6 +544,12 @@ func (o *Office) install() error {
 	if !ok {
 		_ = os.RemoveAll(tmp)
 		return errors.New("the package holds none of the apps")
+	}
+	if o.service == "office" {
+		if err := o.h.pdfcraft.preserveBundled(); err != nil {
+			_ = os.RemoveAll(tmp)
+			return fmt.Errorf("keeping the existing PdfCraft installation: %w", err)
+		}
 	}
 	final := filepath.Join(appsDir, tag)
 	_ = os.RemoveAll(final)
@@ -498,14 +568,53 @@ func (o *Office) install() error {
 	if p := o.localPackage(); p != "" {
 		_ = os.Rename(p, p+".installed")
 	}
-	L.Infof("office", "office apps installed (%s)", tag)
+	L.Infof(o.service, "editor installed (%s)", tag)
 	return nil
+}
+
+// Office upgrades remove old build folders. Before the first upgrade, preserve
+// the previously bundled PDF editor even if the admin has disabled the service.
+func (o *Office) preserveBundled() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	tag, source := o.installed()
+	if !strings.HasPrefix(tag, "bundled-") || source == "" || source == filepath.Join(o.dir(), "apps", tag) {
+		return nil
+	}
+	if o.inst.Running {
+		return errors.New("PdfCraft installation in progress, try again when it finishes")
+	}
+	apps := filepath.Join(o.dir(), "apps")
+	if err := os.MkdirAll(apps, 0755); err != nil {
+		return err
+	}
+	temp, err := os.MkdirTemp(apps, ".migrate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+	if err := os.CopyFS(filepath.Join(temp, "pdfcraft"), os.DirFS(filepath.Join(source, "pdfcraft"))); err != nil {
+		return err
+	}
+	if versions, err := os.ReadFile(filepath.Join(source, "versions.json")); err == nil {
+		if err := os.WriteFile(filepath.Join(temp, "versions.json"), versions, 0644); err != nil {
+			return err
+		}
+	}
+	dest := filepath.Join(apps, tag)
+	if err := os.Rename(temp, dest); err != nil {
+		if _, e := os.Stat(filepath.Join(dest, "pdfcraft", "index.html")); e != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(apps, "current"), []byte(tag+"\n"), 0644)
 }
 
 var officeCompress = regexp.MustCompile(`\.(wasm|js|mjs|css|html|json|svg|txt|map)$`)
 
 // officeUnpack writes a .tar.gz into dir, compressing big text and wasm files to name.gz.
-func officeUnpack(r io.Reader, dir string) error {
+func officeUnpack(r io.Reader, dir string) error { return unpackEditors(r, dir, nil) }
+func unpackEditors(r io.Reader, dir string, accept func(string) bool) error {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return errors.New("this isn't an office package (.tar.gz)")
@@ -521,7 +630,7 @@ func officeUnpack(r io.Reader, dir string) error {
 			return fmt.Errorf("unpacking: %w", err)
 		}
 		name := path.Clean("/" + strings.TrimPrefix(hd.Name, "./"))
-		if name == "/" {
+		if name == "/" || (accept != nil && !accept(name)) {
 			continue
 		}
 		dest := filepath.Join(dir, filepath.FromSlash(name))
@@ -583,6 +692,9 @@ func (o *Office) file(rel string) (string, error) {
 	if base == "" || strings.HasPrefix(base, ".") {
 		return "", errors.New("that file is outside Shelf")
 	}
+	if app := officeAppFor(base); app == nil || !o.accepts(app.ID) {
+		return "", errors.New("unsupported document type")
+	}
 	d, err := o.h.shelfDir(dir)
 	if err != nil {
 		return "", err
@@ -631,7 +743,7 @@ func (o *Office) apiList(w http.ResponseWriter, r *http.Request, _ *Session) {
 			folders = append(folders, de.Name())
 			continue
 		}
-		if a := officeAppFor(de.Name()); a != nil && fi.Mode().IsRegular() {
+		if a := officeAppFor(de.Name()); a != nil && o.accepts(a.ID) && fi.Mode().IsRegular() {
 			files = append(files, map[string]any{"name": de.Name(), "size": fi.Size(), "modified": fi.ModTime(), "app": a.ID, "kind": a.Kind})
 		}
 	}
@@ -699,7 +811,7 @@ func (o *Office) apiPutFile(w http.ResponseWriter, r *http.Request, s *Session) 
 		return
 	}
 	nfi, _ := os.Stat(p)
-	L.Infof("office", "saved %s (%s)", o.rel(p), bytesText(n))
+	L.Infof(o.service, "saved %s (%s)", o.rel(p), bytesText(n))
 	writeJSON(w, 200, map[string]any{"ok": true, "version": fileVersion(nfi)})
 }
 
@@ -715,6 +827,14 @@ func (o *Office) apiNewFile(w http.ResponseWriter, r *http.Request, s *Session) 
 		return
 	}
 	name := cleanShareName(r.URL.Query().Get("name"))
+	// Exports can be other formats (for example, a spreadsheet exported to PDF).
+	// Imports always belong to this service.
+	if r.URL.Query().Get("export") != "1" {
+		if a := officeAppFor(name); a == nil || !o.accepts(a.ID) {
+			jsonErr(w, 400, errors.New("unsupported document type"))
+			return
+		}
+	}
 	tmp, n, err := o.receive(dir, r)
 	if err != nil {
 		jsonErr(w, 400, err)
@@ -755,7 +875,7 @@ func (o *Office) apiNewFile(w http.ResponseWriter, r *http.Request, s *Session) 
 	_ = os.Chmod(dest, 0o664)
 	_ = os.Chown(dest, o.h.cfg.PUID, o.h.cfg.PGID)
 	fi, _ := os.Stat(dest)
-	L.Infof("office", "saved a new file %s (%s)", o.rel(dest), bytesText(n))
+	L.Infof(o.service, "saved a new file %s (%s)", o.rel(dest), bytesText(n))
 	writeJSON(w, 200, map[string]any{"ok": true, "path": o.rel(dest), "name": name, "version": fileVersion(fi)})
 }
 
@@ -807,13 +927,14 @@ func copyOver(src, dst string) error {
 
 func (o *Office) versionsDir(p string) string {
 	s := sha1.Sum([]byte(o.rel(p)))
-	return filepath.Join(o.dir(), "versions", hex.EncodeToString(s[:10]))
+	// Keep existing PDF history and backup paths intact.
+	return filepath.Join(o.h.cfg.ConfigDir, "office", "versions", hex.EncodeToString(s[:10]))
 }
 
 func (o *Office) keepVersion(p string, fi os.FileInfo) {
 	vd := o.versionsDir(p)
 	if err := os.MkdirAll(vd, 0o700); err != nil {
-		L.Warnf("office", "can't keep an earlier version of %s: %v", o.rel(p), err)
+		L.Warnf(o.service, "can't keep an earlier version of %s: %v", o.rel(p), err)
 		return
 	}
 	_ = os.WriteFile(filepath.Join(vd, "path"), []byte(o.rel(p)), 0o600)
@@ -937,7 +1058,7 @@ func (o *Office) apiRestore(w http.ResponseWriter, r *http.Request, _ *Session) 
 		return
 	}
 	nfi, _ := os.Stat(p)
-	L.Infof("office", "put back an earlier version of %s", o.rel(p))
+	L.Infof(o.service, "put back an earlier version of %s", o.rel(p))
 	writeJSON(w, 200, map[string]any{"ok": true, "version": fileVersion(nfi)})
 }
 

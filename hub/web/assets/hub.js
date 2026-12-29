@@ -109,6 +109,7 @@ const IC = {
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 11h6M9 14h6M9 17h4"/>',
   sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>',
   slides: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 17v3M8 21h8"/>',
+  pdfcraft: '<path d="M5 3h9l5 5v13H5zM14 3v5h5M8 16l3-6 2 5 3-2"/>',
   pdf: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><text x="8" y="17" font-size="5.5" stroke="none" fill="currentColor" font-family="sans-serif" font-weight="700">PDF</text>',
   pihole: '<path d="M12 3c3 2 6 2 8 2 0 8-3 13-8 16-5-3-8-8-8-16 2 0 5 0 8-2z"/><path d="M9 12l2 2 4-4"/>',
   nginx: '<circle cx="5.5" cy="12" r="2.5"/><path d="M8 12h3.5M11.5 12c3 0 2-6 5-6M11.5 12c3 0 2 6 5 6M11.5 12h5"/><circle cx="18.5" cy="6" r="2"/><circle cx="18.5" cy="12" r="2"/><circle cx="18.5" cy="18" r="2"/>',
@@ -142,7 +143,7 @@ const icon = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0
 
 // ---------------------------------------------------------------- state & routing
 const S = { me: null, editing: false, frames: {}, page: null, timer: null };
-const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, homenet: 1, browser: 1, pctools: 1, sms: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
+const NATIVE = { dialdeck: 1, podcasts: 1, office: 1, pdfcraft: 1, pihole: 1, nginx: 1, mail: 1, torrents: 1, links: 1, timeline: 1, places: 1, documents: 1, homenet: 1, browser: 1, pctools: 1, sms: 1, phoneprivacy: 1, drop: 1, calendars: 1, immich: 1, vaultwarden: 1, apkclean: 1 };
 
 async function loadMe() {
   S.me = await api('GET', '/api/me');
@@ -164,7 +165,8 @@ function route() {
   // The RaidPilot app sees #/app/… and opens that app in a section of its own.
   if (kind === 'app' && S.me.menu.some((m) => m.id === id && !NATIVE[id])) return document.documentElement.classList.contains('in-app') ? undefined : showFrame(id);
   if (kind === 'dialdeck' && S.me.dialdeck.enabled) return showPage('dialdeck', pageDialDeck);
-  if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURI(h.slice(7))));
+  if (kind === 'pdfcraft' && S.me.pdfcraft?.enabled) return showPage('pdfcraft', (el, pg) => pageOffice(el, pg, decodeURIComponent(h.slice(9)), 'pdfcraft'));
+  if (kind === 'office' && S.me.office?.enabled) return showPage('office', (el, pg) => pageOffice(el, pg, decodeURIComponent(h.slice(7))));
   if (kind === 'mail' && S.me.mail?.enabled) {
     // Mail in the menu does what Mail → "When I pick Mail in the menu" says; #/mail/settings
     // always shows the hub's page, #/mail/here always the mail app inside the hub.
@@ -261,7 +263,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', sms: 'SMS Sync', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', pdfcraft: 'PdfCraft', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', sms: 'SMS Sync', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -1228,10 +1230,15 @@ function wireSignIn(el, lg, redraw) {
 // ---------------------------------------------------------------- office
 // Documents in Shelf's folder, opened in ArtCraft's browser apps on the hub (/office/edit).
 const OFFICE_ICON = { wordcraft: 'doc', gridcraft: 'sheet', deckcraft: 'slides', pdfcraft: 'pdf' };
-async function pageOffice(el, pg, path) {
+async function pageOffice(el, pg, path, service = 'office') {
+  const pdf = service === 'pdfcraft';
+  const label = pdf ? 'PdfCraft' : 'Office';
+  const endpoint = '/api/' + service;
+  const folderLink = (p) => '#/' + service + '/' + p.split('/').map(encodeURIComponent).join('/');
+  const editor = '/' + service + '/edit?path=';
   path = (path || '').split('/').filter(Boolean).join('/');
-  let ov = await api('GET', '/api/office');
-  const openFile = (p) => window.open('/office/edit?path=' + encodeURIComponent(p), '_blank');
+  let ov = await api('GET', endpoint);
+  const openFile = (p) => window.open(editor + encodeURIComponent(p), '_blank');
   const newFile = async (app) => {
     const a = ov.apps.find((x) => x.id === app);
     const d = dialog(`<div class="body"><h3>New ${esc(a.kind.toLowerCase())}</h3><label class="f"><span>Name</span><input class="inp" id="nfName" value="${esc('New ' + a.kind.toLowerCase())}"></label>
@@ -1244,53 +1251,71 @@ async function pageOffice(el, pg, path) {
   const installCard = () => {
     const i = ov.install || {};
     const pct = i.total ? Math.min(100, (i.got / i.total) * 100) : 0;
-    return `<div class="card"><h2 style="margin-top:0">${ov.installed ? 'Update the office apps' : 'Install the office apps'}</h2>
-      <p class="muted">${ov.installed ? '' : 'Office edits your Word, Excel, PowerPoint and PDF files right here in the browser, from any computer. '}The apps are ArtCraft's open-source WordCraft, GridCraft, DeckCraft and PdfCraft. They're downloaded once to the server${ov.latestSize ? ` (${bytes(ov.latestSize)})` : ''}; each browser then loads them from the hub, never from the internet.</p>
+    return `<div class="card"><h2 style="margin-top:0">${ov.installed ? 'Update' : 'Install'} ${pdf ? 'PdfCraft' : 'the office apps'}</h2>
+      <p class="muted">${pdf ? 'Edit PDF files with ArtCraft’s open-source PdfCraft.' : 'Edit Word, Excel and PowerPoint files with WordCraft, GridCraft and DeckCraft.'} Download once to your hub${ov.latestSize ? ` (${bytes(ov.latestSize)})` : ''}. Your browser loads the editor from RaidPilot.</p>
       ${i.running ? `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><p class="small dim">${esc(i.phase || '')}${i.total ? ` · ${bytes(i.got)} of ${bytes(i.total)}` : ''}</p>`
-        : `<div class="row"><button class="btn primary" id="ofInstall">${ov.local ? 'Install from the package in /config/office' : ov.installed ? 'Update to ' + esc(ov.latest || 'the newest') : 'Install'}</button>${ov.latestError && !ov.local ? `<span class="small bad">${esc(ov.latestError)}</span>` : ''}</div>`}
+        : `<div class="row"><button class="btn primary" id="ofInstall">${ov.local ? 'Install from the package in /config/' + service : ov.installed ? 'Update to ' + esc(ov.latest || 'the newest') : 'Install'}</button>${ov.latestError && !ov.local ? `<span class="small bad">${esc(ov.latestError)}</span>` : ''}</div>`}
       ${i.error ? `<p class="bad small">${esc(i.error)}</p>` : ''}
-      <p class="dim small">No internet on the server? Put <code>office-apps.tar.gz</code> from this hub's GitHub releases in the <code>office</code> folder of the hub's appdata, then install.</p></div>`;
+      <p class="dim small">No internet on the server? Put <code>${pdf ? 'pdfcraft.tar.gz' : 'office-apps.tar.gz'}</code> from this hub's GitHub releases in the <code>${service}</code> folder of the hub's appdata, then install.</p></div>`;
   };
   const draw = async () => {
     if (pg.dead) return;
-    if (S.me.person && (ov.noFolder || !ov.installed)) { el.innerHTML = `<h1>Office</h1><div class="empty">${ov.noFolder ? "Your folder can't be reached" : "The office apps aren't installed yet"}: ask the owner of this RaidPilot.</div>`; return; }
-    if (ov.noFolder) { el.innerHTML = `<h1>Office</h1><div class="empty">Shelf's folder isn't mapped into the hub, so there are no documents to show. Map your Shelf share to <code>/data/shelf</code> in the container settings.</div>`; return; }
+    if (S.me.person && (ov.noFolder || !ov.installed)) { el.innerHTML = `<h1>${label}</h1><div class="empty">${ov.noFolder ? "Your folder can't be reached" : label + " isn't installed yet"}: ask the owner of this RaidPilot.</div>`; return; }
+    if (ov.noFolder) { el.innerHTML = `<h1>${label}</h1><div class="empty">Shelf's folder isn't mapped into the hub, so there are no documents to show. Map your Shelf share to <code>/data/shelf</code> in the container settings.</div>`; return; }
     if (!ov.installed || ov.install?.running) {
-      el.innerHTML = `<h1>Office</h1><p class="sub">Your documents in Shelf, edited in the browser.</p>${installCard()}`;
+      el.innerHTML = `<h1>${label}</h1><p class="sub">${pdf ? 'Open, edit and save PDFs on your hub.' : 'Your documents in Shelf, edited in the browser.'}</p>${installCard()}`;
       wireInstall();
       return;
     }
-    const list = await api('GET', '/api/office/list?path=' + encodeURIComponent(path)).catch((e) => ({ error: e.message }));
+    const list = await api('GET', endpoint + '/list?path=' + encodeURIComponent(path)).catch((e) => ({ error: e.message }));
     if (pg.dead) return;
     const parts = path ? path.split('/') : [];
-    const crumbs = [`<a href="#/office">Shelf</a>`, ...parts.map((p, i) => `<a href="#/office/${encodeURI(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`)].join(' <span class="dim">/</span> ');
-    el.innerHTML = `<div class="pb-head"><h1>Office</h1><div style="flex:1"></div>
+    const crumbs = [`<a href="#/${service}">Files</a>`, ...parts.map((p, i) => `<a href="${folderLink(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`)].join(' <span class="dim">/</span> ');
+    el.innerHTML = `<div class="pb-head"><h1>${label}</h1><div style="flex:1"></div>
+        ${pdf ? '<button id="pdfPick" class="btn primary">Import PDF</button><input hidden type="file" id="pdfFile" accept="application/pdf,.pdf">' : ''}
         ${ov.apps.filter((a) => a.new && a.installed).map((a) => `<button class="btn" data-new="${a.id}">${icon(OFFICE_ICON[a.id], 16)} New ${esc(a.kind.toLowerCase())}</button>`).join('')}</div>
-      <p class="sub">Your documents in Shelf. They open in a new tab, and every save goes straight back to the server.</p>
+      <p class="sub">${pdf ? 'Tap a PDF to edit it. Import saves a new copy in this folder.' : 'Your documents in Shelf open in a new tab and save straight back to the server.'}</p>
       ${ov.local ? installCard() : ''}
       <div class="of-crumbs">${crumbs}</div>
       ${list.error ? `<div class="card">${esc(list.error)}</div>` : `<div class="card of-list">
-        ${list.folders.map((f) => `<a class="of-row" href="#/office/${encodeURI((path ? path + '/' : '') + f)}">${icon('folder', 20)}<b>${esc(f)}</b><span></span><span></span></a>`).join('')}
+        ${list.folders.map((f) => `<a class="of-row" href="${folderLink((path ? path + '/' : '') + f)}">${icon('folder', 20)}<b>${esc(f)}</b><span></span><span></span></a>`).join('')}
         ${list.files.map((f) => `<button class="of-row" data-open="${esc((path ? path + '/' : '') + f.name)}"><span class="of-ic ${f.app}">${icon(OFFICE_ICON[f.app], 20)}</span><b>${esc(f.name)}</b><span class="dim small">${ago(f.modified)}</span><span class="dim small">${bytes(f.size)}</span></button>`).join('')}
-        ${!list.folders.length && !list.files.length ? '<div class="empty">No documents here yet. Make one with the New buttons, or put Word, Excel, PowerPoint or PDF files in this Shelf folder.</div>' : ''}
+        ${!list.folders.length && !list.files.length ? `<div class="empty">${pdf ? 'No PDFs here yet. Import a PDF or open another folder.' : 'No documents here yet. Create one above or add Word, Excel or PowerPoint files here.'}</div>` : ''}
       </div>`}
-      <p class="dim small" style="margin-top:16px">Only files these apps open are listed. ${ov.apps.map((a) => `${esc(a.name)} ${esc(a.version || '')}`).join(' · ')} by ArtCraft, open source (MIT or Apache-2.0). They're early versions: the hub keeps the last 10 versions of every file, under <b>Earlier versions</b> in the editor.
+      <p class="dim small" style="margin-top:16px">${ov.apps.map((a) => `${esc(a.name)} ${esc(a.version || '')}`).join(' · ')} by ArtCraft, open source (MIT or Apache-2.0). The hub keeps the last 10 versions of every file, under <b>Earlier versions</b> in the editor.
         ${S.me.person ? '' : '<button class="btn sm link" id="ofCheck">Check for updates</button>'}</p>
       <div id="ofUpd"></div>`;
+    if (pdf) {
+      const pick = $('#pdfPick', el), input = $('#pdfFile', el);
+      pick.onclick = () => input.click();
+      input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        input.value = '';
+        if (!/\.pdf$/i.test(file.name) || file.size > 512 * 1024 * 1024) return toast('Choose a PDF up to 512 MB', 'bad');
+        pick.disabled = true;
+        pick.textContent = 'Importing…';
+        try {
+          const saved = await api('POST', endpoint + '/file?dir=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(file.name), undefined, file);
+          if (!pg.dead) location.assign(editor + encodeURIComponent(saved.path));
+        } catch (e) { toast(e.message, 'bad'); }
+        finally { pick.disabled = false; pick.textContent = 'Import PDF'; }
+      };
+    }
     $$('[data-open]', el).forEach((b) => { b.onclick = () => openFile(b.dataset.open); });
     if (ov.local) wireInstall();
     $$('[data-new]', el).forEach((b) => { b.onclick = () => newFile(b.dataset.new); });
     if ($('#ofCheck')) $('#ofCheck').onclick = async () => {
-      ov = await api('GET', '/api/office?check=1');
+      ov = await api('GET', endpoint + '?check=1');
       if (ov.latest && ov.latest !== ov.installed) { $('#ofUpd').innerHTML = installCard(); wireInstall(); }
-      else toast(ov.latestError || 'The office apps are up to date', ov.latestError ? 'bad' : '');
+      else toast(ov.latestError || label + ' is up to date', ov.latestError ? 'bad' : '');
     };
   };
   const wireInstall = () => {
     const b = $('#ofInstall');
     if (b) b.onclick = async () => {
       b.disabled = true;
-      try { await api('POST', '/api/office/install'); } catch (e) { toast(e.message, 'bad'); }
+      try { await api('POST', endpoint + '/install'); } catch (e) { toast(e.message, 'bad'); }
       poll();
     };
     if (ov.install?.running) poll();
@@ -1300,15 +1325,15 @@ async function pageOffice(el, pg, path) {
     if (polling) return; polling = true;
     while (!pg.dead) {
       await new Promise((r) => setTimeout(r, 1000));
-      ov = await api('GET', '/api/office').catch(() => ov);
+      ov = await api('GET', endpoint).catch(() => ov);
       if (!ov.install?.running) break;
       const c = $('.card', el); if (c) { c.outerHTML = installCard(); }
     }
     polling = false;
-    if (ov.install?.error) toast(ov.install.error, 'bad'); else if (ov.installed) toast('The office apps are installed');
+    if (ov.install?.error) toast(ov.install.error, 'bad'); else if (ov.installed) toast(label + ' is installed');
     draw();
   };
-  if (!ov.installed && !ov.local && !S.me.person) ov = { ...ov, ...(await api('GET', '/api/office?check=1').catch(() => ({}))) };
+  if (!ov.installed && !ov.local && !S.me.person) ov = { ...ov, ...(await api('GET', endpoint + '?check=1').catch(() => ({}))) };
   await draw();
 }
 
@@ -2141,7 +2166,7 @@ async function pageTimeline(el, pg, sub) {
   await draw();
 }
 
-const LOG_NAMES = { documents: 'Documents', homenet: 'Home network', places: 'Places', phoneapps: 'Phone apps', hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', links: 'Reader & Links', timeline: 'Timeline', pctools: 'Tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
+const LOG_NAMES = { documents: 'Documents', homenet: 'Home network', places: 'Places', phoneapps: 'Phone apps', hub: 'Hub', auth: 'Sign-in', http: 'Requests', firewall: 'Firewall', backup: 'Backups', clipboard: 'Clipboard', guard: 'Ransomware alert', public: 'Public page', 'unraid-api': 'Unraid API', dialdeck: 'DialDeck', arrdeck: 'ArrDeck', podcasts: 'Podcasts', office: 'Office', pdfcraft: 'PdfCraft', links: 'Reader & Links', timeline: 'Timeline', pctools: 'Tools', drop: 'Drop', immich: 'Immich', privacy: 'Phone privacy' };
 const logName = (s) => LOG_NAMES[s] || S.me.apps.find((a) => a.id === s)?.name || (s.startsWith('unraid:') ? 'Unraid ' + s.slice(7) : s);
 const LV = { error: 'ERR', warn: 'WARN', info: 'INFO', debug: 'DBG' };
 function logTime(t) {

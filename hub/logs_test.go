@@ -235,6 +235,7 @@ func testHub(t testing.TB) *Hub {
 	h.downloads = newDownloads(h)
 	h.podcasts = newPodcasts(h)
 	h.office = newOffice(h)
+	h.pdfcraft = newPDFCraft(h)
 	h.arrdeck = newArrDeck(h)
 	h.pihole = newPihole(h)
 	h.mail = newMail(h)

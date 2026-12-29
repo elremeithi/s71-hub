@@ -256,6 +256,14 @@
                 <data android:scheme="sms"/><data android:scheme="smsto"/><data android:scheme="mms"/><data android:scheme="mmsto"/>
             </intent-filter>
         </service>
+        <activity android:name=".NoticeActivity" android:label="Notifications &amp; toasts" android:exported="false" android:parentActivityName=".BrowseActivity" />
+        <service android:name=".ToastHistory" android:exported="true"
+            android:label="RaidPilot toast history" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/toast_history" />
+        </service>
         <activity android:name=".CodesActivity" android:label="One-time codes" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AppsActivity" android:label="Phone apps" android:parentActivityName=".BrowseActivity" />
         <!-- Alarms ring before the phone's first unlock too, so these three start without it. A window of its own:
@@ -321,7 +329,7 @@
         <service
             android:name=".CodeListener"
             android:exported="true"
-            android:label="RaidPilot: send one-time codes to your PC"
+            android:label="RaidPilot: notification filters and one-time codes"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
