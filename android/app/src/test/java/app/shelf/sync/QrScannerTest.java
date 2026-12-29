@@ -2,6 +2,9 @@ package app.shelf.sync;
 
 import android.Manifest;
 import android.app.Application;
+import android.app.AlertDialog;
+import android.widget.BaseAdapter;
+import org.robolectric.shadows.ShadowAlertDialog;
 import android.content.*;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -133,6 +136,7 @@ public class QrScannerTest {
         assertTrue(browser.hasCategory(Intent.CATEGORY_BROWSABLE));
         clips.setPrimaryClip(ClipData.newPlainText("test", "unchanged"));
         callback.barcodeResult(result);
+        assertEquals(1, QrHistory.entries(app).size());
         assertEquals("unchanged", clips.getPrimaryClip().getItemAt(0).getText().toString());
         assertNull(shadowOf(scanner).getNextStartedActivity());
         View again = find(scanner.getWindow().getDecorView(), "Scan again");
@@ -148,10 +152,93 @@ public class QrScannerTest {
         scanner.onWindowFocusChanged(false);
         stale.barcodeResult(result);
         assertEquals(unsafe, clips.getPrimaryClip().getItemAt(0).getText().toString());
+        assertEquals(2, QrHistory.entries(app).size());
         scanner.onWindowFocusChanged(true);
         ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(result);
         assertEquals(link, clips.getPrimaryClip().getItemAt(0).getText().toString());
         assertNull(shadowOf(scanner).getNextStartedActivity());
+    }
+
+    @Test public void historyStopsCaptureUntilExplicitRescan() throws Exception {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        QrScanner scanner = Robolectric.buildActivity(QrScanner.class).create().start().resume().get();
+        scanner.onWindowFocusChanged(true);
+        BarcodeView view = ReflectionHelpers.getField(scanner, "preview");
+        BarcodeCallback stale = ReflectionHelpers.getField(view, "callback");
+        View root = scanner.getWindow().getDecorView();
+        find(root, "History").performClick();
+        Intent launch = shadowOf(scanner).getNextStartedActivity();
+        assertEquals(new ComponentName(app, QrHistory.class), launch.getComponent());
+        assertFalse(ReflectionHelpers.<Boolean>getField(scanner, "scanning"));
+        scanner.onWindowFocusChanged(false);
+        stale.barcodeResult(code(view, "stale"));
+        assertTrue(QrHistory.entries(app).isEmpty());
+        scanner.onWindowFocusChanged(true);
+        assertFalse(ReflectionHelpers.<Boolean>getField(scanner, "scanning"));
+        find(root, "Scan again").performClick();
+        BarcodeResult result = code(view, "repeat");
+        ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(result);
+        find(root, "Scan again").performClick();
+        ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(result);
+        assertEquals(2, QrHistory.entries(app).size());
+        assertNotEquals(QrHistory.entries(app).get(0).id, QrHistory.entries(app).get(1).id);
+    }
+
+    @Test public void privateHistoryNavigationWithoutCameraAndSafeActions() {
+        shadowOf(app).denyPermissions(Manifest.permission.CAMERA);
+        String link = "https://example.org/a?x=1&y=2#anchor";
+        String unsafe = "javascript:alert(1)\n  " + new String(new char[140]).replace((char)0, 'x') + "  ";
+        QrHistory.record(app, link);
+        QrHistory.record(app, unsafe);
+        QrHistory page = Robolectric.buildActivity(QrHistory.class).create().start().resume().get();
+        assertNull(shadowOf(page).getNextStartedActivity());
+        BaseAdapter rows = ReflectionHelpers.getField(page, "rows");
+        assertEquals(2, rows.getCount());
+        assertTrue(((QrHistory.Entry)rows.getItem(0)).time > 0);
+        assertEquals(unsafe, ((QrHistory.Entry)rows.getItem(0)).text);
+        View text = rows.getView(0, null, null);
+        assertNull(find(text, "Open"));
+        assertFalse(QrScanner.openLink(page, unsafe));
+        assertTrue(QrHistory.preview(unsafe).endsWith("…"));
+        assertFalse(QrHistory.preview(unsafe).contains("\n"));
+        find(text, "Copy").performClick();
+        ClipData clip = page.getSystemService(ClipboardManager.class).getPrimaryClip();
+        assertEquals(unsafe, clip.getItemAt(0).getText().toString());
+        assertTrue(clip.getDescription().getExtras().getBoolean(QrScanner.LOCAL_CLIP));
+        assertNull(shadowOf(page).getNextStartedActivity());
+        find(text, "Delete").performClick();
+        assertEquals(1, rows.getCount());
+        find(rows.getView(0, null, null), "Open").performClick();
+        Intent browser = shadowOf(page).getNextStartedActivity();
+        assertEquals(Intent.ACTION_VIEW, browser.getAction());
+        assertEquals(link, browser.getDataString());
+        assertTrue(browser.hasCategory(Intent.CATEGORY_BROWSABLE));
+        assertEquals(1, QrHistory.entries(app).size());
+        View root = page.getWindow().getDecorView();
+        find(root, "Save history on this phone").performClick();
+        QrHistory.record(app, "do not save");
+        assertEquals(1, QrHistory.entries(app).size());
+        find(root, "Clear all").performClick();
+        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
+        assertEquals(1, rows.getCount());
+        confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(QrHistory.entries(app).isEmpty());
+        assertFalse(QrHistory.saving(app));
+    }
+
+    @Test public void historyPersistsAcrossScreensAndIsBounded() {
+        for (int i = 0; i <= QrHistory.LIMIT; i++) QrHistory.record(app, "scan " + i);
+        QrHistory first = Robolectric.buildActivity(QrHistory.class).create().start().resume().get();
+        assertEquals(QrHistory.LIMIT, QrHistory.entries(first).size());
+        assertEquals("scan 1", QrHistory.entries(first).get(QrHistory.LIMIT - 1).text);
+        first.finish();
+        QrHistory second = Robolectric.buildActivity(QrHistory.class).create().start().resume().get();
+        assertEquals("scan " + QrHistory.LIMIT, QrHistory.entries(second).get(0).text);
+        QrScanner.settings(second);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(new ComponentName(app, QrHistory.class), shadowOf(second).getNextStartedActivity().getComponent());
     }
 
     @Test public void strictLinksAndBoundedZoom() {

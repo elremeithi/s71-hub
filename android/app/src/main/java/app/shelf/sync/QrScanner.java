@@ -44,16 +44,18 @@ public final class QrScanner extends Activity {
 
     static void settings(Activity a) {
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("QR Scanner settings")
-            .setMultiChoiceItems(new String[]{"Show and enable QR Scanner", "Open web links after copying"},
-                new boolean[]{enabled(a), auto(a)}, (d, index, checked) -> {
+            .setMultiChoiceItems(new String[]{"Show and enable QR Scanner", "Open web links after copying", "Save history on this phone"},
+                new boolean[]{enabled(a), auto(a), QrHistory.saving(a)}, (d, index, checked) -> {
                     if (index == 0) {
                         setEnabled(a, checked);
                         ((AlertDialog)d).getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(checked);
-                    } else prefs(a).edit().putBoolean("open", checked).apply();
+                    } else if (index == 1) prefs(a).edit().putBoolean("open", checked).apply();
+                    else QrHistory.saving(a, checked);
                 })
             .setNeutralButton("Add QR Scanner to home screen", (d, w) -> {
                 if (enabled(a)) Go.pin(a, Go.QR);
             })
+            .setNegativeButton("History", (d, w) -> a.startActivity(new Intent(a, QrHistory.class)))
             .setPositiveButton("Done", null).show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(enabled(a));
     }
@@ -99,7 +101,17 @@ public final class QrScanner extends Activity {
         Ui.add(root, status, 0);
         action = Ui.button(this, "Scan again", true);
         action.setVisibility(View.GONE);
-        Ui.add(root, action, 0);
+        LinearLayout controls = Ui.row(this);
+        controls.setPadding(p, 0, p, p);
+        Button history = Ui.button(this, "History", false);
+        history.setOnClickListener(v -> {
+            // A trip to history ends this scan even if the activity is later recreated.
+            if (!finishedScan) done("Camera paused. Tap Scan again to resume.");
+            startActivity(new Intent(this, QrHistory.class));
+        });
+        controls.addView(history, Ui.weight(this, 0));
+        controls.addView(action, Ui.weight(this, 8));
+        Ui.add(root, controls, 0);
         setContentView(root);
         configureCamera();
         if (saved != null) {
@@ -185,21 +197,41 @@ public final class QrScanner extends Activity {
         } catch (java.net.URISyntaxException invalid) { return false; }
     }
 
+    static boolean openLink(Activity a, String text) {
+        if (!web(text)) return false;
+        try {
+            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(text).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE));
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    static final String LOCAL_CLIP = "app.shelf.sync.QR_LOCAL";
+
+    static boolean copy(Context c, String text) {
+        ClipData clip = ClipData.newPlainText("QR Scanner", text);
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        extras.putBoolean(LOCAL_CLIP, true);
+        clip.getDescription().setExtras(extras);
+        try {
+            ClipWatch.appliedAt = android.os.SystemClock.elapsedRealtime();
+            c.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            return true;
+        } catch (RuntimeException e) { return false; }
+    }
+
     private void accept(String text) {
         if (!scanning || !resumed || !focused || isFinishing() || !enabled(this)) return;
         if (text == null || text.isEmpty()) { done("Empty QR code."); return; }
         stop();
-        try {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("QR Scanner", text));
-        } catch (RuntimeException e) { done("Could not copy this code. Try again."); return; }
+        QrHistory.record(this, text);
+        if (!copy(this, text)) { done("Could not copy this code. Try again."); return; }
         if (!web(text)) { done("QR text copied."); return; }
         if (!auto(this)) { done("Web link copied."); return; }
         done("Link copied and sent to your browser.");
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(text).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE));
-        } catch (ActivityNotFoundException | SecurityException e) {
-            status.setText("Link copied. No browser could open it.");
-        }
+        if (!openLink(this, text)) status.setText("Link copied. No browser could open it.");
     }
 
     static int zoomIndex(int start, float distance, int height, int max) {

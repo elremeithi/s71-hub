@@ -447,6 +447,9 @@ public class ClipSendActivity extends Activity {
         ClipboardManager cm = getSystemService(ClipboardManager.class);
         ClipData cd = cm.getPrimaryClip();
         if (cd == null || cd.getItemCount() == 0) { finishWith("The clipboard is empty"); return; }
+        // Even a delayed clipboard watcher event must not upload a private scan.
+        if (quiet && cd.getDescription().getExtras() != null
+                && cd.getDescription().getExtras().getBoolean(QrScanner.LOCAL_CLIP)) { finish(); return; }
         // At most one picture (or one text) is synced: a copy of several items is left alone.
         if (cd.getItemCount() > 1) { finishWith("Several items are copied: only one picture or text is sent"); return; }
         ClipData.Item it = cd.getItemAt(0);
