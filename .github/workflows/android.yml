@@ -5,6 +5,10 @@ on:
     paths: ['android/app/build.gradle']
   workflow_dispatch:
     inputs:
+      private_review:
+        description: Owner-only encrypted lab APK. Cannot publish or select a ref.
+        type: boolean
+        default: false
       signing_only:
         description: Only test the signing key and show its public fingerprint. Skip APK build and publishing.
         type: boolean
@@ -16,18 +20,39 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: raidpilot-android
+  group: ${{ inputs.private_review && 'raidpilot-android-review' || 'raidpilot-android' }}
   cancel-in-progress: false
 
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/main' && github.repository == 'elremeithi/s71-hub'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'elremeithi/s71-hub' &&
+      (!inputs.private_review || (github.event_name == 'workflow_dispatch' &&
+      !inputs.publish && !inputs.signing_only && github.ref_protected &&
+      github.actor_id == github.repository_owner_id && github.triggering_actor == 'elremeithi'))
     runs-on: ubuntu-latest
     permissions: {}
     outputs:
       certificate: ${{ steps.check.outputs.certificate }}
+      unsigned: ${{ steps.review.outputs.unsigned }}
+      recipient: ${{ steps.review.outputs.recipient }}
     # No checkout or third-party steps here. Test the real key before running Gradle.
     steps:
+      - name: Check owner review pins
+        if: inputs.private_review
+        env:
+          RECIPIENT: ${{ vars.RAIDPILOT_REVIEW_RECIPIENT_PEM }}
+        run: |
+          set -euo pipefail
+          # Replace these two public pins only through protected review.
+          unsigned=UNCONFIGURED_UNSIGNED_SHA256
+          recipient=UNCONFIGURED_PEM_SHA256
+          [[ "$unsigned" =~ ^[0-9a-f]{64}$ && "$recipient" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(printf '%s' "$RECIPIENT" | sha256sum | cut -d' ' -f1)" == "$recipient" ]]
+          printf '%s' "$RECIPIENT" | openssl x509 -noout -checkend 86400
+          echo "unsigned=$unsigned" >> "$GITHUB_OUTPUT"
+          echo "recipient=$recipient" >> "$GITHUB_OUTPUT"
+        id: review
       - name: Verify existing signing identity and private key access
         id: check
         env:
@@ -138,6 +163,33 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: unsigned
+      - name: Require exact approved opt-in lab APK
+        if: inputs.private_review
+        env:
+          UNSIGNED: ${{ needs.preflight.outputs.unsigned }}
+          CERT: ${{ needs.preflight.outputs.certificate }}
+        run: |
+          set -euo pipefail
+          [[ "$CERT" == 4f8840ed68820e98c8be587b4070c3cdfbdced0b1e509a78f2429fe4c5377eab ]]
+          [[ "$UNSIGNED" =~ ^[0-9a-f]{64}$ ]]
+          echo "$UNSIGNED  app-release-unsigned.apk" | sha256sum --check --strict -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print app-release-unsigned.apk > lab.xml
+          python3 - <<'PYLAB'
+          import xml.etree.ElementTree as E
+          m = E.parse("lab.xml").getroot()
+          a = "{http://schemas.android.com/apk/res/android}"
+          def require(ok):
+              if not ok: raise SystemExit("Not the opt-in lab manifest")
+          require(m.get("package") == "app.shelf.sync" and a+"sharedUserId" not in m.attrib)
+          require(len(m.findall("application")) == 1 and not m.findall("instrumentation"))
+          app = m.find("application")
+          require(app.get(a+"allowBackup") == "false" and app.get(a+"debuggable","false") == "false")
+          require(a+"name" not in app.attrib and a+"appComponentFactory" not in app.attrib)
+          require([x.tag for x in app] == ["activity"])
+          require(app[0].get(a+"name") == "app.shelf.sync.ClipboardReviewActivity")
+          require(all(x.get(a+"name") in {"android.permission.INTERNET","android.permission.ACCESS_NETWORK_STATE"}
+                      for x in m if x.tag.startswith("uses-permission")))
+          PYLAB
       # No repository checkout or Gradle in the job holding the signing key.
       - name: Check original certificate and sign
         env:
@@ -182,8 +234,31 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $expected" verified.txt
           "$tools/aapt" dump badging "$apk" > package.txt
           grep -F "package: name='app.shelf.sync' versionCode='$CODE' versionName='$VERSION'" package.txt
+      - name: Seal verified APK for the pinned owner
+        if: inputs.private_review
+        env:
+          RECIPIENT: ${{ vars.RAIDPILOT_REVIEW_RECIPIENT_PEM }}
+          PIN: ${{ needs.preflight.outputs.recipient }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$PIN" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s' "$RECIPIENT" > owner.pem
+          echo "$PIN  owner.pem" | sha256sum --check --strict -
+          set -- raidpilot-android-*.apk
+          [[ $# == 1 && -s "$1" ]]
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$1" -out review.cms \
+            -recip owner.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s review.cms
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' || inputs.publish
+        if: inputs.private_review && !inputs.publish && github.event_name == 'workflow_dispatch'
+        with:
+          name: encrypted-owner-review
+          path: review.cms
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: (github.event_name == 'push' || inputs.publish) && !inputs.private_review
         with:
           name: verified-apk
           path: raidpilot-android-*.apk
@@ -191,7 +266,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' || inputs.publish
+    if: (github.event_name == 'push' || inputs.publish) && !inputs.private_review
     needs: [build, sign]
     runs-on: ubuntu-latest
     permissions:
