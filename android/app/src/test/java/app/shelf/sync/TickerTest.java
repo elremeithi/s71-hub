@@ -36,6 +36,10 @@ public class TickerTest {
         TickerActivity t=Robolectric.buildActivity(TickerActivity.class,i).setup().get();
         Release314Test.find(t.findViewById(android.R.id.content),"Enable crypto ticker").performClick();
         assertTrue(enabled(c));
+        Release314Test.tap(t,"Crypto market news");
+        Intent news=shadowOf(t).getNextStartedActivity();
+        assertEquals(BrowseActivity.class.getName(),news.getComponent().getClassName());
+        assertEquals("#/marketnews",news.getStringExtra("go"));
         JobInfo job=c.getSystemService(JobScheduler.class).getPendingJob(ID);
         assertTrue(job.isPersisted());assertEquals(900000,job.getIntervalMillis());
         Release314Test.find(t.findViewById(android.R.id.content),"ETH / USDT").performClick();assertFalse(selected(c,"ETH"));

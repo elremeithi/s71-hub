@@ -30,6 +30,15 @@ const SR_PAGES = [ // name, address, other words, the heading to go to, the menu
   ['Pi-hole lists', 'pihole/lists', 'blocklists allow block domain', '', 'pihole'], ['Pi-hole insights', 'pihole/insights', 'analytics top domains', '', 'pihole'], ['Pi-hole lookups', 'pihole/lookups', 'queries dns log', '', 'pihole'], ['Pi-hole on phones, private DNS', 'pihole/phones', 'vpn wireguard dns over tls', '', 'pihole'],
 ];
 
+// Search aliases are applied only to entries already visible to this account.
+const SR_ALIAS = {
+  settings: 'settings preferences إعدادات الإعدادات', homenet: 'الشبكة المنزلية شبكة إنترنت',
+  'homenet/ups': 'بطارية الكهرباء', 'homenet/devices': 'أجهزة الأجهزة',
+  places: 'أماكن الأماكن مواقع المواقع', shelf: 'ملفات الملفات مجلدات', documents: 'وثائق مستندات',
+  'settings/people': 'أشخاص مستخدمون العائلة', 'settings/gateway': 'بوابة', logs: 'سجلات',
+  pihole: 'حجب إعلانات', 'pihole/phones': 'هواتف أجهزة', 'settings/calendars': 'تقويم',
+  'calendars/contacts': 'جهات الاتصال', 'timeline/places': 'أماكن محفوظة', backup: 'نسخ احتياطي استعادة',
+};
 const srFold = (s) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 /** RaidPilot's own apps, pages and settings with these words. They need no server. */
 function srOwn(q) {
@@ -38,7 +47,7 @@ function srOwn(q) {
   all.push({ name: homeApp() ? 'Dashboard' : 'Home', icon: 'home', go: '#/home', more: SR_WORDS.home });
   if (mine || S.me.clip.enabled) all.push({ name: 'Clipboard', icon: 'clip', go: '#/clipboard', more: SR_WORDS.clipboard });
   if (S.me.assistant?.on) all.push({ name: 'Assistant', icon: 'ai', go: '#/assistant', more: SR_WORDS.assistant });
-  for (const m of S.me.menu) if (m.id !== 'search') all.push({ name: m.name, icon: m.id, go: '#/' + (NATIVE[m.id] ? m.id : 'app/' + m.id), more: SR_WORDS[m.id] || '' });
+  for (const m of S.me.menu) if (m.id !== 'search') all.push({ name: m.name, icon: m.id, go: '#/' + (NATIVE[m.id] ? m.id : 'app/' + m.id), more: SR_WORDS[m.id] || '', service: true });
   for (const [name, go, more, at, needs] of SR_PAGES) {
     const top = go.split('/')[0];
     if (needs ? !S.me.menu.some((m) => m.id === needs) : !mine && go !== 'settings/calendars' && (go !== 'settings' || at)) continue;
@@ -47,11 +56,22 @@ function srOwn(q) {
   const starts = (text, w) => { const i = (' ' + text).search(new RegExp('[^\\p{L}\\p{N}]' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u')); return i; };
   const out = [];
   for (const x of all) {
-    const name = srFold(x.name), more = srFold(x.more || '');
+    const path = x.go.replace(/^#\/(app\/)?/, ''), parent = path.split('/')[0];
+    const name = srFold(x.name);
+    const more = srFold([x.more, x.sub, SR_ALIAS[path], SR_ALIAS[parent]].filter(Boolean).join(' '));
     let score = x.page ? 0 : 2;
     if (words.every((w) => { const i = starts(name, w); if (i >= 0) score += i ? 10 : 14; else if (starts(more, w) >= 0) score += 3; else return false; return true; })) out.push({ ...x, score });
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, 6);
+  // Rank parents by their best match, then preserve relevance within each parent.
+  const groups = new Map();
+  for (const h of out.sort((a, b) => b.score - a.score)) {
+    const settings = h.go === '#/settings' || h.go.startsWith('#/settings/');
+    const parent = settings ? 'Settings' : h.sub || (h.service ? h.name : 'Main menu');
+    const trail = settings ? 'Settings' : h.service || h.sub ? 'Services & apps › ' + parent : parent;
+    if (!groups.has(trail)) groups.set(trail, []);
+    groups.get(trail).push({ ...h, sub: trail + (h.at && h.at !== h.name ? ' › ' + h.at : '') });
+  }
+  return [...groups.values()].flat();
 }
 
 const srBits = (b) => (b ? dcBit(b) : '');
@@ -131,7 +151,7 @@ function srBox(root, { q, over, page, gone }) {
     <div class="sr-only hidden"></div><div class="sr-list" aria-live="polite"></div>`;
   root.appendChild(wrap);
   const input = $('.sr-in', wrap), list = $('.sr-list', wrap), spin = $('.spin', wrap), onlyBar = $('.sr-only', wrap);
-  let ctl = null, timer = 0, parts = [], got = new Map(), order = new Map(), only = '', asked = null, busy = false, failed = '', began = 0, picked = -1, painted = false;
+  let ctl = null, timer = 0, parts = [], got = new Map(), only = '', asked = null, busy = false, failed = '', picked = -1;
 
   const row = (h, i) => {
     const web = h.open ? `<a class="btn icon" href="${esc(h.open)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(h.open)}" aria-label="Open the web page">${icon('out', 16)}</a>` : '';
@@ -140,18 +160,44 @@ function srBox(root, { q, over, page, gone }) {
     return `<div class="sr-row"><a class="sr-hit" data-i="${i}" href="${esc(h.go)}">${h.pic ? `<img src="${esc(h.pic)}" alt="" loading="lazy">` : `<span class="sr-ic">${icon(h.icon, 20)}</span>`}
       <span class="sr-txt"><bdi class="sr-t">${h.name ? esc(h.name) : srBits(h.title)}</bdi>${h.text ? `<bdi class="sr-x">${srBits(h.text)}</bdi>` : ''}${sub.length ? `<span class="sr-s">${sub.map((x) => `<bdi>${esc(x)}</bdi>`).join(' · ')}</span>` : ''}</span></a>${copy}${web}</div>`;
   };
-  let hits = [];
+  let hits = [], touching = false, deferred = false;
+  // Don't replace a pressed target when a higher-priority category arrives.
+  list.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
+    touching = true;
+    const release = () => {
+      removeEventListener('pointerup', release);
+      removeEventListener('pointercancel', release);
+      removeEventListener('blur', release);
+      touching = false;
+      setTimeout(() => { if (deferred && root.isConnected) draw(); }, 0);
+    };
+    addEventListener('pointerup', release);
+    addEventListener('pointercancel', release);
+    addEventListener('blur', release);
+  });
   const draw = () => {
-    painted = true;
-    const typed = input.value.trim(), own = only ? [] : srOwn(typed), at = picked >= 0 ? hits[picked]?.go : '';
+    if (touching) { deferred = true; return; }
+    deferred = false;
+    const typed = input.value.trim(), own = only ? [] : srOwn(typed), at = hits[picked];
+    const focus = list.contains(document.activeElement) ? document.activeElement : null;
+    const link = focus?.closest('.sr-row')?.querySelector('.sr-hit');
+    const focusedHit = link && hits[link.dataset.i];
+    const indexOf = old => hits.findIndex(h => h === old || (h.go === old.go && h.at === old.at &&
+      h.app === old.app && h.name === old.name && h.sub === old.sub));
     hits = [];
     let out = '';
     const add = (id, name, l, all, note) => {
       out += `<section class="sr-part" data-part="${id}"><h3>${esc(name)}${all > l.length ? ` <span class="dim">${all.toLocaleString()}</span>` : ''}${!only && all > l.length ? `<button class="btn link sm" data-only="${id}">Show ${all > 100 ? 'more' : 'all'}</button>` : ''}</h3>${l.map((h) => { hits.push(h); return row(h, hits.length - 1); }).join('')}${note ? `<p class="dim small">${esc(note)}</p>` : ''}</section>`;
     };
-    if (own.length) add('own', 'Apps and settings', own, own.length);
-    const lines = [...got.values()].sort((a, b) => order.get(a.id) - order.get(b.id));
-    for (const l of [...lines.filter((x) => !x.near), ...lines.filter((x) => x.near)]) if (l.hits.length) add(l.id, name(l.id), l.hits, l.all, [l.near ? 'Nothing here has exactly these words. This is close.' : '', l.note].filter(Boolean).join(' '));
+    if (own.length) add('own', 'In RaidPilot', own, own.length);
+    // Stream timing must never decide the category order. Preserve the server's
+    // ranking within a category, including the existing near-match explanation.
+    const rank = id => id === 'files' ? 0 : id === 'places' ? 1 : 2;
+    const lines = [...got.values()].sort((a, b) => rank(a.id) - rank(b.id)
+      || Number(!!a.near) - Number(!!b.near)
+      || parts.findIndex(p => p.id === a.id) - parts.findIndex(p => p.id === b.id));
+    for (const l of lines) if (l.hits?.length) add(l.id, name(l.id), l.hits, l.all, [l.near ? 'Nothing here has exactly these words. This is close.' : '', l.note].filter(Boolean).join(' '));
     const bad = lines.filter((x) => x.error);
     if (bad.length) out += `<div class="sr-bad dim small">${bad.map((x) => `<p>${esc(name(x.id))}: ${esc(x.error)}.</p>`).join('')}</div>`;
     if (failed) out += `<div class="err">${esc(failed)}</div>`;
@@ -159,7 +205,13 @@ function srBox(root, { q, over, page, gone }) {
     else if (!hits.length && !busy) out = `<p class="muted sr-hint">${typed.length < 2 ? 'Type one more letter to look through everything.' : `Nothing has “<bdi>${esc(typed)}</bdi>”.`}</p>` + out;
     list.innerHTML = out;
     picked = -1;
-    if (at) pick(hits.findIndex((h) => h.go === at), false);
+    if (at) pick(indexOf(at), false);
+    if (focus) {
+      const selected = focusedHit && $(`[data-i="${indexOf(focusedHit)}"]`, list)?.closest('.sr-row');
+      const next = selected ? $(focus.matches('[data-copy]') ? '[data-copy]' : focus.matches('[target]') ? '[target]' : '.sr-hit', selected)
+        : Array.from(list.querySelectorAll('[data-only]')).find(b => b.dataset.only === focus.dataset.only);
+      (next || input).focus({ preventScroll: true });
+    }
     spin.classList.toggle('hidden', !busy);
     onlyBar.classList.toggle('hidden', !only);
     if (only) onlyBar.innerHTML = `<button class="btn sm" data-back>← Everything</button><b>${esc(name(only))}</b>`;
@@ -180,12 +232,10 @@ function srBox(root, { q, over, page, gone }) {
     ctl?.abort();
     failed = '';
     if ([...typed].length < 2) { got = new Map(); busy = false; draw(); return; }
-    const mine = ctl = new AbortController(), fresh = new Map(), late = new Map();
-    busy = true; began = performance.now(); painted = false;
-    spin.classList.remove('hidden');
-    // What was there stays until the first of the new ones are in, so that nothing flickers while typing.
-    const show = () => { if (mine !== ctl) return; got = fresh; order = late; draw(); };
-    const first = setTimeout(show, 160);
+    const mine = ctl = new AbortController(), fresh = new Map();
+    busy = true;
+    const show = () => { if (mine === ctl && !mine.signal.aborted) { got = fresh; draw(); } };
+    show();
     try {
       const r = await fetch('/api/search?q=' + encodeURIComponent(typed) + (only ? '&part=' + only : ''), { signal: mine.signal });
       if (r.status === 401) { location.href = '/login'; return; }
@@ -202,22 +252,26 @@ function srBox(root, { q, over, page, gone }) {
           const l = JSON.parse(s);
           if (l.parts) { if (only) { for (const p of l.parts) if (!parts.some((x) => x.id === p.id)) parts.push(p); } else parts = l.parts; }
           if (!l.id) continue;
-          // In the usual order while nothing shows yet; what comes later goes under it, so that nothing moves away under the finger.
-          if (!late.has(l.id)) late.set(l.id, painted ? 1000 + late.size : parts.findIndex((p) => p.id === l.id));
           fresh.set(l.id, l);
         }
-        if (painted) show();
+        show();
       }
     } catch (e) {
       if (mine.signal.aborted) return;
       failed = navigator.onLine === false ? 'You are offline.' : e.message;
-    } finally { clearTimeout(first); }
-    if (mine !== ctl) return;
+    }
+    if (mine !== ctl || mine.signal.aborted) return;
     busy = false;
     show();
   }
   const open = (i) => { const h = hits[i]; if (!h) return; gone?.(); srGo(h); };
-  input.oninput = () => { only = ''; clearTimeout(timer); if (input.value.trim().length < 2 || !painted) run(); else timer = setTimeout(run, 140); if (!busy) draw(); };
+  input.oninput = () => {
+    only = ''; clearTimeout(timer); ctl?.abort();
+    asked = null; picked = -1; got = new Map(); failed = '';
+    if ([...input.value.trim()].length < 2) return run();
+    busy = true; draw(); // Local matches are selectable immediately, even offline.
+    timer = setTimeout(run, 140);
+  };
   input.onkeydown = (e) => {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) pick((picked + (e.key === 'ArrowDown' ? 1 : -1) + hits.length + (picked < 0 && e.key === 'ArrowUp' ? 1 : 0)) % hits.length); } else if (e.key === 'Enter') { e.preventDefault(); run(); if (page && matchMedia('(pointer: coarse)').matches && picked < 0) input.blur(); else open(Math.max(0, picked)); }

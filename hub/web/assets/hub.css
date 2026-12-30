@@ -1155,3 +1155,8 @@ body:has(#gdChip) #toast { bottom: max(92px, env(safe-area-inset-bottom)); }
   .sms-list { max-height:26vh }
   .sms-thread { max-height:60vh }
 }
+
+.mode-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.mode-grid .btn { min-height:56px; font-size:16px; border:1px solid #f68b35; color:var(--text); justify-content:center; }
+.mode-grid [aria-pressed=true] { background:#ff923e; color:#201305; font-weight:700; }
+@media(max-width:560px){.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}

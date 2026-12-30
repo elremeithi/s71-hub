@@ -121,7 +121,7 @@ func (h *Hub) routes() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/me", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		writeJSON(w, 200, map[string]any{
-			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": searchFirst(r, h.menu()),
+			"user": h.cfg.User, "version": hubVersion(), "session": s.ID, "menu": searchFirst(r, h.menu()), "menuMode": h.modeView(),
 			"apps": h.apps.Status(), "dialdeck": map[string]any{"enabled": h.dialdeck.Enabled()}, "podcasts": map[string]any{"enabled": h.podcasts.Enabled()}, "office": map[string]any{"enabled": h.office.Enabled()}, "pdfcraft": map[string]any{"enabled": h.pdfcraft.Enabled()}, "pihole": map[string]any{"enabled": h.pihole.Enabled()}, "nginx": map[string]any{"enabled": h.nginx.Enabled()}, photosService: map[string]any{"enabled": h.photos.Enabled()}, "mail": map[string]any{"enabled": h.mail.Enabled(), "app": h.store.Get().Mail.app(), "openAs": h.store.Get().Mail.OpenAs, "open": h.store.Get().Mail.open()}, "torrents": map[string]any{"enabled": h.torrents.Enabled()}, "links": map[string]any{"enabled": h.links.Enabled()}, "timeline": map[string]any{"enabled": h.timeline.Enabled()}, "assistant": map[string]any{"on": h.store.Get().AI.On}, "browser": map[string]any{"enabled": h.browser.Enabled()}, "arrdeck": map[string]any{"enabled": h.apps.Get("arrdeck").def.On()}, "drop": map[string]any{"enabled": h.drop.Enabled()}, "services": h.services(),
 			"pctools":         map[string]any{"enabled": h.pctools.Enabled()},
 			placesApp:         map[string]any{"enabled": h.places.Enabled()},
@@ -262,6 +262,7 @@ func (h *Hub) routes() http.Handler {
 	h.serviceRoutes(mux)
 	h.guideRoutes(mux)
 	h.pihole.routes(mux)
+	h.pihole.dynamicRoutes(mux)
 	h.nginx.routes(mux)
 	h.photos.routes(mux)
 	if h.check != nil {
@@ -278,6 +279,13 @@ func (h *Hub) routes() http.Handler {
 	h.homenet.routes(mux)
 	h.deviceRoutes(mux)
 	h.search.routes(mux)
+	mux.HandleFunc("GET /api/market-news/{feed}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		if h.main == nil && !h.store.Get().MenuMode.visible(menuChoice{ID: "marketnews", Kind: "Online"}) {
+			http.Error(w, "Market news is off in your preset", 403)
+			return
+		}
+		marketNews(w, r, s)
+	}))
 	h.phoneApps.routes(mux)
 	h.privacy.routes(mux)
 	h.phones.routes(mux)

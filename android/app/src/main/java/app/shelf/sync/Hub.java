@@ -127,6 +127,7 @@ final class Hub {
     static void saveMe(Context c, JSONObject me) {
         try {
             JSONObject keep = new JSONObject().put("user", me.optString("user")).put("menu", me.optJSONArray("menu"))
+                    .put("menuMode", me.optJSONObject("menuMode"))
                     .put("assistant", me.optJSONObject("assistant") != null && me.optJSONObject("assistant").optBoolean("on"));
             JSONObject st = new JSONObject();
             JSONArray apps = me.optJSONArray("apps");
@@ -146,6 +147,15 @@ final class Hub {
 
     static JSONObject me(Context c) {
         try { return new JSONObject(sp(c).getString("me", "{}")); } catch (org.json.JSONException e) { return new JSONObject(); }
+    }
+
+    // Compatibility with an older hub defaults to the owner's existing local choice.
+    static boolean capability(Context c,String name) {
+        JSONObject mode=me(c).optJSONObject("menuMode");
+        JSONArray hidden=mode==null?null:mode.optJSONArray("hidden");
+        for(int i=0;hidden!=null && i<hidden.length();i++)
+            if(name.equals(hidden.optString(i))) return false;
+        return true;
     }
 
     static List<Item> menu(Context c) {

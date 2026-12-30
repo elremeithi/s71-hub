@@ -138,6 +138,7 @@ final class Drawer extends FrameLayout {
         StringBuilder s = new StringBuilder(a.base).append(a.signedOut).append(editing).append(a.where()).append(Hub.me(a).optString("user")).append(Hub.me(a).optBoolean("assistant"));
         s.append(QrScanner.enabled(a));
         s.append(CryptoTicker.enabled(a));
+        s.append(Hub.me(a).optJSONObject("menuMode"));
         for (Hub.Item it : Hub.menu(a)) s.append('\n').append(it.id).append(' ').append(it.name).append(' ').append(it.path).append(' ').append(it.state);
         for (String k : a.windows()) s.append('\n').append(k).append(' ').append(a.name(k));
         for (Prefs.Server v : Prefs.servers(a)) s.append('\n').append(v.id).append(' ').append(v.label());
@@ -149,14 +150,20 @@ final class Drawer extends FrameLayout {
         list.removeAllViews();
         head();
         List<Hub.Item> menu = Hub.menu(a);
+        java.util.Set<String> hidden = new java.util.HashSet<>();
+        org.json.JSONObject mode = Hub.me(a).optJSONObject("menuMode");
+        org.json.JSONArray ids = mode == null ? null : mode.optJSONArray("hidden");
+        if (ids != null) for (int i=0; i<ids.length(); i++) hidden.add(ids.optString(i));
+        // Reordering must always work on the whole list or it would lose hidden entries.
+        if (!editing) menu.removeIf(item -> hidden.contains(item.id));
         boolean hub = !a.base.isEmpty(), in = hub && !a.signedOut;
         if (!hub) row(R.drawable.hub_link, "Connect to RaidPilot", null, () -> a.startActivity(new Intent(a, HubActivity.class)));
         if (hub && !in) row(R.drawable.hub_key, "Sign in", "#/home", () -> a.open("#/home", true));
         if (in) {
             row(Go.SEARCH.icon, Go.SEARCH.name, Go.SEARCH.key, a::onSearchRequested);
             page(R.drawable.hub_home, "Dashboard", "#/home");
-            page(R.drawable.hub_clip, "Clipboard", "#/clipboard");
-            if (Hub.me(a).optBoolean("assistant")) page(R.drawable.hub_ai, "Assistant", "#/assistant");
+            if (!hidden.contains("clipboard")) page(R.drawable.hub_clip, "Clipboard", "#/clipboard");
+            if (!hidden.contains("assistant") && Hub.me(a).optBoolean("assistant")) page(R.drawable.hub_ai, "Assistant", "#/assistant");
             if (!menu.isEmpty()) {
                 LinearLayout h = title("Apps");
                 TextView edit = Ui.text(a, editing ? "Done" : "Edit order", 13, R.color.accent, false);
@@ -169,30 +176,32 @@ final class Drawer extends FrameLayout {
         }
 
         title("This phone");
-        if (CryptoTicker.enabled(a)) row(R.drawable.ic_market, "Crypto ticker", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
-        else row(R.drawable.hub_settings, "Crypto ticker settings", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
-        if (QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, null, () -> a.startActivity(new Intent(a, QrScanner.class)));
-        row(R.drawable.hub_settings, "QR Scanner settings", null, () -> QrScanner.settings(a));
-        row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
+        if (!hidden.contains("phone-ticker")) {
+            if (CryptoTicker.enabled(a)) row(R.drawable.ic_market, "Crypto ticker", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
+            else row(R.drawable.hub_settings, "Crypto ticker settings", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
+        }
+        if (!hidden.contains("phone-qr") && QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, null, () -> a.startActivity(new Intent(a, QrScanner.class)));
+        if (!hidden.contains("phone-qr")) row(R.drawable.hub_settings, "QR Scanner settings", null, () -> QrScanner.settings(a));
+        if (!hidden.contains("phone-alarms")) row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
         row(R.drawable.ic_bell, "Alerts", null, () -> a.startActivity(new Intent(a, AlertsActivity.class)));
         for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", null, () -> a.startActivity(new Intent(a, WakeActivity.class)));
-        row(R.drawable.ic_sync, "Sync folders", null, () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
-        row(R.drawable.ic_clip, "Clipboard sync", null, () -> a.startActivity(new Intent(a, ClipActivity.class)));
+        if (!hidden.contains("phone-sync")) row(R.drawable.ic_sync, "Sync folders", null, () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
+        if (!hidden.contains("phone-clip")) row(R.drawable.ic_clip, "Clipboard sync", null, () -> a.startActivity(new Intent(a, ClipActivity.class)));
         row(R.drawable.hub_key, "Pair phone", null, () -> a.startActivity(new Intent(a, PhonePairActivity.class)));
-        row(R.drawable.ic_sync, "Sync phone settings", null, () -> PhoneSync.show(a));
-        row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
-        row(R.drawable.ic_bell, "Notifications & toasts", null, () -> a.startActivity(new Intent(a, NoticeActivity.class)));
-        row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
-        row(R.drawable.ic_battery, "Battery monitor", null, () -> a.startActivity(new Intent(a, BatteryActivity.class)));
-        row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
-        row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));
-        row(R.drawable.ic_place, "Timeline recording", null, () -> a.startActivity(new Intent(a, TimelineActivity.class)));
-        row(R.drawable.ic_cast, "Play on a TV", null, () -> a.tv.pick());
+        if (!hidden.contains("phone-settings")) row(R.drawable.ic_sync, "Sync phone settings", null, () -> PhoneSync.show(a));
+        if (!hidden.contains("phone-sms")) row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
+        if (!hidden.contains("phone-notices")) row(R.drawable.ic_bell, "Notifications & toasts", null, () -> a.startActivity(new Intent(a, NoticeActivity.class)));
+        if (!hidden.contains("phone-codes")) row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
+        if (!hidden.contains("phone-battery")) row(R.drawable.ic_battery, "Battery monitor", null, () -> a.startActivity(new Intent(a, BatteryActivity.class)));
+        if (!hidden.contains("phone-awake")) row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
+        if (!hidden.contains("phone-apps")) row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));
+        if (!hidden.contains("phone-timeline")) row(R.drawable.ic_place, "Timeline recording", null, () -> a.startActivity(new Intent(a, TimelineActivity.class)));
+        if (!hidden.contains("phone-cast")) row(R.drawable.ic_cast, "Play on a TV", null, () -> a.tv.pick());
         row(R.drawable.ic_key, "Unlock the server", null, () -> a.startActivity(new Intent(a, UnlockActivity.class)));
-        row(R.drawable.ic_eye, "Privacy check", null, () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
-        row(R.drawable.ic_shield, "Malware check", null, () -> a.startActivity(new Intent(a, MalwareActivity.class)));
+        if (!hidden.contains("phone-privacy")) row(R.drawable.ic_eye, "Privacy check", null, () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
+        if (!hidden.contains("phone-malware")) row(R.drawable.ic_shield, "Malware check", null, () -> a.startActivity(new Intent(a, MalwareActivity.class)));
         row(R.drawable.ic_trouble, "Troubleshooter", null, () -> a.startActivity(new Intent(a, TroubleActivity.class)));
-        row(R.drawable.ic_widgets, "Widgets and shortcuts", null, () -> a.startActivity(new Intent(a, AddActivity.class)));
+        if (!hidden.contains("phone-widgets")) row(R.drawable.ic_widgets, "Widgets and shortcuts", null, () -> a.startActivity(new Intent(a, AddActivity.class)));
 
         boolean first = true;
         for (String k : a.windows()) {

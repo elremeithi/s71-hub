@@ -167,6 +167,7 @@ func (h *Hub) setService(id string, on bool) error {
 var errNoService = errors.New("no such service")
 
 func (h *Hub) serviceRoutes(mux *http.ServeMux) {
+	h.modeRoute(mux)
 	mux.HandleFunc("PUT /api/services/{id}", h.api(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var in struct {
 			On bool `json:"on"`
@@ -211,6 +212,18 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			}
 			jsonErr(w, code, err)
 			return
+		}
+		if h.main == nil && s.Person == "" {
+			choices := h.menuChoices()
+			if err := h.store.Update(func(st *State) error {
+				manualMode(st, choices)
+				st.MenuMode.Hidden = slices.DeleteFunc(st.MenuMode.Hidden, func(x string) bool { return x == id || isMail(id) && x == "mail" })
+				st.MenuMode.Revision++
+				return nil
+			}); err != nil {
+				jsonErr(w, 500, err)
+				return
+			}
 		}
 		L.Infof("hub", "%s switched %s %s", who(s), id, map[bool]string{true: "on", false: "off"}[in.On])
 		out := map[string]any{"ok": true}

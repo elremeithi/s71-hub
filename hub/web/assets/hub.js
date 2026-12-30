@@ -156,6 +156,7 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [kind, id] = h.split('/');
   document.body.classList.remove('menu-open');
+  if (kind === 'marketnews') return showPage('marketnews', pageMarketNews);
   if (S.me.person) { // everyone but the owner: what's open to them, and their own account (people.js)
     if (kind === 'settings' && id !== 'calendars') return showPage('settings', pageAccount);
     if (kind === 'search') return showPage('search', pageSearch);
@@ -264,7 +265,7 @@ function showPage(key, render) {
   el.className = 'page';
   main.appendChild(el);
   S.page = { key, el, timers: [] };
-  setTitle({ search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', pdfcraft: 'PdfCraft', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', sms: 'SMS Sync', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
+  setTitle({ marketnews: 'Crypto market news', search: 'Search', guides: 'Setup guides', calendars: 'Calendar & contacts', dialdeck: 'DialDeck', podcasts: 'Podcasts', office: 'Office', pdfcraft: 'PdfCraft', torrents: 'Torrents', links: 'Reader & Links', nginx: 'Nginx', immich: 'Immich', timeline: 'Timeline', places: 'Places', documents: 'Documents', homenet: 'Home network', browser: 'Isolated browser', vaultwarden: 'Vaultwarden', pctools: 'Tools', sms: 'SMS Sync', phoneprivacy: 'Phone privacy', apkclean: 'App cleaner', drop: 'Drop', arrdeck: 'ArrDeck', backup: 'Backup & restore', import: 'Move in', clipboard: 'Clipboard', public: 'Public page', firewall: 'Firewall', server: 'Server', logs: 'Logs', assistant: 'Assistant', settings: 'Settings', mail: 'Mail', pihole: 'Pi-hole', home: 'Home' }[key]);
   renderNav();
   // a spinner until the page draws, and its error instead of a blank page if it fails
   el.innerHTML = '<div class="muted" style="padding:24px"><span class="spin"></span> Loading…</div>';
@@ -322,14 +323,15 @@ function renderNav() {
   const mini = Nav.mini(), mine = !S.me.person; // mine: the owner's menu
   if (mine) panicButtons();
   document.body.classList.toggle('on-home', cur === 'home' || cur === 'raidpilot');
-  const items = S.me.menu.filter((m) => m.id !== 'search'); // the phone app's menu has it as an entry
+  const items = S.me.menu.filter((m) => m.id !== 'search' && (S.editing || menuVisible(m.id))); // the phone app's menu has it as an entry
   const st = (id) => (NATIVE[id] && (id !== 'calendars' || !mine) ? 'running' : appStatus(id)?.state || ''); // the calendars have a server of their own, which can be down
   $('#side').innerHTML = `
     <div class="brand"><span class="logo">${icon('app', 16).replace('stroke="currentColor"', 'stroke="var(--accent-ink)"').replace(IC.app, '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/>')}</span><b>RaidPilot</b><span class="srv">${esc(S.me.user)}</span><button class="btn icon" id="navToggle" aria-expanded="${!mini}" aria-controls="side" aria-label="${mini ? 'Expand the menu' : 'Collapse the menu'}" ${mini ? '' : 'title="Collapse the menu"'}>${icon('panel')}</button></div>
     <button class="search" id="navSearch" aria-label="Search">${icon('search', 15)}<span>Search everything</span><kbd>${/Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
     <button class="nv ${cur === 'home' || cur === 'raidpilot' ? 'active' : ''}" data-go="home">${icon('home')}${homeApp() ? 'Dashboard' : 'Home'}</button>
-    ${mine || S.me.clip.enabled ? `<button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>` : ''}
-    ${S.me.assistant?.on ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
+    ${(mine || S.me.clip.enabled) && menuVisible('clipboard') ? `<button class="nv ${cur === 'clipboard' ? 'active' : ''}" data-go="clipboard">${icon('clip')}Clipboard</button>` : ''}
+    ${S.me.assistant?.on && menuVisible('assistant') ? `<button class="nv ${cur === 'assistant' ? 'active' : ''}" data-go="assistant">${icon('ai')}Assistant</button>` : ''}
+    ${menuVisible('marketnews') ? `<button class="nv ${cur === 'marketnews' ? 'active' : ''}" data-go="marketnews">${icon('links')}Crypto market news</button>` : ''}
     <div class="navhead"><span>Apps</span><button class="btn link sm" id="editOrder" aria-pressed="${S.editing}">${S.editing ? 'Done' : 'Edit order'}</button></div>
     <div id="navApps">${items.map((m, i) => `
       <div class="navrow" data-id="${m.id}" draggable="${S.editing}">
@@ -337,7 +339,7 @@ function renderNav() {
           ${S.editing ? `<span class="grip">${icon('grip', 16)}</span>` : ''}${icon(m.id)}<span class="nm">${esc(m.name)}</span>${S.editing ? '' : `<span class="st ${st(m.id)}" title="${esc(st(m.id))}"></span>`}
         </button>
         ${S.editing ? `<button class="btn icon" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button class="btn icon" data-move="1" ${i === items.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.name)} down">${icon('down')}</button>` : ''}
-      </div>`).join('') || `<p class="dim small" style="padding:8px 12px">${mine ? 'Every app is off. Settings has the switches.' : 'Nothing is open to you yet.'}</p>`}
+      </div>`).join('') || `<p class="dim small" style="padding:8px 12px">${mine ? 'No apps shown. Check Settings and your preset.' : 'Nothing is open to you yet.'}</p>`}
     </div>
     ${S.editing ? '<p class="muted small" style="margin:8px 12px 0">Drag an app, or use the arrows. The order is saved on the hub, for every device.' + (mine ? ' Apps turned off in the Unraid container settings are not listed.' : '') + '</p>' : ''}
     <div class="spacer"></div>
@@ -1034,9 +1036,10 @@ async function pageSettings(el, pg) {
     const open = $$('details[open]', el).map((x) => x.querySelector('summary').textContent); // a redraw keeps them open
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
-      <h2>Services</h2><p class="sub">Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up. New to one of them? The <a href="#/guides">setup guides</a> go through each one step by step.</p>
+      <section data-modes></section>
+      <h2>Services</h2><p class="sub">Preset-managed switches are marked. Other services require individual changes. Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up. New to one of them? The <a href="#/guides">setup guides</a> go through each one step by step.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
-        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : v.id === 'apkclean' && v.on ? '<a class="btn sm" href="#/apkclean">Open</a>' : ''}
+        <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${me.menuMode?.managed?.includes(v.id) ? '<span class="pill">Preset</span>' : ''}${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : v.id === 'apkclean' && v.on ? '<a class="btn sm" href="#/apkclean">Open</a>' : ''}
           <label class="switch"><input type="checkbox" data-svc="${esc(v.id)}" ${v.on ? 'checked' : ''} ${v.locked ? 'disabled' : ''} aria-label="${esc(v.name)} on"></label></div>`).join('')}</div>
       ${me.checkup ? ckRow(me.checkup) : ''}
       <h2>Apps</h2>
@@ -1068,6 +1071,7 @@ async function pageSettings(el, pg) {
         ${ss.sessions.map((s) => `<tr><td>${esc(s.device)} ${s.trusted ? '<span class="pill ok">Trusted</span>' : ''} ${s.id === ss.current ? '<span class="pill accent">This device</span>' : ''}</td><td class="mono small">${esc(s.ip)}</td><td>${when(s.created)}</td><td class="small">${esc(SIGNIN_HOW[s.method] || (s.app ? 'App' : ''))}</td><td>${ago(s.seen)}</td><td style="text-align:right">${s.id === ss.current ? '' : `<button class="btn sm danger" data-revoke="${esc(s.id)}">Sign out</button>`}</td></tr>`).join('')}</table></div>
       <h2>About</h2>
       <div class="card muted small">RaidPilot runs Dashboard, Shelf, Syncking, FastDAV, Flowchat, DialDeck and ArrDeck in one container behind one sign-in. Each app keeps its own data in its own folder under /config, so it can be backed up and restored on its own.</div>`;
+    renderModes($('[data-modes]', el),me,draw);
     $$('details', el).forEach((x) => { x.open = open.includes(x.querySelector('summary').textContent); });
     $$('[data-logs]', el).forEach((b) => { b.onclick = () => { location.hash = '#/logs/' + b.dataset.logs; }; });
     $$('[data-restart]', el).forEach((b) => { b.onclick = async () => { try { await api('POST', `/api/apps/${b.dataset.restart}/restart`); toast('Restarting'); if (S.frames[b.dataset.restart]) { S.frames[b.dataset.restart].remove(); delete S.frames[b.dataset.restart]; } setTimeout(draw, 1500); } catch (e) { toast(e.message, 'bad'); } }; });
@@ -3651,6 +3655,8 @@ const wirePrivateDNS = (p, draw) => {
 };
 
 async function pagePihole(el, pg, sub) {
+  // Keep the policy page independent of overview, query and phone endpoints.
+  if (sub === 'dynamic' && !S.me.person) return pageDynamicPolicy(el, pg);
   let tab = ['insights', 'lookups', 'lists', 'phones', 'settings'].includes(sub) ? sub : 'overview';
   let ov = await api('GET', '/api/pihole');
   let ph = await api('GET', '/api/phones').catch(() => ({ phones: [] }));
@@ -3659,8 +3665,8 @@ async function pagePihole(el, pg, sub) {
   const phoneName = (ip) => [...ph.phones, ...(ph.private?.phones || [])].find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
   const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere, through the hub's own WireGuard tunnel or Android's Private DNS.</p>`;
-  const tabs = () => `<div class="lg-tabs ph-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
-  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
+  const tabs = () => `<div class="lg-tabs ph-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ...(S.me.person ? [] : [['dynamic', 'AI Dynamic Blocklist']]), ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { if (b.dataset.tab === 'dynamic') { location.hash = '#/pihole/dynamic'; return; } tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
   const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
   const wireDomainActs = () => {
     $$('[data-allow],[data-deny]', el).forEach((b) => { b.onclick = async () => {

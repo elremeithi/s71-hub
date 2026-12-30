@@ -25,7 +25,7 @@ public final class QrScanner extends Activity {
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("qr_scanner", MODE_PRIVATE);
     }
-    static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", true); }
+    static boolean enabled(Context c) { return Hub.capability(c,"phone-qr") && prefs(c).getBoolean("enabled", true); }
     private static boolean auto(Context c) { return prefs(c).getBoolean("open", true); }
 
     static void setEnabled(Context c, boolean on) {

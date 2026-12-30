@@ -149,6 +149,7 @@ type BackupState struct {
 }
 
 type State struct {
+	MenuMode    MenuMode         `json:"menuMode"`
 	ImageUpdate imageUpdateState `json:"imageUpdate,omitzero"`
 
 	MenuOrder  []string      `json:"menuOrder,omitempty"`
@@ -430,6 +431,8 @@ func main() {
 		go h.ai.eng.Apply()
 	}
 	go h.dns.Run(context.Background())
+	go h.pihole.dynamicLoop(context.Background())
+	go h.pihole.dynamicTLS()
 	h.people.Apply()
 	go h.people.Run(context.Background())
 	go h.backups.scheduler()

@@ -12,10 +12,11 @@ public class TickerActivity extends Activity {
     Request request(){return new Request();}
     static Switch master(Activity a,Runnable changed){
         Switch sw=new Switch(a);
-        sw.setText("Enable crypto ticker");sw.setChecked(enabled(a));sw.setMinHeight(Ui.dp(a,48));
+        sw.setEnabled(enabled(a)||Hub.capability(a,"phone-ticker"));sw.setText("Enable crypto ticker");sw.setChecked(enabled(a));sw.setMinHeight(Ui.dp(a,48));
         sw.setPadding(Ui.dp(a,16),0,Ui.dp(a,16),0);
         sw.setOnCheckedChangeListener((button,on)->{
             if(enabled(a)==on)return;
+            if(on&&!Hub.capability(a,"phone-ticker")){button.setChecked(false);return;}
             prefs(a).edit().putBoolean("enabled",on).apply();
             configure(a);changed.run();
         });
@@ -38,6 +39,7 @@ public class TickerActivity extends Activity {
         summary.setPadding(0,22,0,22);list.addView(summary);
         render();
         if(!enabled(this))return;
+        if (Hub.capability(this,"marketnews")) button("Crypto market news",()->startActivity(BrowseActivity.at(this,"#/marketnews")));
         button("Refresh now",()->{
             if(!start(this,request(),()->{}))Toast.makeText(this,"Refresh pending or cooling down",Toast.LENGTH_SHORT).show();
             render();

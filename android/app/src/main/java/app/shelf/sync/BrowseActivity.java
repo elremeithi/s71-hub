@@ -410,6 +410,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
         title.setText(name(where()));
+        tickerSwitch.setEnabled(CryptoTicker.enabled(this)||Hub.capability(this,"phone-ticker"));
         tickerSwitch.setVisibility(where().equals("#/settings") ? View.VISIBLE : View.GONE);
         boolean shelf = where().equals("app:shelf") || where().startsWith("srv:"), casting = tv.tvs.active();
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);

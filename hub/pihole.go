@@ -34,11 +34,12 @@ type PiholeState struct {
 }
 
 type Pihole struct {
-	h      *Hub
-	mu     sync.Mutex
-	sid    string
-	key    string // the settings the session belongs to
-	client *http.Client
+	dynamic dynManager
+	h       *Hub
+	mu      sync.Mutex
+	sid     string
+	key     string // the settings the session belongs to
+	client  *http.Client
 }
 
 func newPihole(h *Hub) *Pihole {
