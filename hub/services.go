@@ -214,8 +214,17 @@ func (h *Hub) serviceRoutes(mux *http.ServeMux) {
 			return
 		}
 		if h.main == nil && s.Person == "" {
-			choices := h.menuChoices()
+			// Only a filtered preset needs the full menu to reconstruct hidden
+			// shortcuts. Standalone service handlers can run without a drawer.
+			var choices []menuChoice
+			mode := h.store.Get().MenuMode.Mode
+			if mode == "Mobile" || mode == "Cloud" {
+				choices = h.menuChoices()
+			}
 			if err := h.store.Update(func(st *State) error {
+				if st.MenuMode.Mode != mode {
+					return errors.New("preset changed, reload settings")
+				}
 				manualMode(st, choices)
 				st.MenuMode.Hidden = slices.DeleteFunc(st.MenuMode.Hidden, func(x string) bool { return x == id || isMail(id) && x == "mail" })
 				st.MenuMode.Revision++
