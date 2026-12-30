@@ -86,6 +86,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private LinearLayout content;
     private ScrollView trouble; // says why a page didn't open, and what to do
     private Drawer drawer;
+    private BottomMenu bottomMenu;
     private TextView title;
     private ImageView searchBtn, castBtn, powerBtn, panicBtn, puller;
     private ProgressBar progress;
@@ -245,6 +246,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onResume() {
         super.onResume();
         front = true;
+        if (bottomMenu != null) bottomMenu.refresh();
         timeline.refresh();
         HubWeb settings = webs.get("hub");
         if (settings != null) { settings.attachTicker(); settings.attachDrill(""); }
@@ -339,6 +341,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         content.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(tv.view, new LinearLayout.LayoutParams(-1, -2)); // the TV remote sits under the page while casting
 
+        bottomMenu = new BottomMenu(this, () -> drawer.open());
+        content.addView(bottomMenu, new LinearLayout.LayoutParams(-1, -2));
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         drawer = new Drawer(this);
         root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
@@ -350,6 +354,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 int bottom = Math.max(i.bottom, w.getInsets(WindowInsets.Type.ime()).bottom);
                 if (fullscreen != null) content.setPadding(0, 0, 0, 0); else content.setPadding(i.left, i.top, i.right, bottom);
+                bottomMenu.setVisibility(w.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
                 drawer.insets(i.left, i.top, bottom);
                 return WindowInsets.CONSUMED;
             });
@@ -413,6 +418,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (!signedOut && Go.find(this, here) != null) m.getMenu().add(0, 6, 4, "Add to the home screen");
         m.getMenu().add(0, 4, 5, "Mirror the whole screen to a TV");
         m.getMenu().add(0, 7, 6, "Check for updates");
+        m.getMenu().add(0, 8, 7, "Customize bottom menu");
         m.setOnMenuItemClickListener(x -> {
             if (x.getItemId() == 1) { if (w.error.isEmpty()) w.reload(); else w.go(w.target); }
             else if (x.getItemId() == 2) openOutside(Uri.parse(w.at()));
@@ -420,6 +426,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
             else if (x.getItemId() == 5) Servers.edit(this);
             else if (x.getItemId() == 6) pin(here);
             else if (x.getItemId() == 7) appUpdate.check();
+            else if (x.getItemId() == 8) customizeBottomMenu();
             else tv.mirrorScreen();
             return true;
         });
@@ -444,7 +451,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     /** The title, the buttons and the page or the problem, for the section that's showing. */
+    void customizeBottomMenu() { bottomMenu.customize(); }
+
     void tickerChanged() {
+        bottomMenu.refresh();
         drawer.refresh();
     }
 
@@ -453,6 +463,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     final TimelinePage timeline=new TimelinePage(this);
 
     private void update() {
+        if (bottomMenu != null) bottomMenu.refresh();
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
         timeline.refresh();

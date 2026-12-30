@@ -149,6 +149,7 @@ final class Drawer extends FrameLayout {
         drawn = state();
         list.removeAllViews();
         head();
+        row(R.drawable.hub_settings, "Customize bottom menu", null, a::customizeBottomMenu);
         List<Hub.Item> menu = Hub.menu(a);
         java.util.Set<String> hidden = new java.util.HashSet<>();
         org.json.JSONObject mode = Hub.me(a).optJSONObject("menuMode");
