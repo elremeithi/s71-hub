@@ -358,6 +358,17 @@ final class HubWeb extends WebView {
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (!a.drawerSwipe.finishes(this,e)) return pageTouch(e);
+        // Cancel the underlying click and any pending refresh before opening the existing drawer.
+        MotionEvent cancel=MotionEvent.obtain(e);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        try { pageTouch(cancel); } finally { cancel.recycle(); }
+        a.openFromEdge(this);
+        return true;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private boolean pageTouch(MotionEvent e) {
         int act = e.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) { fromY = -1; finger = true; }
         else if (act == MotionEvent.ACTION_POINTER_DOWN) { finger = false; if (fromY >= 0) a.pull(this, 0, true); fromY = -1; }

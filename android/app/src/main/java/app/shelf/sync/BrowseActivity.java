@@ -644,6 +644,18 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private int backDevice;
     private boolean backConsumed;
 
+    final DrawerSwipe drawerSwipe=new DrawerSwipe(this);
+
+    boolean swipeAllowed(HubWeb w) {
+        return canHoldBack() && !drawer.isOpen() && !signedOut && w==webs.get(cur) && w.isShown()
+                && w.hub() && w.loaded && w.error.isEmpty() && base.equals(w.base)
+                && HubUrl.inside(base,w.at()) && "/".equals(HubUrl.path(w.at()));
+    }
+
+    void openFromEdge(HubWeb w) {
+        if (swipeAllowed(w)) drawer.open();
+    }
+
     private boolean canHoldBack() {
         View focus = getWindow().getDecorView().findFocus();
         return front && hasWindowFocus() && fullscreen == null && drawer != null
@@ -653,6 +665,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private void cancelBackHold() {
+        drawerSwipe.cancel();
         if (backDown >= 0) backConsumed = true;
     }
 
@@ -751,6 +764,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** A page arrived, or changed its address by itself. */
     void moved(HubWeb w, String url) {
+        if (webs.get(cur)==w) drawerSwipe.cancel();
         if (w.hub()) {
             boolean in = isSignIn(url);
             if (in) signedOut = true;

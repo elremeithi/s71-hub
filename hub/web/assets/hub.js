@@ -2632,12 +2632,64 @@ function watchAndroidUpdates() {
   document.addEventListener('visibilitychange',check);
 }
 
+function drawerSurface(el) {
+  if (!el || !el.closest('main') || document.querySelector('dialog[open], [aria-modal="true"], .backdrop, .modal:not([hidden])') ||
+      window.visualViewport?.scale > 1.01 || !window.getSelection()?.isCollapsed) return false;
+  const blocked = 'input, textarea, select, option, label, button, a, audio, video, iframe, canvas, object, embed, [contenteditable], [draggable=true], [role=slider], [role=scrollbar], [role=textbox], [role=spinbutton], [role=button], [role=switch], [role=application], [role=dialog], .leaflet-container, .tl-mapbox, .maplibregl-map, .mapboxgl-map, .CodeMirror, .monaco-editor, [data-no-drawer]';
+  if (el.closest(blocked) || document.activeElement?.closest('input, textarea, select, [contenteditable], [role=textbox]')) return false;
+  for (let node = el; node; node = node.parentElement) {
+    const css = getComputedStyle(node);
+    if (node.isContentEditable || css.touchAction === 'none' || css.touchAction.includes('pan-x') ||
+        (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(css.overflowX))) return false;
+  }
+  return true;
+}
+
+// The Android wrapper handles its own drawer and receives system Back cancellation.
+function installDrawerSwipe() {
+  if (document.documentElement.classList.contains('in-app')) return;
+  const small = matchMedia('(max-width: 860px)');
+  let start = null;
+  const cancel = () => { start = null; };
+  const free = () => small.matches && !document.hidden && !document.body.classList.contains('menu-open');
+  document.addEventListener('touchstart', (e) => {
+    cancel();
+    if (!free() || e.touches.length !== 1 || e.defaultPrevented) return;
+    const t = e.touches[0];
+    if (t.clientX < 0 || t.clientX >= 24 || t.touchType === 'stylus' || !drawerSurface(e.target)) return;
+    start = { id: t.identifier, x: t.clientX, y: t.clientY, time: e.timeStamp, target: e.target, url: location.href };
+  }, { passive: true, capture: true });
+  const check = (e) => {
+    if (!start) return;
+    const end = e.type === 'touchend', t = end ? e.changedTouches[0] : e.touches[0];
+    if (!free() || e.defaultPrevented || !t || t.identifier !== start.id || e.touches.length !== (end ? 0 : 1)
+        || e.timeStamp - start.time >= 500 || start.url !== location.href) return cancel();
+    const dx = t.clientX - start.x, dy = Math.abs(t.clientY - start.y);
+    if (Math.max(Math.abs(dx), dy) >= 8 && dx <= 2 * dy) return cancel();
+    if (end) {
+      const open = dx >= 60 && start.target.isConnected && drawerSurface(start.target);
+      cancel();
+      if (open) {
+        if (e.cancelable) e.preventDefault();
+        document.body.classList.add('menu-open');
+      }
+    }
+  };
+  document.addEventListener('touchmove', check, { passive: true, capture: true });
+  document.addEventListener('touchend', check, { passive: false });
+  document.addEventListener('touchcancel', cancel, { passive: true, capture: true });
+  window.addEventListener('blur', cancel);
+  window.addEventListener('hashchange', cancel);
+  document.addEventListener('visibilitychange', cancel);
+}
+
 // ---------------------------------------------------------------- boot
 (async () => {
   try { await loadMe(); } catch (e) { $('#main').innerHTML = `<div class="page"><div class="err">${esc(e.message)}</div></div>`; return; }
   Nav.watch();
   $('#menuBtn').onclick = () => document.body.classList.toggle('menu-open');
   $('#findBtn').onclick = () => Search.open();
+  installDrawerSwipe();
   // Phones: tap outside the menu, or swipe it left, to close it.
   const scrim = document.createElement('div'); scrim.className = 'scrim'; document.body.appendChild(scrim);
   scrim.onclick = () => document.body.classList.remove('menu-open');
