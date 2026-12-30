@@ -343,6 +343,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_battery" />
         </receiver>
         <activity android:name=".TickerActivity" android:label="Crypto ticker" android:exported="false" android:parentActivityName=".BrowseActivity" />
+        <receiver android:name=".CryptoTicker$Dismiss" android:exported="false" />
         <service android:name=".CryptoTicker" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".TickerWidget" android:label="RaidPilot Crypto" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

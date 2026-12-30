@@ -86,7 +86,6 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private LinearLayout content;
     private ScrollView trouble; // says why a page didn't open, and what to do
     private Drawer drawer;
-    private android.widget.Switch tickerSwitch;
     private TextView title;
     private ImageView searchBtn, castBtn, powerBtn, panicBtn, puller;
     private ProgressBar progress;
@@ -208,7 +207,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onResume() {
         super.onResume();
         front = true;
-        if (tickerSwitch != null) tickerSwitch.setChecked(CryptoTicker.enabled(this));
+        HubWeb settings = webs.get("hub");
+        if (settings != null) settings.attachTicker();
         Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
         updatePowerIcon();
         for (HubWeb w : webs.values()) w.name(); // back from Unlock the server, perhaps set up now
@@ -275,9 +275,6 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         bar.addView(more);
 
         content.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
-        tickerSwitch = TickerActivity.master(this, () -> drawer.refresh());
-        tickerSwitch.setVisibility(View.GONE);
-        content.addView(tickerSwitch, new LinearLayout.LayoutParams(-1, -2));
 
         pages = new FrameLayout(this);
         pages.setBackgroundColor(getColor(R.color.bg));
@@ -406,12 +403,14 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     /** The title, the buttons and the page or the problem, for the section that's showing. */
+    void tickerChanged() {
+        drawer.refresh();
+    }
+
     private void update() {
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
         title.setText(name(where()));
-        tickerSwitch.setEnabled(CryptoTicker.enabled(this)||Hub.capability(this,"phone-ticker"));
-        tickerSwitch.setVisibility(where().equals("#/settings") ? View.VISIBLE : View.GONE);
         boolean shelf = where().equals("app:shelf") || where().startsWith("srv:"), casting = tv.tvs.active();
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);
         castBtn.setImageResource(casting ? R.drawable.ic_cast_on : R.drawable.ic_cast);

@@ -47,6 +47,24 @@ final class HubWeb extends WebView {
     int tries;
     String target = ""; // the address it was sent to
     private final String browser;
+    private final String tickerAction = "s71hub:ticker-" + java.util.UUID.randomUUID() + "-";
+    private static String tickerScript;
+
+    static boolean tickerPage(String key, String base, String url) {
+        return "hub".equals(key) && HubUrl.isPage(base, url, "settings") && url.endsWith("#/settings");
+    }
+
+    void attachTicker() {
+        if (!tickerPage(key, a.base, getUrl()) || a.signedOut || !error.isEmpty()) return;
+        if (tickerScript == null) {
+            try (java.io.InputStream in = getContext().getAssets().open("ticker-settings.js")) {
+                tickerScript = new String(MalStudy.bytes(in, 16384), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (java.io.IOException e) { return; }
+        }
+        evaluateJavascript(tickerScript + "(" + org.json.JSONObject.quote(tickerAction) + ","
+                + CryptoTicker.enabled(a) + ");", null);
+    }
+
     final ActivityCopy activityCopy = new ActivityCopy();
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -130,6 +148,16 @@ final class HubWeb extends WebView {
             // A frame inside a page may show another site (the isolated browser, a mail app). It
             // stays in its frame, and can't call on the phone's apps.
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
+            if (u.startsWith("s71hub:ticker-")) {
+                if (r.hasGesture() && v.isShown() && v.hasWindowFocus() && !a.signedOut
+                        && tickerPage(key, a.base, v.getUrl()) && error.isEmpty()
+                        && (u.equals(tickerAction + "on") || u.equals(tickerAction + "off"))) {
+                    TickerActivity.setEnabled(a, u.equals(tickerAction + "on"));
+                    a.tickerChanged();
+                }
+                attachTicker();
+                return true;
+            }
             if (u.equals("about:blank")) return false;
             if (mine(u)) return !u.startsWith("blob:") && sent(u);
             if (u.equals("s71hub:partscan-pair") || u.equals("s71hub:partscan-open")) {
@@ -183,6 +211,7 @@ final class HubWeb extends WebView {
             loaded = true;
             oneMenu(url);
             a.moved(HubWeb.this, url);
+            attachTicker();
         }
 
         @Override
@@ -192,6 +221,7 @@ final class HubWeb extends WebView {
             oneMenu(url); // once more: the first time may have been a moment too soon for the new page
             a.arrived(HubWeb.this);
             activityCopy.attach(HubWeb.this, key, a.base, url);
+            attachTicker();
         }
 
         @Override

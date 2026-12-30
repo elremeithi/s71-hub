@@ -79,6 +79,62 @@ public class TickerTest {
         assertTrue(enabled(c));assertEquals(1,nm.getActiveNotifications().length);
         assertEquals(9,nm.getActiveNotifications()[0].getId());
     }
+    @Test public void standaloneCardSurvivesRecreationAndDismissesIndependently() throws Exception {
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        shadowOf(nm).setNotificationsEnabled(true);
+        nm.createNotificationChannel(new NotificationChannel("fixture","Other services",2));
+        for(int i=1;i<=5;i++){
+            Notification.Builder other=new Notification.Builder(c,"fixture")
+                .setContentTitle("Synthetic "+i).setSmallIcon(R.drawable.ic_market).setOngoing(true);
+            if(i==1)other.setGroup("fixture-group").setGroupSummary(true);
+            nm.notify(i,other.build());
+        }
+        prefs(c).edit().putBoolean("enabled",true).putBoolean("notify",true)
+            .putBoolean("show_ETH",false).putInt("minutes",60).apply();
+        configure(c);
+        var controller=Robolectric.buildActivity(TickerActivity.class).setup().recreate();
+        TickerActivity t=controller.get();
+        assertTrue(t.notificationSwitch.isChecked());
+        assertEquals(6,nm.getActiveNotifications().length);
+        Notification card=shadowOf(nm).getNotification(NOTICE_ID);
+        assertEquals(CHANNEL,card.getChannelId());
+        assertEquals(GROUP,card.getGroup());
+        assertEquals(0,card.flags & Notification.FLAG_GROUP_SUMMARY);
+        assertTrue((card.flags & Notification.FLAG_ONGOING_EVENT)!=0);
+        assertTrue((card.flags & Notification.FLAG_ONLY_ALERT_ONCE)!=0);
+        assertFalse(nm.getNotificationChannel(CHANNEL).canBypassDnd());
+        assertNull(nm.getNotificationChannel(CHANNEL).getSound());
+        for(int i=1;i<=5;i++)assertNotEquals(GROUP,shadowOf(nm).getNotification(i).getGroup());
+        Intent settings=shadowOf(card.actions[1].actionIntent).getSavedIntent();
+        assertEquals(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS,settings.getAction());
+        assertEquals(CHANNEL,settings.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID));
+        assertEquals(c.getPackageName(),settings.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE));
+        Release314Test.tap(t,"Ticker channel settings");
+        assertTrue(settings.filterEquals(shadowOf(t).getNextStartedActivity()));
+        card.actions[0].actionIntent.send();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(t.notificationSwitch.isChecked());
+        assertFalse(prefs(c).getBoolean("notify",true));
+        assertTrue(enabled(c));
+        assertFalse(selected(c,"ETH"));
+        assertEquals(60,minutes(c));
+        assertNotNull(c.getSystemService(JobScheduler.class).getPendingJob(ID));
+        publish(c);
+        assertFalse(controller.recreate().get().notificationSwitch.isChecked());
+        assertEquals(5,nm.getActiveNotifications().length);
+        for(int i=1;i<=5;i++)assertNotNull(shadowOf(nm).getNotification(i));
+    }
+    @Test public void blockedTickerChannelStaysBlocked(){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        shadowOf(nm).setNotificationsEnabled(true);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Crypto ticker",0));
+        prefs(c).edit().putBoolean("enabled",true).putBoolean("notify",true).apply();
+        TickerActivity t=Robolectric.buildActivity(TickerActivity.class).setup().get();
+        assertTrue(t.summary.getText().toString().contains("Ticker channel blocked"));
+        assertEquals(0,nm.getNotificationChannel(CHANNEL).getImportance());
+        assertNull(shadowOf(nm).getNotification(NOTICE_ID));
+        assertTrue(t.notificationSwitch.isChecked());
+    }
     @Test public void errorKeepsCache()throws Exception{
         prefs(c).edit().putBoolean("enabled",true).putString("SOL","known").putLong("SOL_at",1).apply();
         assertTrue(start(c,new Request(){String get(String u)throws Exception{check(429);return "";}},()->{}));
@@ -87,14 +143,50 @@ public class TickerTest {
         assertTrue(display(c,true).contains("known"));
         assertFalse(start(c,new Request(),()->fail()));
     }
+    private android.webkit.WebResourceRequest gesture(String action,boolean tapped){
+        return new android.webkit.WebResourceRequest(){
+            public android.net.Uri getUrl(){return android.net.Uri.parse(action);}
+            public boolean isForMainFrame(){return true;}
+            public boolean hasGesture(){return tapped;}
+            public boolean isRedirect(){return false;}
+            public String getMethod(){return "GET";}
+            public java.util.Map<String,String> getRequestHeaders(){return java.util.Collections.emptyMap();}
+        };
+    }
     @Test public void masterOnSettingsPage(){
-        BrowseActivity a=Release314Test.menu();
+        String hub="https://fixture.invalid", page=hub+"/#/settings";
+        Hub.saveAddresses(c,hub,"");
+        var controller=Robolectric.buildActivity(BrowseActivity.class).create().start().visible().windowFocusChanged(true);
+        BrowseActivity a=controller.get();
+        Release314Test.tap(a,"Menu");
         Release314Test.tap(a,"Settings");
         assertEquals("#/settings",a.where());
-        android.view.View master=Release314Test.find(a.findViewById(android.R.id.content),"Enable crypto ticker");
-        assertNotNull(master);assertEquals(0,master.getVisibility());
-        master.performClick();assertTrue(enabled(c));
-        master.performClick();assertFalse(enabled(c));
+        var root=a.findViewById(android.R.id.content);
+        assertNull(Release314Test.find(root,"Enable crypto ticker"));
+        HubWeb web=ActivityCopyTest.find(root);
+        web.loadUrl(page);
+        var client=web.getWebViewClient();
+        client.onPageFinished(web,page);
+        String js=shadowOf(web).getLastEvaluatedJavascript();
+        assertTrue(js.contains("[data-modes] ~ .svc-grid"));
+        var match=java.util.regex.Pattern.compile("s71hub:ticker-[a-f0-9-]+").matcher(js);
+        assertTrue(match.find());
+        String action=match.group();
+        assertFalse(HubWeb.tickerPage("hub",hub,hub+".elsewhere/#/settings"));
+        assertFalse(HubWeb.tickerPage("hub",hub,hub+"/#/settings/sms"));
+        assertTrue(client.shouldOverrideUrlLoading(web,gesture(action+"on",false)));
+        assertFalse(enabled(c));
+        assertTrue(client.shouldOverrideUrlLoading(web,gesture(action+"on",true)));
+        assertTrue(enabled(c));
+        assertNotNull(c.getSystemService(JobScheduler.class).getPendingJob(ID));
+        client.onPageFinished(web,page);
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().endsWith(",true);"));
+        web.loadUrl(hub+"/#/home");
+        client.shouldOverrideUrlLoading(web,gesture(action+"off",true));
+        assertTrue(enabled(c));
+        web.loadUrl(page);
+        client.shouldOverrideUrlLoading(web,gesture(action+"off",true));
+        assertFalse(enabled(c));
         assertNull(c.getSystemService(JobScheduler.class).getPendingJob(ID));
     }
     @Test public void successfulRefreshSurvivesScreenRecreation()throws Exception{

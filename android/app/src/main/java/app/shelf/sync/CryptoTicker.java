@@ -13,7 +13,11 @@ import javax.net.ssl.HttpsURLConnection;
 public final class CryptoTicker extends JobService {
     static final String[] COINS={"SOL","ETH","BTC"};
     static final String CHANNEL="market_ticker_v1";
+    // Retain the installed channel and ID so upgrades preserve channel choices
+    // and replace the previous card. An explicit group avoids app auto-bundling.
+    static final String GROUP="raidpilot.crypto.ticker";
     static final int ID=81047;
+    static final int NOTICE_ID=81047; // JobScheduler uses a separate namespace.
     static final Handler UI=new Handler(Looper.getMainLooper());
     static final ExecutorService POOL=Executors.newSingleThreadExecutor();
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("local_market",0);}
@@ -141,19 +145,52 @@ public final class CryptoTicker extends JobService {
     static PendingIntent open(Context c){
         return PendingIntent.getActivity(c,ID,new Intent(c,TickerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
+    static NotificationChannel tickerChannel(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        NotificationChannel channel=nm.getNotificationChannel(CHANNEL);
+        if(channel==null){
+            channel=new NotificationChannel(CHANNEL,"Crypto ticker",NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Market prices and Fear & Greed updates");
+            channel.setSound(null,null);
+            channel.enableVibration(false);
+            nm.createNotificationChannel(channel);
+            channel=nm.getNotificationChannel(CHANNEL);
+        }
+        return channel;
+    }
+    static Intent channelSettings(Context c){
+        return new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.getPackageName())
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,CHANNEL);
+    }
+    public static final class Dismiss extends BroadcastReceiver {
+        @Override public void onReceive(Context c,Intent intent){
+            prefs(c).edit().putBoolean("notify",false).apply();
+            c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);
+            if(observing!=null)observing.run();
+        }
+    }
     static void publish(Context c){
         TickerWidget.refresh(c);
         if(observing!=null)observing.run();
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!enabled(c)||!prefs(c).getBoolean("notify",false)||!nm.areNotificationsEnabled()){nm.cancel(ID);return;}
-        NotificationChannel channel=new NotificationChannel(CHANNEL,"Crypto ticker",NotificationManager.IMPORTANCE_LOW);
-        channel.setSound(null,null);channel.enableVibration(false);nm.createNotificationChannel(channel);
+        if(!enabled(c)||!prefs(c).getBoolean("notify",false)||!nm.areNotificationsEnabled()
+                ||tickerChannel(c).getImportance()==NotificationManager.IMPORTANCE_NONE){
+            nm.cancel(NOTICE_ID);
+            return;
+        }
+        int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent dismiss=PendingIntent.getBroadcast(c,NOTICE_ID,new Intent(c,Dismiss.class),flags);
+        PendingIntent settings=PendingIntent.getActivity(c,NOTICE_ID,channelSettings(c),flags);
         String body=display(c,false);
         Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_market)
+            .setGroup(GROUP)
             .setContentTitle("Crypto ticker · Gate.io USDT").setContentText(body.split("\n")[0])
             .setStyle(new Notification.BigTextStyle().bigText(display(c,true))).setOnlyAlertOnce(true)
+            .addAction(new Notification.Action.Builder(null,"Dismiss",dismiss).build())
+            .addAction(new Notification.Action.Builder(null,"Channel settings",settings).build())
             .setContentIntent(open(c)).setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
-        try{nm.notify(ID,n);}catch(SecurityException ignored){}
+        try{nm.notify(NOTICE_ID,n);}catch(SecurityException ignored){}
     }
     private Request running;
     @Override public boolean onStartJob(JobParameters params){
