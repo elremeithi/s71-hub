@@ -70,6 +70,8 @@ func securityHeaders(next http.Handler) http.Handler {
 
 func (h *Hub) routes() http.Handler {
 	mux := http.NewServeMux()
+	ak := newAuthentik(h)
+	ak.routes(mux)
 	h.mux = h.people.Wrap(mux) // each person gets their own hub
 	static, _ := fs.Sub(webFS, "web")
 	files := http.FileServerFS(static)
@@ -103,7 +105,7 @@ func (h *Hub) routes() http.Handler {
 
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		f := h.gateway.loginFor(r.URL.Query().Get("gate"))
-		writeJSON(w, 200, map[string]any{"totp": h.auth.secondStep() != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person, "strong": f.Strong, "site": f.Site,
+		writeJSON(w, 200, map[string]any{"authentik": ak.visible(r), "totp": h.auth.secondStep() != nil, "version": version, "ways": h.logins.WaysFor(f), "person": f.Person, "strong": f.Strong, "site": f.Site,
 			"people": (f.Site == "" || f.People) && len(h.people.all()) > 0}) // then the page asks who you are
 	})
 	mux.HandleFunc("POST /api/login", h.loginPassword)

@@ -74,6 +74,22 @@ function show(way) {
 }
 
 fetch(B + '/api/config' + (GATE ? '?gate=' + encodeURIComponent(GATE) : '')).then((r) => r.json()).then((c) => {
+  if (c.authentik === true && location.origin === 'https://hub.s71nas.com' && location.pathname === '/login' && !/S71HubApp\//.test(navigator.userAgent)) {
+    const form = document.createElement('form');
+    form.action = '/auth/authentik/start';
+    form.method = 'post';
+    const button = document.createElement('button');
+    button.className = 'btn primary wide';
+    button.textContent = 'Continue with Authentik';
+    form.append(button);
+    if (new URLSearchParams(location.search).get('authentik') === 'failed') {
+      const info = document.createElement('p');
+      info.role = 'alert';
+      info.textContent = 'Sign-in did not complete. Use another sign-in method below if phone approval is required.';
+      form.prepend(info);
+    }
+    $('#box .brand').after(form);
+  }
   people = !!c.people;
   if (c.totp) needCode();
   if (people) { // whose devices to ask
