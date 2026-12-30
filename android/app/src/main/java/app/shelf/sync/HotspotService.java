@@ -158,7 +158,7 @@ public class HotspotService extends Service {
         if (since > 0 && wifi != null && SystemClock.elapsedRealtime() - looked < Hotspot.every(this) * 60_000L) {
             PowerManager.WakeLock awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RaidPilot:hotspot");
             awake.acquire(5_000);
-            work.execute(() -> { try { beat(); } finally { if (awake.isHeld()) awake.release(); } });
+            work.execute(() -> { try { beat(last); } finally { if (awake.isHeld()) awake.release(); } });
             planHeartbeat();
             return;
         }
@@ -176,7 +176,7 @@ public class HotspotService extends Service {
             try {
                 spare();
                 r = Hotspot.attempt(this, false);
-                if (r.end == Hotspot.End.CONNECTED) beat();
+                if (r.end == Hotspot.End.CONNECTED) beat(r);
             } finally {
                 if (awake.isHeld()) awake.release();
             }
@@ -206,7 +206,8 @@ public class HotspotService extends Service {
     // ---------- a sign of life ----------
 
     /** One to the hotspot itself, and one that it must pass on, to an address that is nobody's (RFC 5737). */
-    private void beat() {
+    private void beat(Hotspot.Result result) {
+        if(result==null || !Hotspot.on(this) || !WifiPlaceService.permits(this,result.name)) return;
         Network n = wifi;
         if (n == null) return;
         try {

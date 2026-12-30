@@ -207,7 +207,7 @@ final class Hotspot {
 
     // ---------- one try ----------
 
-    enum End { CONNECTED, OTHER_WIFI, NOT_THERE, UNKNOWN, FAILED, AIRPLANE, NO_NAMES, NO_SHIZUKU, OLD }
+    enum End { LOCATION, CONNECTED, OTHER_WIFI, NOT_THERE, UNKNOWN, FAILED, AIRPLANE, NO_NAMES, NO_SHIZUKU, OLD }
 
     static final class Result {
         final End end;
@@ -305,7 +305,27 @@ final class Hotspot {
         else if (Settings.Global.getInt(c.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0 && !wifiOn(c)) r = new Result(End.AIRPLANE, "");
         else {
             try {
-                r = attempt(phone(c), wanted(c), unticked(c), leaves(c), onlyLook);
+                Phone base=phone(c);
+                if (WifiPlaceService.enabled(c,"map")) {
+                    String ssid=connected(base.run("cmd wifi status"));
+                    return ssid!=null && wanted(c).contains(ssid) && WifiPlaceService.permits(c,ssid)
+                            ? new Result(End.CONNECTED,ssid) : new Result(End.LOCATION,"");
+                }
+                if(!WifiPlaceService.permits(c,null)) return new Result(End.LOCATION,"");
+                Phone guarded=new Phone(){
+                    public String run(String cmd) throws Exception {
+                        if(!WifiPlaceService.permits(c,null) ||
+                                (cmd.startsWith("cmd wifi set-wifi-enabled") && WifiPlaceService.managed(c)))
+                            throw new InterruptedException();
+                        return base.run(cmd);
+                    }
+                    public String join(int id) throws Exception {
+                        if(!WifiPlaceService.permits(c,null) || !on(c)) throw new InterruptedException();
+                        return base.join(id);
+                    }
+                    public void sleep(long ms) throws InterruptedException {base.sleep(ms);}
+                };
+                r = attempt(guarded, wanted(c), unticked(c), leaves(c), onlyLook);
             } catch (Exception e) {
                 Log.w(TAG, "try: " + e);
                 r = new Result(End.FAILED, "");
@@ -323,6 +343,7 @@ final class Hotspot {
     /** What the last look or try found, in words. */
     static String says(Result r) {
         switch (r.end) {
+            case LOCATION: return "Waiting for location rules or mapped Wi-Fi";
             case CONNECTED: return "Connected to " + r.name;
             case OTHER_WIFI: return "On another Wi-Fi (" + r.name + ")";
             case NOT_THERE: return "Not connected: the hotspot isn't in reach, or the iPhone doesn't show it now";

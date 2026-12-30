@@ -359,6 +359,8 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the VPN tunnel the user chose on, and restarts it when it stops working." />
         </service>
+        <activity android:name=".WifiPlaceActivity" android:label="Wi-Fi by location" android:exported="false" android:parentActivityName=".HotspotActivity" android:windowSoftInputMode="adjustResize" />
+        <service android:name=".WifiPlaceService" android:exported="false" android:foregroundServiceType="location" />
         <activity android:name=".HotspotActivity" android:label="Keep the hotspot connected" android:parentActivityName=".AwakeActivity" android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".HotspotService"

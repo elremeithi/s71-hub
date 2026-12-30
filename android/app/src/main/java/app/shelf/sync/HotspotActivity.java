@@ -124,6 +124,9 @@ public class HotspotActivity extends Activity {
         }
         Ui.add(page, c, 16);
 
+        Button places = Ui.button(this, "Wi-Fi by location", false);
+        places.setOnClickListener(v -> startActivity(new Intent(this, WifiPlaceActivity.class)));
+        Ui.add(page, places, 12);
         head(page, "Hotspots");
         List<Hotspot.Name> names = Hotspot.names(this);
         Ui.add(page, Ui.text(this, names.isEmpty() ? "Add the hotspot's name. On an iPhone it's the phone's own name: Settings → General → About → Name."
