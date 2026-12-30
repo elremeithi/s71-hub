@@ -86,6 +86,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private LinearLayout content;
     private ScrollView trouble; // says why a page didn't open, and what to do
     private Drawer drawer;
+    private android.widget.Switch tickerSwitch;
     private TextView title;
     private ImageView searchBtn, castBtn, powerBtn, panicBtn, puller;
     private ProgressBar progress;
@@ -165,6 +166,19 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** What the app was opened for: a shortcut's section, or a link for the isolated browser. */
     private boolean handle(Intent i) {
+        // Data intents cannot select a shortcut, isolated URL or another extra.
+        if (i.getData() != null) {
+            String target = AppLinkActivity.target(i, base);
+            if (target == null) {
+                Toast.makeText(this, "Link unavailable for this hub", Toast.LENGTH_SHORT).show();
+                return false;
+            }
+            wanted = later = null;
+            // The hub checks its own session, then resumes this validated relative
+            // destination through its normal login. Never accept an inbound next.
+            hubAt(base + AppLinkActivity.signInPath(base) + "?next=" + Uri.encode(target));
+            return true;
+        }
         String go, link;
         try { go = i.getStringExtra("go"); link = i.getStringExtra("isolate"); } catch (Exception e) { return false; } // another app's odd extras
         if (link != null && link.matches("(?i)https?://.*") && !base.isEmpty()) {
@@ -194,6 +208,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onResume() {
         super.onResume();
         front = true;
+        if (tickerSwitch != null) tickerSwitch.setChecked(CryptoTicker.enabled(this));
         Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
         updatePowerIcon();
         for (HubWeb w : webs.values()) w.name(); // back from Unlock the server, perhaps set up now
@@ -204,6 +219,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onPause() {
         super.onPause();
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
+        cancelBackHold();
         front = false;
         if (tv != null) tv.tvs.removeListener(this);
         Ui.FILES.execute(() -> CookieManager.getInstance().flush());
@@ -257,7 +273,11 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         bar.addView(castBtn);
         ImageView more = tool(R.drawable.ic_more, "More", this::more);
         bar.addView(more);
+
         content.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
+        tickerSwitch = TickerActivity.master(this, () -> drawer.refresh());
+        tickerSwitch.setVisibility(View.GONE);
+        content.addView(tickerSwitch, new LinearLayout.LayoutParams(-1, -2));
 
         pages = new FrameLayout(this);
         pages.setBackgroundColor(getColor(R.color.bg));
@@ -390,6 +410,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
         title.setText(name(where()));
+        tickerSwitch.setVisibility(where().equals("#/settings") ? View.VISIBLE : View.GONE);
         boolean shelf = where().equals("app:shelf") || where().startsWith("srv:"), casting = tv.tvs.active();
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);
         castBtn.setImageResource(casting ? R.drawable.ic_cast_on : R.drawable.ic_cast);
@@ -570,6 +591,54 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     HubWeb newWindow(String under) { return add("win:" + ++windows, under, null); } // shown once its page arrives (moved)
+
+    // Only devices delivering a real Back key stream can distinguish a hold.
+    // Leave gesture/predictive Back callbacks and ordinary short presses alone.
+    private long backDown = -1;
+    private int backDevice;
+    private boolean backConsumed;
+
+    private boolean canHoldBack() {
+        View focus = getWindow().getDecorView().findFocus();
+        return front && hasWindowFocus() && fullscreen == null && drawer != null
+                && (focus == null || !focus.onCheckIsTextEditor())
+                && !getSystemService(android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled()
+                && !getSystemService(android.view.inputmethod.InputMethodManager.class).isAcceptingText();
+    }
+
+    private void cancelBackHold() {
+        if (backDown >= 0) backConsumed = true;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        if (!focused) cancelBackHold();
+        super.onWindowFocusChanged(focused);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            backConsumed = false;
+            backDown = !e.isCanceled() && e.hasNoModifiers() && canHoldBack() ? e.getDownTime() : -1;
+            backDevice = e.getDeviceId();
+        } else if (backDown >= 0 && e.getDownTime() == backDown && e.getDeviceId() == backDevice) {
+            if (e.isCanceled()) cancelBackHold();
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                backDown = -1;
+                if (backConsumed) {
+                    getWindow().getDecorView().getKeyDispatcherState().handleUpEvent(e);
+                    return true;
+                }
+            } else if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (!backConsumed && (e.isLongPress() || e.getEventTime() - backDown >= android.view.ViewConfiguration.getLongPressTimeout())) {
+                    backConsumed = true;
+                    if (canHoldBack() && e.hasNoModifiers() && !drawer.isOpen()) drawer.open();
+                }
+                if (backConsumed) return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
 
     @Override
     public void onBackPressed() {

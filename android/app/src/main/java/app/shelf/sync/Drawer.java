@@ -137,6 +137,7 @@ final class Drawer extends FrameLayout {
     private String state() {
         StringBuilder s = new StringBuilder(a.base).append(a.signedOut).append(editing).append(a.where()).append(Hub.me(a).optString("user")).append(Hub.me(a).optBoolean("assistant"));
         s.append(QrScanner.enabled(a));
+        s.append(CryptoTicker.enabled(a));
         for (Hub.Item it : Hub.menu(a)) s.append('\n').append(it.id).append(' ').append(it.name).append(' ').append(it.path).append(' ').append(it.state);
         for (String k : a.windows()) s.append('\n').append(k).append(' ').append(a.name(k));
         for (Prefs.Server v : Prefs.servers(a)) s.append('\n').append(v.id).append(' ').append(v.label());
@@ -168,6 +169,8 @@ final class Drawer extends FrameLayout {
         }
 
         title("This phone");
+        if (CryptoTicker.enabled(a)) row(R.drawable.ic_market, "Crypto ticker", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
+        else row(R.drawable.hub_settings, "Crypto ticker settings", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
         if (QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, null, () -> a.startActivity(new Intent(a, QrScanner.class)));
         row(R.drawable.hub_settings, "QR Scanner settings", null, () -> QrScanner.settings(a));
         row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
@@ -180,6 +183,7 @@ final class Drawer extends FrameLayout {
         row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
         row(R.drawable.ic_bell, "Notifications & toasts", null, () -> a.startActivity(new Intent(a, NoticeActivity.class)));
         row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
+        row(R.drawable.ic_battery, "Battery monitor", null, () -> a.startActivity(new Intent(a, BatteryActivity.class)));
         row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
         row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));
         row(R.drawable.ic_place, "Timeline recording", null, () -> a.startActivity(new Intent(a, TimelineActivity.class)));

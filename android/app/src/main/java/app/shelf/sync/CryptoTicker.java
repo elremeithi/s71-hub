@@ -1,0 +1,168 @@
+package app.shelf.sync;
+import android.app.*;
+import android.app.job.*;
+import android.content.*;
+import android.os.*;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.HttpsURLConnection;
+
+public final class CryptoTicker extends JobService {
+    static final String[] COINS={"SOL","ETH","BTC"};
+    static final String CHANNEL="market_ticker_v1";
+    static final int ID=81047;
+    static final Handler UI=new Handler(Looper.getMainLooper());
+    static final ExecutorService POOL=Executors.newSingleThreadExecutor();
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences("local_market",0);}
+    static boolean enabled(Context c){return prefs(c).getBoolean("enabled",false);}
+    static boolean selected(Context c,String k){return prefs(c).getBoolean("show_"+k,true);}
+    static int minutes(Context c){return Math.max(15,prefs(c).getInt("minutes",15));}
+    static class Request {
+        volatile boolean cancelled;
+        volatile HttpsURLConnection connection;
+        void stop(){
+            cancelled=true;
+            HttpsURLConnection h=connection;
+            if(h!=null)new Thread(h::disconnect,"market-cancel").start();
+        }
+        String get(String url)throws Exception{
+            if(cancelled)throw new InterruptedIOException();
+            HttpsURLConnection h=(HttpsURLConnection)new URL(url).openConnection();
+            connection=h;
+            try{
+                h.setInstanceFollowRedirects(false);h.setConnectTimeout(6000);h.setReadTimeout(6000);
+                h.setUseCaches(false);
+                if(cancelled)throw new InterruptedIOException();
+                check(h.getResponseCode());
+                try(InputStream stream=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    byte[] buf=new byte[2048];
+                    for(int n;(n=stream.read(buf))!=-1;){
+                        if(cancelled||out.size()+n>65536)throw new IOException();
+                        out.write(buf,0,n);
+                    }
+                    return out.toString("UTF-8");
+                }
+            }finally{h.disconnect();connection=null;}
+        }
+    }
+    static void check(int code)throws IOException{if(code!=200)throw new IOException();}
+    static double number(JSONObject o,String key,double min)throws JSONException{
+        double v=o.getDouble(key);
+        if(!Double.isFinite(v)||v<min||v>1e18)throw new JSONException("Range");
+        return v;
+    }
+    static String price(String coin,String raw)throws Exception{
+        JSONObject o=new JSONArray(raw).getJSONObject(0);
+        if(!o.getString("currency_pair").equals(coin+"_USDT"))throw new JSONException("Pair");
+        double last=number(o,"last",1e-9),change=number(o,"change_percentage",-100);
+        double low=number(o,"low_24h",0),high=number(o,"high_24h",low),volume=number(o,"quote_volume",0);
+        return String.format(Locale.US,"%s  %,.2f  %+.2f%%\n24h  %.2f–%.2f  ·  Vol %.2fM",coin,last,change,low,high,volume/1e6);
+    }
+    static String sentiment(String raw,long now)throws Exception{
+        JSONObject o=new JSONObject(raw).getJSONArray("data").getJSONObject(0);
+        int n=Integer.parseInt(o.getString("value"));
+        String label=o.getString("value_classification");
+        long t=Math.multiplyExact(Long.parseLong(o.getString("timestamp")),1000L);
+        if(t<now-2*86400000L||t>now+300000||n<0||n>100||!Arrays.asList("Extreme Fear","Fear","Neutral","Greed","Extreme Greed").contains(label))throw new JSONException("Index");
+        return "Fear & Greed  "+n+" · "+label+"\nAlternative.me · "+new Date(t);
+    }
+    static Request current;
+    static Runnable observing;
+    static long delay(int failures){return Math.min(3600000L,60000L<<Math.min(6,failures));}
+    static void cancel(){
+        if(current!=null)current.stop();
+        current=null;
+    }
+    static void configure(Context c){
+        cancel();
+        JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+        scheduler.cancel(ID);
+        if(enabled(c)){
+            int ok=scheduler.schedule(new JobInfo.Builder(ID,new ComponentName(c,CryptoTicker.class))
+                .setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(minutes(c)*60000L).build());
+            prefs(c).edit().putBoolean("scheduled",ok==JobScheduler.RESULT_SUCCESS).apply();
+        }
+        publish(c);
+    }
+    static boolean start(Context context,Request job,Runnable done){
+        Context c=context.getApplicationContext();
+        SharedPreferences p=prefs(c);
+        long now=System.currentTimeMillis();
+        if(!enabled(c)||current!=null||now<p.getLong("retry",0))return false;
+        current=job;
+        List<String> keys=new ArrayList<>();
+        for(String coin:COINS)if(selected(c,coin))keys.add(coin);
+        if(selected(c,"index")&&now-p.getLong("index_at",0)>3600000L)keys.add("index");
+        p.edit().putLong("retry",now+60000L).apply();
+        POOL.execute(()->{
+            Map<String,String> data=new HashMap<>();
+            for(String k:keys){
+                if(job.cancelled||!enabled(c))break;
+                try{
+                    if(k.equals("index"))data.put(k,sentiment(job.get("https://api.alternative.me/fng/?limit=1"),now));
+                    else data.put(k,price(k,job.get("https://api.gateio.ws/api/v4/spot/tickers?currency_pair="+k+"_USDT")));
+                }catch(Exception failure){break;}
+            }
+            UI.post(()->{
+                if(current!=job||job.cancelled||!enabled(c))return;
+                current=null;
+                int failures=data.size()==keys.size()?0:Math.min(7,p.getInt("failures",0)+1);
+                SharedPreferences.Editor e=p.edit().putInt("failures",failures).putLong("retry",now+delay(failures));
+                for(String k:data.keySet())e.putString(k,data.get(k)).putLong(k+"_at",now);
+                e.apply();publish(c);
+                done.run();
+            });
+        });
+        return true;
+    }
+    static String display(Context c,boolean detail){
+        if(!enabled(c))return "Crypto ticker off";
+        SharedPreferences p=prefs(c);
+        StringBuilder out=new StringBuilder();
+        long now=System.currentTimeMillis();
+        for(String k:new String[]{"SOL","ETH","BTC","index"}){
+            if(!selected(c,k))continue;
+            long at=p.getLong(k+"_at",0);
+            if(at==0){out.append(k).append(" · waiting for data\n");continue;}
+            String value=p.getString(k,"");
+            boolean index=k.equals("index");
+            out.append(detail||index?value:value.split("\n")[0]);
+            if(now<at||now-at>(index?90000000L:minutes(c)*90000L))out.append(" · stale");
+            if(detail&&!index)out.append("\nUpdated ").append(new Date(at));
+            out.append("\n");
+        }
+        if(p.getInt("failures",0)>0)out.append("Refresh incomplete · cached values\n");
+        return out.append("Gate.io · USDT · 24h").toString();
+    }
+    static PendingIntent open(Context c){
+        return PendingIntent.getActivity(c,ID,new Intent(c,TickerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    static void publish(Context c){
+        TickerWidget.refresh(c);
+        if(observing!=null)observing.run();
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(!enabled(c)||!prefs(c).getBoolean("notify",false)||!nm.areNotificationsEnabled()){nm.cancel(ID);return;}
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"Crypto ticker",NotificationManager.IMPORTANCE_LOW);
+        channel.setSound(null,null);channel.enableVibration(false);nm.createNotificationChannel(channel);
+        String body=display(c,false);
+        Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_market)
+            .setContentTitle("Crypto ticker · Gate.io USDT").setContentText(body.split("\n")[0])
+            .setStyle(new Notification.BigTextStyle().bigText(display(c,true))).setOnlyAlertOnce(true)
+            .setContentIntent(open(c)).setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
+        try{nm.notify(ID,n);}catch(SecurityException ignored){}
+    }
+    private Request running;
+    @Override public boolean onStartJob(JobParameters params){
+        Request job=new Request();
+        if(!start(this,job,()->{running=null;jobFinished(params,false);}))return false;
+        running=job;return true;
+    }
+    @Override public boolean onStopJob(JobParameters params){
+        if(current==running)cancel();
+        running=null;return false;
+    }
+}

@@ -80,6 +80,36 @@
         <!-- What pages do in the web view isn't reported to anyone. -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
+        <!-- Only the two owner-controlled web origins and their navigation pages. -->
+        <activity android:name=".AppLinkActivity" android:exported="true"
+            android:theme="@style/Invisible" android:noHistory="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="hub.s71nas.com" />
+                <!-- Literal empty path matches a bare origin. "/" misses it and a
+                     catch-all would take unrelated URLs. Covered by AppLinkTest.filters. -->
+                <data android:path="" tools:ignore="AppLinkUrlError" />
+                <data android:path="/" />
+                <data android:path="/app/raidpilot/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="raidpilot.s71nas.com" />
+                <!-- Literal empty path matches a bare origin. "/" misses it and a
+                     catch-all would take unrelated URLs. Covered by AppLinkTest.filters. -->
+                <data android:path="" tools:ignore="AppLinkUrlError" />
+                <data android:path="/" />
+                <data android:path="/app/raidpilot/" />
+            </intent-filter>
+        </activity>
         <!-- The hub: its menu, pages and apps. Kept under this name, which home-screen icons point at. -->
         <activity
             android:name=".BrowseActivity"
@@ -307,6 +337,17 @@
             </intent-filter>
         </activity>
         <activity android:name=".TroubleActivity" android:label="Troubleshooter" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".BatteryActivity" android:label="Battery monitor" android:exported="false" android:parentActivityName=".BrowseActivity" />
+        <receiver android:name=".BatteryWidget" android:label="RaidPilot Battery" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_battery" />
+        </receiver>
+        <activity android:name=".TickerActivity" android:label="Crypto ticker" android:exported="false" android:parentActivityName=".BrowseActivity" />
+        <service android:name=".CryptoTicker" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".TickerWidget" android:label="RaidPilot Crypto" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_market" />
+        </receiver>
         <activity android:name=".AwakeActivity" android:label="Keep apps awake" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".WireguardActivity" android:label="Keep WireGuard on" android:parentActivityName=".AwakeActivity" android:windowSoftInputMode="adjustResize" />
         <service
