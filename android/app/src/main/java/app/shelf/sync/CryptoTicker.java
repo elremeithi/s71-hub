@@ -238,11 +238,48 @@ public final class CryptoTicker extends JobService {
             if(observing!=null)observing.run();
         }
     }
+    // Preserve full accessible direction labels and daily changes in the expanded card.
+    static SpannableString priceTitle(Context c,StringBuilder subtitle){
+        SharedPreferences p=prefs(c);
+        StringBuilder title=new StringBuilder();
+        long now=System.currentTimeMillis();
+        for(String coin:COINS){
+            if(!selected(c,coin))continue;
+            if(title.length()>0)title.append(" · ");
+            title.append(coin);
+            long at=p.getLong(coin+"_at",0);
+            String[] parts=p.getString(coin,"").split("\n",2)[0].split("  ",3);
+            if(at<=0||parts.length!=3||!coin.equals(parts[0])||parts[1].isEmpty()){
+                title.append(" …");
+                continue;
+            }
+            title.append(" ").append(parts[1]);
+            subtitle.append(subtitle.length()==0?"24h  ":" · ").append(coin).append(" ").append(parts[2]);
+            String move=p.getString(coin+"_move","");
+            if(!move.isEmpty())title.append(" ").append(move.charAt(0));
+            if(now<at||now-at>minutes(c)*90000L)title.append(" (stale)");
+        }
+        if(title.length()==0){
+            long at=p.getLong("index_at",0);
+            String index=p.getString("index","").split("\n",2)[0];
+            if(at<=0||index.isEmpty())return styled("Fear & Greed · waiting for data");
+            subtitle.append("Alternative.me");
+            return styled(index+(now<at||now-at>90000000L?" · stale":""));
+        }
+        SpannableString line=new SpannableString(title);
+        for(int i=0;i<title.length();i++){
+            int color=switch(title.charAt(i)){case '↑'->0xff20b86c;case '↓'->0xffed5252;case '—'->0xff93999f;default->0;};
+            if(color!=0)line.setSpan(new ForegroundColorSpan(color),i,i+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return line;
+    }
     static void publish(Context c){
         TickerWidget.refresh(c);
         if(observing!=null)observing.run();
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!enabled(c)||!prefs(c).getBoolean("notify",false)||!nm.areNotificationsEnabled()
+        boolean any=selected(c,"index");
+        for(String coin:COINS)any|=selected(c,coin);
+        if(!any||!enabled(c)||!prefs(c).getBoolean("notify",false)||!nm.areNotificationsEnabled()
                 ||tickerChannel(c).getImportance()==NotificationManager.IMPORTANCE_NONE){
             nm.cancel(NOTICE_ID);
             return;
@@ -251,9 +288,12 @@ public final class CryptoTicker extends JobService {
         PendingIntent dismiss=PendingIntent.getBroadcast(c,NOTICE_ID,new Intent(c,Dismiss.class),flags);
         PendingIntent settings=PendingIntent.getActivity(c,NOTICE_ID,channelSettings(c),flags);
         String body=display(c,false);
+        StringBuilder subtitle=new StringBuilder();
+        SpannableString title=priceTitle(c,subtitle);
+        if(subtitle.length()==0)subtitle.append("Waiting for data");
         Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_market)
             .setGroup(GROUP)
-            .setContentTitle("Crypto ticker · Gate.io USDT").setContentText(styled(body.split("\n")[0]))
+            .setContentTitle(title).setContentText(subtitle.toString())
             .setStyle(new Notification.BigTextStyle().bigText(styled(expanded(c,body)))).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null,"Dismiss",dismiss).build())
             .addAction(new Notification.Action.Builder(null,"Channel settings",settings).build())

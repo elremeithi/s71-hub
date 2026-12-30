@@ -74,10 +74,20 @@ final class BatteryBook extends SQLiteOpenHelper {
     static void insert(SQLiteDatabase d,Point p){
         d.execSQL("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?,?)",new Object[]{p.id,p.t,p.level,p.plug,p.ua,p.q,p.mv,p.temp,p.screen,p.cycles});
     }
-    List<Point> rows(){
+    // Keep display validation separate from import, conflict checks and export.
+    // Cursor.getInt would turn missing or non-numeric percentages into false zeroes.
+    List<Point> displayRows(){return rows(true);}
+    List<Point> rows(){return rows(false);}
+    private List<Point> rows(boolean display){
         List<Point> r=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT "+COLS+" FROM samples ORDER BY device,utc_ms",null)){
-            while(c.moveToNext())r.add(new Point(c.getString(0),c.getLong(1),c.getInt(2),c.getInt(3),c.getInt(4),c.getInt(5),c.getInt(6),c.getInt(7),c.getInt(8),c.getInt(9)));
+            while(c.moveToNext()){
+                if(display&&(c.getType(0)!=Cursor.FIELD_TYPE_STRING||c.getString(0).length()<8||
+                    c.getType(1)!=Cursor.FIELD_TYPE_INTEGER||c.getType(2)!=Cursor.FIELD_TYPE_INTEGER||
+                    c.getLong(2)<0||c.getLong(2)>100))continue;
+                Point p=new Point(c.getString(0),c.getLong(1),c.getInt(2),c.getInt(3),c.getInt(4),c.getInt(5),c.getInt(6),c.getInt(7),c.getInt(8),c.getInt(9));
+                if(!display||p.valid())r.add(p);
+            }
         }
         return r;
     }

@@ -161,7 +161,7 @@ public final class BatteryActivity extends Activity {
     void reload(){
         IOJob(()->{
             try(BatteryBook b=new BatteryBook(this)){
-                List<Point> data=b.rows();
+                List<Point> data=b.displayRows();
                 runOnUiThread(()->{if(!isDestroyed()){all=data;show();}});
             }
         });
@@ -222,13 +222,21 @@ public final class BatteryActivity extends Activity {
         List<Point> data=new ArrayList<>();
         long end,span;
         int index=-1;
-        Chart(Context c){super(c);setClickable(true);paint.setTextSize(Ui.dp(c,13));paint.setStrokeWidth(Ui.dp(c,2));}
+        private String caption="No samples in range";
+        Chart(Context c){super(c);setClickable(true);paint.setTextSize(Ui.dp(c,13));paint.setStrokeWidth(Ui.dp(c,2));setContentDescription(caption);}
         void set(List<Point> rows,int days){
             end=System.currentTimeMillis();span=days*86400000L;
-            data.clear();for(Point p:rows)if(p.t>=end-span&&p.t<=end)data.add(p);
+            data.clear();
+            if(rows!=null&&span>0)for(Point p:rows){
+                if(p!=null&&p.id!=null&&p.level>=0&&p.level<=100&&p.t>=end-span&&p.t<=end)data.add(p);
+            }
             index=data.size()-1;update();
         }
-        void update(){setContentDescription(index<0?"No samples in range":new Date(data.get(index).t)+" · "+data.get(index).level+"%");invalidate();}
+        void update(){
+            caption=index<0?"No samples in range":new Date(data.get(index).t)+" · "+data.get(index).level+"%";
+            setContentDescription(caption);
+            invalidate();
+        }
         @Override public boolean performClick(){
             super.performClick();if(!data.isEmpty()){index=index<=0?data.size()-1:index-1;update();}return true;
         }
@@ -241,7 +249,7 @@ public final class BatteryActivity extends Activity {
                 if(contiguous(prev,p))c.drawLine(x0,y0,x,y,paint);
                 c.drawCircle(x,y,p==data.get(index)?7:2,paint);prev=p;x0=x;y0=y;
             }
-            c.drawText(getContentDescription().toString(),0,getHeight()-6,paint);
+            c.drawText(caption,0,getHeight()-6,paint);
         }
     }
 }

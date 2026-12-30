@@ -56,7 +56,8 @@ public class TickerTest {
         }
         Notification card=shadowOf(nm).getNotification(NOTICE_ID);
         assertEquals(GROUP,card.getGroup());
-        assertTrue(card.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("↑ Up"));
+        assertEquals("SOL 100.00 ↑ · ETH 995.00 ↓ · BTC 98,765.00 —",card.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+        assertTrue(card.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("SOL -3.00%"));
         String big=card.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString();
         assertTrue(big.contains("↓ Down")&&big.contains("— Unchanged")&&big.contains("Vol "));
         tick("101",null,null);
@@ -68,6 +69,33 @@ public class TickerTest {
         tick("100.1","997","98765");
         assertTrue(display(c,false).contains("SOL  100.10 ↓ Down"));
         assertTrue(display(c,false).contains("ETH  997.00 ↑ Up"));
+    }
+    @Test public void tokenFirstStates(){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        shadowOf(nm).setNotificationsEnabled(true);
+        prefs(c).edit().putBoolean("enabled",true).putBoolean("notify",true)
+            .putBoolean("show_SOL",false).putBoolean("show_BTC",false).putBoolean("show_index",false).apply();
+        publish(c);
+        assertEquals("ETH …",title(nm));
+        long now=System.currentTimeMillis();
+        prefs(c).edit().putString("ETH","ETH  2,000.00  +1.00%").putLong("ETH_at",now).apply();
+        publish(c);
+        assertEquals("ETH 2,000.00",title(nm));
+        prefs(c).edit().putLong("ETH_at",now-86400000L).apply();
+        publish(c);
+        assertEquals("ETH 2,000.00 (stale)",title(nm));
+        prefs(c).edit().putBoolean("show_ETH",false).apply();
+        publish(c);
+        assertNull(shadowOf(nm).getNotification(NOTICE_ID));
+        prefs(c).edit().putBoolean("show_index",true).apply();
+        publish(c);
+        assertEquals("Fear & Greed · waiting for data",title(nm));
+        prefs(c).edit().putLong("index_at",now).putString("index","Fear & Greed  50 · Neutral\nAlternative.me · fixture").apply();
+        publish(c);
+        assertEquals("Fear & Greed  50 · Neutral",title(nm));
+    }
+    String title(NotificationManager nm){
+        return shadowOf(nm).getNotification(NOTICE_ID).extras.getCharSequence(Notification.EXTRA_TITLE).toString();
     }
     @Test public void parsing()throws Exception{
         assertTrue(price("SOL",fixture).contains("-3.00%"));
