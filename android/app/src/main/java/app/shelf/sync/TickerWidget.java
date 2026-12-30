@@ -8,7 +8,7 @@ public class TickerWidget extends AppWidgetProvider {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
         if(m==null)return;
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.market);
-        v.setTextViewText(R.id.market_panel,CryptoTicker.display(c,false));
+        v.setTextViewText(R.id.market_panel,CryptoTicker.styled(CryptoTicker.display(c,false)));
         v.setOnClickPendingIntent(R.id.market_panel,CryptoTicker.open(c));
         m.updateAppWidget(new ComponentName(c,TickerWidget.class),v);
     }

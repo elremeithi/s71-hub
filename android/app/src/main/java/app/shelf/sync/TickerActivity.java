@@ -96,7 +96,7 @@ public class TickerActivity extends Activity {
                 else if(tickerChannel(this).getImportance()==NotificationManager.IMPORTANCE_NONE)note+="\nTicker channel blocked in Android";
             }
         }
-        summary.setText(display(this,true)+note);
+        summary.setText(styled(display(this,true)+note));
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);

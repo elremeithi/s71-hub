@@ -18,6 +18,57 @@ public class TickerTest {
     Context c=RuntimeEnvironment.getApplication();
     String fixture="[{currency_pair:'SOL_USDT',last:123,change_percentage:-3,low_24h:100,high_24h:135,quote_volume:1000000}]";
     @After public void stop(){cancel();observing=null;}
+    void tick(String sol,String eth,String btc) throws Exception {
+        prefs(c).edit().remove("retry").apply();
+        assertTrue(start(c,new Request(){
+            String get(String url)throws Exception{
+                String k=url.contains("SOL_USDT")?"SOL":url.contains("ETH_USDT")?"ETH":"BTC";
+                String value=k.equals("SOL")?sol:k.equals("ETH")?eth:btc;
+                if(value==null)throw new java.io.IOException();
+                return fixture.replace("SOL_USDT",k+"_USDT").replace("last:123","last:'"+value+"'");
+            }
+        },()->{}));
+        POOL.submit(()->{}).get();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+    @Test public void quoteDirectionThroughPageAndCard()throws Exception{
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        shadowOf(nm).setNotificationsEnabled(true);
+        prefs(c).edit().putBoolean("enabled",true).putBoolean("notify",true)
+            .putBoolean("show_index",false).putString("SOL","SOL  75.00  +1.00%").apply();
+        var screen=Robolectric.buildActivity(TickerActivity.class).setup();
+        tick("100.001","999","98765");
+        assertFalse(screen.get().summary.getText().toString().matches("(?s).*[↑↓—].*"));
+        tick("100.002","995","98765.00");
+        android.text.Spanned page=(android.text.Spanned)screen.recreate().get().summary.getText();
+        String text=page.toString();
+        assertTrue(text,text.contains("SOL  100.00 ↑ Up  -3.00%"));
+        assertTrue(text.contains("ETH  995.00 ↓ Down"));
+        assertTrue(text.contains("BTC  98,765.00 — Unchanged"));
+        assertTrue(text.contains("previous quote"));
+        int[] colors={0xff20b86c,0xffed5252,0xff93999f};
+        int i=0;
+        for(String arrow:new String[]{"↑","↓","—"}){
+            int pos=text.indexOf(arrow);
+            var spans=page.getSpans(pos,pos+1,android.text.style.ForegroundColorSpan.class);
+            assertEquals(1,spans.length);
+            assertEquals(colors[i++],spans[0].getForegroundColor());
+        }
+        Notification card=shadowOf(nm).getNotification(NOTICE_ID);
+        assertEquals(GROUP,card.getGroup());
+        assertTrue(card.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("↑ Up"));
+        String big=card.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString();
+        assertTrue(big.contains("↓ Down")&&big.contains("— Unchanged")&&big.contains("Vol "));
+        tick("101",null,null);
+        assertTrue(display(c,false).contains("↑ Up"));
+        assertFalse(display(c,false).contains("↓ Down"));
+        assertFalse(display(c,false).contains("— Unchanged"));
+        tick(null,null,null);
+        assertFalse(display(c,true).matches("(?s).*[↑↓—].*"));
+        tick("100.1","997","98765");
+        assertTrue(display(c,false).contains("SOL  100.10 ↓ Down"));
+        assertTrue(display(c,false).contains("ETH  997.00 ↑ Up"));
+    }
     @Test public void parsing()throws Exception{
         assertTrue(price("SOL",fixture).contains("-3.00%"));
         try{price("ETH",fixture);fail();}catch(org.json.JSONException expected){}

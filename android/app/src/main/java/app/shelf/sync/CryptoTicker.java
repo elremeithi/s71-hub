@@ -3,6 +3,10 @@ import android.app.*;
 import android.app.job.*;
 import android.content.*;
 import android.os.*;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import java.math.BigDecimal;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -58,12 +62,41 @@ public final class CryptoTicker extends JobService {
         if(!Double.isFinite(v)||v<min||v>1e18)throw new JSONException("Range");
         return v;
     }
-    static String price(String coin,String raw)throws Exception{
+    static final class Quote {
+        final BigDecimal last;
+        final String line;
+        Quote(BigDecimal last,String line){this.last=last;this.line=line;}
+    }
+    static Quote quote(String coin,String raw)throws Exception{
         JSONObject o=new JSONArray(raw).getJSONObject(0);
         if(!o.getString("currency_pair").equals(coin+"_USDT"))throw new JSONException("Pair");
-        double last=number(o,"last",1e-9),change=number(o,"change_percentage",-100);
+        number(o,"last",1e-9);
+        String decimal=o.getString("last");
+        if(decimal.length()>64)throw new JSONException("Price");
+        BigDecimal last=new BigDecimal(decimal);
+        double change=number(o,"change_percentage",-100);
         double low=number(o,"low_24h",0),high=number(o,"high_24h",low),volume=number(o,"quote_volume",0);
-        return String.format(Locale.US,"%s  %,.2f  %+.2f%%\n24h  %.2f–%.2f  ·  Vol %.2fM",coin,last,change,low,high,volume/1e6);
+        return new Quote(last,String.format(Locale.US,"%s  %,.2f  %+.2f%%\n24h  %.2f–%.2f  ·  Vol %.2fM",coin,last,change,low,high,volume/1e6));
+    }
+    static String price(String coin,String raw)throws Exception{
+        return quote(coin,raw).line;
+    }
+    // Never infer a baseline from a rounded legacy display string or from the daily change.
+    static String direction(String previous,BigDecimal last){
+        if(previous==null)return "";
+        try{
+            int change=last.compareTo(new BigDecimal(previous));
+            return change>0?"↑ Up":change<0?"↓ Down":"— Unchanged";
+        }catch(NumberFormatException ignored){return "";}
+    }
+    static SpannableString styled(String text){
+        SpannableString result=new SpannableString(text);
+        for(String label:new String[]{"↑ Up","↓ Down","— Unchanged"}){
+            int color=label.startsWith("↑")?0xff20b86c:label.startsWith("↓")?0xffed5252:0xff93999f;
+            for(int i=text.indexOf(label);i>=0;i=text.indexOf(label,i+label.length()))
+                result.setSpan(new ForegroundColorSpan(color),i,i+label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return result;
     }
     static String sentiment(String raw,long now)throws Exception{
         JSONObject o=new JSONObject(raw).getJSONArray("data").getJSONObject(0);
@@ -104,11 +137,16 @@ public final class CryptoTicker extends JobService {
         p.edit().putLong("retry",now+60000L).apply();
         POOL.execute(()->{
             Map<String,String> data=new HashMap<>();
+            Map<String,BigDecimal> prices=new HashMap<>();
             for(String k:keys){
                 if(job.cancelled||!enabled(c))break;
                 try{
                     if(k.equals("index"))data.put(k,sentiment(job.get("https://api.alternative.me/fng/?limit=1"),now));
-                    else data.put(k,price(k,job.get("https://api.gateio.ws/api/v4/spot/tickers?currency_pair="+k+"_USDT")));
+                    else {
+                        Quote q=quote(k,job.get("https://api.gateio.ws/api/v4/spot/tickers?currency_pair="+k+"_USDT"));
+                        data.put(k,q.line);
+                        prices.put(k,q.last);
+                    }
                 }catch(Exception failure){break;}
             }
             UI.post(()->{
@@ -117,6 +155,14 @@ public final class CryptoTicker extends JobService {
                 int failures=data.size()==keys.size()?0:Math.min(7,p.getInt("failures",0)+1);
                 SharedPreferences.Editor e=p.edit().putInt("failures",failures).putLong("retry",now+delay(failures));
                 for(String k:data.keySet())e.putString(k,data.get(k)).putLong(k+"_at",now);
+                // Commit the baseline and marker atomically, only after cancellation checks.
+                for(String k:keys){
+                    if(k.equals("index"))continue;
+                    BigDecimal last=prices.get(k);
+                    if(last==null){e.remove(k+"_move");continue;}
+                    e.putString(k+"_move",direction(p.getString(k+"_last",null),last))
+                        .putString(k+"_last",last.toString());
+                }
                 e.apply();publish(c);
                 done.run();
             });
@@ -127,6 +173,7 @@ public final class CryptoTicker extends JobService {
         if(!enabled(c))return "Crypto ticker off";
         SharedPreferences p=prefs(c);
         StringBuilder out=new StringBuilder();
+        boolean movement=false;
         long now=System.currentTimeMillis();
         for(String k:new String[]{"SOL","ETH","BTC","index"}){
             if(!selected(c,k))continue;
@@ -134,13 +181,34 @@ public final class CryptoTicker extends JobService {
             if(at==0){out.append(k).append(" · waiting for data\n");continue;}
             String value=p.getString(k,"");
             boolean index=k.equals("index");
+            String marker=p.getString(k+"_move","");
+            int start=value.indexOf("  ");
+            int split=start<0?-1:value.indexOf("  ",start+2);
+            if(!index && split>0 && !marker.isEmpty()){
+                value=value.substring(0,split)+" "+marker+value.substring(split);
+                movement=true;
+            }
             out.append(detail||index?value:value.split("\n")[0]);
             if(now<at||now-at>(index?90000000L:minutes(c)*90000L))out.append(" · stale");
             if(detail&&!index)out.append("\nUpdated ").append(new Date(at));
             out.append("\n");
         }
         if(p.getInt("failures",0)>0)out.append("Refresh incomplete · cached values\n");
+        if(movement)out.append("Direction vs previous quote · % over 24h\n");
         return out.append("Gate.io · USDT · 24h").toString();
+    }
+    // Put every selected price first so a short shade still shows the directions.
+    static String expanded(Context c,String compact){
+        SharedPreferences p=prefs(c);
+        StringBuilder text=new StringBuilder(compact);
+        for(String coin:COINS){
+            if(!selected(c,coin))continue;
+            String quote=p.getString(coin,"");
+            int line=quote.indexOf('\n');
+            if(line>0)text.append("\n").append(coin).append(" · ").append(quote.substring(line+1))
+                .append("\nUpdated ").append(new Date(p.getLong(coin+"_at",0)));
+        }
+        return text.toString();
     }
     static PendingIntent open(Context c){
         return PendingIntent.getActivity(c,ID,new Intent(c,TickerActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -185,8 +253,8 @@ public final class CryptoTicker extends JobService {
         String body=display(c,false);
         Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_market)
             .setGroup(GROUP)
-            .setContentTitle("Crypto ticker · Gate.io USDT").setContentText(body.split("\n")[0])
-            .setStyle(new Notification.BigTextStyle().bigText(display(c,true))).setOnlyAlertOnce(true)
+            .setContentTitle("Crypto ticker · Gate.io USDT").setContentText(styled(body.split("\n")[0]))
+            .setStyle(new Notification.BigTextStyle().bigText(styled(expanded(c,body)))).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null,"Dismiss",dismiss).build())
             .addAction(new Notification.Action.Builder(null,"Channel settings",settings).build())
             .setContentIntent(open(c)).setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();
