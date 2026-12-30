@@ -11,8 +11,8 @@ android {
         applicationId 'app.shelf.sync'
         minSdk 26
         targetSdk 35
-        versionCode 45
-        versionName '3.19'
+        versionCode 46
+        versionName '3.20'
     }
 
 

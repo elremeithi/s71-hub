@@ -37,16 +37,57 @@ final class Critical {
         }
         return nm.getNotificationChannel(CHANNEL);
     }
-    static void notifyUser(Context c,int i,String title) {
+    static final int TEST = 8100 + KEYS.length;
+    static final String DEMO = "TEST · No incident";
+    static boolean testActive(Context c) {
+        for (var n:c.getSystemService(NotificationManager.class).getActiveNotifications())
+            if ("critical".equals(n.getTag()) && n.getId()==TEST) return true;
+        return false;
+    }
+    static void endTest(Context c) {
+        c.getSystemService(NotificationManager.class).cancel("critical",TEST);
+    }
+    static String test(Context c) {
+        String result=notifyUser(c,KEYS.length,DEMO);
+        return result+" · "+diagnostics(c);
+    }
+    static String diagnostics(Context c) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!nm.areNotificationsEnabled() || channel(c).getImportance()==0) return;
+        NotificationChannel ch=channel(c);
+        String filter=switch(nm.getCurrentInterruptionFilter()){
+            case NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> "unknown";
+            case NotificationManager.INTERRUPTION_FILTER_ALL -> "off";
+            case NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority";
+            case NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms only";
+            case NotificationManager.INTERRUPTION_FILTER_NONE -> "total silence";
+            default -> "unknown";
+        };
+        android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);
+        return "Notifications "+(nm.areNotificationsEnabled()?"allowed":"blocked")+
+            " · Channel "+(ch.getImportance()>=4?"high":ch.getImportance()==0?"blocked":"reduced")+
+            " · Sound "+(ch.getSound()==null?"off":"set")+
+            " · Vibration "+(ch.shouldVibrate()?"on":"off")+
+            (audio.getStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION)==0?" · Volume zero":"")+
+            (audio.getRingerMode()!=android.media.AudioManager.RINGER_MODE_NORMAL?" · Silent or vibrate":"")+
+            "\nDND "+filter+" · Policy access "+(nm.isNotificationPolicyAccessGranted()?"granted":"off")+
+            " · DND bypass "+(ch.canBypassDnd()?"on":"off");
+    }
+    static String notifyUser(Context c,int i,String title) {
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(!nm.areNotificationsEnabled()) return "Blocked · allow RaidPilot notifications";
+        if(channel(c).getImportance()==NotificationManager.IMPORTANCE_NONE) return "Blocked · enable the critical channel";
         PendingIntent open=PendingIntent.getActivity(c,8100+i,new Intent(c,AlertsActivity.class),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_bell)
-            .setContentTitle(title).setContentText("Tap to review, acknowledge or mute")
+            .setContentTitle(title).setCategory(Notification.CATEGORY_EVENT)
+            .setContentText(i==KEYS.length?"Local test only · tap for alert settings":"Tap to review, acknowledge or mute")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open)
             .setAutoCancel(i==KEYS.length).setOngoing(i!=KEYS.length).build();
-        try { nm.notify("critical",8100+i,n); } catch(SecurityException ignored) {}
+        try {
+            if(i==KEYS.length) endTest(c);
+            nm.notify("critical",8100+i,n);
+            return "Notification submitted to Android";
+        } catch(SecurityException denied) { return "Blocked by Android"; }
     }
     static synchronized void receive(Context c,List<JSONObject> events) {
         SharedPreferences p=Alerts.sp(c);
@@ -78,7 +119,6 @@ final class Critical {
     static void panel(Activity a,LinearLayout page,Runnable redraw) {
         SharedPreferences p=Alerts.sp(a);
         NotificationManager nm=a.getSystemService(NotificationManager.class);
-        NotificationChannel ch=channel(a);
         LinearLayout box=Ui.card(a);
         Ui.add(page,box,10);
         box.addView(Ui.text(a,"Panic and critical alerts",18,R.color.text,true));
@@ -100,17 +140,20 @@ final class Critical {
                 redraw.run();
             });
         }
-        String status="Notifications "+(nm.areNotificationsEnabled()?"allowed":"blocked")+
-            " · Channel "+(ch.getImportance()>=4?"high":ch.getImportance()==0?"blocked":"reduced")+
-            " · Sound "+(ch.getSound()==null?"off":"set")+
-            "\nPolicy access "+(nm.isNotificationPolicyAccessGranted()?"granted":"off")+
-            " · DND bypass "+(ch.canBypassDnd()?"on":"off")+
-            "\nAllow policy access, then enable Override Do Not Disturb in this channel. Priority mode only. Full silence, volume and phone settings may prevent sound.";
+        String status=diagnostics(a)+"\nFor a pop-up, allow high importance and Pop on screen. For priority DND, allow policy access and enable Override Do Not Disturb on the critical channel. Phone settings, full silence and notification cooldown can suppress sound or pop-ups.";
         Ui.add(box,Ui.text(a,status,14,R.color.dim,false),8);
+        action(a,box,"Android notification settings",()->settings(a,new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName())));
         action(a,box,"Do Not Disturb access",()->settings(a,new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)));
         action(a,box,"Critical channel settings",()->settings(a,new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,CHANNEL)));
-        action(a,box,"Test critical sound and vibration",()->notifyUser(a,KEYS.length,"TEST · No incident"));
+        action(a,box,"Test critical sound and vibration",()->{
+            String result=test(a);
+            Toast.makeText(a,result.split(" · ")[0],Toast.LENGTH_LONG).show();
+            redraw.run();
+        });
+        action(a,box,"Acknowledge test",()->{endTest(a);redraw.run();});
+        Ui.add(box,Ui.text(a,"Tests this phone only. Hub delivery and monitoring are separate.",14,R.color.dim,false),8);
         JSONObject coverage;
         try {coverage=new JSONObject(p.getString("coverage","{}"));} catch(Exception e){coverage=new JSONObject();}
         Ui.add(box,Ui.text(a,Alerts.wanted(a)&&Alerts.trouble(a).isEmpty()?"Sound by category · last reported coverage":"Alerts disconnected or disabled",15,R.color.text,true),10);

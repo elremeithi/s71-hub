@@ -49,6 +49,23 @@ final class HubWeb extends WebView {
     private final String browser;
     private final String tickerAction = "s71hub:ticker-" + java.util.UUID.randomUUID() + "-";
     private static String tickerScript;
+    final String drillAction="s71hub:critical-"+java.util.UUID.randomUUID()+"-";
+    private static String drillScript;
+    boolean dashboard(String url) {
+        if(!hub() || a.signedOut || !error.isEmpty() || !base.equals(a.base)
+                || url==null || !HubUrl.inside(base,url)) return false;
+        String root=base.replaceAll("/+$","")+"/";
+        return url.equals(root) || url.equals(root+"#/home") || url.equals(root+"#/app/raidpilot");
+    }
+    void attachDrill(String feedback) {
+        if(!dashboard(getUrl())) return;
+        if(drillScript==null) {
+            try(java.io.InputStream in=getContext().getAssets().open("critical-test.js")){
+                drillScript=new String(MalStudy.bytes(in,16384),java.nio.charset.StandardCharsets.UTF_8);
+            } catch(java.io.IOException e){return;}
+        }
+        evaluateJavascript(drillScript+"("+JSONObject.quote(drillAction)+","+JSONObject.quote(feedback)+","+(feedback.startsWith("Notification submitted") || Critical.testActive(a))+");",null);
+    }
 
     static boolean tickerPage(String key, String base, String url) {
         return "hub".equals(key) && HubUrl.isPage(base, url, "settings") && url.endsWith("#/settings");
@@ -148,6 +165,13 @@ final class HubWeb extends WebView {
             // A frame inside a page may show another site (the isolated browser, a mail app). It
             // stays in its frame, and can't call on the phone's apps.
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
+            if(u.startsWith("s71hub:critical-")){
+                if(!r.hasGesture() || !v.isShown() || !v.hasWindowFocus() || !dashboard(v.getUrl())) return true;
+                if(u.equals(drillAction+"test")) attachDrill(Critical.test(a));
+                else if(u.equals(drillAction+"ack")) {Critical.endTest(a);attachDrill("Test acknowledged");}
+                else if(u.equals(drillAction+"settings")) a.startActivity(new android.content.Intent(a,AlertsActivity.class));
+                return true;
+            }
             if (u.startsWith("s71hub:ticker-")) {
                 if (r.hasGesture() && v.isShown() && v.hasWindowFocus() && !a.signedOut
                         && tickerPage(key, a.base, v.getUrl()) && error.isEmpty()
@@ -211,6 +235,7 @@ final class HubWeb extends WebView {
             loaded = true;
             oneMenu(url);
             a.moved(HubWeb.this, url);
+            attachDrill("");
             attachTicker();
         }
 
@@ -220,6 +245,7 @@ final class HubWeb extends WebView {
             if (!error.isEmpty()) return;
             oneMenu(url); // once more: the first time may have been a moment too soon for the new page
             a.arrived(HubWeb.this);
+            attachDrill("");
             activityCopy.attach(HubWeb.this, key, a.base, url);
             attachTicker();
         }

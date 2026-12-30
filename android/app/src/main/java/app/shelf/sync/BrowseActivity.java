@@ -208,7 +208,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         super.onResume();
         front = true;
         HubWeb settings = webs.get("hub");
-        if (settings != null) settings.attachTicker();
+        if (settings != null) { settings.attachTicker(); settings.attachDrill(""); }
         Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
         updatePowerIcon();
         for (HubWeb w : webs.values()) w.name(); // back from Unlock the server, perhaps set up now
