@@ -75,7 +75,7 @@ function hnChart(box, o) {
   plot.onpointerleave = () => show(-1);
   plot.onblur = () => show(-1);
   plot.onkeydown = (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (!all.length || e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     show(Math.min(all.length - 1, Math.max(0, at < 0 ? all.length - 1 : at + (e.key === 'ArrowRight' ? 1 : -1))));
   };
@@ -83,10 +83,27 @@ function hnChart(box, o) {
   draw();
 }
 
+// Older hubs encode empty lists as null. Keep missing telemetry distinct
+// from a successful measurement with no incidents or no signed-in clients.
+const hnList = (xs) => Array.isArray(xs) ? xs.filter((x) => x != null) : [];
+function hnSnapshot(raw) {
+  const d = raw || {}, l = d.line || {}, u = d.ups || {};
+  return {
+    ...d, settings: d.settings || {}, unavailable: !d.settings,
+    historyKnown: Array.isArray(d.aways) && Array.isArray(d.hours),
+    devicesKnown: Array.isArray(d.devices), cutsKnown: Array.isArray(d.cuts),
+    aways: hnList(d.aways), hours: hnList(d.hours), speeds: hnList(d.speeds), cuts: hnList(d.cuts),
+    devicesFrom: hnList(d.devicesFrom), devices: hnList(d.devices).map((x) => ({ ...x, ips: hnList(x.ips) })),
+    line: { ...l, recent: hnList(l.recent), to: hnList(l.to) },
+    ups: { ...u, day: hnList(u.day), names: hnList(u.names), clients: hnList(u.clients),
+      clientsKnown: Array.isArray(u.clients) && u.clientsKnown !== false && !u.err },
+  };
+}
+
 async function pageHomeNet(el, pg, sub) {
   let tab = ['devices', 'ups'].includes(sub) ? sub : 'internet', drawn = '';
-  const load = async () => { HN.d = await api('GET', '/api/homenet'); };
-  const save = async (x, said = 'Saved') => { try { HN.d = await api('PUT', '/api/homenet/settings', x); if (said) toast(said); draw(); return true; } catch (e) { toast(e.message, 'bad'); draw(); return false; } };
+  const load = async () => { HN.d = hnSnapshot(await api('GET', '/api/homenet')); };
+  const save = async (x, said = 'Saved') => { try { HN.d = hnSnapshot(await api('PUT', '/api/homenet/settings', x)); if (HN.d.unavailable) { draw(); return false; } if (said) toast(said); draw(); return true; } catch (e) { toast(e.message, 'bad'); draw(); return false; } };
   const setting = (title, text, ctl) => `<div class="setting"><div class="txt"><b>${title}</b><span>${text}</span></div>${ctl}</div>`;
   const sw = (id, on, label) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} aria-label="${label}"></label>`;
   const num = (id, v, unit, label, w = 90) => `<span class="hn-num"><input class="inp" id="${id}" type="number" min="0" inputmode="numeric" value="${v || ''}" placeholder="0" aria-label="${label}" style="width:${w}px"> ${unit}</span>`;
@@ -99,12 +116,13 @@ async function pageHomeNet(el, pg, sub) {
     const open = d.aways.find((a) => !a.to), seen = Math.max(month, Math.min(d.hours[0]?.t ?? now, d.aways[0] ? Date.parse(d.aways[0].from) / 1000 : now));
     const cut = (a) => Math.max(0, (a.to ? Date.parse(a.to) / 1000 : now) - Math.max(month, Date.parse(a.from) / 1000));
     const lost = d.aways.filter((a) => a.what !== 'names').reduce((n, a) => n + cut(a), 0), late = d.aways.filter((a) => cut(a) > 0);
-    const good = d.speeds.filter((x) => !x.err), last = good.at(-1), looked = l.looked && !l.looked.startsWith('0001');
-    const pct = now - seen > 3600 ? Math.max(0, 100 * (1 - lost / (now - seen))) : null;
+    const good = d.speeds.filter((x) => !x.err), last = good.at(-1), looked = typeof l.up === 'boolean' && typeof l.looked === 'string' && !l.looked.startsWith('0001') && Number.isFinite(Date.parse(l.looked));
+    const sampled = d.historyKnown && s.watch && looked && d.hours.some((h) => h.all > 0 && h.t >= month);
+    const pct = sampled && now - seen > 3600 ? Math.max(0, 100 * (1 - lost / (now - seen))) : null;
     box.innerHTML = `
       <div class="hn-tiles">
-        ${!s.watch ? hnTile('Internet', 'Not watched', 'Switch it on below') : !looked ? hnTile('Internet', 'Looking…', '') : open?.what === 'names' ? hnTile('Internet', 'No names', 'The line is fine, Pi-hole doesn\u2019t answer', 'warn') : open || !l.up ? hnTile('Internet', 'Away', open ? 'since ' + hnTime(open.from) : 'looking again', 'bad') : hnTile('Internet', 'Fine', `answers in ${l.ms} ms`, 'ok')}
-        ${hnTile('Last 30 days', pct === null ? '\u2013' : (pct >= 99.995 ? '100' : pct.toFixed(2)) + ' %', pct === null ? 'Known after an hour' : late.length ? `${late.length} time${late.length === 1 ? '' : 's'} away` : `never away${now - seen < 28 * 86400 ? ', in ' + hnLong(now - seen) : ''}`)}
+        ${s.watch === false ? hnTile('Internet', 'Not watched', 'Switch it on below') : !s.watch || !looked ? hnTile('Internet', 'Unknown', 'No current reading') : open?.what === 'names' ? hnTile('Internet', 'No names', 'The line is fine, Pi-hole doesn\u2019t answer', 'warn') : open || !l.up ? hnTile('Internet', 'Away', open ? 'since ' + hnTime(open.from) : 'looking again', 'bad') : hnTile('Internet', 'Fine', Number.isFinite(l.ms) ? `answers in ${l.ms} ms` : 'Latency unavailable', 'ok')}
+        ${hnTile('Last 30 days', pct === null ? '\u2013' : (pct >= 99.995 ? '100' : pct.toFixed(2)) + ' %', pct === null ? (sampled ? 'Known after an hour' : 'History unavailable') : late.length ? `${late.length} time${late.length === 1 ? '' : 's'} away` : `never away${now - seen < 28 * 86400 ? ', in ' + hnLong(now - seen) : ''}`)}
         ${last ? hnTile('Download', hnMbit(last.down), s.planDown ? `${Math.round(100 * last.down / s.planDown)} % of what you pay for` : ago(last.t * 1000)) + hnTile('Upload', hnMbit(last.up), s.planUp ? `${Math.round(100 * last.up / s.planUp)} % of what you pay for` : `answers in ${last.ms} ms`) : ''}
       </div>
       <div class="card"><div class="row"><h3 style="margin:0;flex:1">Speed</h3>${good.length > 1 ? `<select class="inp hn-days" id="hnDays" aria-label="Show">${[[1, 'Last day'], [7, 'Last week'], [30, 'Last month'], [365, 'Last year']].map(([k, t]) => `<option value="${k}" ${k === HN.days ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}<button class="btn primary" id="hnGo">Measure now</button></div>
@@ -113,12 +131,12 @@ async function pageHomeNet(el, pg, sub) {
         ${last?.loaded ? `<p class="small muted" style="margin:6px 0 0">While the line was busy, an answer took ${last.loaded} ms instead of ${last.ms} ms.${last.loaded > last.ms + 150 ? ' That\u2019s a lot: calls and games stutter while something downloads. Many routers have a setting against it, called SQM or QoS.' : ''}</p>` : ''}
         <div id="hnSpeeds"></div></div>
       <div class="card"><h3 style="margin-top:0">How quickly the internet answers</h3><div id="hnMs"></div></div>
-      <div class="card"><h3 style="margin-top:0">When it was away</h3>${d.aways.length ? `<table class="t"><tr><th>From</th><th>For</th><th>What it was</th></tr>${[...d.aways].reverse().slice(0, 50).map((a) => `<tr><td data-l="From">${esc(hnTime(a.from))}</td><td data-l="For">${a.to ? esc(hnLong((Date.parse(a.to) - Date.parse(a.from)) / 1000)) : '<span class="pill bad">still</span>'}</td><td data-l="What it was">${HN_AWAY[a.what || '']}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin:0">Not once since RaidPilot looks.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">When it was away</h3>${d.aways.length ? `<table class="t"><tr><th>From</th><th>For</th><th>What it was</th></tr>${[...d.aways].reverse().slice(0, 50).map((a) => `<tr><td data-l="From">${esc(hnTime(a.from))}</td><td data-l="For">${a.to ? esc(hnLong((Date.parse(a.to) - Date.parse(a.from)) / 1000)) : '<span class="pill bad">still</span>'}</td><td data-l="What it was">${HN_AWAY[a.what || '']}</td></tr>`).join('')}</table>` : `<p class="muted" style="margin:0">${sampled ? 'No recorded outages.' : 'Outage history unavailable.'}</p>`}</div>
       <h2>Settings</h2><div class="cards">
-        ${setting('Watch the internet', `Every 30 seconds RaidPilot knocks at ${l.to.map((x) => `<code>${esc(x.replace(':443', ''))}</code>`).join(', ')} (Cloudflare, Google and Quad9), one after the other, and only says hello. ${l.router ? `Your router is <code>${esc(l.router)}</code>.` : 'Your router doesn\u2019t answer it, so it can\u2019t tell whether it was the line or something at home.'}`, sw('hnWatch', s.watch, 'Watch the internet'))}
+        ${setting('Watch the internet', l.to.length ? `Every 30 seconds RaidPilot knocks at ${l.to.map((x) => `<code>${esc(x.replace(':443', ''))}</code>`).join(', ')} (Cloudflare, Google and Quad9), one after the other, and only says hello. ${l.router ? `Your router is <code>${esc(l.router)}</code>.` : 'Your router doesn\u2019t answer it, so it can\u2019t tell whether it was the line or something at home.'}` : 'Probe addresses unavailable.', sw('hnWatch', s.watch, 'Watch the internet'))}
         ${setting('Tell me afterwards', `A notice when it was away for 2 minutes or longer${s.planDown ? ', or when three measurements in a row are far below what you pay for' : ''}.${d.notices ? '' : ' Needs an Unraid API key: Dashboard, Settings.'}`, sw('hnSay', s.watchSay, 'Tell me afterwards'))}
         ${setting('Measure the speed by itself', s.speedEvery ? `Next: ${esc(hnTime(Math.max(Date.now(), d.nextSpeed * 1000)))}. That\u2019s up to ${bytes(24 / s.speedEvery * 30 * s.speedMost * 1e6)} a month.` : 'Off: only when you press the button. Leave it off if you pay for every gigabyte.', `<select class="inp hn-pick" id="hnEvery" aria-label="Measure">${[[0, 'Off'], [24, 'Once a day'], [12, 'Every 12 hours'], [6, 'Every 6 hours'], [3, 'Every 3 hours'], [1, 'Every hour']].map(([k, t]) => `<option value="${k}" ${k === s.speedEvery ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
-        ${setting('What one measurement may use', 'More gives a truer figure on a fast line: about 100 MB is enough up to 100 Mbit/s, 1000 MB for 1 Gbit/s.', `<select class="inp hn-pick" id="hnMost" aria-label="At most">${[...new Set([50, 100, 300, 600, 1000, 2000, s.speedMost])].sort((a, b) => a - b).map((k) => `<option ${k === s.speedMost ? 'selected' : ''} value="${k}">${k} MB</option>`).join('')}</select>`)}
+        ${setting('What one measurement may use', 'More gives a truer figure on a fast line: about 100 MB is enough up to 100 Mbit/s, 1000 MB for 1 Gbit/s.', `<select class="inp hn-pick" id="hnMost" aria-label="At most">${[...new Set([50, 100, 300, 600, 1000, 2000, s.speedMost].filter(Number.isFinite))].sort((a, b) => a - b).map((k) => `<option ${k === s.speedMost ? 'selected' : ''} value="${k}">${k} MB</option>`).join('')}</select>`)}
         ${setting('What you pay for', 'From your contract, in Mbit/s. It\u2019s drawn into the picture, and compared.', `<div class="row">${num('hnPD', s.planDown, 'down', 'Download')}${num('hnPU', s.planUp, 'up', 'Upload')}</div>`)}
       </div>`;
     const from = now - HN.days * 86400, pts = (k) => good.filter((x) => x.t >= from).map((x) => [x.t, x[k]]);
@@ -145,7 +163,7 @@ async function pageHomeNet(el, pg, sub) {
     watching = true;
     try {
       while (!pg.dead) {
-        const m = (await api('GET', '/api/homenet/speed')).measuring, p = $('#hnMeas', el), b = $('#hnGo', el);
+        const m = (await api('GET', '/api/homenet/speed'))?.measuring, p = $('#hnMeas', el), b = $('#hnGo', el);
         if (!m) break;
         if (p) p.innerHTML = `<span class="spin"></span> ${{ ping: 'Looking how quickly it answers…', down: 'Downloading…', up: 'Uploading…' }[m.phase]} ${m.now ? `<b>${hnMbit(m.now)}</b>` : ''}`;
         if (b) b.disabled = true;
@@ -180,15 +198,15 @@ async function pageHomeNet(el, pg, sub) {
     const list = () => {
       const q = HN.q.toLowerCase().trim(), rows = all.filter((x) => ({ all: true, here: x.here, new: !x.known, wake: x.wake }[HN.show]) && (!q || [title(x), x.host, x.maker, x.id, x.ip, ...(x.ips || [])].join(' ').toLowerCase().includes(q)));
       rows.sort((a, b) => a.known - b.known || (b.here || 0) - (a.here || 0));
-      $('#hnList', box).innerHTML = rows.map((x) => `<button class="card hn-dev" data-dev="${esc(x.id)}"><i class="hn-dot ${x.here ? 'on' : ''}" title="${x.here ? 'Here now' : 'Not here'}"></i><span class="hn-txt"><b dir="auto">${esc(title(x))}</b><span class="small muted">${esc([x.ip, x.name && plain(x.host) !== x.name && plain(x.host), x.maker !== title(x) && !title(x).endsWith(x.maker || '\0') && x.maker].filter(Boolean).join(' · '))}</span></span><span class="hn-end">${x.known ? '' : '<span class="pill warn">new</span>'}${waking(x)}<span class="small dim">${x.here ? 'here' : x.seen.startsWith('0001') ? 'not seen yet' : ago(x.seen)}</span></span></button>`).join('')
-        || `<div class="empty">${all.length ? 'Nothing matches.' : 'No devices yet: the list fills within a few minutes.'}</div>`;
+      $('#hnList', box).innerHTML = rows.map((x) => `<button class="card hn-dev" data-dev="${esc(x.id)}"><i class="hn-dot ${x.here ? 'on' : ''}" title="${x.here ? 'Here now' : 'Not here'}"></i><span class="hn-txt"><b dir="auto">${esc(title(x))}</b><span class="small muted">${esc([x.ip, x.name && plain(x.host) !== x.name && plain(x.host), x.maker !== title(x) && !title(x).endsWith(x.maker || '\0') && x.maker].filter(Boolean).join(' · '))}</span></span><span class="hn-end">${x.known ? '' : '<span class="pill warn">new</span>'}${waking(x)}<span class="small dim">${x.here ? 'here' : !x.seen || x.seen.startsWith('0001') ? 'not seen yet' : ago(x.seen)}</span></span></button>`).join('')
+        || `<div class="empty">${all.length ? 'Nothing matches.' : !d.devicesKnown ? 'Device list unavailable.' : 'No devices yet: the list fills within a few minutes.'}</div>`;
       $$('[data-dev]', box).forEach((b) => { b.onclick = () => device(all.find((x) => x.id === b.dataset.dev)); });
     };
     list();
     $('#hnQ', box).oninput = (e) => { HN.q = e.target.value; list(); };
     $('#hnNew', box).onchange = (e) => save({ newSay: e.target.checked });
     $('#hnAdd', box).onclick = () => device(null);
-    if ($('#hnKnow', box)) $('#hnKnow', box).onclick = async () => { try { HN.d = await api('POST', '/api/homenet/devices/known', {}); draw(); } catch (e) { toast(e.message, 'bad'); } };
+    if ($('#hnKnow', box)) $('#hnKnow', box).onclick = async () => { try { HN.d = hnSnapshot(await api('POST', '/api/homenet/devices/known', {})); draw(); } catch (e) { toast(e.message, 'bad'); } };
     $$('[data-show]', box).forEach((b) => { b.onclick = () => { HN.show = b.dataset.show; draw(); }; });
     $$('[data-wake]', box).forEach((b) => { b.onclick = () => wake(b.dataset.wake); });
   };
@@ -244,10 +262,12 @@ async function pageHomeNet(el, pg, sub) {
         b.disabled = true;
         try {
           const f = await api('POST', '/api/homenet/ups/find', { at });
-          let name = f.name;
-          if (f.names.length > 1) {
+          const names = hnList(f?.names);
+          let name = f?.name || names[0];
+          if (!f?.at || !name) throw new Error('UPS information unavailable');
+          if (names.length > 1) {
             name = await new Promise((res) => {
-              const w = dialog(`<div class="body"><h3>Which one?</h3><p class="muted">There is more than one UPS.</p><div class="btns">${f.names.map((n) => `<button class="btn" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>`);
+              const w = dialog(`<div class="body"><h3>Which one?</h3><p class="muted">There is more than one UPS.</p><div class="btns">${names.map((n) => `<button class="btn" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>`);
               $$('[data-n]', w.el).forEach((x) => { x.onclick = () => { w.close(); res(x.dataset.n); }; });
             });
           }
@@ -258,20 +278,21 @@ async function pageHomeNet(el, pg, sub) {
       $('#hnUps', box).onkeydown = (e) => { if (e.key === 'Enter') go(); };
       return;
     }
-    const st = (u.status || '').split(' '), bat = u.battery, host = s.ups.replace(/:3493$/, '');
-    const words = u.err ? ['Can\u2019t be seen', 'bad'] : !u.status ? ['Looking…', ''] : bat ? [st.includes('LB') ? 'Battery nearly empty' : 'On battery', 'bad'] : st.includes('CAL') ? ['Testing its battery', 'warn'] : st.includes('BYPASS') ? ['Passing the power through', 'warn'] : ['Fine, on mains', 'ok'];
-    const signed = home && (u.clients || []).includes(home), others = (u.clients || []).filter((c) => !['127.0.0.1', '::1', 'localhost', host].includes(c));
+    const st = (u.status || '').split(' '), bat = u.battery || st.includes('OB') && !st.includes('CAL'), host = s.ups.replace(/:3493$/, '');
+    const statusKnown = !u.err && st.some((flag) => ['OL', 'OB', 'CAL', 'BYPASS'].includes(flag)) && !st.includes('OFF');
+    const words = u.err ? ['Can\u2019t be seen', 'bad'] : !statusKnown ? ['Status unavailable', ''] : bat ? [st.includes('LB') ? 'Battery nearly empty' : 'On battery', 'bad'] : st.includes('CAL') ? ['Testing its battery', 'warn'] : st.includes('BYPASS') ? ['Passing the power through', 'warn'] : st.includes('OL') && !st.includes('OFF') && !st.includes('LB') ? ['Fine, on mains', 'ok'] : ['Status unavailable', ''];
+    const signed = statusKnown && u.clientsKnown && home && u.clients.includes(home), others = u.clients.filter((c) => !['127.0.0.1', '::1', 'localhost', host].includes(c));
     box.innerHTML = `
       <div class="hn-tiles">
-        ${hnTile('UPS', words[0], esc(u.model || s.upsName) + (bat && u.since ? ', since ' + hnTime(u.since) : ''), words[1])}
-        ${u.charge !== undefined ? hnTile('Battery', Math.round(u.charge) + ' %', st.includes('CHRG') ? 'charging' : st.includes('RB') ? 'worn out: replace it' : bat ? 'in use' : 'full or resting', st.includes('RB') ? 'warn' : '') : ''}
+        ${hnTile('UPS', words[0], esc(u.model || s.upsName || host) + (bat && u.since ? ', since ' + hnTime(u.since) : ''), words[1])}
+        ${Number.isFinite(u.charge) ? hnTile('Battery', Math.round(u.charge) + ' %', st.includes('CHRG') ? 'charging' : st.includes('RB') ? 'worn out: replace it' : bat ? 'in use' : statusKnown ? 'full or resting' : 'State unknown', st.includes('RB') ? 'warn' : '') : ''}
         ${u.left ? hnTile('Lasts', hnLong(u.left), 'without mains, at this load') : ''}
-        ${u.load !== undefined ? hnTile('Load', Math.round(u.load) + ' %', u.watts ? `about ${Math.round(u.watts)} W` : u.volts ? `${Math.round(u.volts)} V from the wall` : '') : ''}
+        ${Number.isFinite(u.load) ? hnTile('Load', Math.round(u.load) + ' %', u.watts ? `about ${Math.round(u.watts)} W` : u.volts ? `${Math.round(u.volts)} V from the wall` : '') : ''}
       </div>
       ${u.err ? `<div class="err">${esc(u.err.charAt(0).toUpperCase() + u.err.slice(1))}.</div>` : ''}${u.shutErr ? `<div class="err">Unraid should have shut down, but ${esc(u.shutErr)}.</div>` : ''}
-      <div class="card"><h3 style="margin-top:0">Does Unraid shut down in time? ${s.shut ? (d.helper ? '<span class="pill ok">yes, by RaidPilot</span>' : '<span class="pill bad">no: the helper isn\u2019t running</span>') : signed ? '<span class="pill ok">yes, by its own plugin</span>' : u.clients ? '<span class="pill warn">not yet</span>' : ''}</h3>
+      <div class="card"><h3 style="margin-top:0">Does Unraid shut down in time? ${!statusKnown || u.shutErr ? '<span class="pill warn">unverified</span>' : s.shut ? (d.helper ? '<span class="pill ok">yes, by RaidPilot</span>' : '<span class="pill bad">no: the helper isn\u2019t running</span>') : signed ? '<span class="pill ok">yes, by its own plugin</span>' : u.clientsKnown ? '<span class="pill warn">not yet</span>' : '<span class="pill">Client list unavailable</span>'}</h3>
         ${signed ? `<p class="muted" style="margin-bottom:0">Unraid (<code>${esc(home)}</code>) is signed in at the UPS server, so it hears of a power cut and shuts itself down as you set it in Settings → NUT Settings.</p>`
-    : `<p class="muted">${u.clients ? (others.length ? `Signed in at the UPS server: ${others.map((c) => `<code>${esc(c)}</code>`).join(', ')}. ${home ? `Unraid (<code>${esc(home)}</code>) isn\u2019t among them.` : 'Is one of them Unraid?'}` : 'Nobody but the machine itself is signed in at the UPS server.') : ''} There are two ways; one is enough.</p>
+    : `<p class="muted">${u.clientsKnown ? (others.length ? `Signed in at the UPS server: ${others.map((c) => `<code>${esc(c)}</code>`).join(', ')}. ${home ? `Unraid (<code>${esc(home)}</code>) isn\u2019t among them.` : 'Is one of them Unraid?'}` : 'Nobody but the machine itself is signed in at the UPS server.') : ''} There are two ways; one is enough.</p>
         <details ${s.shut ? '' : 'open'}><summary><b>Unraid\u2019s own plugin</b> (better: it works while Docker is stopped, too)</summary><ol class="hn-steps">
           <li>In Unraid: Apps, look for <b>NUT</b> (Network UPS Tools), install it. If Settings → UPS Settings is in use, stop that first.</li>
           <li>Settings → NUT Settings: <b>UPS mode</b>: Slave. <b>Master IP</b>: <code>${esc(host)}</code>. <b>UPS name</b>: <code>${esc(s.upsName)}</code>. <b>Monitor user</b>: <code>monuser</code>, <b>password</b>: <code>secret</code>: a Synology has these built in, and they can\u2019t be changed there.</li>
@@ -280,7 +301,7 @@ async function pageHomeNet(el, pg, sub) {
         ${signed && !s.shut ? '' : `<label class="switch" style="margin:14px 0 6px"><input type="checkbox" id="hnShut" ${s.shut ? 'checked' : ''}><span><b>RaidPilot shuts Unraid down</b><br><span class="small muted">Through the RaidPilot helper on Unraid. Without the plugin, and only while RaidPilot itself runs.</span></span></label>
         ${s.shut ? `<div class="row hn-when">after ${num('hnMin', s.shutMinutes, 'minutes on battery', 'Minutes on battery', 70)} or when ${num('hnPct', s.shutCharge, '% are left', 'Percent left', 70)}</div><p class="small muted" style="margin-bottom:0">At once when the UPS says its battery is nearly empty, when the Synology tells everyone to shut down, or when it goes away during a power cut. 0 means: only then.</p>${signed ? '<p class="small warn-t">Unraid\u2019s own plugin is signed in as well. That does no harm, but one is enough.</p>' : ''}` : ''}`}</div>
       <div class="card"><h3 style="margin-top:0">Battery, last 24 hours</h3><div id="hnBat"></div></div>
-      <div class="card"><h3 style="margin-top:0">When the power was away</h3>${d.cuts.length ? `<table class="t"><tr><th>From</th><th>For</th><th>Battery went to</th><th></th></tr>${[...d.cuts].reverse().slice(0, 50).map((c) => `<tr><td data-l="From">${esc(hnTime(c.from))}</td><td data-l="For">${c.to ? esc(hnLong((Date.parse(c.to) - Date.parse(c.from)) / 1000)) : '<span class="pill bad">still</span>'}</td><td data-l="Battery went to">${c.low === undefined ? '' : c.low + ' %'}</td><td data-l="Then">${c.shut ? 'Unraid was shut down' : ''}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin:0">Not once since RaidPilot looks.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">When the power was away</h3>${d.cuts.length ? `<table class="t"><tr><th>From</th><th>For</th><th>Battery went to</th><th></th></tr>${[...d.cuts].reverse().slice(0, 50).map((c) => `<tr><td data-l="From">${esc(hnTime(c.from))}</td><td data-l="For">${c.to ? esc(hnLong((Date.parse(c.to) - Date.parse(c.from)) / 1000)) : '<span class="pill bad">still</span>'}</td><td data-l="Battery went to">${c.low === undefined ? '' : c.low + ' %'}</td><td data-l="Then">${c.shut ? 'Unraid was shut down' : ''}</td></tr>`).join('')}</table>` : `<p class="muted" style="margin:0">${d.cutsKnown && statusKnown ? 'No recorded power cuts.' : 'Power history unavailable.'}</p>`}</div>
       <div class="card"><details><summary><b>Before you rely on it</b></summary><ol class="hn-steps">
           <li>The <b>switch and router</b> between the Synology and Unraid need the UPS as well: without them the message doesn\u2019t arrive.</li>
           <li>Give both machines addresses that <b>don\u2019t change</b> (in the router: DHCP reservation).</li>
@@ -303,6 +324,11 @@ async function pageHomeNet(el, pg, sub) {
   // ---------- the page ----------
   const draw = () => {
     if (pg.dead) return;
+    if (HN.d.unavailable) {
+      el.innerHTML = '<h1>Home network</h1><p class="err">Home network status unavailable. Retrying…</p>';
+      drawn = JSON.stringify(HN.d);
+      return;
+    }
     const n = HN.d.devices.filter((x) => !x.known).length;
     el.innerHTML = `<h1>Home network</h1><p class="sub">Your line to the internet, what\u2019s on your network, and the UPS.</p>
       ${HN.d.broken ? `<div class="err">${esc(HN.d.broken.charAt(0).toUpperCase() + HN.d.broken.slice(1))}.</div>` : ''}

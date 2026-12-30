@@ -295,18 +295,21 @@ func (n *HomeNet) lookNow(part string) {
 
 // ---------- the page ----------
 
+// Snapshot collections under their owning locks. JSON lists must never be null.
+func hnItems[T any](items []T) []T { return append([]T{}, items...) }
+
 func (n *HomeNet) view() map[string]any {
 	n.devs.mu.Lock()
-	src, srcErr := n.devs.from, n.devs.err
+	src, srcErr := hnItems(n.devs.from), n.devs.err
 	n.devs.mu.Unlock()
 	hs, helper := n.h.helper()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	out := map[string]any{
-		"settings": n.st.Settings, "line": n.line.view(), "aways": lastOf(n.st.Aways, 300), "hours": n.st.Hours,
-		"speeds": lastOf(n.speeds, 2000), "measuring": n.speed.view(), "nextSpeed": n.nextSpeed(),
+		"settings": n.st.Settings, "line": n.line.view(), "aways": hnItems(lastOf(n.st.Aways, 300)), "hours": hnItems(n.st.Hours),
+		"speeds": hnItems(lastOf(n.speeds, 2000)), "measuring": n.speed.view(), "nextSpeed": n.nextSpeed(),
 		"devices": n.deviceList(), "devicesFrom": src, "devicesErr": srcErr,
-		"ups": n.ups.view(), "cuts": lastOf(n.st.Cuts, 300),
+		"ups": n.ups.view(), "cuts": hnItems(lastOf(n.st.Cuts, 300)),
 		"helper": helper, "helperVersion": hs.Version, "helperNeeded": wakeHelperVersion,
 		"notices": n.h.guard != nil && n.h.guard.url != "" && n.h.guard.key != "", "home": unraidAddr(),
 	}
@@ -414,7 +417,7 @@ func (n *HomeNet) routes(mux *http.ServeMux) {
 			jsonErr(w, 409, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"at": at, "names": got.Names, "name": got.Name, "vars": got.Vars})
+		writeJSON(w, 200, map[string]any{"at": at, "names": hnItems(got.Names), "name": got.Name, "vars": got.Vars})
 	}))
 
 	mux.HandleFunc("POST /api/homenet/devices/known", on(func(w http.ResponseWriter, r *http.Request, _ *Session) {

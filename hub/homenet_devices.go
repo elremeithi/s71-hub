@@ -370,7 +370,7 @@ type hnShown struct {
 	Host   string    `json:"host,omitempty"`
 	Maker  string    `json:"maker,omitempty"`
 	IP     string    `json:"ip,omitempty"`
-	IPs    []string  `json:"ips,omitempty"`
+	IPs    []string  `json:"ips"`
 	Random bool      `json:"random,omitempty"`
 	Known  bool      `json:"known"`
 	Wake   bool      `json:"wake,omitempty"`
@@ -389,9 +389,9 @@ func (n *HomeNet) deviceList() []hnShown {
 	now := n.now()
 	out := make([]hnShown, 0, len(n.st.Devices))
 	for id, d := range n.st.Devices {
-		x := hnShown{ID: id, Name: d.Name, Host: d.Host, Maker: d.Maker, IP: d.IP, Random: hnRandom(id) && !strings.HasPrefix(id, "02:42:"), Known: d.Known, Wake: d.Wake, Own: d.Own, First: d.First, Seen: d.Seen, Here: now.Sub(d.Seen) < hnHere}
+		x := hnShown{IPs: []string{}, ID: id, Name: d.Name, Host: d.Host, Maker: d.Maker, IP: d.IP, Random: hnRandom(id) && !strings.HasPrefix(id, "02:42:"), Known: d.Known, Wake: d.Wake, Own: d.Own, First: d.First, Seen: d.Seen, Here: now.Sub(d.Seen) < hnHere}
 		if f := n.devs.found[id]; f != nil {
-			x.IPs, x.Asked = f.ips, f.asked
+			x.IPs, x.Asked = hnItems(f.ips), f.asked
 		}
 		if w := n.devs.wakes[id]; w != nil && now.Sub(w.At) < time.Hour {
 			c := *w

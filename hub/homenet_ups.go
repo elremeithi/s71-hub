@@ -421,7 +421,7 @@ func plUpper(s string) string {
 }
 
 func (u *hnUPS) view() map[string]any {
-	out := map[string]any{"err": u.err, "at": u.at, "day": u.day}
+	out := map[string]any{"err": u.err, "at": u.at, "day": hnItems(u.day), "names": []string{}, "clients": []string{}, "clientsKnown": false}
 	if !u.badFrom.IsZero() {
 		out["badFrom"] = u.badFrom
 	}
@@ -432,7 +432,7 @@ func (u *hnUPS) view() map[string]any {
 	if g == nil {
 		return out
 	}
-	out["name"], out["names"], out["status"], out["battery"] = g.Name, g.Names, g.Vars["ups.status"], g.onBattery()
+	out["name"], out["names"], out["status"], out["battery"] = g.Name, hnItems(g.Names), g.Vars["ups.status"], g.onBattery()
 	out["model"] = strings.TrimSpace(cmp.Or(g.Vars["device.mfr"], g.Vars["ups.mfr"]) + " " + cmp.Or(g.Vars["device.model"], g.Vars["ups.model"]))
 	for k, v := range map[string]string{"charge": "battery.charge", "left": "battery.runtime", "load": "ups.load", "volts": "input.voltage", "watts": "ups.realpower"} {
 		if f, ok := g.num(v); ok {
@@ -450,7 +450,7 @@ func (u *hnUPS) view() map[string]any {
 		out["since"] = u.batFrom
 	}
 	if g.Counted {
-		out["clients"] = append([]string{}, g.Clients...)
+		out["clients"], out["clientsKnown"] = hnItems(g.Clients), true
 	}
 	return out
 }

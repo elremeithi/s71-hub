@@ -62,7 +62,7 @@ func (l *hnLine) reset() {
 }
 
 func (l *hnLine) view() map[string]any {
-	return map[string]any{"looked": l.looked, "up": l.up, "ms": l.ms, "recent": l.recent, "router": l.routerIP, "to": l.to}
+	return map[string]any{"looked": l.looked, "up": l.up, "ms": l.ms, "recent": hnItems(l.recent), "router": l.routerIP, "to": hnItems(l.to)}
 }
 
 // reach connects to an address and says how long that took. A machine that refuses is there as well.

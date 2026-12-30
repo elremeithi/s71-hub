@@ -614,3 +614,35 @@ func TestHelperWakes(t *testing.T) {
 		t.Fatalf("%+v", hs)
 	}
 }
+
+func TestHomeNetCollections(t *testing.T) {
+	_, n, _, call := hnEnv(t)
+	check := func(v map[string]any, keys ...string) {
+		t.Helper()
+		for _, key := range keys {
+			if _, ok := v[key].([]any); !ok {
+				t.Errorf("%s is %T, want array", key, v[key])
+			}
+		}
+	}
+	for _, v := range []map[string]any{
+		call("GET", "/api/homenet", nil, 200),
+		call("PUT", "/api/homenet/settings", map[string]any{"watchSay": true}, 200),
+		call("POST", "/api/homenet/devices/known", nil, 200),
+	} {
+		check(v, "aways", "hours", "speeds", "devices", "devicesFrom", "cuts")
+		check(v["line"].(map[string]any), "to", "recent")
+		u := v["ups"].(map[string]any)
+		check(u, "day", "names", "clients")
+		if u["clientsKnown"] != false {
+			t.Error("unknown UPS clients reported as counted")
+		}
+	}
+	n.ups.now = upsLike("OL", 90)
+	n.ups.now.Counted = true
+	u := call("GET", "/api/homenet", nil, 200)["ups"].(map[string]any)
+	check(u, "clients", "names")
+	if u["clientsKnown"] != true {
+		t.Error("empty UPS client list lost")
+	}
+}
