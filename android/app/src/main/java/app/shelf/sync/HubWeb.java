@@ -65,6 +65,8 @@ final class HubWeb extends WebView {
                 drillScript=new String(MalStudy.bytes(in,16384),java.nio.charset.StandardCharsets.UTF_8);
             } catch(java.io.IOException e){return;}
         }
+        if (feedback.isEmpty() || feedback.equals("Test acknowledged"))
+            feedback = (feedback.isEmpty() ? "" : feedback + "\n") + Critical.dashboardStatus(a);
         evaluateJavascript(drillScript+"("+JSONObject.quote(drillAction)+","+JSONObject.quote(feedback)+","+(feedback.startsWith("Notification submitted") || Critical.testActive(a))+");",null);
     }
 

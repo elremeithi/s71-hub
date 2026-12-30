@@ -51,7 +51,9 @@ public class AlertsActivity extends Activity {
             Ui.add(page, in, 16);
             return;
         }
-        toggle("on", "Show RaidPilot's alerts", ClipClient.on(this) ? "They arrive at once." : "Clipboard sync is off, so RaidPilot is asked every quarter of an hour. Switch it on to get them at once.");
+        toggle("on", "Show RaidPilot's alerts", ClipClient.on(this) && "Connected".equals(ClipService.state)
+                ? "Connected. New notices trigger a refresh."
+                : "Periodic checks requested every 15 minutes. Android may delay them. Open Alerts to refresh.");
         if (Alerts.on(this)) toggle("small", "The small ones too", "Such as: the power is back, or a new device joined your network.");
         if (Alerts.on(this) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             Ui.add(page, Ui.text(this, "Android doesn't let RaidPilot show notifications.", 14, R.color.danger, false), 12);

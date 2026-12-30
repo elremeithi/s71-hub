@@ -124,6 +124,7 @@ public final class CryptoTicker extends JobService {
             prefs(c).edit().putBoolean("scheduled",ok==JobScheduler.RESULT_SUCCESS).apply();
         }
         publish(c);
+        AllShortcutsWidget.refresh(c);
     }
     static boolean start(Context context,Request job,Runnable done){
         Context c=context.getApplicationContext();

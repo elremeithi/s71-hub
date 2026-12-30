@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * What RaidPilot tells Unraid (the power went, a backup failed, a new device at home), on this phone as
  * well. RaidPilot says over the clipboard's connection that there is one; without that connection the
- * Keeper asks every quarter of an hour. Either way the list is fetched, so none is missed or shown twice.
+ * Keeper requests a periodic refresh. Android may defer it. The hub retains a bounded history.
  */
 final class Alerts {
     private Alerts() {}
@@ -57,16 +57,22 @@ final class Alerts {
     }
 
     /** Fetches them and shows the new ones. Not on the main thread. */
-    static synchronized void check(Context ctx) {
+    interface Fetch { JSONObject get() throws Exception; }
+    static void check(Context ctx) {
+        check(ctx, () -> ClipClient.of(ctx.getApplicationContext()).notices());
+    }
+    static synchronized void check(Context ctx, Fetch fetch) {
         Context c = ctx.getApplicationContext();
         if (!wanted(c)) return;
         SharedPreferences sp = sp(c);
         List<JSONObject> all = new ArrayList<>();
         try {
-            JSONObject response = ClipClient.of(c).notices();
-            JSONArray a = response.optJSONArray("notices");
+            String hub=ClipClient.hub(c), token=ClipClient.token(c);
+            JSONObject response = fetch.get();
+            if(!wanted(c) || !hub.equals(ClipClient.hub(c)) || !token.equals(ClipClient.token(c))) return;
+            JSONArray a = response.getJSONArray("notices");
             sp.edit().putString("coverage", response.optString("coverage", "{}")).apply();
-            for (int i = 0; a != null && i < a.length(); i++) if (a.optJSONObject(i) != null) all.add(a.optJSONObject(i));
+            for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) all.add(a.optJSONObject(i));
         } catch (Exception e) {
             Log.w("alerts", "check: " + e);
             sp.edit().putString("trouble", String.valueOf(e.getMessage())).apply();
@@ -78,6 +84,7 @@ final class Alerts {
         sp.edit().putString("trouble", "").putLong("seen", last).putString("list", new JSONArray(all).toString()).commit();
         channels(c);
         Critical.receive(c, all);
+        sp.edit().putLong("noticesCheckedAt",System.currentTimeMillis()).apply();
         now.removeIf(x -> Critical.valid(x));
         int skip = Math.max(0, now.size() - MOST);
         for (int i = skip; i < now.size(); i++) show(c, now.get(i));

@@ -27,6 +27,8 @@ public class AddActivity extends Activity {
         if (picking) setTitle("Choose a shortcut");
         LinearLayout page = Ui.page(this);
         if (!picking) {
+            head(page, "Install shortcuts", "Choose all enabled shortcuts at once. The launcher asks for each one.");
+            row(page, R.drawable.ic_widgets, Go.Kind.APP, "Add shortcuts in bulk", "Already added shortcuts are skipped; pause or resume any time.", () -> startActivity(new Intent(this,PinQueueActivity.class)));
             head(page, "Widgets", "Android asks before anything lands on the home screen. You can also hold an empty spot there and look under Widgets.");
             AppWidgetManager m = getSystemService(AppWidgetManager.class);
             for (Class<?> k : Widgets.ALL) {
@@ -45,7 +47,7 @@ public class AddActivity extends Activity {
             row(page, R.drawable.ic_wake, Go.Kind.PHONE, "Wake PC", null, () -> tile(WakeTile.class, "Wake PC", R.drawable.ic_wake));
         }
         Go.Kind was = null;
-        for (Go.Target t : Go.all(this)) {
+        for (Go.Target t : LauncherShortcuts.all(this)) {
             if (t.kind != was) head(page, t.kind == Go.Kind.APP ? picking ? "Apps" : "Shortcuts to the hub's apps" : t.kind == Go.Kind.PAGE ? "The hub's own pages" : "This phone", null);
             was = t.kind;
             row(page, t.icon, t.kind, t.name, null, () -> shortcut(t));
@@ -59,9 +61,12 @@ public class AddActivity extends Activity {
     }
 
     private void shortcut(Go.Target t) {
-        if (!picking) { Go.pin(this, t); return; }
-        setResult(RESULT_OK, getSystemService(ShortcutManager.class).createShortcutResultIntent(Go.info(this, t, 0)));
-        finish();
+        if (!picking) { LauncherShortcuts.pin(this, t); return; }
+        try {
+            Intent result=getSystemService(ShortcutManager.class).createShortcutResultIntent(LauncherShortcuts.info(this, t));
+            if(result!=null) { setResult(RESULT_OK,result); finish(); return; }
+        } catch(RuntimeException ignored) { }
+        MenuPins.unavailable(this);
     }
 
     private void widget(AppWidgetManager m, ComponentName n) {

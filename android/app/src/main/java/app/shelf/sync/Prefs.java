@@ -120,6 +120,7 @@ public final class Prefs {
             for (int i = 0; i < all.size(); i++) if (all.get(i).id == s.id) all.set(i, s);
         }
         store(c, all);
+        AllShortcutsWidget.refresh(c);
         return s.id;
     }
 
@@ -128,6 +129,7 @@ public final class Prefs {
         all.removeIf(s -> s.id == id);
         store(c, all);
         if (sp(c).getLong("current", 0) == id) setCurrent(c, all.isEmpty() ? 0 : all.get(0).id);
+        AllShortcutsWidget.refresh(c);
     }
 
     private static synchronized void saveToken(Context c, long id, String token) {

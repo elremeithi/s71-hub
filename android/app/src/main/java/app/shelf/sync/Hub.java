@@ -66,6 +66,7 @@ final class Hub {
     static void saveAddresses(Context c, String usual, String home) {
         sp(c).edit().putString("url", usual).apply();
         Unlocker.sp(c).edit().putString("unlockAlt", home).apply();
+        AllShortcutsWidget.refresh(c);
     }
 
     /** Whether a saved Shelf server is this hub's own Shelf, which is in the hub's menu already. */
@@ -134,7 +135,10 @@ final class Hub {
             JSONObject st = new JSONObject();
             JSONArray apps = me.optJSONArray("apps");
             for (int i = 0; apps != null && i < apps.length(); i++) st.put(apps.getJSONObject(i).optString("id"), apps.getJSONObject(i).optString("state"));
-            sp(c).edit().putString("me", keep.put("state", st).toString()).apply();
+            String fresh=keep.put("state",st).toString();
+            boolean changed=!fresh.equals(sp(c).getString("me",""));
+            sp(c).edit().putString("me",fresh).apply();
+            if(changed) AllShortcutsWidget.refresh(c);
             return true;
         } catch (org.json.JSONException ignored) { return false; }
     }

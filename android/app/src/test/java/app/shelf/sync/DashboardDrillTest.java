@@ -45,6 +45,15 @@ public class DashboardDrillTest {
         shadowOf(nm).setNotificationsEnabled(true);
         press(w,test,false,true);press(w,test,true,false);press(w,"s71hub:critical-forged-test",true,true);
         assertNull(shadowOf(nm).getNotification("critical",Critical.TEST));
+        shadowOf(nm).setNotificationsEnabled(false);
+        press(w,test,true,true);
+        assertFalse(Critical.testActive(c));
+        assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("Notifications blocked"));
+        shadowOf(nm).setNotificationsEnabled(true);
+        w.attachDrill("");
+        String ready=shadowOf(w).getLastEvaluatedJavascript();
+        assertTrue(ready.contains("Notifications allowed"));
+        assertTrue(ready.contains("DND bypass"));
         press(w,test,true,true);
         Notification demo=shadowOf(nm).getNotification("critical",Critical.TEST);
         assertNotNull(demo);
@@ -63,11 +72,23 @@ public class DashboardDrillTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH,Critical.channel(c).getImportance());
         assertNull(demo.fullScreenIntent);
         controller.resume().windowFocusChanged(true);
+        press(w,test,true,true);
+        assertEquals(2,nm.getActiveNotifications().length);
+        controller.windowFocusChanged(false).pause();
+        controller.resume().windowFocusChanged(true);
         press(w,w.drillAction+"ack",true,true);
         assertFalse(Critical.testActive(c));assertTrue(Alerts.sp(a).contains("pending.drive"));
         assertNotNull(shadowOf(nm).getNotification("critical",8100));
         press(w,w.drillAction+"settings",true,true);
         assertEquals(AlertsActivity.class.getName(),shadowOf(a).getNextStartedActivity().getComponent().getClassName());
+    }
+    @Test public void passiveStatusDoesNotProvisionChannel(){
+        shadowOf(nm).setNotificationPolicyAccessGranted(true);
+        assertTrue(Critical.dashboardStatus(c).contains("Channel not created"));
+        assertNull(nm.getNotificationChannel(Critical.CHANNEL));
+        assertFalse(Critical.testActive(c));
+        Critical.test(c);
+        assertTrue(Critical.dashboardStatus(c).contains("Channel high"));
     }
     @Test public void deniedAndMuted(){
         var channel=new NotificationChannel(Critical.CHANNEL,"Existing",NotificationManager.IMPORTANCE_LOW);

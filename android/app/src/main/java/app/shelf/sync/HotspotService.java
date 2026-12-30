@@ -52,7 +52,14 @@ public class HotspotService extends Service {
     private AlarmManager alarms;
     private ConnectivityManager net;
     private ConnectivityManager.NetworkCallback cb;
-    private volatile Network wifi;
+    // A callback generation, not just a network ID. Never reuse a prior result after handoff.
+    static final class Link {
+        final Network network;
+        Link(Network network) { this.network = network; }
+    }
+    private volatile Link wifi;
+    private Link checked;
+    private volatile boolean stopped;
     private boolean again;
     private int soon = SOON.length;
     private long looked;
@@ -100,9 +107,11 @@ public class HotspotService extends Service {
         running = true;
         if (cb == null) {
             cb = new ConnectivityManager.NetworkCallback() {
-                @Override public void onAvailable(Network n) { wifi = n; main.post(() -> plan(AFTER_DROP)); }
+                @Override public void onAvailable(Network n) { wifi = new Link(n); main.post(() -> plan(AFTER_DROP)); }
                 @Override public void onLost(Network n) {
-                    if (n.equals(wifi)) wifi = null;
+                    Link current = wifi;
+                    if (current == null || !n.equals(current.network)) return;
+                    wifi = null;
                     main.post(() -> { if (since > 0) { since = 0; soon = 0; } plan(AFTER_DROP); });
                 }
             };
@@ -114,6 +123,8 @@ public class HotspotService extends Service {
 
     @Override
     public void onDestroy() {
+        stopped = true;
+        wifi = checked = null;
         running = false;
         trying = false;
         since = 0;
@@ -155,10 +166,12 @@ public class HotspotService extends Service {
             return;
         }
         // Connected and quiet: a sign of life is enough, with a real look as often as chosen.
-        if (since > 0 && wifi != null && SystemClock.elapsedRealtime() - looked < Hotspot.every(this) * 60_000L) {
+        Link link = checked;
+        if (since > 0 && link != null && link == wifi && SystemClock.elapsedRealtime() - looked < Hotspot.every(this) * 60_000L) {
             PowerManager.WakeLock awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RaidPilot:hotspot");
             awake.acquire(5_000);
-            work.execute(() -> { try { beat(last); } finally { if (awake.isHeld()) awake.release(); } });
+            Hotspot.Result result = last;
+            work.execute(() -> { try { beat(link, result); } finally { if (awake.isHeld()) awake.release(); } });
             planHeartbeat();
             return;
         }
@@ -173,18 +186,21 @@ public class HotspotService extends Service {
         awake.acquire(3 * 60_000);
         work.execute(() -> {
             Hotspot.Result r;
+            Link link = wifi;
             try {
                 spare();
                 r = Hotspot.attempt(this, false);
-                if (r.end == Hotspot.End.CONNECTED) beat(r);
+                if (r.end == Hotspot.End.CONNECTED) beat(link, r);
             } finally {
                 if (awake.isHeld()) awake.release();
             }
-            main.post(() -> done(r));
+            main.post(() -> done(link, r));
         });
     }
 
-    private void done(Hotspot.Result r) {
+    private void done(Link link, Hotspot.Result r) {
+        if (stopped) return;
+        checked = link;
         trying = false;
         if (!running) return;
         looked = SystemClock.elapsedRealtime();
@@ -194,7 +210,8 @@ public class HotspotService extends Service {
             soon = 0;
         } else since = 0;
         if (again) { again = false; go(); return; }
-        if (r.end == Hotspot.End.CONNECTED) planHeartbeat();
+        if (r.end == Hotspot.End.CONNECTED && link != wifi) plan(AFTER_DROP);
+        else if (r.end == Hotspot.End.CONNECTED) planHeartbeat();
         else plan(r.end == Hotspot.End.NOT_THERE && soon < SOON.length ? SOON[soon++] : Hotspot.every(this) * 60_000L);
     }
 
@@ -206,29 +223,88 @@ public class HotspotService extends Service {
     // ---------- a sign of life ----------
 
     /** One to the hotspot itself, and one that it must pass on, to an address that is nobody's (RFC 5737). */
-    private void beat(Hotspot.Result result) {
-        if(result==null || !Hotspot.on(this) || !WifiPlaceService.permits(this,result.name)) return;
-        Network n = wifi;
-        if (n == null) return;
+    private void beat(Link link, Hotspot.Result result) {
+        if (link == null || result == null || result.end != Hotspot.End.CONNECTED || stopped) return;
+        Network n = link.network;
+        if (link != wifi || n == null) return;
         try {
             LinkProperties p = net.getLinkProperties(n);
-            if (p != null) for (RouteInfo r : p.getRoutes())
-                if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address) { send(n, r.getGateway(), 53, QUESTION); break; }
-            send(n, InetAddress.getByAddress(new byte[]{(byte) 192, 0, 2, 1}), 9, new byte[]{0});
-        } catch (IOException e) {
-            Log.i(Hotspot.TAG, "sign of life: " + e);
-        }
+            if (p == null) return;
+            for (RouteInfo r : p.getRoutes()) {
+                if (!r.isDefaultRoute() || !(r.getGateway() instanceof Inet4Address) || r.getGateway().isAnyLocalAddress()) continue;
+                InetAddress gateway = r.getGateway();
+                try (DatagramSocket socket = new DatagramSocket()) {
+                    pulse(link, result.name, new Path() {
+                        public Link current() { return wifi; }
+                        public boolean allowed() {
+                            long until = Hotspot.until(HotspotService.this);
+                            if (stopped || !running || !Hotspot.on(HotspotService.this)
+                                    || (until > 0 && System.currentTimeMillis() >= until)
+                                    || !Hotspot.wanted(HotspotService.this).contains(result.name)
+                                    || !WifiPlaceService.permits(HotspotService.this, result.name)
+                                    || !ClipWatch.shizukuAllowed()) return false;
+                            if (!direct(n, net.getActiveNetwork(), net.getNetworkCapabilities(n))) return false;
+                            LinkProperties now = net.getLinkProperties(n);
+                            return now != null && now.getRoutes().contains(r);
+                        }
+                        public void bind() throws IOException { n.bindSocket(socket); }
+                        public String status() throws Exception {
+                            return Hotspot.phone(HotspotService.this).run("cmd wifi status");
+                        }
+                        public void send(int port) throws IOException {
+                            byte[] bytes = port == 53 ? QUESTION : new byte[]{0};
+                            InetAddress target = port == 53 ? gateway : InetAddress.getByAddress(new byte[]{(byte)192,0,2,1});
+                            socket.send(new DatagramPacket(bytes, bytes.length, target, port));
+                        }
+                    });
+                }
+                break;
+            }
+        } catch (IOException | RuntimeException ignored) { /* No fallback or network details in logs. */ }
+    }
+
+    static boolean direct(Network n, Network active, NetworkCapabilities caps) {
+        return n != null && n.equals(active) && caps != null
+                && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                && !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+    }
+
+    interface Path {
+        Link current();
+        boolean allowed();
+        void bind() throws IOException;
+        String status() throws Exception;
+        void send(int port) throws IOException;
+    }
+
+    // Bind once, then verify a fresh, unambiguous association. Both packets use this same socket.
+    static void pulse(Link expected, String name, Path path) {
+        try {
+            if (expected == null || name == null || name.isEmpty() || name.equals("<unknown ssid>")
+                    || expected != path.current() || !path.allowed()) return;
+            path.bind();
+            String status = path.status();
+            String prefix = "Wifi is connected to ";
+            if (status == null) return;
+            int offset = status.indexOf(prefix);
+            if (offset < 0 || offset != status.lastIndexOf(prefix) || !name.equals(Hotspot.connected(status))) return;
+            int end = status.indexOf('\n', offset);
+            String line = status.substring(offset + prefix.length(), end < 0 ? status.length() : end);
+            if (line.endsWith("\r")) line = line.substring(0, line.length()-1);
+            if (!line.equals(name) && !line.equals("\"" + name + "\"")) return;
+            for (int port : new int[]{53, 9}) {
+                if (!path.allowed() || expected != path.current()) return;
+                path.send(port);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) { /* Failed bind, lost permission or unreadable SSID. Skip this beat. */ }
     }
 
     /** What's the address of example.com? */
     static final byte[] QUESTION = {0x53, 0x37, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0, 0, 1, 0, 1};
-
-    private static void send(Network n, InetAddress to, int port, byte[] what) throws IOException {
-        try (DatagramSocket s = new DatagramSocket()) {
-            try { n.bindSocket(s); } catch (IOException e) { Log.i(Hotspot.TAG, "through the VPN: " + e.getMessage()); } // a VPN that lets nothing past it: then through it
-            s.send(new DatagramPacket(what, what.length, to, port));
-        }
-    }
 
     // ---------- the notification ----------
 

@@ -172,6 +172,16 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
         <activity android:name=".WidgetSetupActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".AllShortcutsConfigActivity" android:exported="true" android:excludeFromRecents="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <activity android:name=".PinQueueActivity" android:exported="false" android:label="Add shortcuts" android:parentActivityName=".AddActivity" />
+        <activity android:name=".ShortcutLaunchActivity" android:exported="false" android:theme="@style/Invisible" android:excludeFromRecents="true" android:taskAffinity="" />
+        <receiver android:name=".PinQueue$Approved" android:exported="false" />
+        <receiver android:name=".AllShortcutsWidget" android:exported="false" android:label="@string/widget_shortcuts_title">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shortcuts" />
+        </receiver>
         <service android:name=".WidgetList" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name=".Widgets$Apps" android:exported="false" android:label="Hub apps">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

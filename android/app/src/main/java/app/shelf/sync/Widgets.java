@@ -40,17 +40,17 @@ import java.util.concurrent.TimeUnit;
 final class Widgets {
     private Widgets() {}
 
-    static final Class<?>[] ALL = {Apps.class, Server.class, Pihole.class, Clip.class, Sync.class};
+    static final Class<?>[] ALL = {AllShortcutsWidget.class, Apps.class, Server.class, Pihole.class, Clip.class, Sync.class};
     private static final String REFRESH = "app.shelf.sync.widget.REFRESH", PAUSE = "app.shelf.sync.widget.PAUSE", RESUME = "app.shelf.sync.widget.RESUME", COPY = "app.shelf.sync.widget.COPY";
     private static final long OLD = 45 * 60_000L;
 
     static int icon(Class<?> k) {
-        return k == Apps.class ? R.drawable.ic_widgets : k == Server.class ? R.drawable.hub_power : k == Pihole.class ? R.drawable.hub_pihole
+        return (k == Apps.class || k == AllShortcutsWidget.class) ? R.drawable.ic_widgets : k == Server.class ? R.drawable.hub_power : k == Pihole.class ? R.drawable.hub_pihole
                 : k == Clip.class ? R.drawable.ic_clip : R.drawable.ic_sync;
     }
 
     static int about(Class<?> k) {
-        return k == Apps.class ? R.string.widget_apps : k == Server.class ? R.string.widget_server : k == Pihole.class ? R.string.widget_pihole
+        return k == AllShortcutsWidget.class ? R.string.widget_shortcuts : k == Apps.class ? R.string.widget_apps : k == Server.class ? R.string.widget_server : k == Pihole.class ? R.string.widget_pihole
                 : k == Clip.class ? R.string.widget_clip : R.string.widget_sync;
     }
 
@@ -155,7 +155,7 @@ final class Widgets {
     }
 
     /** The hub's menu changed, or the sign-in ended. */
-    static void menu(Context c) { all(c, Apps.class); }
+    static void menu(Context c) { all(c, Apps.class); AllShortcutsWidget.refresh(c); }
     static void clip(Context c) { all(c, Clip.class); }
     static void sync(Context c) { all(c, Sync.class); }
     static void figures(Context c) { all(c, Server.class, Pihole.class); }

@@ -34,14 +34,17 @@ public class WifiPlaceService extends Service implements LocationListener {
         return active==this && zone!=WifiPlaces.UNKNOWN && SystemClock.elapsedRealtime()-stamp<=WifiPlaces.MAX_AGE
                 && ready(this) && !enabled(this,"paused");
     }
-    String target(int z){return z<0 ? rules.fallback : rules.places.get(z).ssid;}
+    static String target(WifiPlaces rules,int z){
+        if(z==WifiPlaces.OUTSIDE) return rules.fallback;
+        return z>=0 && z<rules.places.size() ? rules.places.get(z).ssid : null;
+    }
     static boolean permits(Context c,String ssid){
         if(!managed(c)) return true;
         WifiPlaceService s=active;
         if(s==null || !s.current()) return false;
         int z=s.zone;
         if(z==WifiPlaces.UNKNOWN || (s.rules.restrict && (z<0 || !s.rules.places.get(z).keep))) return false;
-        return !s.rules.map || (ssid!=null && s.target(z).equals(ssid));
+        return !s.rules.map || (ssid!=null && ssid.equals(target(s.rules,z)));
     }
     static String status(Context c){
         if(!managed(c)) return "Location rules off";
@@ -124,7 +127,7 @@ public class WifiPlaceService extends Service implements LocationListener {
             String result;
             try {
                 synchronized(Hotspot.class){
-                    result=v.select(Hotspot.phone(this),here,target(here),now,
+                    result=v.select(Hotspot.phone(this),here,target(rules,here),now,
                             ()->current() && visit==v && zone==here && canJoin());
                 }
             } catch(Exception e){result="Choose Wi-Fi manually";}

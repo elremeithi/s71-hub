@@ -51,6 +51,14 @@ final class Critical {
         String result=notifyUser(c,KEYS.length,DEMO);
         return result+" · "+diagnostics(c);
     }
+    // Merely visiting Dashboard must not create a channel or request DND bypass.
+    static String dashboardStatus(Context c) {
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(nm.getNotificationChannel(CHANNEL)!=null) return diagnostics(c);
+        return "Notifications "+(nm.areNotificationsEnabled()?"allowed":"blocked")+
+            " · Channel not created yet · Sound unavailable until setup"+
+            "\nDND bypass not configured · Policy access "+(nm.isNotificationPolicyAccessGranted()?"granted":"off");
+    }
     static String diagnostics(Context c) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         NotificationChannel ch=channel(c);
@@ -91,20 +99,43 @@ final class Critical {
     }
     static synchronized void receive(Context c,List<JSONObject> events) {
         SharedPreferences p=Alerts.sp(c);
-        boolean[] used=new boolean[KEYS.length];
+        long now=System.currentTimeMillis();
+        JSONObject[] latest=new JSONObject[KEYS.length];
         for(JSONObject x:events) {
             if(!valid(x)) continue;
+            long at=x.optLong("at");
+            if(at>now+60_000L || now-at>30L*86400000) continue;
             int i=index(x);
-            if(used[i]) continue;
-            used[i]=true;
+            JSONObject prior=latest[i];
+            if(prior==null || at>prior.optLong("at") ||
+                    (at==prior.optLong("at") && x.optInt("severity")>prior.optInt("severity")))
+                latest[i]=x;
+        }
+        for(int i=0;i<latest.length;i++) {
+            JSONObject x=latest[i];
+            if(x==null) continue;
             String key=KEYS[i], id=x.optString("id");
-            long age=System.currentTimeMillis()-x.optLong("at");
-            if(age < -60000 || age>3600000 || id.equals(p.getString("last."+key,""))) continue;
-            String title=(x.optInt("severity")==2?"Escalated: ":"Critical: ")+NAMES[i];
-            p.edit().putString("last."+key,id).putString("pending."+key,title).apply();
-            if(p.getBoolean("sound."+key,true) && p.getLong("mute."+key,0)<=System.currentTimeMillis())
+            long at=x.optLong("at"), previous=p.getLong("at."+key,0);
+            int rank=x.optInt("severity");
+            if(at<previous || (at==previous && rank<=p.getInt("rank."+key,0))) continue;
+            SharedPreferences.Editor update=p.edit().putLong("at."+key,at).putInt("rank."+key,rank);
+            if(id.equals(p.getString("last."+key,""))) {
+                // Migrate the pre-timestamp dedup marker without reopening an acknowledged item.
+                if(previous==0) update.apply();
+                continue;
+            }
+            String title=(rank==2?"Escalated: ":"Critical: ")+NAMES[i];
+            update.putString("last."+key,id).putString("pending."+key,title).apply();
+            if(now-at<=3600000 && p.getBoolean("sound."+key,true) && p.getLong("mute."+key,0)<=now)
                 notifyUser(c,i,title);
         }
+    }
+
+    private static synchronized void acknowledge(Context c,String key,String id,int index) {
+        SharedPreferences p=Alerts.sp(c);
+        if(!id.equals(p.getString("last."+key,""))) return;
+        p.edit().remove("pending."+key).apply();
+        c.getSystemService(NotificationManager.class).cancel("critical",8100+index);
     }
     static void action(Activity a,LinearLayout box,String text,Runnable run) {
         Button b=Ui.button(a,text,false);
@@ -116,7 +147,7 @@ final class Critical {
             Toast.makeText(a,"Open notification settings for RaidPilot in Android",Toast.LENGTH_LONG).show();
         }
     }
-    static void panel(Activity a,LinearLayout page,Runnable redraw) {
+    static synchronized void panel(Activity a,LinearLayout page,Runnable redraw) {
         SharedPreferences p=Alerts.sp(a);
         NotificationManager nm=a.getSystemService(NotificationManager.class);
         LinearLayout box=Ui.card(a);
@@ -128,9 +159,13 @@ final class Critical {
             long remaining=p.getLong("mute."+key,0)-System.currentTimeMillis();
             if(!pending.isEmpty()) {
                 Ui.add(box,Ui.text(a,pending,17,R.color.danger,true),10);
+                long at=p.getLong("at."+key,0);
+                String id=p.getString("last."+key,"");
+                if(at>0 && System.currentTimeMillis()-at>3600000)
+                    Ui.add(box,Ui.text(a,"Delayed · Unacknowledged on this phone · "+Ui.ago(at)
+                            +". Current incident status unknown.",14,R.color.dim,false),4);
                 action(a,box,"Acknowledge",()->{
-                    p.edit().remove("pending."+key).apply();
-                    nm.cancel("critical",8100+i);
+                    acknowledge(a,key,id,i);
                     redraw.run();
                 });
             }

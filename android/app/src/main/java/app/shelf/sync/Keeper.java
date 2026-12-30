@@ -24,9 +24,17 @@ public class Keeper extends Worker {
         try { Awake.check(c); } catch (Exception e) { Log.w("awake", "check: " + e); }
         if (Hotspot.on(c) && !HotspotService.running) HotspotService.sync(c);
         if (Wireguard.on(c) && !WireguardService.running) WireguardService.sync(c);
-        if (Alerts.wanted(c) && !ClipService.state.equals("Connected")) Alerts.check(c); // else they come by themselves
+        checkAlerts(c, () -> Alerts.check(c));
         try { Malware.quick(c); } catch (Exception e) { Log.w("malware", "check: " + e); }
         return Result.success();
+    }
+
+    static void checkAlerts(Context c, Runnable check) {
+        // A notice hint can be dropped even when the stream stays connected.
+        long last=Alerts.sp(c).getLong("noticesCheckedAt",0);
+        long elapsed=System.currentTimeMillis()-last;
+        if (Alerts.wanted(c) && (!ClipClient.on(c) || !"Connected".equals(ClipService.state)
+                || !Alerts.trouble(c).isEmpty() || last<=0 || elapsed<0 || elapsed>=TimeUnit.MINUTES.toMillis(15))) check.run();
     }
 
     static void plan(Context ctx) {

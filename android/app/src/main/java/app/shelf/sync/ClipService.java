@@ -192,7 +192,9 @@ public class ClipService extends Service {
 
     // ---------- events ----------
 
-    private void onEvent(String name, JSONObject d, JSONArray list) {
+    void checkNotices() { Ui.URGENT.execute(() -> Alerts.check(this)); }
+
+    void onEvent(String name, JSONObject d, JSONArray list) {
         switch (name) {
             case "hello":
                 ClipClient.saveRules(this, d.optJSONObject("rules"));
@@ -205,10 +207,10 @@ public class ClipService extends Service {
                 statusChanged("Connected");
                 if (d.has("relay")) Relay.setUrl(this, d.optString("relay"));
                 if (Unlocker.setUp(this)) Ui.URGENT.execute(this::fetchPrompts); // any that came while it was away
-                Ui.URGENT.execute(() -> Alerts.check(this));
+                checkNotices();
                 break;
             case "notice":
-                Ui.URGENT.execute(() -> Alerts.check(this));
+                checkNotices();
                 break;
             case "approval":
                 showNew(new JSONArray().put(d));

@@ -36,7 +36,7 @@ final class MenuPins {
     }
 
     static boolean remote(String key) {
-        return key.matches("(?:#/|app:)[a-z0-9_-]{1,40}") || key.equals("do:wake");
+        return key.matches("(?:#/|app:)[a-z0-9_-]{1,40}") || key.equals("do:wake") || key.equals("do:scan");
     }
 
     // Called with the cached menu when pinning and a fresh authenticated /api/me on launch.
@@ -44,7 +44,7 @@ final class MenuPins {
         JSONObject me=Hub.me(c);
         if (!remote(key) || Hub.usual(c).isEmpty() || me.optString("user").isEmpty()) return false;
         boolean owner=!me.optBoolean("person");
-        String id=key.equals("do:wake") ? "homenet" : key.substring(key.startsWith("#/") ? 2 : 4);
+        String id=key.equals("do:wake") ? "homenet" : key.equals("do:scan") ? "documents" : key.substring(key.startsWith("#/") ? 2 : 4);
         if (!Hub.capability(c,id)) return false;
         switch (key) {
             case "#/home": case "#/settings": case "#/search": case "#/marketnews": return true;
@@ -54,7 +54,7 @@ final class MenuPins {
         }
         for (Hub.Item item:Hub.menu(c)) {
             if (key.equals("do:wake") && item.id.equals("homenet")) return owner;
-            if (!key.equals(item.key())) continue;
+            if (!key.equals(item.key()) && !(key.equals("do:scan") && item.id.equals("documents") && item.key().equals("#/documents"))) continue;
             if (item.path.isEmpty()) return true;
             if (id.equals("notes") && item.path.equals("/app/flowchat/notes/")) {
                 JSONObject states=me.optJSONObject("state");

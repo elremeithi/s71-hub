@@ -235,6 +235,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (signedOut || !MenuPins.remote(menu) || me.optJSONArray("menu")==null || me.optJSONArray("apps")==null || me.optString("session").isEmpty()
                 || !Hub.saveMe(this,me) || !MenuPins.allowed(this,menu)) { MenuPins.unavailable(this); return; }
         if (menu.equals("do:wake")) startActivity(new Intent(this,WakeActivity.class).putExtra("confirmWake",true));
+        else if (menu.equals("do:scan")) open("#/documents/scan",true);
         else if (menu.equals("#/places") && Go.ownScreen(this,"places")) Go.run(this,"do:places");
         else if (known(menu)) open(menu,true);
         else MenuPins.unavailable(this);

@@ -111,7 +111,7 @@ final class WifiPlaces {
         String initial;
         String status="";
         String select(Hotspot.Phone phone,int here,String ssid,long now,BooleanSupplier allowed) throws Exception {
-            if(here==UNKNOWN || !allowed.getAsBoolean()) return "Paused";
+            if(here<OUTSIDE || ssid==null || !valid(ssid) || !allowed.getAsBoolean()) return "Paused";
             if(here!=zone){ zone=here; settled=false; initial=null; retryAt=0; }
             if(settled || now<retryAt) return status;
             retryAt=now+300000;

@@ -27,14 +27,15 @@ public class WidgetList extends RemoteViewsService {
 
     static List<RemoteViews> lines(Context c, String kind, int id) {
         List<RemoteViews> out = new ArrayList<>();
-        if (kind.equals("apps")) {
-            for (Go.Target t : Widgets.apps(c, id)) {
+        if (kind.equals("apps") || kind.equals(AllShortcutsWidget.KIND)) {
+            boolean shortcuts = kind.equals(AllShortcutsWidget.KIND);
+            for (Go.Target t : shortcuts ? AllShortcutsWidget.items(c,id) : Widgets.apps(c, id)) {
                 RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_app);
                 v.setImageViewResource(R.id.icon, t.icon);
                 v.setInt(R.id.icon, "setColorFilter", c.getColor(Go.ink(t.kind)));
                 v.setInt(R.id.icon, "setBackgroundResource", Go.tile(t.kind));
                 v.setTextViewText(R.id.name, t.name);
-                v.setOnClickFillInIntent(R.id.item, new Intent().putExtra("go", t.key));
+                v.setOnClickFillInIntent(R.id.item, new Intent().putExtra(shortcuts ? LauncherShortcuts.EXTRA : "go", t.key));
                 out.add(v);
             }
         } else if (kind.equals("clip")) {

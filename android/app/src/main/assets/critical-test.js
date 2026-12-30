@@ -5,8 +5,14 @@
   const root = document.getElementById('main');
   if (!root) return;
   const observer = new MutationObserver(render);
+  let original;
   function stop() {
     observer.disconnect();
+    root.querySelectorAll('[data-rp-native-test],[data-rp-drill]').forEach(e=>e.remove());
+    if (original) {
+      original.hidden = false;
+      original.style.removeProperty('display');
+    }
     window.removeEventListener('hashchange', stop);
     delete window.rpStopDrill;
   }
@@ -24,15 +30,19 @@
     if (details?.querySelector('summary')?.textContent.trim() !== 'Critical alerts') return;
     const browser = details.querySelector(':scope > button');
     if (!browser || details.querySelector('[data-rp-drill]')) return;
-    browser.textContent = 'Test browser audio only';
+    // Only the native drill should be reachable inside this WebView.
+    original = browser;
+    browser.hidden = true;
+    browser.style.display = 'none';
     const controls = document.createElement('div');
     controls.dataset.rpDrill = '1';
     controls.append(button('Test critical alert on this phone','test'),button('Android alert settings','settings'));
     const note = document.createElement('p');
     note.role = 'status';
-    note.textContent = feedback || 'Local Android test only. Hub delivery is separate.';
+    note.style.whiteSpace = 'pre-line';
+    note.textContent = 'Local Android test only. Hub delivery is separate.\n' + feedback;
     controls.append(note);
-    details.insertBefore(controls, browser);
+    details.querySelector('summary').after(controls);
     if (active) {
       const row = document.createElement('div');
       row.dataset.rpNativeTest = '1'; row.role = 'alert';

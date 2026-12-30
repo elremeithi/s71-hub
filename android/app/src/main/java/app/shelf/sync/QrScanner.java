@@ -40,6 +40,7 @@ public final class QrScanner extends Activity {
             // The launch guard below also covers launchers that keep stale shortcuts.
         }
         Hub.used(c, null);
+        AllShortcutsWidget.refresh(c);
     }
 
     static void settings(Activity a) {
