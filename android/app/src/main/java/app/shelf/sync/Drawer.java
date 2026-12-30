@@ -157,7 +157,7 @@ final class Drawer extends FrameLayout {
         // Reordering must always work on the whole list or it would lose hidden entries.
         if (!editing) menu.removeIf(item -> hidden.contains(item.id));
         boolean hub = !a.base.isEmpty(), in = hub && !a.signedOut;
-        if (!hub) row(R.drawable.hub_link, "Connect to RaidPilot", null, () -> a.startActivity(new Intent(a, HubActivity.class)));
+        if (!hub) row(R.drawable.hub_link, "Connect to RaidPilot", "do:connect", () -> a.startActivity(new Intent(a, HubActivity.class)));
         if (hub && !in) row(R.drawable.hub_key, "Sign in", "#/home", () -> a.open("#/home", true));
         if (in) {
             row(Go.SEARCH.icon, Go.SEARCH.name, Go.SEARCH.key, a::onSearchRequested);
@@ -177,31 +177,31 @@ final class Drawer extends FrameLayout {
 
         title("This phone");
         if (!hidden.contains("phone-ticker")) {
-            if (CryptoTicker.enabled(a)) row(R.drawable.ic_market, "Crypto ticker", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
-            else row(R.drawable.hub_settings, "Crypto ticker settings", null, () -> a.startActivity(new Intent(a, TickerActivity.class)));
+            if (CryptoTicker.enabled(a)) row(R.drawable.ic_market, "Crypto ticker", "do:ticker", () -> a.startActivity(new Intent(a, TickerActivity.class)));
+            else row(R.drawable.hub_settings, "Crypto ticker settings", "do:ticker-settings", () -> a.startActivity(new Intent(a, TickerActivity.class)));
         }
-        if (!hidden.contains("phone-qr") && QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, null, () -> a.startActivity(new Intent(a, QrScanner.class)));
-        if (!hidden.contains("phone-qr")) row(R.drawable.hub_settings, "QR Scanner settings", null, () -> QrScanner.settings(a));
-        if (!hidden.contains("phone-alarms")) row(R.drawable.ic_alarm, "Alarms", null, () -> Go.run(a, "do:alarms"));
-        row(R.drawable.ic_bell, "Alerts", null, () -> a.startActivity(new Intent(a, AlertsActivity.class)));
-        for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", null, () -> a.startActivity(new Intent(a, WakeActivity.class)));
-        if (!hidden.contains("phone-sync")) row(R.drawable.ic_sync, "Sync folders", null, () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
-        if (!hidden.contains("phone-clip")) row(R.drawable.ic_clip, "Clipboard sync", null, () -> a.startActivity(new Intent(a, ClipActivity.class)));
-        row(R.drawable.hub_key, "Pair phone", null, () -> a.startActivity(new Intent(a, PhonePairActivity.class)));
-        if (!hidden.contains("phone-settings")) row(R.drawable.ic_sync, "Sync phone settings", null, () -> PhoneSync.show(a));
-        if (!hidden.contains("phone-sms")) row(R.drawable.ic_code, "SMS Sync settings", null, () -> a.startActivity(new Intent(a, SmsSettings.class)));
-        if (!hidden.contains("phone-notices")) row(R.drawable.ic_bell, "Notifications & toasts", null, () -> a.startActivity(new Intent(a, NoticeActivity.class)));
-        if (!hidden.contains("phone-codes")) row(R.drawable.ic_code, "One-time codes", null, () -> a.startActivity(new Intent(a, CodesActivity.class)));
-        if (!hidden.contains("phone-battery")) row(R.drawable.ic_battery, "Battery monitor", null, () -> a.startActivity(new Intent(a, BatteryActivity.class)));
-        if (!hidden.contains("phone-awake")) row(R.drawable.ic_awake, "Keep apps awake", null, () -> a.startActivity(new Intent(a, AwakeActivity.class)));
-        if (!hidden.contains("phone-apps")) row(R.drawable.ic_apps, "Phone apps", null, () -> a.startActivity(new Intent(a, AppsActivity.class)));
-        if (!hidden.contains("phone-timeline")) row(R.drawable.ic_place, "Timeline recording", null, () -> a.startActivity(new Intent(a, TimelineActivity.class)));
-        if (!hidden.contains("phone-cast")) row(R.drawable.ic_cast, "Play on a TV", null, () -> a.tv.pick());
-        row(R.drawable.ic_key, "Unlock the server", null, () -> a.startActivity(new Intent(a, UnlockActivity.class)));
-        if (!hidden.contains("phone-privacy")) row(R.drawable.ic_eye, "Privacy check", null, () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
-        if (!hidden.contains("phone-malware")) row(R.drawable.ic_shield, "Malware check", null, () -> a.startActivity(new Intent(a, MalwareActivity.class)));
-        row(R.drawable.ic_trouble, "Troubleshooter", null, () -> a.startActivity(new Intent(a, TroubleActivity.class)));
-        if (!hidden.contains("phone-widgets")) row(R.drawable.ic_widgets, "Widgets and shortcuts", null, () -> a.startActivity(new Intent(a, AddActivity.class)));
+        if (!hidden.contains("phone-qr") && QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, "do:qr", () -> a.startActivity(new Intent(a, QrScanner.class)));
+        if (!hidden.contains("phone-qr")) row(R.drawable.hub_settings, "QR Scanner settings", "do:qr-settings", () -> QrScanner.settings(a));
+        if (!hidden.contains("phone-alarms")) row(R.drawable.ic_alarm, "Alarms", "do:alarms", () -> Go.run(a, "do:alarms"));
+        row(R.drawable.ic_bell, "Alerts", "do:alerts", () -> a.startActivity(new Intent(a, AlertsActivity.class)));
+        for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", "do:wake", () -> a.startActivity(new Intent(a, WakeActivity.class)));
+        if (!hidden.contains("phone-sync")) row(R.drawable.ic_sync, "Sync folders", "do:folders", () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
+        if (!hidden.contains("phone-clip")) row(R.drawable.ic_clip, "Clipboard sync", "do:clip", () -> a.startActivity(new Intent(a, ClipActivity.class)));
+        row(R.drawable.hub_key, "Pair phone", "do:pair", () -> a.startActivity(new Intent(a, PhonePairActivity.class)));
+        if (!hidden.contains("phone-settings")) row(R.drawable.ic_sync, "Sync phone settings", "do:settings", () -> PhoneSync.show(a));
+        if (!hidden.contains("phone-sms")) row(R.drawable.ic_code, "SMS Sync settings", "do:sms", () -> a.startActivity(new Intent(a, SmsSettings.class)));
+        if (!hidden.contains("phone-notices")) row(R.drawable.ic_bell, "Notifications & toasts", "do:notices", () -> a.startActivity(new Intent(a, NoticeActivity.class)));
+        if (!hidden.contains("phone-codes")) row(R.drawable.ic_code, "One-time codes", "do:codes", () -> a.startActivity(new Intent(a, CodesActivity.class)));
+        if (!hidden.contains("phone-battery")) row(R.drawable.ic_battery, "Battery monitor", "do:battery", () -> a.startActivity(new Intent(a, BatteryActivity.class)));
+        if (!hidden.contains("phone-awake")) row(R.drawable.ic_awake, "Keep apps awake", "do:awake", () -> a.startActivity(new Intent(a, AwakeActivity.class)));
+        if (!hidden.contains("phone-apps")) row(R.drawable.ic_apps, "Phone apps", "do:apps", () -> a.startActivity(new Intent(a, AppsActivity.class)));
+        if (!hidden.contains("phone-timeline")) row(R.drawable.ic_place, "Timeline recording", "do:record", () -> a.startActivity(new Intent(a, TimelineActivity.class)));
+        if (!hidden.contains("phone-cast")) row(R.drawable.ic_cast, "Play on a TV", "do:tv", () -> a.tv.pick());
+        row(R.drawable.ic_key, "Unlock the server", "do:unlock", () -> a.startActivity(new Intent(a, UnlockActivity.class)));
+        if (!hidden.contains("phone-privacy")) row(R.drawable.ic_eye, "Privacy check", "do:privacy", () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
+        if (!hidden.contains("phone-malware")) row(R.drawable.ic_shield, "Malware check", "do:malware", () -> a.startActivity(new Intent(a, MalwareActivity.class)));
+        row(R.drawable.ic_trouble, "Troubleshooter", "do:trouble", () -> a.startActivity(new Intent(a, TroubleActivity.class)));
+        if (!hidden.contains("phone-widgets")) row(R.drawable.ic_widgets, "Widgets and shortcuts", "do:widgets", () -> a.startActivity(new Intent(a, AddActivity.class)));
 
         boolean first = true;
         for (String k : a.windows()) {
@@ -321,7 +321,8 @@ final class Drawer extends FrameLayout {
         r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), here ? Ui.rounded(a, R.color.picked, 0, 6) : null, Ui.rounded(a, R.color.panel, 0, 6)));
         r.setSelected(here);
         if (tap != null) r.setOnClickListener(v -> { close(); tap.run(); });
-        if (tap != null && key != null) r.setOnLongClickListener(v -> a.pin(key));
+        if (tap != null && key != null && !(key.equals("#/home") && a.signedOut))
+            r.setOnLongClickListener(v -> MenuPins.ask(a,key,name,icon));
         list.addView(r, new LinearLayout.LayoutParams(-1, -2));
         return r;
     }

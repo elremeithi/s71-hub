@@ -242,6 +242,13 @@
                 android:value="Live clipboard sync with the user's own server: copies and one-time codes from the user's PC arrive at once." />
         </service>
         <!-- Timeline recording. -->
+        <receiver android:name=".TimelineBoundary" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <activity android:name=".TimelineActivity" android:label="Timeline"
             android:parentActivityName=".BrowseActivity" />
         <activity android:name=".PlaceActivity" android:label="Where are you?" android:launchMode="singleTop"

@@ -47,6 +47,7 @@ final class HubWeb extends WebView {
     int tries;
     String target = ""; // the address it was sent to
     private final String browser;
+    private final String menuAction = "s71hub:menu-" + java.util.UUID.randomUUID() + "-";
     private final String tickerAction = "s71hub:ticker-" + java.util.UUID.randomUUID() + "-";
     private static String tickerScript;
     final String drillAction="s71hub:critical-"+java.util.UUID.randomUUID()+"-";
@@ -135,6 +136,8 @@ final class HubWeb extends WebView {
 
     private void oneMenu(String url) {
         if ((hub() || window()) && base.equals(a.base) && mine(url)) evaluateJavascript(ONE_MENU, null);
+        if (hub() && base.equals(a.base) && mine(url) && HubUrl.path(url).equals("/"))
+            evaluateJavascript("document.raidMenuAction="+org.json.JSONObject.quote(menuAction),null);
     }
 
     boolean hub() { return key.equals("hub"); }
@@ -165,6 +168,19 @@ final class HubWeb extends WebView {
             // A frame inside a page may show another site (the isolated browser, a mail app). It
             // stays in its frame, and can't call on the phone's apps.
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
+            if (u.startsWith("s71hub:menu-")) {
+                if (u.startsWith(menuAction) && hub() && base.equals(a.base) && r.hasGesture()
+                        && v.isShown() && v.hasWindowFocus() && !a.signedOut && error.isEmpty()
+                        && v.getUrl()!=null && mine(v.getUrl()) && HubUrl.path(v.getUrl()).equals("/")) {
+                    String route=u.substring(menuAction.length());
+                    String dest=route.startsWith("app/") ? "app:"+route.substring(4) : "#/"+route;
+                    Go.Target t=Go.find(a,dest);
+                    if (dest.equals("#/marketnews")) t=new Go.Target(dest,"Crypto market news",R.drawable.ic_market,Go.Kind.PAGE);
+                    if (t!=null) MenuPins.ask(a,dest,t.name,t.icon);
+                    else MenuPins.unavailable(a);
+                }
+                return true;
+            }
             if(u.startsWith("s71hub:critical-")){
                 if(!r.hasGesture() || !v.isShown() || !v.hasWindowFocus() || !dashboard(v.getUrl())) return true;
                 if(u.equals(drillAction+"test")) attachDrill(Critical.test(a));

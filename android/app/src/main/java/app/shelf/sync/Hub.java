@@ -124,16 +124,19 @@ final class Hub {
 
     // ---------- the menu, kept for the next start ----------
 
-    static void saveMe(Context c, JSONObject me) {
+    static boolean saveMe(Context c, JSONObject me) {
         try {
             JSONObject keep = new JSONObject().put("user", me.optString("user")).put("menu", me.optJSONArray("menu"))
                     .put("menuMode", me.optJSONObject("menuMode"))
+                    .put("person",me.optBoolean("person"))
+                    .put("clipAllowed",me.optJSONObject("clip")!=null && me.optJSONObject("clip").optBoolean("enabled"))
                     .put("assistant", me.optJSONObject("assistant") != null && me.optJSONObject("assistant").optBoolean("on"));
             JSONObject st = new JSONObject();
             JSONArray apps = me.optJSONArray("apps");
             for (int i = 0; apps != null && i < apps.length(); i++) st.put(apps.getJSONObject(i).optString("id"), apps.getJSONObject(i).optString("state"));
             sp(c).edit().putString("me", keep.put("state", st).toString()).apply();
-        } catch (org.json.JSONException ignored) { }
+            return true;
+        } catch (org.json.JSONException ignored) { return false; }
     }
 
     /** The new order shows at once; the hub's own answer follows. */

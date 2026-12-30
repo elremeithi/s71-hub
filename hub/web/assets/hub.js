@@ -317,6 +317,78 @@ const Nav = {
   },
 };
 Nav.apply();
+// Only canonical sidebar destinations can be bookmarked. The current address
+// might contain a search, a path or a sign-in parameter and is never copied.
+function menuShortcut(button, route) {
+  const name = button.getAttribute('aria-label') || button.textContent.trim();
+  const valid = () => {
+    if (!button.isConnected || S.editing || !S.me || !/^(?:app\/)?[a-z0-9_-]{1,40}$/.test(route)) return false;
+    const id = route.replace(/^app\//, '');
+    if (!menuVisible(id)) return false;
+    if (route.startsWith('app/')) return S.me.menu.some(m => m.id === id && !NATIVE[id]) && appStatus(id)?.state === 'running';
+    if (NATIVE[id]) return S.me.menu.some(m => m.id === id) && S.me[id]?.enabled !== false;
+    if (['home','search','settings','marketnews'].includes(route)) return true;
+    if (route === 'clipboard') return !S.me.person || S.me.clip?.enabled;
+    if (route === 'assistant') return !S.me.person && S.me.assistant?.on;
+    return !S.me.person && ['backup','public','server','firewall','logs','guides'].includes(route);
+  };
+  let timer, start, held = false;
+  const clear = () => { clearTimeout(timer); start = null; };
+  const prompt = () => {
+    clear();
+    if (held || S.editing || !button.isConnected || $('#dlg [data-menu-target]')) return;
+    held = true;
+    if (!valid()) { toast('This shortcut is unavailable. Check the app and menu settings.', 'bad'); return; }
+    const addr = location.origin + '/#/' + route;
+    const action = document.raidMenuAction;
+    const native = typeof action === 'string' && /^s71hub:menu-[0-9a-f-]{36}-$/.test(action);
+    const d = dialog(`<div class="body"><h3>Add ${esc(name)} to ${native ? 'home screen' : 'desktop'}?</h3>
+      <p>${native ? 'Review the shortcut in RaidPilot and confirm with your launcher.' : 'Open this page, then use the browser menu to create a shortcut or bookmark it with Ctrl+D (⌘D on Mac). You can also drag this link to your desktop in supported browsers.'}</p>
+      ${native ? '' : `<a draggable="true" href="${esc(addr)}" data-destination>${esc(name)}</a>`}</div>
+      <div class="foot"><button class="btn primary" data-menu-target>${native ? 'Continue' : 'Open page'}</button><button class="btn" data-close>Cancel</button></div>`);
+    const open = (e) => {
+      e.preventDefault();
+      d.close();
+      if (!valid()) { toast('This shortcut is no longer available.', 'bad'); return; }
+      if (native) location.href = action + route;
+      else {
+        if (location.search) history.replaceState(null, '', '/' + location.hash);
+        location.hash = '#/' + route;
+      }
+    };
+    $('[data-menu-target]', d.el).onclick = open;
+    $('[data-destination]', d.el)?.addEventListener('click', open);
+    $('[data-menu-target]', d.el).focus();
+  };
+  button.addEventListener('pointerdown', e => {
+    clear();
+    if (!e.isPrimary || e.button !== 0 || S.editing) return;
+    held = false;
+    start = e;
+    timer = setTimeout(prompt, 550);
+  });
+  button.addEventListener('pointermove', e => {
+    if (start && Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 10) clear();
+  });
+  for (const ev of ['pointerup','pointercancel','pointerleave','dragstart']) button.addEventListener(ev, clear);
+  button.addEventListener('contextmenu', e => {
+    if (S.editing) return;
+    e.preventDefault();
+    if (e.button === 2 && e.pointerType !== 'touch') held = false;
+    prompt();
+  });
+  button.addEventListener('keydown', e => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      if (!e.repeat) { held = false; prompt(); }
+    }
+  });
+  button.addEventListener('click', e => {
+    clear();
+    if (held && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); }
+    held = false;
+  }, true);
+}
 function renderNav() {
   const cur = currentKey();
   Nav.apply();
@@ -352,6 +424,8 @@ function renderNav() {
     <button class="nv ${cur === 'settings' ? 'active' : ''}" data-go="settings">${icon('settings')}Settings</button>
     <button class="nv" id="signOut">${icon('out')}Sign out</button>`;
   $('#navSearch').onclick = () => Search.open();
+  menuShortcut($('#navSearch'), 'search');
+  $$('[data-go]', $('#side')).forEach(b => menuShortcut(b, b.dataset.go));
   $('#navToggle').onclick = Nav.toggle;
   $('#editOrder').onclick = () => { S.editing = !S.editing; renderNav(); };
   $('#signOut').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); if (window.BroadcastChannel) new BroadcastChannel('raidpilot-logout').postMessage('logout'); location.href = '/login'; };
@@ -1283,10 +1357,13 @@ async function pageOffice(el, pg, path, service = 'office') {
     if (pg.dead) return;
     const parts = path ? path.split('/') : [];
     const crumbs = [`<a href="#/${service}">Files</a>`, ...parts.map((p, i) => `<a href="${folderLink(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`)].join(' <span class="dim">/</span> ');
-    el.innerHTML = `<div class="pb-head"><h1>${label}</h1><div style="flex:1"></div>
-        ${pdf ? '<button id="pdfPick" class="btn primary">Import PDF</button><input hidden type="file" id="pdfFile" accept="application/pdf,.pdf">' : ''}
+    const formats = ov.apps.filter(a => a.installed && ['.docx','.xlsx','.pptx'].includes(a.new)).map(a => a.new);
+    el.innerHTML = `<div class="pb-head" style="flex-wrap:wrap"><h1>${label}</h1><div style="flex:1"></div>
+        <button id="ofUpload" class="btn primary" style="min-height:44px" ${list.error || !formats.length ? 'disabled' : ''}>Upload document</button>
+        <input type="file" id="ofFile" hidden accept="${formats.join(',')}" aria-label="Choose an Office document">
         ${ov.apps.filter((a) => a.new && a.installed).map((a) => `<button class="btn" data-new="${a.id}">${icon(OFFICE_ICON[a.id], 16)} New ${esc(a.kind.toLowerCase())}</button>`).join('')}</div>
-      <p class="sub">${pdf ? 'Tap a PDF to edit it. Import saves a new copy in this folder.' : 'Your documents in Shelf open in a new tab and save straight back to the server.'}</p>
+      <p class="sub">${formats.length ? 'Upload ' + formats.map(f => f.slice(1).toUpperCase()).join(', ') + ' up to 64 MiB. A new copy is saved in this folder and opens for editing.' : 'Install a document editor to upload files.'}</p>
+      <div id="ofUploadStatus" role="status" aria-live="polite"></div>
       ${ov.local ? installCard() : ''}
       <div class="of-crumbs">${crumbs}</div>
       ${list.error ? `<div class="card">${esc(list.error)}</div>` : `<div class="card of-list">
@@ -1297,23 +1374,28 @@ async function pageOffice(el, pg, path, service = 'office') {
       <p class="dim small" style="margin-top:16px">${ov.apps.map((a) => `${esc(a.name)} ${esc(a.version || '')}`).join(' · ')} by ArtCraft, open source (MIT or Apache-2.0). The hub keeps the last 10 versions of every file, under <b>Earlier versions</b> in the editor.
         ${S.me.person ? '' : '<button class="btn sm link" id="ofCheck">Check for updates</button>'}</p>
       <div id="ofUpd"></div>`;
-    if (pdf) {
-      const pick = $('#pdfPick', el), input = $('#pdfFile', el);
-      pick.onclick = () => input.click();
-      input.onchange = async () => {
-        const file = input.files[0];
-        if (!file) return;
-        input.value = '';
-        if (!/\.pdf$/i.test(file.name) || file.size > 512 * 1024 * 1024) return toast('Choose a PDF up to 512 MB', 'bad');
-        pick.disabled = true;
-        pick.textContent = 'Importing…';
-        try {
-          const saved = await api('POST', endpoint + '/file?dir=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(file.name), undefined, file);
-          if (!pg.dead) location.assign(editor + encodeURIComponent(saved.path));
-        } catch (e) { toast(e.message, 'bad'); }
-        finally { pick.disabled = false; pick.textContent = 'Import PDF'; }
-      };
-    }
+    const pick = $('#ofUpload', el), input = $('#ofFile', el), status = $('#ofUploadStatus', el);
+    pick.onclick = () => input.click();
+    input.onchange = async () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file || pick.disabled || pg.dead) return;
+      if (!formats.some(ext => file.name.toLowerCase().endsWith(ext)) || !file.size || file.size > 64 * 1024 * 1024) {
+        status.textContent = 'Choose a non-empty document in a supported format up to 64 MiB.';
+        return;
+      }
+      pick.disabled = true;
+      status.textContent = 'Uploading document…';
+      try {
+        const saved = await api('POST', endpoint + '/upload?dir=' + encodeURIComponent(path) + '&name=' + encodeURIComponent(file.name), undefined, file, {
+          onprogress: (done, size) => { if (size) status.textContent = 'Uploading document ' + Math.floor(100 * done / size) + '%'; }
+        });
+        if (!saved?.path) throw new Error();
+        if (!pg.dead && pick.isConnected) location.assign(editor + encodeURIComponent(saved.path));
+      } catch (e) {
+        status.textContent = e.status === 400 || e.status === 413 ? 'Choose a valid, macro-free Office document up to 64 MiB.' : 'Upload failed. Check your connection and folder access, then retry.';
+      } finally { pick.disabled = false; }
+    };
     $$('[data-open]', el).forEach((b) => { b.onclick = () => openFile(b.dataset.open); });
     if (ov.local) wireInstall();
     $$('[data-new]', el).forEach((b) => { b.onclick = () => newFile(b.dataset.new); });

@@ -164,7 +164,9 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     /** What the app was opened for: a shortcut's section, or a link for the isolated browser. */
+    private int menuRequest;
     private boolean handle(Intent i) {
+        int request=++menuRequest;
         // Data intents cannot select a shortcut, isolated URL or another extra.
         if (i.getData() != null) {
             String target = AppLinkActivity.target(i, base);
@@ -176,6 +178,31 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
             // The hub checks its own session, then resumes this validated relative
             // destination through its normal login. Never accept an inbound next.
             hubAt(base + AppLinkActivity.signInPath(base) + "?next=" + Uri.encode(target));
+            return true;
+        }
+        String menu;
+        try { menu=i.getStringExtra(MenuPins.EXTRA); } catch (RuntimeException bad) { return false; }
+        if (menu!=null) {
+            if (cur.isEmpty()) open(home(),false);
+            if (menu.equals("do:qr-settings") || menu.equals("do:settings")) {
+                if (!MenuPins.local(this,menu)) MenuPins.unavailable(this);
+                else if (menu.equals("do:qr-settings")) QrScanner.settings(this);
+                else PhoneSync.show(this);
+                return true;
+            }
+            if (!MenuPins.remote(menu) || base.isEmpty() || signedOut) { MenuPins.unavailable(this); return true; }
+            String origin=base, previous=where();
+            Ui.IO.execute(()->{
+                try {
+                    org.json.JSONObject me=Hub.call(origin,"GET","/api/me",null);
+                    runOnUiThread(()->{
+                        if (request!=menuRequest || isFinishing() || isDestroyed() || signedOut || !origin.equals(base) || !previous.equals(where())) return;
+                        openVerifiedMenu(menu,me);
+                    });
+                } catch (Exception unavailable) {
+                    runOnUiThread(()->{ if(request==menuRequest && !isDestroyed()) MenuPins.unavailable(this); });
+                }
+            });
             return true;
         }
         String go, link;
@@ -203,6 +230,16 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         return true;
     }
 
+    // Resolve only with a complete authenticated menu. Device actions still need a separate tap.
+    void openVerifiedMenu(String menu,org.json.JSONObject me) {
+        if (signedOut || !MenuPins.remote(menu) || me.optJSONArray("menu")==null || me.optJSONArray("apps")==null || me.optString("session").isEmpty()
+                || !Hub.saveMe(this,me) || !MenuPins.allowed(this,menu)) { MenuPins.unavailable(this); return; }
+        if (menu.equals("do:wake")) startActivity(new Intent(this,WakeActivity.class).putExtra("confirmWake",true));
+        else if (menu.equals("#/places") && Go.ownScreen(this,"places")) Go.run(this,"do:places");
+        else if (known(menu)) open(menu,true);
+        else MenuPins.unavailable(this);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -227,6 +264,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onStop() {
+        menuRequest++;
         super.onStop();
         if (!signedOut) Widgets.refreshIfOld(this, 1, true); // on the way to the home screen
     }
@@ -369,6 +407,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (!w.hub()) m.getMenu().add(0, 3, 2, w.window() ? "Close this window" : "Close " + name(cur));
         if (cur.startsWith("srv:")) m.getMenu().add(0, 5, 3, "Server and login");
         String here = where();
+        if (!signedOut && (here.equals("#/timeline") || here.startsWith("#/timeline/")) && ClipClient.allows(this,"timeline"))
+            m.getMenu().add(0, 8, 0, "Timeline recording options");
         if (!signedOut && Go.find(this, here) != null) m.getMenu().add(0, 6, 4, "Add to the home screen");
         m.getMenu().add(0, 4, 5, "Mirror the whole screen to a TV");
         m.getMenu().add(0, 7, 6, "Check for updates");
@@ -379,6 +419,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
             else if (x.getItemId() == 5) Servers.edit(this);
             else if (x.getItemId() == 6) pin(here);
             else if (x.getItemId() == 7) appUpdate.check();
+            else if (x.getItemId() == 8) startActivity(new Intent(this,TimelineActivity.class));
             else tv.mirrorScreen();
             return true;
         });

@@ -14,6 +14,6 @@ public class ClipBoot extends BroadcastReceiver {
         if (Hotspot.on(c)) HotspotService.sync(c);
         if (Wireguard.on(c)) WireguardService.sync(c);
         AppsWorker.plan(c);
-        if (TimelineService.on(c)) TimelineService.sync(c); // needs "Allow all the time" from Android 10 on
+        if (TimelineService.on(c)) TimelineService.sync(c,true); // needs "Allow all the time" from Android 10 on
     }
 }

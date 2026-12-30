@@ -36,7 +36,7 @@ public class WakeActivity extends Activity {
                     .setNegativeButton("Close", (x, i) -> finish()).show());
             return;
         }
-        if (a.length() == 1) { wake(a.optJSONObject(0)); return; }
+        if (a.length() == 1 && !getIntent().getBooleanExtra("confirmWake",false)) { wake(a.optJSONObject(0)); return; }
         String[] names = new String[a.length()];
         for (int i = 0; i < names.length; i++) names[i] = label(a.optJSONObject(i));
         Ui.closable(d.setItems(names, (x, i) -> wake(a.optJSONObject(i))).setNegativeButton("Cancel", (x, i) -> finish()).show());

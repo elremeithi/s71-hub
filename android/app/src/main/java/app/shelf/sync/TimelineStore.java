@@ -45,16 +45,25 @@ final class TimelineStore {
         return b.append('}').toString();
     }
 
-    static void add(Context c, String line) {
+    // Every live provider converges here. Previously queued points and explicit
+    // Vela history imports have separate semantics and are never reclassified.
+    static boolean record(Context c,long fix,String line) {
+        synchronized (LOCK) {
+            return TimelineBoundary.accepts(c,fix,System.currentTimeMillis()) && add(c,line);
+        }
+    }
+
+    static boolean add(Context c, String line) {
         synchronized (LOCK) {
             try (Writer w = new OutputStreamWriter(new FileOutputStream(file(c), true), StandardCharsets.UTF_8)) {
                 w.write(line);
                 w.write('\n');
             } catch (IOException ignored) {
-                return;
+                return false;
             }
             if (count >= 0) count++;
             if (size(c) > MAX) drop(c, size(c) - MAX);
+            return true;
         }
     }
 

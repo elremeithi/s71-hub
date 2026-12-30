@@ -209,6 +209,7 @@ func (o *Office) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/file", api(o.apiGetFile))
 	mux.HandleFunc("PUT "+base+"/file", api(o.apiPutFile))
 	mux.HandleFunc("POST "+base+"/file", api(o.apiNewFile))
+	mux.HandleFunc("POST "+base+"/upload", api(o.uploadDocument))
 	mux.HandleFunc("POST "+base+"/lock", api(o.apiLock))
 	mux.HandleFunc("DELETE "+base+"/lock", api(o.apiUnlock))
 	mux.HandleFunc("GET "+base+"/versions", api(o.apiVersions))

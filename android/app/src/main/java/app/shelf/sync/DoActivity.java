@@ -16,7 +16,9 @@ public class DoActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         String go = getIntent().getStringExtra("go");
-        if (go != null) Go.run(this, go);
+        String menu=getIntent().getStringExtra(MenuPins.EXTRA);
+        if (menu!=null) MenuPins.openLocal(this,menu);
+        else if (go != null) Go.run(this, go);
         finish();
     }
 }

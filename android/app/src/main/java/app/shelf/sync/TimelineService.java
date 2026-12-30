@@ -57,6 +57,7 @@ public class TimelineService extends Service implements LocationListener {
     private static final int BATCH = 1000;
 
     static volatile String state = "Off";
+    private static volatile boolean foreground;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean uploading = new AtomicBoolean(); // one upload at a time, or a batch could be dropped twice
@@ -106,18 +107,28 @@ public class TimelineService extends Service implements LocationListener {
     }
 
     /** Starts or stops recording, as the switch and the permissions say. */
-    static void sync(Context c) {
+    static void sync(Context c) { sync(c,false); }
+
+    static void sync(Context c,boolean fromBackground) {
         Intent i = new Intent(c, TimelineService.class);
-        if (on(c) && ClipClient.allows(c, "timeline") && allowed(c)) {
+        TimelineBoundary.plan(c);
+        c.getSystemService(NotificationManager.class).cancel(TimelineBoundary.REMINDER);
+        String blocked = TimelineBoundary.blocked(c,System.currentTimeMillis());
+        if (blocked == null) {
+            if (fromBackground && !foreground && !background(c)) {
+                TimelineBoundary.waiting(c);
+                return;
+            }
+            if (!state.startsWith("Recording")) state="Waiting for Android to start location recording";
             try {
                 c.startForegroundService(i);
             } catch (Exception e) {
                 Log.w(TAG, "cannot start the timeline now: " + e);
-                state = "Waiting: open RaidPilot once to start recording";
+                TimelineBoundary.waiting(c);
             }
         } else {
             c.stopService(i);
-            state = !on(c) ? "Off" : !ClipClient.allows(c, "timeline") ? "Not signed in to the hub" : "Waiting for location access";
+            state = blocked;
         }
     }
 
@@ -126,7 +137,7 @@ public class TimelineService extends Service implements LocationListener {
     @Override public IBinder onBind(Intent i) { return null; }
 
     static void channel(Context c) {
-        NotificationChannel ch = new NotificationChannel(CH, "Timeline recording", NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel ch = new NotificationChannel(CH, "Timeline recording", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
     }
@@ -134,9 +145,14 @@ public class TimelineService extends Service implements LocationListener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         channel(this);
+        TimelineBoundary.plan(this);
+        String blocked=TimelineBoundary.blocked(this,System.currentTimeMillis());
+        if (blocked!=null) {state=blocked; stopSelf(); return START_NOT_STICKY;}
         Notification n = new BackgroundNotice(this, CH)
                 .setSmallIcon(R.drawable.ic_place)
-                .setContentTitle("Timeline is on")
+                .setContentTitle("Timeline recording")
+                .addAction(new Notification.Action.Builder(null,"Pause",TimelineBoundary.action(this,TimelineBoundary.PAUSE)).build())
+                .addAction(new Notification.Action.Builder(null,"Stop",TimelineBoundary.action(this,TimelineBoundary.STOP)).build())
                 .setContentText("Recording where you go, for your hub only")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, TimelineActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .build();
@@ -145,7 +161,7 @@ public class TimelineService extends Service implements LocationListener {
             else startForeground(ID, n);
         } catch (Exception e) { // no location access, or started from the background without "all the time"
             Log.w(TAG, "start: " + e);
-            state = "Can't record: allow location access for RaidPilot";
+            TimelineBoundary.waiting(this);
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -153,6 +169,7 @@ public class TimelineService extends Service implements LocationListener {
             stopSelf();
             return START_NOT_STICKY;
         }
+        foreground=true;
         if (!running) {
             running = true;
             Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
@@ -187,13 +204,15 @@ public class TimelineService extends Service implements LocationListener {
     public void onDestroy() {
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         running = false;
+        foreground=false;
         feel(false);
         main.removeCallbacks(tick);
         if (lm != null) { lm.removeUpdates(this); lm.removeUpdates(others); lm.removeUpdates(look); }
         if (netCb != null) {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         }
-        if (!on(this)) state = "Off";
+        String reason=TimelineBoundary.blocked(this,System.currentTimeMillis());
+        state=reason==null ? "Waiting for Android · open Timeline recording" : reason;
         upload(); // what's left, if the hub answers
         super.onDestroy();
     }
@@ -202,6 +221,8 @@ public class TimelineService extends Service implements LocationListener {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!running) return;
+            String reason=TimelineBoundary.blocked(TimelineService.this,System.currentTimeMillis());
+            if (reason!=null) { state=reason; stopSelf(); return; }
             if (moving && SystemClock.elapsedRealtime() - lastMoveAt > plan.stillAfter) setMoving(false);
             if (SystemClock.elapsedRealtime() >= nextUpload) upload();
             Away.look(TimelineService.this, System.currentTimeMillis());
@@ -271,7 +292,7 @@ public class TimelineService extends Service implements LocationListener {
     };
 
     private void overheard(Location l) {
-        if (l == null || !running) return;
+        if (l == null || !running || !TimelineBoundary.accepts(this,l.getTime(),System.currentTimeMillis())) return;
         Location before = heard;
         heard = l;
         long gap = last == null ? Long.MAX_VALUE : l.getTime() - last.getTime();
@@ -366,7 +387,7 @@ public class TimelineService extends Service implements LocationListener {
 
     @Override
     public void onLocationChanged(Location l) {
-        if (l == null || !running) return;
+        if (l == null || !running || !TimelineBoundary.accepts(this,l.getTime(),System.currentTimeMillis())) return;
         float acc = l.hasAccuracy() ? l.getAccuracy() : 1000;
         if (acc > 2000) return;
         // not the same moment twice (GPS and passive), and what else isn't worth a point
@@ -395,8 +416,8 @@ public class TimelineService extends Service implements LocationListener {
         }
         last = l;
         stayed(l, acc, speed);
-        TimelineStore.add(this, TimelineStore.line(t, l.getLatitude(), l.getLongitude(), acc, speed,
-                l.hasAltitude() ? l.getAltitude() : Double.NaN, battery(), leads(), false));
+        if (!TimelineStore.record(this, t, TimelineStore.line(t, l.getLatitude(), l.getLongitude(), acc, speed,
+                l.hasAltitude() ? l.getAltitude() : Double.NaN, battery(), leads(), false))) return;
         sp(this).edit().putLong("lastPoint", t).apply();
         if (TimelineStore.size(this) >= 200 && SystemClock.elapsedRealtime() >= nextUpload) upload();
     }

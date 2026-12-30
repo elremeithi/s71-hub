@@ -15,6 +15,15 @@ import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Switch;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ScrollView;
+import android.widget.AutoCompleteTextView;
+import android.widget.ArrayAdapter;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import java.time.ZoneId;
+import java.util.TreeSet;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,7 +43,11 @@ public class TimelineActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (status != null) status.setText(statusText());
+            if (status != null) {
+                if (wasOn!=TimelineService.on(TimelineActivity.this) ||
+                        wasPaused!=TimelineService.sp(TimelineActivity.this).getBoolean("paused",false)) draw();
+                else status.setText(statusText());
+            }
             h.postDelayed(this, 3000);
         }
     };
@@ -52,7 +65,7 @@ public class TimelineActivity extends Activity {
         setTitle("Timeline");
         if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         try { Shizuku.addRequestPermissionResultListener(shizukuResult); } catch (Throwable ignored) { }
-        if (getIntent().getBooleanExtra("turnOn", false)) turnOn();
+        if (b == null && getIntent().getBooleanExtra("turnOn", false)) turnOn();
         draw();
     }
 
@@ -81,8 +94,10 @@ public class TimelineActivity extends Activity {
     // ---------- turning it on ----------
 
     private void turnOn() {
-        TimelineService.sp(this).edit().putBoolean("on", true).apply();
+        TimelineService.sp(this).edit().putBoolean("on", true).putBoolean("paused",false)
+                .putLong("since",System.currentTimeMillis()).apply();
         if (!TimelineService.allowed(this)) {
+            TimelineService.sync(this);
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FG);
             return;
         }
@@ -101,10 +116,10 @@ public class TimelineActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == REQ_FG && TimelineService.allowed(this)) TimelineService.sync(this);
+        if (code == REQ_FG) TimelineService.sync(this);
         if (code == REQ_FG && !TimelineService.allowed(this))
             Toast.makeText(this, "Without location access Timeline can't record", Toast.LENGTH_LONG).show();
-        if (code == REQ_BG) TimelineService.sync(this);
+        if (code == REQ_BG || code == 4720) TimelineService.sync(this);
         draw();
     }
 
@@ -167,7 +182,12 @@ public class TimelineActivity extends Activity {
         return s.toString();
     }
 
+    private boolean wasOn,wasPaused;
+
     private void draw() {
+        wasOn=TimelineService.on(this);
+        wasPaused=TimelineService.sp(this).getBoolean("paused",false);
+        status=null;
         page = Ui.page(this);
         Ui.add(page, Ui.text(this, "Your own location history, instead of Google Timeline. This app records where the phone goes and sends it to your hub, where each day shows on a map with your stays and trips. Nothing goes anywhere else.", 15, R.color.dim, false), 8);
 
@@ -184,24 +204,21 @@ public class TimelineActivity extends Activity {
         top.addView(status);
         Ui.add(page, top, 12);
 
-        LinearLayout row = Ui.row(this);
-        LinearLayout txt = Ui.column(this);
-        txt.addView(Ui.text(this, "Record my location", 16, R.color.text, false));
-        txt.addView(Ui.text(this, Power.level(this) != Power.OFF ? Power.NAMES[Power.level(this)] + " is on, so less often than usual. Switch it off at the top of Dashboard." : "All the time, also when the app is closed. Uses GPS and Android's own network location, not Google's.", 13, R.color.dim, false));
-        row.addView(txt, Ui.weight(this, 0));
-        Switch sw = new Switch(this);
-        sw.setChecked(TimelineService.on(this));
-        sw.setContentDescription("Record my location");
-        sw.setOnCheckedChangeListener((v, on) -> {
-            if (on) { turnOn(); return; }
-            TimelineService.sp(this).edit().putBoolean("on", false).apply();
-            TimelineService.sync(this);
-            draw();
-        });
-        row.addView(sw);
-        txt.setOnClickListener(v -> sw.toggle()); // a tap on its words turns it too
-        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        Ui.add(page, row, 12);
+        recordingOptions();
+        if (TimelineService.on(this) && !TimelineBoundary.visible(this)) {
+            step("Allow Timeline notifications", "Recording waits until Android can show the recording notification.", v -> {
+                if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
+                        && !TimelineService.sp(this).getBoolean("askedNotices",false)) {
+                    TimelineService.sp(this).edit().putBoolean("askedNotices",true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},4720);
+                    return;
+                }
+                TimelineService.channel(this);
+                boolean app=getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+                startActivity(new Intent(app ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS : Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,TimelineService.CH));
+            });
+        }
 
         closely();
 
@@ -254,6 +271,89 @@ public class TimelineActivity extends Activity {
                     .setNegativeButton("Cancel", null).show()));
             Ui.add(page, del, 16);
         }
+    }
+
+    // ---------- recording hours ----------
+
+    private static final String[] DAYS={"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
+
+    private void recordingOptions() {
+        SharedPreferences p=TimelineService.sp(this);
+        boolean enabled=TimelineService.on(this), scheduled=p.getBoolean("scheduled",false), paused=p.getBoolean("paused",false);
+        LinearLayout card=Ui.card(this);
+        card.addView(Ui.text(this,"Recording on this phone",17,R.color.text,true));
+        Ui.add(card,Ui.text(this,"Uses Android location even with the screen locked and no map open. Sampling slows when still or saving power. Previously recorded points may still sync after stopping. Vela history imports are separate.",14,R.color.dim,false),6);
+        Button always=Ui.button(this,"Always on",enabled && !scheduled);
+        always.setOnClickListener(v->{p.edit().putBoolean("scheduled",false).apply(); turnOn();});
+        Ui.add(card,always,10);
+        Button schedule=Ui.button(this,"Schedule",enabled && scheduled);
+        schedule.setOnClickListener(v->scheduleDialog());
+        Ui.add(card,schedule,6);
+        if (scheduled) {
+            StringBuilder days=new StringBuilder();
+            for (int i=0;i<7;i++) if ((p.getInt("days",127)&(1<<i))!=0) days.append(DAYS[i]).append(" ");
+            Ui.add(card,Ui.text(this,days.toString()+" · "+p.getString("zone","")+"\n"+p.getString("ranges",""),14,R.color.dim,false),6);
+        }
+        Button off=Ui.button(this,"Off",!enabled);
+        off.setOnClickListener(v->{p.edit().putBoolean("on",false).putBoolean("paused",false).apply(); TimelineService.sync(this); draw();});
+        Ui.add(card,off,6);
+        if (enabled) {
+            Button pause=Ui.button(this,paused?"Resume":"Pause",false);
+            pause.setOnClickListener(v->{
+                if (paused) {turnOn();return;}
+                p.edit().putBoolean("paused",true).apply();
+                TimelineService.sync(this);
+                draw();
+            });
+            Ui.add(card,pause,6);
+            Ui.add(card,Ui.text(this,"Pause lasts until you resume. Android may delay scheduled starts or require you to open Timeline.",13,R.color.dim,false),8);
+        }
+        Ui.add(page,card,12);
+    }
+
+    private void scheduleDialog() {
+        SharedPreferences p=TimelineService.sp(this);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=Ui.card(this);
+        scroll.addView(form);
+        form.addView(Ui.text(this,"Start days · a range can continue past midnight",15,R.color.text,false));
+        CheckBox[] boxes=new CheckBox[7];
+        for (int i=0;i<7;i++) {
+            CheckBox box=boxes[i]=new CheckBox(this);
+            box.setText(DAYS[i]);
+            box.setTextColor(getColor(R.color.text));
+            box.setChecked((p.getInt("days",127)&(1<<i))!=0);
+            form.addView(box);
+        }
+        Ui.add(form,Ui.text(this,"24-hour ranges, e.g. 08:00-12:00, 22:00-06:00",14,R.color.dim,false),8);
+        EditText ranges=new EditText(this);
+        ranges.setContentDescription("Recording hours");
+        ranges.setText(p.getString("ranges","08:00-18:00"));
+        ranges.setTextColor(getColor(R.color.text));
+        form.addView(ranges);
+        Ui.add(form,Ui.text(this,"Time zone · stays fixed when you travel",14,R.color.dim,false),8);
+        AutoCompleteTextView zone=new AutoCompleteTextView(this);
+        zone.setContentDescription("Time zone");
+        zone.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,
+                new TreeSet<>(ZoneId.getAvailableZoneIds()).toArray(new String[0])));
+        zone.setText(p.getString("zone",ZoneId.systemDefault().getId()),false);
+        zone.setTextColor(getColor(R.color.text));
+        form.addView(zone);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Recording schedule").setView(scroll)
+                .setPositiveButton("Use schedule",null).setNegativeButton("Cancel",null).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int mask=0;
+            for (int i=0;i<7;i++) if (boxes[i].isChecked()) mask|=1<<i;
+            String id=zone.getText().toString().trim(), hours=ranges.getText().toString().trim();
+            try { new TimelineHours(id,mask,hours); }
+            catch (RuntimeException invalid) {
+                Toast.makeText(this,"Select a day, valid time zone and distinct start and end times (HH:mm-HH:mm)",Toast.LENGTH_LONG).show();
+                return;
+            }
+            p.edit().putInt("days",mask).putString("zone",id).putString("ranges",hours).putBoolean("scheduled",true).apply();
+            d.dismiss();
+            turnOn();
+        });
     }
 
     // ---------- how closely ----------
