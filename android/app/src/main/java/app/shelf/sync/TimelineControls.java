@@ -60,19 +60,6 @@ final class TimelineControls {
             }
             Ui.add(card,row,4);
         }
-        if (on && a instanceof BrowseActivity) {
-            TextView status=Ui.text(a,"",14,R.color.text,false);
-            Runnable update=new Runnable() {
-                @Override public void run() {
-                    if (!status.isAttachedToWindow() || status.getWindowVisibility()!=android.view.View.VISIBLE) return;
-                    String blocked=TimelineBoundary.blocked(a,System.currentTimeMillis());
-                    status.setText(blocked==null?TimelineService.state:blocked);
-                    status.postDelayed(this,5000);
-                }
-            };
-            status.post(update);
-            Ui.add(card,status,4);
-        }
         if (scheduled) {
             StringBuilder days=new StringBuilder();
             for (int i=0;i<7;i++) if ((p.getInt("days",127)&(1<<i))!=0) days.append(DAYS[i]).append(" ");

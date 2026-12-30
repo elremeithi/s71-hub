@@ -40,7 +40,7 @@ public class TimelineFrequencyTest {
         String hub=ActivityCopyTest.HUB;
         Db.get(app).getReadableDatabase();
         Hub.saveAddresses(app,hub,"");
-        BrowseActivity a=Robolectric.buildActivity(BrowseActivity.class).setup().get();
+        BrowseActivity a=Robolectric.buildActivity(BrowseActivity.class).create().start().resume().visible().windowFocusChanged(true).get();
         android.view.View root=a.findViewById(android.R.id.content);
         HubWeb web=ActivityCopyTest.find(root);
         java.util.function.Consumer<String> visit=path->{
@@ -53,61 +53,60 @@ public class TimelineFrequencyTest {
         assertNull(find(root,"Tracking frequency Low"));
         visit.accept("timeline");
         assertEquals("#/timeline",a.where());
-        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(Ui.dp(a,320),android.view.View.MeasureSpec.EXACTLY),
-                android.view.View.MeasureSpec.makeMeasureSpec(Ui.dp(a,568),android.view.View.MeasureSpec.EXACTLY));
-        root.layout(0,0,root.getMeasuredWidth(),root.getMeasuredHeight());
-        for(String label:new String[]{"Always on","Schedule","Tracking frequency Low","Tracking frequency Medium",
-                "Tracking frequency High","Tracking frequency Off"}) {
-            android.view.View button=find(root,label);
-            assertNotNull(label,button);
-            assertTrue(label,button.isShown() && button.isClickable());
-            assertTrue(label+" bounds "+button.getWidth()+" x "+button.getHeight(),
-                    button.getWidth()>=Ui.dp(a,48) && button.getHeight()>=Ui.dp(a,48));
-            android.graphics.Rect visible=new android.graphics.Rect();
-            assertTrue(label,button.getGlobalVisibleRect(visible));
-            assertEquals(button.getWidth(),visible.width());
-        }
-        android.view.View viewport=(android.view.View)web.getParent();
-        assertTrue("viewport "+viewport.getHeight()+" web "+web.getHeight()+" root "+root.getHeight(),web.isShown() && viewport.getHeight()>=Ui.dp(a,200));
-        tap(a,"More");
-        android.widget.PopupMenu menu=org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu();
-        assertNull(menu.getMenu().findItem(8));
-        assertEquals("Reload",menu.getMenu().findItem(1).getTitle());
-        assertEquals("Check for updates",menu.getMenu().findItem(7).getTitle());
-        menu.dismiss();
-        tap(a,"Tracking frequency Low");
+        assertFalse(a.timeline.action.isEmpty());
+        a.timeline.refresh();
+        assertTrue(shadowOf((android.webkit.WebView)web).getLastEvaluatedJavascript().contains("rp-recording"));
+        assertNull(find(root,"Tracking frequency Low")); // no native panel taking up viewport space
+        String first=a.timeline.action;
+        DashboardDrillTest.press(web,first+"always",false,true);
+        DashboardDrillTest.press(web,first+"always",true,false);
+        DashboardDrillTest.press(web,"s71hub:timeline-forged-always",true,true);
+        DashboardDrillTest.press(web,first+"schedule/0/UTC/21:00-06:00",true,true);
         assertFalse(TimelineService.on(a));
-        tap(a,"Schedule");
-        android.widget.EditText range=(android.widget.EditText)find(root,"Recording hours");
-        range.setText("21:00-06:00");
-        android.widget.CheckBox monday=(android.widget.CheckBox)find(root,"Mon");
-        assertTrue(monday.isClickable() && monday.isChecked());
-        monday.performClick();
-        assertFalse(monday.isChecked());
-        visit.accept("timeline/settings");
-        assertSame(range,find(root,"Recording hours"));
-        tap(a,"Use schedule");
+        assertEquals(first,a.timeline.action);
+        java.util.function.Consumer<String> confirm=cmd->{
+            String nonce=a.timeline.action;
+            assertFalse(nonce.isEmpty());
+            DashboardDrillTest.press(web,nonce+cmd,true,true);
+            AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog!=null && dialog.isShowing());
+            dialog.getButton(-1).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNotEquals(nonce,a.timeline.action);
+        };
+        confirm.accept("level0");
+        assertFalse(TimelineService.on(a));
+        assertEquals(Detail.LOW,Detail.level(a));
+        DashboardDrillTest.press(web,first+"always",true,true);
+        assertFalse(TimelineService.on(a));
+        confirm.accept("schedule/126/Asia%2FDubai/21%3A00-06%3A00");
         assertTrue(TimelineService.on(a));
+        assertEquals("Asia/Dubai",prefs.getString("zone",""));
         assertEquals(126,prefs.getInt("days",0));
-        assertEquals("21:00-06:00",prefs.getString("ranges",""));
-        tap(a,"Tracking frequency Off");
-        assertFalse(TimelineService.on(a));
+        confirm.accept("pause");
+        assertTrue(prefs.getBoolean("paused",false));
+        confirm.accept("resume");
+        assertFalse(prefs.getBoolean("paused",true));
+        confirm.accept("level3");
         assertFalse(TimelineBoundary.accepts(a,System.currentTimeMillis(),System.currentTimeMillis()));
-        tap(a,"Schedule");
-        tap(a,"Cancel");
         assertFalse(TimelineService.on(a));
-        tap(a,"Hide settings");
-        tap(a,"Recording settings");
-        assertTrue(find(root,"Tracking frequency Off").isSelected());
-        android.view.View start=find(root,"Always on");
-        ClipClient.sp(app).edit().putStringSet("grants",java.util.Collections.emptySet()).apply();
-        start.performClick();
-        assertFalse(TimelineService.on(a));
-        visit.accept("timeline/places");
-        assertNull(find(root,"Tracking frequency Off"));
-        assertNotNull(find(root,"Set up Timeline on this phone"));
+        assertEquals("21:00-06:00",prefs.getString("ranges",""));
+        DashboardDrillTest.press(web,a.timeline.action+"always",true,true);
+        AlertDialog pending=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         visit.accept("home");
-        assertNull(find(root,"Set up Timeline on this phone"));
+        pending.getButton(-1).performClick();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(TimelineService.on(a));
+        assertEquals("",a.timeline.action);
+        visit.accept("timeline/settings");
+        assertFalse(a.timeline.action.isEmpty());
+        ClipClient.sp(app).edit().putStringSet("grants",java.util.Collections.emptySet()).apply();
+        DashboardDrillTest.press(web,a.timeline.action+"always",true,true);
+        assertFalse(TimelineService.on(a));
+        assertFalse(a.timeline.action.isEmpty());
+        web.loadUrl(hub+".other/#/timeline");
+        a.timeline.refresh();
+        assertTrue(a.timeline.action.isEmpty());
     }
 
     @Test public void menuUsesOneOffAndDoesNotStartOnSelection() {

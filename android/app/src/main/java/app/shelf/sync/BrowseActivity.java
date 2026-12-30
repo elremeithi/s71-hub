@@ -244,8 +244,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onResume() {
         super.onResume();
         front = true;
-        TimelineService.sp(this).registerOnSharedPreferenceChangeListener(recordingChanged);
-        showTimelineControls(true);
+        timeline.refresh();
         HubWeb settings = webs.get("hub");
         if (settings != null) { settings.attachTicker(); settings.attachDrill(""); }
         Power.sp(this).registerOnSharedPreferenceChangeListener(powerChanged);
@@ -259,7 +258,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         super.onPause();
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         cancelBackHold();
-        TimelineService.sp(this).unregisterOnSharedPreferenceChangeListener(recordingChanged);
+        timeline.stop();
         front = false;
         if (tv != null) tv.tvs.removeListener(this);
         Ui.FILES.execute(() -> CookieManager.getInstance().flush());
@@ -336,15 +335,6 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         puller.setPadding(q, q, q, q);
         puller.setVisibility(View.GONE);
         pages.addView(puller, new FrameLayout.LayoutParams(s, s, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        // Keep the map usable on small screens and when the keyboard is visible.
-        timelinePanel=new android.widget.ScrollView(this) {
-            @Override protected void onMeasure(int width,int height) {
-                int cap=MeasureSpec.getSize(height)/2;
-                super.onMeasure(width,MeasureSpec.makeMeasureSpec(cap,MeasureSpec.AT_MOST));
-            }
-        };
-        timelinePanel.setVisibility(View.GONE);
-        content.addView(timelinePanel,new LinearLayout.LayoutParams(-1,-2));
         content.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
         content.addView(tv.view, new LinearLayout.LayoutParams(-1, -2)); // the TV remote sits under the page while casting
 
@@ -457,67 +447,14 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         drawer.refresh();
     }
 
-    private android.widget.ScrollView timelinePanel;
-    private boolean timelineGranted, timelineCompact;
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener recordingChanged=(p,k)->{
-        if (timelinePanel!=null && timelinePanel.isShown() && ("paused".equals(k)||"on".equals(k)))
-            timelinePanel.post(()->showTimelineControls(true));
-    };
-
-    private boolean timelinePage() {
-        HubWeb w=webs.get(cur);
-        return !signedOut && w!=null && w.hub() && w.loaded && w.base.equals(base) &&
-                w.error.isEmpty() && !w.at().isEmpty() &&
-                (where().equals("#/timeline") || where().startsWith("#/timeline/"));
-    }
-
-    private boolean canRecordHere() {
-        return timelinePage() && ClipClient.allows(this,"timeline");
-    }
-
-    private void showTimelineControls(boolean refresh) {
-        if (timelinePanel==null) return;
-        if (!timelinePage()) {
-            timelinePanel.setVisibility(View.GONE);
-            timelinePanel.removeAllViews();
-            timelineCompact=false;
-            return;
-        }
-        boolean granted=canRecordHere();
-        if (!refresh && timelinePanel.getChildCount()>0 && timelineGranted==granted) return;
-        timelineGranted=granted;
-        timelinePanel.removeAllViews();
-        timelinePanel.setVisibility(View.VISIBLE);
-        LinearLayout body=Ui.column(this);
-        timelinePanel.addView(body);
-        Runnable redraw=()->showTimelineControls(true);
-        if (granted && !timelineCompact) {
-            Runnable start=()->{
-                TimelineControls.enable(this);
-                TimelineService.sync(this);
-                redraw.run();
-                if (!TimelineService.allowed(this) || !TimelineBoundary.visible(this))
-                    startActivity(new Intent(this,TimelineActivity.class));
-            };
-            body.addView(TimelineControls.card(this,start,redraw,this::canRecordHere));
-        }
-        LinearLayout tools=Ui.row(this);
-        if (granted) {
-            android.widget.Button expand=Ui.button(this,timelineCompact?"Recording settings":"Hide settings",false);
-            expand.setOnClickListener(v->{timelineCompact=!timelineCompact; redraw.run();});
-            tools.addView(expand,Ui.weight(this,0));
-        }
-        android.widget.Button setup=Ui.button(this,granted?"Permissions and more":"Set up Timeline on this phone",false);
-        setup.setOnClickListener(v->startActivity(new Intent(this,TimelineActivity.class)));
-        tools.addView(setup,Ui.weight(this,0));
-        body.addView(tools);
-        timelinePanel.scrollTo(0,0);
-    }
+    boolean timelineForeground(HubWeb w) { return front && !signedOut && w!=null && w==webs.get(cur) && fullscreen==null; }
+    HubWeb timelineWeb() { return webs.get(cur); }
+    final TimelinePage timeline=new TimelinePage(this);
 
     private void update() {
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
-        showTimelineControls(false);
+        timeline.refresh();
         title.setText(name(where()));
         boolean shelf = where().equals("app:shelf") || where().startsWith("srv:"), casting = tv.tvs.active();
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);

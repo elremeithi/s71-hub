@@ -168,6 +168,10 @@ final class HubWeb extends WebView {
             // A frame inside a page may show another site (the isolated browser, a mail app). It
             // stays in its frame, and can't call on the phone's apps.
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
+            if (u.startsWith("s71hub:timeline-")) {
+                if (r.hasGesture() && v.isShown() && v.hasWindowFocus()) a.timeline.request(HubWeb.this,u);
+                return true;
+            }
             if (u.startsWith("s71hub:menu-")) {
                 if (u.startsWith(menuAction) && hub() && base.equals(a.base) && r.hasGesture()
                         && v.isShown() && v.hasWindowFocus() && !a.signedOut && error.isEmpty()
