@@ -289,10 +289,40 @@ func (n *wgNet) serveUDPDNS(src netip.Addr, c *gonet.UDPConn) {
 		q := append([]byte(nil), buf[:k]...)
 		go func() {
 			if a, err := n.dns(src, q); err == nil {
-				_, _ = c.Write(a)
+				_, _ = c.Write(phoneUDPAnswer(q, a))
 			}
 		}()
 	}
+}
+
+// A full answer retrieved over TCP may exceed the phone's UDP budget.
+// Return a complete TC response so the phone can retry over tunnel TCP.
+func phoneUDPAnswer(q, a []byte) []byte {
+	if len(a) <= 512 {
+		return a
+	}
+	var query dnsmessage.Message
+	if query.Unpack(q) != nil {
+		return nil
+	}
+	limit := 512
+	for _, r := range query.Additionals {
+		if r.Header.Type == dnsmessage.TypeOPT {
+			limit = max(512, min(1232, int(r.Header.Class)))
+		}
+	}
+	if len(a) <= limit {
+		return a
+	}
+	var p dnsmessage.Parser
+	header, err := p.Start(a)
+	if err != nil {
+		return nil
+	}
+	header.Truncated = true
+	header.AuthenticData = false
+	b, _ := (&dnsmessage.Message{Header: header, Questions: query.Questions}).Pack()
+	return b
 }
 
 func (n *wgNet) serveTCPDNS(src netip.Addr, c net.Conn) {
@@ -336,6 +366,9 @@ func withClientSubnet(q []byte, client netip.Addr) ([]byte, error) {
 	opt := dnsmessage.Option{Code: 8, Data: ecs}
 	for i, rr := range m.Additionals {
 		if o, ok := rr.Body.(*dnsmessage.OPTResource); ok {
+			if rr.Header.Class > 1232 {
+				m.Additionals[i].Header.Class = 1232
+			}
 			keep := o.Options[:0]
 			for _, x := range o.Options {
 				if x.Code != 8 {

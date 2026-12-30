@@ -221,6 +221,9 @@ func (p *Phones) lookup(src netip.Addr, q []byte) ([]byte, error) {
 	}
 	p.mu.Unlock()
 	if a == nil {
+		if failure := dnsFailed(q); failure != nil {
+			return failure, nil
+		}
 		return nil, fail
 	}
 	return a, nil
@@ -233,12 +236,27 @@ func (p *Phones) resolve(src netip.Addr, q []byte) ([]byte, error) {
 	if up == "" {
 		return nil, errors.New("no Pi-hole set")
 	}
-	ask := func(q []byte) ([]byte, error) {
-		a, err := dnsExchange("udp", up, q)
-		if err == nil && len(a) > 2 && a[2]&0x02 != 0 { // truncated: ask again over TCP
-			a, err = dnsExchange("tcp", up, q)
+	// A missing UDP answer can mean a dropped datagram, even without a TC
+	// response. Retry the identical query (including ECS) at the same server.
+	// Keep the plain compatibility retry inside a single overall deadline.
+	var query dnsmessage.Message
+	if query.Unpack(q) != nil || query.Response || len(query.Questions) != 1 {
+		return nil, errors.New("invalid phone DNS query")
+	}
+	until := time.Now().Add(3 * time.Second)
+	ask := func(wire []byte) ([]byte, error) {
+		a, err := dnsExchange("udp", up, wire, until)
+		if err == nil && validDNSAnswer(&query, a) {
+			return a, nil
 		}
-		return a, err
+		a, err = dnsExchange("tcp", up, wire, until)
+		if err != nil {
+			return nil, err
+		}
+		if !validDNSAnswer(&query, a) {
+			return nil, errors.New("invalid DNS response")
+		}
+		return a, nil
 	}
 	refused := func(a []byte) bool { return len(a) > 3 && a[3]&0x0f == 5 }
 	a, err := []byte(nil), errors.New("no answer")
@@ -273,13 +291,34 @@ func questionOf(q []byte) string {
 	return fmt.Sprintf("%s (%s)", strings.TrimSuffix(qq.Name.String(), "."), strings.TrimPrefix(qq.Type.String(), "Type"))
 }
 
-func dnsExchange(network, addr string, q []byte) ([]byte, error) {
-	c, err := net.DialTimeout(network, addr, 3*time.Second)
+// A connected UDP socket checks the resolver's address and port. Check
+// message identity and framing on both transports before returning any data.
+func validDNSAnswer(query *dnsmessage.Message, wire []byte) bool {
+	var a dnsmessage.Message
+	if a.Unpack(wire) != nil || !a.Response || a.ID != query.ID || a.OpCode != query.OpCode || a.Truncated || len(a.Questions) != 1 {
+		return false
+	}
+	x, y := a.Questions[0], query.Questions[0]
+	return x.Type == y.Type && x.Class == y.Class && strings.EqualFold(x.Name.String(), y.Name.String())
+}
+
+func dnsExchange(network, addr string, q []byte, until time.Time) ([]byte, error) {
+	budget := 600 * time.Millisecond
+	if network == "tcp" {
+		budget = 1200 * time.Millisecond
+	}
+	if limit := time.Now().Add(budget); limit.Before(until) {
+		until = limit
+	}
+	dialer := net.Dialer{Deadline: until}
+	c, err := dialer.Dial(network, addr)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := c.SetDeadline(until); err != nil {
+		return nil, err
+	}
 	if network == "tcp" {
 		msg := append([]byte{byte(len(q) >> 8), byte(len(q))}, q...)
 		if _, err := c.Write(msg); err != nil {
