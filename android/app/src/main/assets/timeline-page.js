@@ -1,7 +1,7 @@
 (function (data) {
   'use strict';
   const valid = () => window === top && location.origin === new URL(data.origin).origin &&
-    location.pathname === '/' && !location.search && /^#\/timeline(?:\/(?:settings|places|\d{4}-\d{2}-\d{2}))?$/.test(location.hash);
+    location.pathname === '/' && /^#\/?timeline(?:\/(?:settings|places|\d{4}-\d{2}-\d{2}))?\/?$/.test(location.hash);
   if (!valid()) return;
   const key = Symbol.for('raidpilot.timeline.controls');
   if (window[key]) { window[key].update(data); return; }
@@ -10,7 +10,9 @@
   const host = document.createElement('section');
   host.className = 'card rp-recording';
   host.setAttribute('aria-label','Recording on this phone');
-  const sheet = new CSSStyleSheet();
+  let sheet;
+  try {
+    sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     #main.content { min-height:0; }
     .rp-recording { margin-bottom:14px; }
@@ -30,7 +32,11 @@
     .rp-vertical .tl-mapbox:not(.rp-interactive) #tlMap,
     .rp-vertical .tl-mapbox:not(.rp-interactive) #tlMap * { pointer-events:none !important; }
   `);
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets,sheet];
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets,sheet];
+  } catch (_) {
+    // A WebView lacking constructable stylesheets can still use the hub's buttons.
+    sheet=null;
+  }
   const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], levels = ['Low','Medium','High','Off'];
   const node = (parent,tag,txt='',cls='') => {
     const el=document.createElement(tag);
@@ -48,7 +54,16 @@
   function draw() {
     host.replaceChildren();
     node(host,'h2','Recording on this phone');
+    node(host,'h3','Tracking frequency'+(!data.access||data.on?'':' · '+levels[data.detail]+' saved'));
+    const detail=node(host,'div','','rp-buttons');
+    levels.forEach((label,i)=>{
+      const b=button(detail,label,()=>send('level'+i),data.access && (data.on?i===data.detail:i===3));
+      b.disabled=!data.access;
+      b.setAttribute('aria-label','Tracking frequency '+label);
+    });
     if (!data.access) {
+      status=null;
+      node(host,'p','To change tracking frequency, open Timeline recording on this phone and check the paired hub and Timeline access.','muted');
       draft=null;
       button(host,'Set up Timeline on this phone',()=>send('setup'));
       return;
@@ -83,12 +98,6 @@
       button(save,'Use schedule',()=>send('schedule/'+draft.days+'/'+encodeURIComponent(draft.zone.trim())+'/'+encodeURIComponent(draft.hours.trim())));
       button(save,'Cancel',()=>{draft=null;draw();});
     }
-    node(host,'h3','Tracking frequency'+(data.on?'':' · '+levels[data.detail]+' saved'));
-    const detail=node(host,'div','','rp-buttons');
-    levels.forEach((label,i)=>{
-      const b=button(detail,label,()=>send('level'+i),data.on?i===data.detail:i===3);
-      b.setAttribute('aria-label','Tracking frequency '+label);
-    });
     if (data.on) button(host,data.paused?'Resume':'Pause',()=>send(data.paused?'resume':'pause'));
     node(host,'p',data.description,'muted');
     node(host,'p','Off stops new points and keeps your schedule. Earlier points may still sync.','muted');
@@ -97,14 +106,21 @@
   function mount() {
     if (!valid()) { dispose(); return; }
     const next=main.querySelector(':scope > .page');
-    if (!next || !next.querySelector('.lg-tabs') || !next.querySelector('#tlMap,#tsSave')) return;
+    if (!next) return;
+    // The hub renderer may still be fetching history, may show an error, or may redraw
+    // the entire page. Neither English text nor a loaded map identifies this route.
+    const route=typeof S!=='undefined' && S.page;
+    if (route ? route.key!=='timeline' || route.el!==next || route.dead :
+        !next.querySelector('#tlMap,#tsSave,#tlDate')) return;
     const heading=next.querySelector('h1');
-    if (!heading || heading.textContent.trim()!=='Timeline') return;
     page=next;
     page.classList.add('rp-vertical');
-    if (host.parentNode!==page) (heading.nextElementSibling?.matches("p.sub")?heading.nextElementSibling:heading).after(host);
+    if (host.parentNode!==page) {
+      if (heading) (heading.nextElementSibling?.matches("p.sub")?heading.nextElementSibling:heading).after(host);
+      else page.prepend(host);
+    }
     const grid=page.querySelector('.tl-grid'), box=grid?.querySelector('.tl-mapbox');
-    if (box && !grid.previousElementSibling?.classList.contains('rp-pan')) {
+    if (sheet && box && !grid.previousElementSibling?.classList.contains('rp-pan')) {
       const pan=button(page,'Enable map pan and zoom',()=>{
         const active=box.classList.toggle('rp-interactive');
         pan.textContent=active?'Return to page scrolling':'Enable map pan and zoom';
@@ -124,7 +140,7 @@
     observer.disconnect(); host.remove(); page?.classList.remove('rp-vertical');
     page?.querySelector('.rp-pan')?.remove();
     window.removeEventListener('hashchange',mount);
-    document.adoptedStyleSheets=document.adoptedStyleSheets.filter(x=>x!==sheet);
+    if (sheet) document.adoptedStyleSheets=document.adoptedStyleSheets.filter(x=>x!==sheet);
     delete window[key];
   }
   const observer=new MutationObserver(mount);

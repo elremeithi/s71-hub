@@ -51,6 +51,13 @@ public class TimelineFrequencyTest {
         };
         visit.accept("home");
         assertNull(find(root,"Tracking frequency Low"));
+        // Warm navigation with a title callback only, before getUrl changes.
+        a.titled(web);
+        web.loadUrl(hub+"/?launch=1#/timeline");
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+        assertFalse(a.timeline.action.isEmpty());
+        visit.accept("home");
+        assertTrue(a.timeline.action.isEmpty());
         visit.accept("timeline");
         assertEquals("#/timeline",a.where());
         assertFalse(a.timeline.action.isEmpty());

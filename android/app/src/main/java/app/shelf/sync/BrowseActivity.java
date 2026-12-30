@@ -546,6 +546,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 w.evaluateJavascript("location.hash = " + JSONObject.quote(key.substring(1)), null);
             }
             show("hub");
+            if (key.equals("#/timeline") || key.startsWith("#/timeline/")) timeline.navigation();
             return;
         }
         if (!webs.containsKey(key)) {
@@ -780,7 +781,11 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (w.key.equals(cur)) update();
     }
 
-    void titled(HubWeb w) { if (w.key.equals(cur)) title.setText(name(where())); }
+    void titled(HubWeb w) {
+        if (!w.key.equals(cur)) return;
+        title.setText(name(where()));
+        if (w.hub()) timeline.navigation();
+    }
 
     void progress(HubWeb w, int p) {
         if (!w.key.equals(cur) || !w.error.isEmpty()) return;

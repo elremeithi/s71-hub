@@ -16,6 +16,14 @@ final class TimelinePage {
     private final BrowseActivity a;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=this::refresh;
+    private final Runnable afterNavigation=this::refresh;
+
+    // A same-document navigation may update getUrl after the menu callback and
+    // never produce onPageFinished. Recheck after the WebView commits its hash.
+    void navigation() {
+        handler.removeCallbacks(afterNavigation);
+        handler.postDelayed(afterNavigation,250);
+    }
     private String script;
     private HubWeb current;
     private boolean asking;
@@ -26,8 +34,11 @@ final class TimelinePage {
     private boolean trusted(HubWeb w) {
         if (!a.timelineForeground(w) || !w.hub() || !w.loaded || !w.error.isEmpty() || !w.base.equals(a.base)) return false;
         String url=w.at();
-        return HubUrl.inside(a.base,url) && url.startsWith(a.base.replaceAll("/+$","")+"/#/") &&
-                url.substring(url.indexOf('#')).matches("#/timeline(?:/(?:places|settings|[0-9]{4}-[0-9]{2}-[0-9]{2}))?");
+        int hash=url.indexOf('#');
+        // WebView canonicalizes host case and default ports. Keep the strict origin and
+        // root-page checks even when the hub URL contains a launch query string.
+        return hash>0 && HubUrl.inside(a.base,url) && "/".equals(HubUrl.path(url)) &&
+                url.substring(hash).matches("#/?timeline(?:/(?:places|settings|[0-9]{4}-[0-9]{2}-[0-9]{2}))?/?");
     }
 
     private boolean granted(HubWeb w) {
@@ -35,6 +46,7 @@ final class TimelinePage {
     }
 
     void stop() {
+        handler.removeCallbacks(afterNavigation);
         handler.removeCallbacks(tick);
         action="";
         current=null;

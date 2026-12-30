@@ -59,10 +59,31 @@ with sync_playwright() as pw:
         p.add_script_tag(path=str(assets/'leaflet/leaflet.js'))
         p.add_script_tag(content=fixture+render)
         apply="d=>("+overlay+")(d)"
+        # The real router sets the active page before the history request resolves.
+        p.evaluate("""()=>{S.page={key:'timeline',el:document.querySelector('.page')};
+            S.page.el.innerHTML='<div class="muted">Loading…</div>'}""")
+        p.evaluate(apply,data)
+        def frequencies(enabled):
+            for name in ('Low','Medium','High','Off'):
+                b=p.get_by_role('button',name='Tracking frequency '+name,exact=True)
+                assert b.count()==1 and b.is_visible() and b.is_enabled()==enabled, name
+        frequencies(True)
+        p.evaluate("S.page.el.innerHTML='<div class=err>History unavailable</div>'")
+        p.wait_for_selector('.rp-recording')
+        frequencies(True)
+        p.evaluate(apply,dict(data,access=False))
+        frequencies(False)
+        assert p.get_by_role('button',name='Set up Timeline on this phone').is_visible()
+        assert 'Asia/Dubai' not in p.locator('.rp-recording').inner_text()
         p.evaluate(apply,data)
         p.evaluate("pageTimeline(document.querySelector('.page'),{timers:[]},'')")
         p.wait_for_selector('.rp-recording')
         p.wait_for_selector('#tlMap.leaflet-container')
+        frequencies(True)
+        p.evaluate("document.querySelector('h1').textContent='الجدول الزمني'")
+        p.locator('.rp-recording').evaluate('el=>el.remove()')
+        p.wait_for_selector('.rp-recording')
+        frequencies(True)
         layout(p)
         p.get_by_role('button',name='Schedule',exact=True).tap()
         p.locator('#rp-hours').fill('21:00-06:00')
@@ -127,6 +148,7 @@ with sync_playwright() as pw:
         assert p.locator('.rp-pan').count()==1
         p.evaluate(apply,dict(data,on=False,status='Off'))
         assert p.locator('[aria-label="Tracking frequency Off"]').get_attribute('aria-pressed')=='true'
+        frequencies(True)
         p.evaluate("location.hash='#/home'")
         p.wait_for_selector('.rp-recording',state='detached')
         assert not errors, errors
