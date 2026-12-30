@@ -187,14 +187,23 @@ public class TimelineService extends Service implements LocationListener {
     private final SharedPreferences.OnSharedPreferenceChangeListener powerChanged = Power.listener(this::applyPower);
 
     private void applyPower() {
-        if (running && (saves != Power.level(this) || detail != Detail.level(this))) {
+        if (running && (saves != Power.level(this) || detail != Detail.level(this) || dense != useNavigation())) {
             levels();
+            if (plan.disabled) { stopSelf(); return; }
             nextUpload = Math.min(nextUpload, SystemClock.elapsedRealtime() + Power.UPLOAD_EVERY[saves]);
             setMoving(moving);
         }
     }
 
+    private boolean useNavigation() {
+        return Detail.level(this) != Detail.LOW && Power.level(this) == Power.OFF && Detail.navigation(this);
+    }
+
     private void levels() {
+        dense = useNavigation();
+        heard = null;
+        via = "";
+        driving = false;
         saves = Power.level(this);
         detail = Detail.level(this);
         plan = new Detail.Plan(detail, saves);
@@ -235,11 +244,17 @@ public class TimelineService extends Service implements LocationListener {
         }
     };
 
-    private boolean driving;
+    private boolean driving, dense;
     private void setMoving(boolean m) {
         moving = m;
         lm.removeUpdates(this);
         lm.removeUpdates(others);
+        lm.removeUpdates(look);
+        if (plan.disabled || TimelineBoundary.blocked(this,System.currentTimeMillis()) != null) {
+            feel(false);
+            stopSelf();
+            return;
+        }
         boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) && fine(this);
         boolean net = lm.getAllProviders().contains(LocationManager.NETWORK_PROVIDER) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         boolean fast = m && (net || saves != Power.SUPER); // GPS alone never goes fast in super saving
@@ -252,15 +267,15 @@ public class TimelineService extends Service implements LocationListener {
         feel(!m && plan.close);
         try {
             // GPS on the way; while still only on a phone without network location (no Google or microG)
-            if (gps && (!net || m && saves != Power.SUPER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, ms, metres, this, Looper.getMainLooper());
+            if (gps && plan.requestGps(net, m, saves)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, ms, metres, this, Looper.getMainLooper());
             if (net) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, Math.max(ms, 30_000), metres, this, Looper.getMainLooper());
-            lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0, 0, others, Looper.getMainLooper());
+            lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, dense ? 0 : ms, dense ? 0 : metres, others, Looper.getMainLooper());
         } catch (SecurityException e) {
             state = "Can't record: allow location access for RaidPilot";
             return;
         }
         if (!gps && !net) state = "Location is off on this phone";
-        else state = (m ? "Recording (moving)" : "Recording (still: saving battery)") + (saves == Power.OFF ? "" : ". " + Power.NAMES[saves] + " is on");
+        else state = (m ? "Recording (moving)" : "Recording (still: saving battery)") + " · " + Detail.NAMES[detail] + (saves == Power.OFF ? "" : ". " + Power.NAMES[saves] + " is on");
     }
 
     /**
@@ -277,7 +292,7 @@ public class TimelineService extends Service implements LocationListener {
 
     private final TriggerEventListener setOff = new TriggerEventListener() {
         @Override public void onTrigger(TriggerEvent e) {
-            if (!running || moving) return;
+            if (!running || moving || !plan.close) return;
             lastMoveAt = SystemClock.elapsedRealtime() - plan.stillAfter + SET_OFF_MS;
             setMoving(true);
         }
@@ -293,6 +308,10 @@ public class TimelineService extends Service implements LocationListener {
 
     private void overheard(Location l) {
         if (l == null || !running || !TimelineBoundary.accepts(this,l.getTime(),System.currentTimeMillis())) return;
+        if (!dense || !useNavigation()) {
+            onLocationChanged(l);
+            return;
+        }
         Location before = heard;
         heard = l;
         long gap = last == null ? Long.MAX_VALUE : l.getTime() - last.getTime();
@@ -315,7 +334,7 @@ public class TimelineService extends Service implements LocationListener {
     /** Once a minute: when the phone has been at one spot for a while, look exactly where, then ask (PlaceAsk). */
     private void askPlace() {
         PlaceAsk.Stay s = stay;
-        if (saves == Power.SUPER) return; // that takes GPS: your hub picks a name by itself
+        if (plan.low || plan.disabled || Detail.level(this)==Detail.LOW || saves == Power.SUPER) return; // that takes GPS: your hub picks a name by itself
         long now = System.currentTimeMillis(), after = PlaceAsk.after(this);
         boolean away = Away.on(this); // looks exactly where, for the name the hub picks, and asks nothing
         if (s == null || s.done || now < s.next || now - s.from < after || !away && !PlaceAsk.on(this)) return;
@@ -348,6 +367,8 @@ public class TimelineService extends Service implements LocationListener {
 
     /** The exact position for up to 45 seconds: while the phone lies still, hardly any arrives by itself. */
     private void lookOnce() {
+        if (!running || plan.low || Detail.level(this)==Detail.LOW ||
+                TimelineBoundary.blocked(this,System.currentTimeMillis())!=null) return;
         try {
             for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER})
                 if (lm.getAllProviders().contains(p) && lm.isProviderEnabled(p) && (fine(this) || p.equals(LocationManager.NETWORK_PROVIDER)))
@@ -372,7 +393,7 @@ public class TimelineService extends Service implements LocationListener {
         Ui.IO.execute(() -> {
             String name = MapApps.now();
             main.post(() -> {
-                if (name.isEmpty()) return; // it may have only just started: the next time
+                if (!running || !dense || name.isEmpty()) return; // it may have only just started: the next time
                 via = name;
                 viaAt = SystemClock.elapsedRealtime();
             });
@@ -382,14 +403,14 @@ public class TimelineService extends Service implements LocationListener {
     /** The map app that leads the way at this moment, or "". */
     private String leads() {
         long now = SystemClock.elapsedRealtime();
-        return now - followedAt < 60_000 && now - viaAt < 2 * ASK_MS + 60_000 ? via : "";
+        return dense && now - followedAt < 60_000 && now - viaAt < 2 * ASK_MS + 60_000 ? via : "";
     }
 
     @Override
     public void onLocationChanged(Location l) {
         if (l == null || !running || !TimelineBoundary.accepts(this,l.getTime(),System.currentTimeMillis())) return;
         float acc = l.hasAccuracy() ? l.getAccuracy() : 1000;
-        if (acc > 2000) return;
+        if (acc > 2000 || detail != Detail.level(this)) return;
         // not the same moment twice (GPS and passive), and what else isn't worth a point
         if (last != null && !plan.takes(l.getTime() - last.getTime(), last.distanceTo(l), acc, last.getAccuracy(), l.hasSpeed() && l.getSpeed() >= DRIVING && turned(last, l))) return;
         keep(l);
@@ -397,6 +418,13 @@ public class TimelineService extends Service implements LocationListener {
 
     private void keep(Location l) {
         long t = l.getTime();
+        if (detail != Detail.level(this) || !Detail.interval(this,t)) return;
+        if (!dense && last != null && !plan.close) {
+            long gap = t-last.getTime();
+            long minimum = moving ? plan.movingMs : plan.stillMs;
+            if (moving && detail==Detail.MEDIUM && driving && saves==Power.OFF) minimum=30_000;
+            if (gap < minimum || last.distanceTo(l) < (moving ? plan.movingM : plan.stillM)) return;
+        }
         float acc = l.hasAccuracy() ? l.getAccuracy() : 1000;
         float speed = l.hasSpeed() ? l.getSpeed() : Float.NaN;
         if (acc <= 200) {
@@ -418,7 +446,6 @@ public class TimelineService extends Service implements LocationListener {
         stayed(l, acc, speed);
         if (!TimelineStore.record(this, t, TimelineStore.line(t, l.getLatitude(), l.getLongitude(), acc, speed,
                 l.hasAltitude() ? l.getAltitude() : Double.NaN, battery(), leads(), false))) return;
-        sp(this).edit().putLong("lastPoint", t).apply();
         if (TimelineStore.size(this) >= 200 && SystemClock.elapsedRealtime() >= nextUpload) upload();
     }
 

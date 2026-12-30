@@ -15,15 +15,6 @@ import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Switch;
-import android.widget.CheckBox;
-import android.widget.EditText;
-import android.widget.ScrollView;
-import android.widget.AutoCompleteTextView;
-import android.widget.ArrayAdapter;
-import android.app.AlertDialog;
-import android.content.SharedPreferences;
-import java.time.ZoneId;
-import java.util.TreeSet;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -94,8 +85,7 @@ public class TimelineActivity extends Activity {
     // ---------- turning it on ----------
 
     private void turnOn() {
-        TimelineService.sp(this).edit().putBoolean("on", true).putBoolean("paused",false)
-                .putLong("since",System.currentTimeMillis()).apply();
+        TimelineControls.enable(this);
         if (!TimelineService.allowed(this)) {
             TimelineService.sync(this);
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_FG);
@@ -185,6 +175,8 @@ public class TimelineActivity extends Activity {
     private boolean wasOn,wasPaused;
 
     private void draw() {
+        if (TimelineService.on(this) && !TimelineService.sp(this).contains("denseNavigation"))
+            TimelineService.sp(this).edit().putBoolean("denseNavigation",true).apply();
         wasOn=TimelineService.on(this);
         wasPaused=TimelineService.sp(this).getBoolean("paused",false);
         status=null;
@@ -204,7 +196,7 @@ public class TimelineActivity extends Activity {
         top.addView(status);
         Ui.add(page, top, 12);
 
-        recordingOptions();
+        Ui.add(page,TimelineControls.card(this,this::turnOn,this::draw,()->ClipClient.allows(this,"timeline")),12);
         if (TimelineService.on(this) && !TimelineBoundary.visible(this)) {
             step("Allow Timeline notifications", "Recording waits until Android can show the recording notification.", v -> {
                 if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
@@ -273,104 +265,9 @@ public class TimelineActivity extends Activity {
         }
     }
 
-    // ---------- recording hours ----------
-
-    private static final String[] DAYS={"Mon","Tue","Wed","Thu","Fri","Sat","Sun"};
-
-    private void recordingOptions() {
-        SharedPreferences p=TimelineService.sp(this);
-        boolean enabled=TimelineService.on(this), scheduled=p.getBoolean("scheduled",false), paused=p.getBoolean("paused",false);
-        LinearLayout card=Ui.card(this);
-        card.addView(Ui.text(this,"Recording on this phone",17,R.color.text,true));
-        Ui.add(card,Ui.text(this,"Uses Android location even with the screen locked and no map open. Sampling slows when still or saving power. Previously recorded points may still sync after stopping. Vela history imports are separate.",14,R.color.dim,false),6);
-        Button always=Ui.button(this,"Always on",enabled && !scheduled);
-        always.setOnClickListener(v->{p.edit().putBoolean("scheduled",false).apply(); turnOn();});
-        Ui.add(card,always,10);
-        Button schedule=Ui.button(this,"Schedule",enabled && scheduled);
-        schedule.setOnClickListener(v->scheduleDialog());
-        Ui.add(card,schedule,6);
-        if (scheduled) {
-            StringBuilder days=new StringBuilder();
-            for (int i=0;i<7;i++) if ((p.getInt("days",127)&(1<<i))!=0) days.append(DAYS[i]).append(" ");
-            Ui.add(card,Ui.text(this,days.toString()+" · "+p.getString("zone","")+"\n"+p.getString("ranges",""),14,R.color.dim,false),6);
-        }
-        Button off=Ui.button(this,"Off",!enabled);
-        off.setOnClickListener(v->{p.edit().putBoolean("on",false).putBoolean("paused",false).apply(); TimelineService.sync(this); draw();});
-        Ui.add(card,off,6);
-        if (enabled) {
-            Button pause=Ui.button(this,paused?"Resume":"Pause",false);
-            pause.setOnClickListener(v->{
-                if (paused) {turnOn();return;}
-                p.edit().putBoolean("paused",true).apply();
-                TimelineService.sync(this);
-                draw();
-            });
-            Ui.add(card,pause,6);
-            Ui.add(card,Ui.text(this,"Pause lasts until you resume. Android may delay scheduled starts or require you to open Timeline.",13,R.color.dim,false),8);
-        }
-        Ui.add(page,card,12);
-    }
-
-    private void scheduleDialog() {
-        SharedPreferences p=TimelineService.sp(this);
-        ScrollView scroll=new ScrollView(this);
-        LinearLayout form=Ui.card(this);
-        scroll.addView(form);
-        form.addView(Ui.text(this,"Start days · a range can continue past midnight",15,R.color.text,false));
-        CheckBox[] boxes=new CheckBox[7];
-        for (int i=0;i<7;i++) {
-            CheckBox box=boxes[i]=new CheckBox(this);
-            box.setText(DAYS[i]);
-            box.setTextColor(getColor(R.color.text));
-            box.setChecked((p.getInt("days",127)&(1<<i))!=0);
-            form.addView(box);
-        }
-        Ui.add(form,Ui.text(this,"24-hour ranges, e.g. 08:00-12:00, 22:00-06:00",14,R.color.dim,false),8);
-        EditText ranges=new EditText(this);
-        ranges.setContentDescription("Recording hours");
-        ranges.setText(p.getString("ranges","08:00-18:00"));
-        ranges.setTextColor(getColor(R.color.text));
-        form.addView(ranges);
-        Ui.add(form,Ui.text(this,"Time zone · stays fixed when you travel",14,R.color.dim,false),8);
-        AutoCompleteTextView zone=new AutoCompleteTextView(this);
-        zone.setContentDescription("Time zone");
-        zone.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_dropdown_item_1line,
-                new TreeSet<>(ZoneId.getAvailableZoneIds()).toArray(new String[0])));
-        zone.setText(p.getString("zone",ZoneId.systemDefault().getId()),false);
-        zone.setTextColor(getColor(R.color.text));
-        form.addView(zone);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Recording schedule").setView(scroll)
-                .setPositiveButton("Use schedule",null).setNegativeButton("Cancel",null).show();
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            int mask=0;
-            for (int i=0;i<7;i++) if (boxes[i].isChecked()) mask|=1<<i;
-            String id=zone.getText().toString().trim(), hours=ranges.getText().toString().trim();
-            try { new TimelineHours(id,mask,hours); }
-            catch (RuntimeException invalid) {
-                Toast.makeText(this,"Select a day, valid time zone and distinct start and end times (HH:mm-HH:mm)",Toast.LENGTH_LONG).show();
-                return;
-            }
-            p.edit().putInt("days",mask).putString("zone",id).putString("ranges",hours).putBoolean("scheduled",true).apply();
-            d.dismiss();
-            turnOn();
-        });
-    }
-
-    // ---------- how closely ----------
-
     private void closely() {
-        int now = Detail.level(this);
-        Ui.add(page, Ui.text(this, "How closely", 16, R.color.text, false), 6);
-        LinearLayout row = Ui.row(this);
-        for (int i = Detail.LOW; i <= Detail.HIGH; i++) {
-            int level = i;
-            Button b = Ui.button(this, Detail.NAMES[i], i == now);
-            b.setContentDescription(Detail.NAMES[i] + (i == now ? ", chosen" : ""));
-            b.setOnClickListener(v -> { Detail.set(this, level); draw(); });
-            row.addView(b, Ui.weight(this, i == Detail.LOW ? 0 : 8));
-        }
-        Ui.add(page, row, 6);
-        Ui.add(page, Ui.text(this, Detail.says(now), 13, R.color.dim, false), 6);
+        toggle("Extra navigation detail","Allow frequent map fixes while driving, around 10 s and at turns. May use more battery. Ignored on Low or while power saving is active.",
+                "denseNavigation",Detail.navigation(this),v->{ if (TimelineService.on(this)) TimelineService.sync(this); });
     }
 
     // ---------- vacation mode ----------
@@ -432,8 +329,7 @@ public class TimelineActivity extends Activity {
 
     private void maps() {
         Ui.add(page, Ui.text(this, "Drives with a map app", 18, R.color.text, true), 26);
-        Ui.add(page, Ui.text(this, "While Waze, Ungoogled Maps, Vela Maps or another map app leads the way, this app records the drive closely: a point every 10 seconds and at each turn. It uses the positions the map app asks for anyway, so it costs no extra battery. Recording has to be on."
-                + (ClipWatch.shizukuAllowed() ? " Shizuku tells it which app it was, and your hub shows that next to the trip." : ""), 14, R.color.dim, false), 4);
+        Ui.add(page, Ui.text(this, "Timeline can record without a map app. Extra navigation detail is optional. Vela history imports are controlled separately and can add past trips even when live recording is off.", 14, R.color.dim, false), 4);
         if (!ClipWatch.shizukuAllowed() && (ClipWatch.shizukuRunning() || getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api") != null))
             step("Say which map app it was", "Map apps don't tell others when they lead the way. With Shizuku, this app can see which one uses GPS during a drive.", v -> askShizukuOnly());
 

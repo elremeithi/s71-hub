@@ -49,7 +49,10 @@ final class TimelineStore {
     // Vela history imports have separate semantics and are never reclassified.
     static boolean record(Context c,long fix,String line) {
         synchronized (LOCK) {
-            return TimelineBoundary.accepts(c,fix,System.currentTimeMillis()) && add(c,line);
+            if (!TimelineBoundary.accepts(c,fix,System.currentTimeMillis()) ||
+                    !Detail.interval(c,fix) || !add(c,line)) return false;
+            TimelineService.sp(c).edit().putLong("lastPoint",fix).apply();
+            return true;
         }
     }
 
