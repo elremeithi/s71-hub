@@ -3606,17 +3606,17 @@ const privateDNS = (p) => {
         ${p.on && !p.problem ? `<span>${p.heard ? `Last reached ${ago(p.heardAt)}. Lookups answered: ${fmtNum(answered)}.` : '<b>Nothing has reached it yet.</b>'}</span>` : ''}</div>
       <label class="switch"><input type="checkbox" id="pdOn" ${p.on ? 'checked' : ''} ${d ? '' : 'disabled'} aria-label="Private DNS"></label></div>
     <div class="card" style="margin:8px 0">
-      <div class="row"><label class="grow"><span class="dim small">The phones' names end in</span><input class="inp" id="pdDomain" data-ah="dnsName" value="${esc(d)}" placeholder="dns.example.com" autocapitalize="off" spellcheck="false"></label>
+      <div class="row"><label class="grow"><span class="dim small">Device names end in</span><input class="inp" id="pdDomain" data-ah="dnsName" value="${esc(d)}" placeholder="dns.example.com" autocapitalize="off" spellcheck="false"></label>
         <button class="btn" id="pdSave" style="align-self:flex-end">Save</button></div>
       <p class="muted small" style="margin-bottom:0;line-height:1.6">It takes three things, once:<br>
         1. <b>A record</b> for ${star} at your domain's DNS, that leads to your home's address. In Cloudflare, set it to <b>DNS only</b> (the grey cloud).<br>
         2. <b>A certificate</b> for ${star}. ${c.ok ? `RaidPilot has it, good until ${esc(new Date(c.until).toLocaleDateString())}, and takes over each new one from Nginx Proxy Manager.` : `Make it on the <a href="#/nginx/certs">Nginx page</a> with your domain's DNS. RaidPilot then takes it from there.`}<br>
         3. <b>The port:</b> on your router, forward TCP port 853 to port 8853 of this server. The container needs the port <b>Private DNS port</b>: 8853 on the server, ${esc(p.port)} in the container.</p>
       ${p.on && c.problem ? `<div class="${c.ok ? 'note' : 'err'}" style="margin-top:10px">${c.ok ? 'No newer certificate: ' : ''}${esc(c.problem)}. <button class="btn sm" id="pdCert" style="margin-left:6px">Look again</button></div>` : ''}</div>
-    <div class="row" style="margin:14px 0 8px"><h3 style="margin:0" class="grow">Phones with Private DNS</h3><button class="btn primary" id="pdAdd" ${d ? '' : 'disabled title="Save the domain first"'}>Add a phone</button></div>
+    <div class="row" style="margin:14px 0 8px"><h3 style="margin:0" class="grow">Devices with Private DNS</h3><button class="btn primary" id="pdAdd" ${d ? '' : 'disabled title="Save the domain first"'}>Add a device</button></div>
     <div class="cards">${p.phones.map((x) => `<div class="setting"><span style="color:var(--muted)">${icon('pihole', 22)}</span><div class="txt"><b>${esc(x.name)} <span class="mono small dim">${esc(x.ip)}</span></b>
         <span>${x.seen ? `Last lookup ${ago(x.seen)} · ${fmtNum(x.ok)} answered${x.failed ? `, ${fmtNum(x.failed)} failed` : ''}` : 'No lookup yet'}</span><span data-reach="${esc(x.id)}" style="display:block"></span></div>
-        <button class="btn sm" data-pdcheck="${esc(x.id)}" ${p.on ? '' : 'disabled title="Switch Private DNS on first"'}>Check</button><button class="btn sm" data-pdname="${esc(x.id)}">Its name</button><button class="btn sm danger" data-pdrm="${esc(x.id)}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
+        <button class="btn sm" data-pdcheck="${esc(x.id)}" ${p.on ? '' : 'disabled title="Switch Private DNS on first"'}>Check</button><button class="btn sm" data-pdname="${esc(x.id)}">Its name</button><button class="btn sm danger" data-pdrm="${esc(x.id)}">Remove</button></div>`).join('') || '<div class="empty">No devices yet.</div>'}</div>
     <div class="note" style="margin-top:10px">When this server or your internet at home is off, or after the panic button, a phone with Private DNS finds nothing. Set Private DNS on the phone to <b>Automatic</b> until it's back. Use this or the tunnel on a phone, not both.</div>`;
 };
 
@@ -3624,9 +3624,9 @@ const wirePrivateDNS = (p, draw) => {
   const run = async (b, fn) => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 'bad'); } draw(); };
   const name = (x) => {
     const d = dialog(`<div class="body"><h3>${esc(x.name)}</h3><p class="muted">Open this page on the phone and copy its name. Then: Settings → Network &amp; internet → <b>Private DNS</b> → Private DNS provider hostname, and paste it there.</p>
-      <div class="row"><input class="inp mono grow" id="pdHost" readonly value="${esc(x.host)}" aria-label="The phone's name"><button class="btn primary" id="pdCopy">Copy</button></div>
+      <div class="row"><input class="inp mono grow" id="pdHost" readonly value="${esc(x.host)}" aria-label="The device’s name"><button class="btn primary" id="pdCopy">Copy</button></div>
       <p class="dim small">Or with Shizuku or adb: <span class="mono" style="overflow-wrap:anywhere">settings put global private_dns_specifier ${esc(x.host)}; settings put global private_dns_mode hostname</span></p>
-      <p class="dim small">Keep it to yourself: whoever knows it can have your Pi-hole answer their lookups. If it gets out, remove the phone here and add it again.</p></div>
+      <p class="dim small">Keep it to yourself: whoever knows it can have your Pi-hole answer their lookups. If it gets out, remove the device here and add it again.</p></div>
       <div class="foot"><button class="btn" data-close>Close</button></div>`);
     $('#pdHost', d.el).onclick = (ev) => ev.target.select();
     $('#pdCopy', d.el).onclick = () => { $('#pdHost', d.el).select(); navigator.clipboard?.writeText(x.host).then(() => toast('Copied'), () => toast('Select the name and copy it', 'bad')); };
@@ -3634,12 +3634,12 @@ const wirePrivateDNS = (p, draw) => {
   $('#pdOn').onchange = (ev) => run(ev.target, () => api('PUT', '/api/phones/private', { on: ev.target.checked }));
   $('#pdSave').onclick = async (ev) => {
     const to = $('#pdDomain').value.trim();
-    if (p.phones.length && to && to !== p.domain && !(await confirmBox('Change the domain?', 'The names of all phones change with it, so each phone needs its new name.', 'Change'))) return;
+    if (p.phones.length && to && to !== p.domain && !(await confirmBox('Change the domain?', 'The names of all devices change with it, so each device needs its new name.', 'Change'))) return;
     run(ev.target, async () => { await api('PUT', '/api/phones/private', { domain: to }); toast('Saved'); });
   };
   if ($('#pdCert')) $('#pdCert').onclick = (ev) => run(ev.target, () => api('POST', '/api/phones/private/certificate'));
   $('#pdAdd').onclick = () => {
-    const d = dialog(`<div class="body"><h3>Add a phone</h3><label><span class="dim small">Name</span><input class="inp" id="pdName" placeholder="Pixel" maxlength="60"></label></div>
+    const d = dialog(`<div class="body"><h3>Add a device</h3><label><span class="dim small">Name</span><input class="inp" id="pdName" placeholder="Laptop or Pixel" maxlength="60"></label></div>
       <div class="foot"><button class="btn primary" id="pdMake">Add</button><button class="btn" data-close>Cancel</button></div>`);
     $('#pdMake', d.el).onclick = async () => { try { const r = await api('POST', '/api/phones/private', { name: $('#pdName', d.el).value }); d.close(); draw(); name(r); } catch (e) { toast(e.message, 'bad'); } };
     setTimeout(() => $('#pdName', d.el)?.focus(), 50);
@@ -3651,7 +3651,7 @@ const wirePrivateDNS = (p, draw) => {
     try { const r = await api('POST', `/api/phones/private/${b.dataset.pdcheck}/check`); out.innerHTML = `<b style="color:var(--${r.ok ? 'ok' : 'warn'})">${esc(r.text)}</b>${r.more ? ` <span class="dim small">${esc(r.more)}</span>` : ''}`; } catch (e) { out.textContent = e.message; }
     b.disabled = false;
   }; });
-  $$('[data-pdrm]').forEach((b) => { b.onclick = async () => { if (await confirmBox('Remove this phone?', 'Its name stops working at once. On the phone, set Private DNS to Automatic first, or it finds nothing.', 'Remove', true)) run(b, () => api('DELETE', '/api/phones/private/' + b.dataset.pdrm)); }; });
+  $$('[data-pdrm]').forEach((b) => { b.onclick = async () => { if (await confirmBox('Remove this device?', 'Its name stops working at once. On the phone, set Private DNS to Automatic first, or it finds nothing.', 'Remove', true)) run(b, () => api('DELETE', '/api/phones/private/' + b.dataset.pdrm)); }; });
 };
 
 async function pagePihole(el, pg, sub) {
@@ -3664,8 +3664,8 @@ async function pagePihole(el, pg, sub) {
   if (!ov.url) tab = 'settings';
   const phoneName = (ip) => [...ph.phones, ...(ph.private?.phones || [])].find((p) => p.ip === ip)?.name;
   const who = (c) => esc(phoneName(c?.ip) || c?.name || c?.ip || '');
-  const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your phones reach it from anywhere, through the hub's own WireGuard tunnel or Android's Private DNS.</p>`;
-  const tabs = () => `<div class="lg-tabs ph-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ...(S.me.person ? [] : [['dynamic', 'AI Dynamic Blocklist']]), ['phones', `Phones (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
+  const head = `<h1>Pi-hole</h1><p class="sub">Blocks ads and tracking for the devices that use it. Your devices reach it from anywhere, through the hub's own WireGuard tunnel or Android's Private DNS.</p>`;
+  const tabs = () => `<div class="lg-tabs ph-tabs">${[['overview', 'Overview'], ['insights', 'Insights'], ['lookups', 'Lookups'], ['lists', 'Lists'], ...(S.me.person ? [] : [['dynamic', 'AI Dynamic Blocklist']]), ['phones', `Devices (${ph.phones.length + (ph.private?.phones.length || 0)})`], ['settings', 'Settings']].map(([k, t]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>`;
   const wireTabs = () => $$('[data-tab]', el).forEach((b) => { b.onclick = () => { if (b.dataset.tab === 'dynamic') { location.hash = '#/pihole/dynamic'; return; } tab = b.dataset.tab; history.replaceState(null, '', '#/pihole/' + tab); draw(); }; });
   const domainAct = (d, blocked) => blocked ? `<button class="btn sm" data-allow="${esc(d)}" title="Never block it again">Allow</button>` : `<button class="btn sm danger" data-deny="${esc(d)}" title="Block it from now on">Block</button>`;
   const wireDomainActs = () => {
@@ -4012,32 +4012,32 @@ async function pagePihole(el, pg, sub) {
       ph = await api('GET', '/api/phones').catch(() => ph);
       if (pg.dead || tab !== 'phones') return;
       el.innerHTML = head + tabs() + `
-        <div class="setting"><div class="txt"><b>Tunnel ${ph.running ? '<span class="pill ok">Running</span>' : ph.error ? '<span class="pill bad">Stopped</span>' : '<span class="pill">Off until you add a phone</span>'}</b>
-          <span>${ph.error ? esc(ph.error) : `WireGuard on UDP port ${ph.listenPort} of the hub container. Phones' lookups go to Pi-hole at ${esc(ph.dns || 'its address')}.`}</span>
-          ${ph.running ? `<span>${ph.heard && ph.heard.count ? `Last packet reached the hub ${ago(ph.heard.at)}, from ${esc(ph.heard.from)} (${fmtNum(ph.heard.count)} so far). Lookups from phones: ${fmtNum(ph.lookups.OK)} answered, ${fmtNum(ph.lookups.Failed)} failed.${ph.lookups.lastError ? ` <b>Last failure ${ago(ph.lookups.lastErrorAt)}:</b> ${esc(ph.lookups.lastError)}` : ''}` : '<b>No packets have reached the hub yet.</b> When a phone tries to connect and this stays, the router or the container isn’t passing UDP ' + (ph.port || ph.listenPort) + ' through.'}</span>` : ''}</div></div>
+        <div class="setting"><div class="txt"><b>Tunnel ${ph.running ? '<span class="pill ok">Running</span>' : ph.error ? '<span class="pill bad">Stopped</span>' : '<span class="pill">Off until you add a device</span>'}</b>
+          <span>${ph.error ? esc(ph.error) : `WireGuard on UDP port ${ph.listenPort} of the hub container. Device lookups go to Pi-hole at ${esc(ph.dns || 'its address')}.`}</span>
+          ${ph.running ? `<span>${ph.heard && ph.heard.count ? `Last packet reached the hub ${ago(ph.heard.at)}, from ${esc(ph.heard.from)} (${fmtNum(ph.heard.count)} so far). Lookups from devices: ${fmtNum(ph.lookups.OK)} answered, ${fmtNum(ph.lookups.Failed)} failed.${ph.lookups.lastError ? ` <b>Last failure ${ago(ph.lookups.lastErrorAt)}:</b> ${esc(ph.lookups.lastError)}` : ''}` : '<b>No packets have reached the hub yet.</b> When a device tries to connect and this stays, the router or the container isn’t passing UDP ' + (ph.port || ph.listenPort) + ' through.'}</span>` : ''}</div></div>
         <div class="card" style="margin:8px 0">
-          <div class="row"><label class="grow"><span class="dim small">Name or address phones reach S71 at</span><input class="inp" id="wgEnd" data-ah="vpnName" value="${esc(ph.endpoint || '')}" placeholder="vpn.example.com"></label>
+          <div class="row"><label class="grow"><span class="dim small">Name or address devices reach S71 at</span><input class="inp" id="wgEnd" data-ah="vpnName" value="${esc(ph.endpoint || '')}" placeholder="vpn.example.com"></label>
           <label style="width:150px"><span class="dim small">Port on your router</span><input class="inp" id="wgPort" type="number" min="1" max="65535" value="${ph.port || ''}" placeholder="${ph.listenPort}"></label>
           <button class="btn" id="wgSave" style="align-self:flex-end">Save</button></div>
           <p class="dim small" style="margin-bottom:0">On your router, forward UDP port ${ph.port || ph.listenPort} to the Unraid server. The container setting “WireGuard port” must map it to port ${ph.listenPort}.</p></div>
-        <div class="row" style="margin:14px 0 8px"><h2 style="margin:0" class="grow">Phones</h2><button class="btn primary" id="wgAdd" ${ph.endpoint ? '' : 'disabled title="Save the address first"'}>Add a phone</button></div>
+        <div class="row" style="margin:14px 0 8px"><h2 style="margin:0" class="grow">Devices</h2><button class="btn primary" id="wgAdd" ${ph.endpoint ? '' : 'disabled title="Save the address first"'}>Add a device</button></div>
         <div class="cards">${ph.phones.map((p) => `<div class="setting"><span style="color:var(--muted)">${icon('pihole', 22)}</span><div class="txt"><b>${esc(p.name)} <span class="mono small dim">${esc(p.ip)}</span></b>
             <span>${p.seen && !String(p.seen).startsWith('0001') ? 'Last connected ' + ago(p.seen) + ' · ' + fmtSize(p.rx + p.tx) : 'Not connected yet'}</span></div>
             <select class="inp" data-mode="${esc(p.id)}" style="width:auto"><option value="dns" ${p.all ? '' : 'selected'}>DNS only</option><option value="all" ${p.all ? 'selected' : ''}>Everything through S71</option></select>
-            <button class="btn sm" data-qr="${esc(p.id)}">QR code</button><button class="btn sm danger" data-rm="${esc(p.id)}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
-        <h3>On the phone</h3>
+            <button class="btn sm" data-qr="${esc(p.id)}">QR &amp; settings</button><button class="btn sm danger" data-rm="${esc(p.id)}">Remove</button></div>`).join('') || '<div class="empty">No devices yet.</div>'}</div>
+        <h3>Connect a device</h3>
         <div class="card muted small" style="line-height:1.6">
-          1. Install <b>WG Tunnel</b> (F-Droid, IzzyOnDroid or Google Play) or the official <b>WireGuard</b> app, and scan the phone's QR code.<br>
+          <b>Windows</b> · Open QR &amp; settings, then copy and import from the clipboard or download and import the .conf file.<br><b>Android</b><br>1. Install <b>WG Tunnel</b> (F-Droid, IzzyOnDroid or Google Play) or the official <b>WireGuard</b> app, and scan the device’s QR code.<br>
           2. With Shizuku: in WG Tunnel, Auto-tunnel → Wi-Fi detection method → <b>Shizuku</b>, so it reads your Wi-Fi name without location access. Then add your home Wi-Fi under <b>Trusted Wi-Fi</b>: the tunnel goes off at home and on everywhere else.<br>
           3. Android Settings → Network → Private DNS: <b>Off</b> or <b>Automatic</b>. A Private DNS name overrides the tunnel's DNS.<br>
           4. Android Settings → Network → VPN → ⚙ next to the app → <b>Always-on VPN</b>. Or by Shizuku: <span class="mono">settings put secure always_on_vpn_app com.zaneschepke.wireguardautotunnel</span><br>
-          <b>DNS only</b> sends just the lookups home: light on battery and your upload. <b>Everything through S71</b> sends all traffic home first, so S71 is the exit; after changing it, scan the new QR code.
+          <b>DNS only</b> sends just the lookups home: light on battery and your upload. <b>Everything through S71</b> sends all traffic home first, so S71 is the exit; after changing it, import the new configuration.
         </div>${ph.private ? privateDNS(ph.private) : ''}`;
       wireTabs();
       if (ph.private) wirePrivateDNS(ph.private, draw);
       $('#wgSave').onclick = async () => { try { await api('PUT', '/api/phones/settings', { endpoint: $('#wgEnd').value, port: +$('#wgPort').value || 0 }); toast('Saved'); draw(); } catch (e) { toast(e.message, 'bad'); } };
       $('#wgAdd').onclick = () => {
-        const d = dialog(`<div class="body"><h3>Add a phone</h3><label><span class="dim small">Name</span><input class="inp" id="wgName" placeholder="Pixel" maxlength="60"></label>
+        const d = dialog(`<div class="body"><h3>Add a device</h3><label><span class="dim small">Name</span><input class="inp" id="wgName" placeholder="Laptop or Pixel" maxlength="60"></label>
           <div class="seg" style="margin-top:12px"><label><input type="radio" name="wgAll" value="dns" checked> DNS only (recommended)</label><label><input type="radio" name="wgAll" value="all"> Everything through S71</label></div></div>
           <div class="foot"><button class="btn primary" id="wgMake">Add</button><button class="btn" data-close>Cancel</button></div>`);
         $('#wgMake', d.el).onclick = async () => {
@@ -4045,12 +4045,17 @@ async function pagePihole(el, pg, sub) {
         };
         setTimeout(() => $('#wgName', d.el)?.focus(), 50);
       };
-      $$('[data-qr]', el).forEach((b) => { b.onclick = async () => showQR(await api('GET', `/api/phones/${b.dataset.qr}/config`)); });
+      $$('[data-qr]', el).forEach((b) => { b.onclick = async () => {
+        try {
+          const result = await api('GET', `/api/phones/${b.dataset.qr}/config`);
+          if (!pg.dead && tab === 'phones' && b.isConnected) showQR(result);
+        } catch { toast('Cannot load this device configuration. Check your sign-in and access.', 'bad'); }
+      }; });
       $$('[data-mode]', el).forEach((s) => { s.onchange = async () => {
         const p = ph.phones.find((x) => x.id === s.dataset.mode);
-        try { const r = await api('PUT', '/api/phones/' + p.id, { name: p.name, all: s.value === 'all' }); showQR(r, 'Scan this new QR code on the phone (replace the old tunnel). Until then the hub already applies the new mode.'); draw(); } catch (e) { toast(e.message, 'bad'); }
+        try { const r = await api('PUT', '/api/phones/' + p.id, { name: p.name, all: s.value === 'all' }); showQR(r, 'Replace the old tunnel on your device using the new configuration. The hub already applies the new mode.'); draw(); } catch (e) { toast(e.message, 'bad'); }
       }; });
-      $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this phone?', 'Its QR code stops working at once.', 'Remove', true))) return; await api('DELETE', '/api/phones/' + b.dataset.rm); draw(); }; });
+      $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (!(await confirmBox('Remove this device?', 'Its tunnel configuration stops working immediately.', 'Remove', true))) return; await api('DELETE', '/api/phones/' + b.dataset.rm); draw(); }; });
       return;
     }
     // settings
@@ -4060,7 +4065,7 @@ async function pagePihole(el, pg, sub) {
       <label style="margin-top:10px;display:block"><span class="dim small">App password${ov.passwordSet ? ' (saved; leave empty to keep it)' : ''}</span><input class="inp" id="phPass" type="password" autocomplete="off"></label>
       <label style="margin-top:10px;display:block"><span class="dim small">Where it answers lookups: only if that's not the web address's host, port 53</span><input class="inp" id="phDns" data-ah="piholeDns" value="${esc(ov.dns && ov.url && !ov.url.includes(ov.dns.replace(/:53$/, '')) ? ov.dns : '')}" placeholder="Leave empty to use the web address's host"></label>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="phSave">Connect</button></div>
-      <p class="dim small">For phones' lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
+      <p class="dim small">For device lookups from the tunnel, Pi-hole's Settings → DNS → Interface settings must allow them: “Allow only local requests” works when the hub reaches Pi-hole from your home network; otherwise choose “Permit all origins” (safe while Pi-hole's port 53 isn't open to the internet).</p></div>`;
     wireTabs();
     $('#phSave').onclick = async (ev) => {
       const b = ev.currentTarget;
@@ -4071,12 +4076,90 @@ async function pagePihole(el, pg, sub) {
   };
 
   const showQR = (r, note) => {
-    const blob = URL.createObjectURL(new Blob([r.config], { type: 'text/plain' }));
-    const d = dialog(`<div class="body" style="text-align:center"><h3>${esc(r.name)}</h3>${note ? `<p class="muted">${esc(note)}</p>` : '<p class="muted">Scan it in WG Tunnel or WireGuard: + → Scan QR code.</p>'}
-      <img src="${r.qr}" alt="WireGuard QR code" style="width:min(300px,80vw);image-rendering:pixelated;background:#fff;padding:8px;border-radius:6px">
-      <p class="dim small">Treat it like a password: anyone who scans it can use your tunnel.</p></div>
-      <div class="foot"><a class="btn" href="${blob}" download="${esc(r.file)}">Download settings file</a><button class="btn primary" data-close>Done</button></div>`);
-    d.el.parentNode.addEventListener('click', () => setTimeout(() => URL.revokeObjectURL(blob), 1000), { once: true });
+    // The authenticated response carries the same INI used to generate the QR.
+    const ini = r.config;
+    if (typeof ini !== 'string' || !ini.trim()) {
+      toast('Configuration unavailable. Reopen the device and try again.', 'bad');
+      return;
+    }
+    const d = dialog(`<div class="body" style="text-align:center"><h3>${esc(r.name)}</h3>${note ? `<p class="muted">${esc(note)}</p>` : ''}
+      <img src="${esc(r.qr)}" alt="WireGuard QR code" style="width:min(300px,100%);image-rendering:pixelated;background:#fff;padding:8px;border-radius:6px">
+      <p>Scan the QR code or choose Import from clipboard in your VPN app. In WireGuard for Windows, you can paste into Add empty tunnel.</p>
+      <p class="dim small">Contains a private key. Turn off clipboard sync and history before copying. Clear your clipboard after importing.</p>
+      <div data-status role="status" aria-live="polite"></div>
+      <button class="btn hidden" style="white-space:normal;height:auto;min-height:44px" data-manual>Show configuration for manual copy</button>
+      <div data-field></div></div>
+      <div class="foot" style="flex-wrap:wrap"><button class="btn primary" style="min-height:44px" data-copy>Copy configuration</button>
+        <button class="btn" style="min-height:44px" data-download>Download settings file</button><button class="btn" data-close>Done</button></div>`);
+    const copy = $('[data-copy]', d.el), status = $('[data-status]', d.el);
+    const manual = $('[data-manual]', d.el), field = $('[data-field]', d.el);
+    const select = (visible) => {
+      const area = document.createElement('textarea');
+      area.className = 'inp mono';
+      area.readOnly = true;
+      area.spellcheck = false;
+      area.autocomplete = 'off';
+      area.rows = 5;
+      area.setAttribute('aria-label', 'Private WireGuard configuration');
+      if (!visible) area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+      area.value = ini;
+      field.replaceChildren(area);
+      area.focus({ preventScroll: !visible });
+      area.select();
+    };
+    manual.onclick = (event) => {
+      if (!event.isTrusted) return;
+      if (field.firstChild) {
+        field.replaceChildren();
+        manual.textContent = 'Show configuration for manual copy';
+      } else {
+        select(true);
+        manual.textContent = 'Hide configuration';
+        status.textContent = 'Use Ctrl+C or your device’s Copy command.';
+      }
+    };
+    copy.onclick = async (event) => {
+      if (!event.isTrusted || copy.disabled) return;
+      copy.disabled = true;
+      field.replaceChildren();
+      manual.classList.add("hidden");
+      manual.textContent = 'Show configuration for manual copy';
+      let copied = false;
+      try {
+        if (window.isSecureContext && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(ini);
+          copied = true;
+        }
+      } catch { /* Denied clipboard permission. Never log the configuration. */ }
+      if (!d.el.isConnected) return;
+      if (!copied) {
+        try {
+          select(false);
+          copied = document.execCommand('copy');
+        } catch { /* Manual copy remains available. */ }
+        finally { field.replaceChildren(); }
+      }
+      copy.disabled = false;
+      copy.focus({ preventScroll: true });
+      status.textContent = copied ? 'Configuration copied. Paste it into your VPN app now.' : 'Clipboard unavailable. Copy manually in private or download the file.';
+      manual.classList.toggle("hidden", copied);
+    };
+    $('[data-download]', d.el).onclick = (event) => {
+      if (!event.isTrusted) return;
+      const link = document.createElement('a');
+      try {
+        // Give each attempt its own URL. Clicking elsewhere or closing the dialog
+        // must never invalidate a pending browser download.
+        const url = URL.createObjectURL(new Blob([ini], { type: 'application/octet-stream' }));
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        link.href = url;
+        link.download = r.file;
+        link.hidden = true;
+        d.el.appendChild(link);
+        link.click();
+      } catch { status.textContent = 'Download unavailable. Try Copy configuration.'; }
+      finally { link.remove(); }
+    };
   };
 
   await draw();

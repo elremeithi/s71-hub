@@ -646,3 +646,44 @@ func TestHomeNetCollections(t *testing.T) {
 		t.Error("empty UPS client list lost")
 	}
 }
+
+func TestHomeNetInternetTargets(t *testing.T) {
+	_, n, _, _ := hnEnv(t)
+	want := []string{"1.1.1.1:443", "9.9.9.9:443"}
+	if !slices.Equal(n.line.to, want) || !slices.Equal(n.line.view()["to"].([]string), want) {
+		t.Fatal("unexpected internet monitor targets")
+	}
+	// No network traffic. First verify rotation, then exercise all fallback attempts.
+	var probes []string
+	n.line.dial = func(_ context.Context, network, address string) (net.Conn, error) {
+		if network != "tcp" {
+			t.Fatal("unexpected protocol")
+		}
+		probes = append(probes, address)
+		client, peer := net.Pipe()
+		peer.Close()
+		return client, nil
+	}
+	for range 2 {
+		if _, ok := n.answers(t.Context()); !ok {
+			t.Fatal("expected successful probe")
+		}
+	}
+	slices.Sort(probes)
+	if !slices.Equal(probes, want) {
+		t.Fatal("unexpected rotation")
+	}
+	attempts := make(chan string, 4)
+	n.line.dial = func(_ context.Context, _, address string) (net.Conn, error) {
+		attempts <- address
+		return nil, errors.New("fixture outage")
+	}
+	if _, ok := n.answers(t.Context()); ok || len(attempts) != 3 {
+		t.Fatal("expected initial failure and both retries")
+	}
+	for len(attempts) > 0 {
+		if !slices.Contains(want, <-attempts) {
+			t.Fatal("unexpected retry")
+		}
+	}
+}

@@ -27,7 +27,7 @@ const SR_PAGES = [ // name, address, other words, the heading to go to, the menu
   ['Devices on your network, wake a computer', 'homenet/devices', 'wake on lan wol unknown new device mac address', '', 'homenet'], ['UPS and power cuts', 'homenet/ups', 'battery nut synology shutdown', '', 'homenet'], ['Internet speed', 'homenet', 'speed test outage provider', '', 'homenet'],
   ['QR codes', 'links/qr', 'make a qr code', '', 'links'], ['Short links', 'links/links', 'shorten url', '', 'links'], ['Reader', 'links/reader', 'rss feeds articles news', '', 'links'],
   ['Podcast apps, sync and import', 'podcasts/sync', 'antennapod opml', '', 'podcasts'], ['Timeline settings', 'timeline/settings', 'google history import waze keep days countries', '', 'timeline'], ['Saved places', 'timeline/places', 'home work', '', 'timeline'],
-  ['Pi-hole lists', 'pihole/lists', 'blocklists allow block domain', '', 'pihole'], ['Pi-hole insights', 'pihole/insights', 'analytics top domains', '', 'pihole'], ['Pi-hole lookups', 'pihole/lookups', 'queries dns log', '', 'pihole'], ['Pi-hole on phones, private DNS', 'pihole/phones', 'vpn wireguard dns over tls', '', 'pihole'],
+  ['Pi-hole lists', 'pihole/lists', 'blocklists allow block domain', '', 'pihole'], ['Pi-hole insights', 'pihole/insights', 'analytics top domains', '', 'pihole'], ['Pi-hole lookups', 'pihole/lookups', 'queries dns log', '', 'pihole'], ['Pi-hole devices, private DNS', 'pihole/phones', 'phones vpn wireguard dns over tls', '', 'pihole'],
 ];
 
 // Search aliases are applied only to entries already visible to this account.

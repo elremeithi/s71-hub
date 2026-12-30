@@ -157,7 +157,7 @@ func newHomeNet(h *Hub) *HomeNet {
 		n.kick[k] = make(chan struct{}, 1)
 	}
 	n.line.dial = (&net.Dialer{Timeout: 4 * time.Second}).DialContext
-	n.line.to = []string{"1.1.1.1:443", "8.8.8.8:443", "9.9.9.9:443"}
+	n.line.to = []string{"1.1.1.1:443", "9.9.9.9:443"}
 	n.speed.at = "https://speed.cloudflare.com"
 	n.ups.ask, n.ups.shut = upsAsk, func() error { return n.shutUnraid() }
 	n.say = func(level, subject, text string) {

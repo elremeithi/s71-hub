@@ -21,7 +21,7 @@ keys = 'aways hours speeds devices devicesFrom cuts'.split()
 now = int(time.time())
 stamp = '2026-01-01T00:00:00Z'
 full = dict(settings=settings, aways=[], hours=[dict(t=t, ms=10, all=100) for t in (now-7200, now-3600)],
-            line=dict(up=True, looked=stamp, ms=12, to=['192.0.2.1:443']), devicesFrom=['helper'],
+            line=dict(up=True, looked=stamp, ms=12, to=['1.1.1.1:443','9.9.9.9:443']), devicesFrom=['helper'],
             devices=[dict(id=str(i), name='Fixture '+str(i), ips=None, seen=stamp) for i in range(2)],
             speeds=[dict(t=t, down=22, up=10, ms=10) for t in (now-600,now-300)],
             ups=dict(status='OL', clients=['192.0.2.2'], day=[dict(t=t,c=90,l=12) for t in (now-180,now-60)]),
@@ -73,6 +73,10 @@ def exercise(browser, width):
         page.evaluate("location.hash='#/homenet';route()")
         page.wait_for_selector('#hnBox,.err')
         check('Fine' if case=='full' else 'Unknown')
+        if case == 'full':
+            text = page.inner_text('#main')
+            assert 'Cloudflare and Quad9' in text and '1.1.1.1' in text and '9.9.9.9' in text
+            assert 'Google' not in text and '8.8.8.8' not in text
         if case != 'full':
             assert '100 %' not in page.inner_text('#main')
         if os.getenv('HN_SHOTS') and case in ('null','full'):

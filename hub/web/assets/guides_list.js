@@ -319,8 +319,8 @@ const GUIDES = [
           try { await api('PUT', '/api/pihole/settings', { url: v.url, password: v.password, dns: '' }); } catch (e) { throw /timeout|deadline|reach/i.test(e.message) && !/Host access/.test(e.message) ? new Error(e.message + '. If Pi-hole has a number of its own on this server: in Unraid, Settings, Docker, switch on “Host access to custom networks”.') : e; }
           return 'Connected to Pi-hole';
         } },
-      { id: 'away', opt: true, t: 'Pi-hole on your phone, everywhere', go: ['pihole/phones', 'Open Phones'], no: 'No phone is set up yet.',
-        h: () => `<p>Two ways. Both are on the page <b>Phones</b>:</p><ul><li><b>With a tunnel (WireGuard):</b> the phone also reaches your home. In your router, forward port <code>51820</code>, type <b>UDP</b>, to <code>${esc(Guide.g.home || '192.168.1.10')}</code>. Then add the phone and scan its code in the app WG Tunnel or WireGuard.</li><li><b>Without (Private DNS):</b> only the blocking, with nothing to install. It needs a name of its own and a certificate. The page goes through it.</li></ul>` },
+      { id: 'away', opt: true, t: 'Pi-hole on your devices, everywhere', go: ['pihole/phones', 'Open Devices'], no: 'No device is set up yet.',
+        h: () => `<p>Two ways. Both are on the page <b>Devices</b>:</p><ul><li><b>With a tunnel (WireGuard):</b> the device also reaches your home. In your router, forward port <code>51820</code>, type <b>UDP</b>, to <code>${esc(Guide.g.home || '192.168.1.10')}</code>. Then add the device and import its configuration by QR code, clipboard or file.</li><li><b>Without (Private DNS):</b> only the blocking, with nothing to install. It needs a name of its own and a certificate. The page goes through it.</li></ul>` },
     ] },
 
   { id: 'nginx', name: 'Nginx', page: 'nginx', go: 'nginx', group: 'net', svc: 'nginx',
