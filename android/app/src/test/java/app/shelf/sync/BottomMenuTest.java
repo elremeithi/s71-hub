@@ -161,6 +161,39 @@ public class BottomMenuTest {
         LinearLayout list=ReflectionHelpers.getField(drawer,"list");
         assertNotNull(Release314Test.find(list.getChildAt(list.getChildCount()-2),"Customize bottom menu"));
     }
+    @Test public void shelfAtTopRemovesDuplicateServerSectionAndKeepsSavedConnection() throws Exception {
+        Prefs.Server s = new Prefs.Server();
+        s.name = "s71"; s.url = "https://standalone-fixture.invalid";
+        long id=Prefs.save(c,s); Prefs.setCurrent(c,id);
+        Hub.saveMe(c,me.put("menu",new org.json.JSONArray("[{id:'shelf',name:'Shelf',path:'/app/shelf/'},{id:'office',name:'Office'}]")));
+        Drawer drawer=ReflectionHelpers.getField(a,"drawer");
+        drawer.open();
+        assertNotNull(Release314Test.find(drawer,"Shelf"));
+        assertNull(Release314Test.find(drawer,"Shelf servers"));
+        assertNull(Release314Test.find(drawer,"s71"));
+        assertNotNull(Release314Test.find(drawer,"Server")); // unrelated administration stays visible
+        assertNotNull(Prefs.server(c,id));
+        assertEquals(id,Prefs.current(c).id);
+        assertEquals("https://standalone-fixture.invalid",Prefs.server(c,id).url);
+        assertNotNull(LauncherShortcuts.find(c,"srv:"+id)); // existing routes/shortcuts remain usable
+    }
+
+    @Test public void standaloneShelfFallbackRemainsWhenTopShelfUnavailable() throws Exception {
+        Prefs.Server s = new Prefs.Server();
+        s.name = "Standalone fixture"; s.url = "https://standalone-fixture.invalid";
+        Prefs.save(c,s);
+        Drawer drawer=ReflectionHelpers.getField(a,"drawer");
+        drawer.open();
+        assertNotNull(Release314Test.find(drawer,"Shelf servers"));
+        assertNotNull(Release314Test.find(drawer,"Standalone fixture"));
+        drawer.close();
+        Hub.saveMe(c,me.put("menu",new org.json.JSONArray("[{id:'shelf',name:'Shelf',path:'/app/shelf/'}]")));
+        a.signedOut=true;
+        drawer.open();
+        assertNotNull(Release314Test.find(drawer,"Shelf servers"));
+        assertNotNull(Release314Test.find(drawer,"Standalone fixture"));
+    }
+
     @Test public void launchesViaCheckedDispatcher() {
         BottomMenu.save(a,List.of("#/office","do:battery"));
         bar.refresh();

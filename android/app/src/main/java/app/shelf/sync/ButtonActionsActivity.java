@@ -3,6 +3,7 @@ package app.shelf.sync;
 import android.app.*;
 import android.content.*;
 import android.os.Bundle;
+import android.net.Uri;
 import android.provider.Settings;
 import android.widget.*;
 
@@ -41,7 +42,12 @@ public final class ButtonActionsActivity extends Activity {
         });
         heading(p,"System button support (optional)");
         note(p,"Android accessibility access is optional. This service requests no screen content, does not record typing or send anything, and only handles Back/Recents key events if you enable the switch. Android owns Home and gesture navigation.");
-        button(p,ButtonActionService.connected()?"Accessibility settings · connected":"Enable accessibility shortcut in Android settings",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        button(p,ButtonActionService.connected()?"Accessibility settings · connected":"Enable accessibility shortcut in Android settings",()->openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        heading(p,"Restricted settings help");
+        note(p,"Android may restrict sensitive permissions for sideloaded apps. Attempt the intended permission in Android settings first, then open that app's App info. If Android offers Allow restricted settings in its three-dot menu, approve only for an app you trust. We open the system screen; we never change this protection or grant permissions for you.");
+        button(p,"Open RaidPilot app info",()->openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package",getPackageName(),null))));
+        button(p,"Open all apps in Android Settings",()->openSettings(new Intent(Settings.ACTION_APPLICATION_SETTINGS)));
+        button(p,"Open notification access settings",()->openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         Switch sw=new Switch(this);sw.setText("Try global Back / Recents hold recognition");sw.setChecked(ButtonActions.global(this));Ui.add(p,sw,8);
         sw.setOnCheckedChangeListener((v,on)->{
             if(!on){ButtonActions.global(this,false);draw();return;}
@@ -55,7 +61,7 @@ public final class ButtonActionsActivity extends Activity {
         button(p,"Refresh diagnostic",()->draw());
         note(p,"If holding a system button sends no event, use the accessibility shortcut (assigned in Android settings), or the in-app Back/Home/Recents shortcuts below.");
         heading(p,"Shizuku & button test");
-        note(p,ClipWatch.shizukuAllowed()?"Shizuku allowed. It can send a one-off navigation tap, not listen to SystemUI holds.":ClipWatch.shizukuRunning()?"Shizuku running; permission not granted.":"Shizuku is not running. Open Shizuku if you want optional navigation taps.");
+        note(p,ClipWatch.shizukuAllowed()?"Shizuku allowed. It can open notifications, Quick Settings or Recents on demand, not listen to SystemUI holds.":ClipWatch.shizukuRunning()?"Shizuku running; permission not granted.":"Shizuku is not running. Open Shizuku if you want optional system button actions.");
         if(!ClipWatch.shizukuAllowed())button(p,"Connect Shizuku",()->{
             try{
                 if(ClipWatch.shizukuRunning())rikka.shizuku.Shizuku.requestPermission(REQUEST);
@@ -65,8 +71,23 @@ public final class ButtonActionsActivity extends Activity {
         test(p,"Back","back");
         test(p,"Home","home");
         test(p,"Recents","recents");
+        heading(p,"Try system actions");
+        note(p,"The shade and Quick Settings use accessibility first, then Shizuku when authorized. Opening them does not change notification contents or toggle any tiles.");
+        tryAction(p,"notifications");
+        tryAction(p,"quick_settings");
+        tryAction(p,"device_settings");
         button(p,"Open side menu now",()->BrowseActivity.showDrawer(this));
         button(p,"Disable global remapping",()->{ButtonActions.global(this,false);draw();});
+    }
+    private void openSettings(Intent intent){
+        try{startActivity(intent);}
+        catch(RuntimeException ex){Toast.makeText(this,"Android did not provide that settings page. Open Settings manually.",Toast.LENGTH_LONG).show();}
+    }
+    private void tryAction(LinearLayout p,String action){
+        button(p,ButtonActions.label(action)+" now",()->{
+            if(!ButtonActions.run(this,action))
+                Toast.makeText(this,"Unlock the phone and enable accessibility or Shizuku for system actions.",Toast.LENGTH_LONG).show();
+        });
     }
     private void test(LinearLayout p,String title,String key){
         Button b=Ui.button(this,title+" · tap normal / hold custom",false);

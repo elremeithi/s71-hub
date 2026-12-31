@@ -216,12 +216,20 @@ final class Drawer extends FrameLayout {
             row(R.drawable.hub_link, a.name(k), k, () -> a.open(k, true));
         }
 
-        first = true;
-        for (Prefs.Server s : Prefs.servers(a)) {
-            if (Hub.isHubShelf(a, s)) continue;
-            if (first) title("Shelf servers");
-            first = false;
-            row(R.drawable.hub_shelf, s.label(), "srv:" + s.id, () -> a.open("srv:" + s.id, true));
+        // The visible top-level Shelf app is the single Shelf entrance. A separately configured
+        // server can use another hostname, so URL comparison alone cannot deduplicate this drawer.
+        // Preserve the standalone fallback if no top-level Shelf entry is available, and never
+        // remove saved connections, sync folders, or existing launcher shortcuts.
+        boolean shelfAtTop = in && !hidden.contains("shelf") &&
+                menu.stream().anyMatch(item -> "shelf".equals(item.id));
+        if (!shelfAtTop) {
+            first = true;
+            for (Prefs.Server s : Prefs.servers(a)) {
+                if (Hub.isHubShelf(a, s)) continue;
+                if (first) title("Shelf servers");
+                first = false;
+                row(R.drawable.hub_shelf, s.label(), "srv:" + s.id, () -> a.open("srv:" + s.id, true));
+            }
         }
 
         if (in) {
