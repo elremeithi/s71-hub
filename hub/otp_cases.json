@@ -353,5 +353,11 @@
 {"code": "", "text": "New password policy starts 01012027"},
 {"code": "", "text": "KFC: order code 4829 is ready for pick up at the counter"},
 {"code": "", "text": "Your parking code expires at 1430"},
-{"code": "", "text": "Your order will be delivered by the driver (+971501234567 PIN 4829)"}
+{"code": "", "text": "Your order will be delivered by the driver (+971501234567 PIN 4829)"},
+{"code": "012345", "text": "Account Verification\nHi user_123456789,\nPlease enter the verification code below:\n\n012345\n\nThis code is valid for 10 minutes. Do not share this code."},
+{"code": "", "text": "Account verification\nHi user_123456,\nPlease enter verification code below:"},
+{"code": "", "text": "Account verification\nUsername: 123456\nPlease enter verification code below:"},
+{"code": "", "text": "Account verification\nHi user 123456,\nPlease enter verification code below:"},
+{"code": "012345", "text": "Username: 123456\nYour verification code is 012345"},
+{"code": "012345", "text": "Your verification code is 012345. User ID: 778899."}
 ]

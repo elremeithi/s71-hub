@@ -427,6 +427,29 @@ final class Otp {
         return cs.isEmpty() ? "" : x.best(cs, extra);
     }
 
+    /** Check copy-action hints against complete candidate tokens, not substrings of identifiers.
+     * This deliberately does not require a code noun: explicit copy actions can help in short messages.
+     */
+    static boolean hintCandidate(String text, String hinted) {
+        if (text == null || hinted == null || hinted.isEmpty() || text.length() > 16 << 10) return false;
+        int[] raw = evenAll(text);
+        if (raw.length < 4 || raw.length > 4000) return false;
+        Otp x = new Otp(raw);
+        x.links();
+        for (Candidate candidate : x.candidates()) {
+            if (!candidate.code.replace("-", "").equals(hinted)) continue;
+            // Underscores can wrap Markdown codes, but cannot connect the code to an identifier.
+            int before = x.c(candidate.from - 1), after = x.c(candidate.to);
+            if (before == '_' && wordy(x.c(candidate.from - 2)) || after == '_' && wordy(x.c(candidate.to + 1))) continue;
+            // A plain alphanumeric user identifier must not become an OTP because a button copied it.
+            if (hinted.matches("(?i)(user(?:name|id)?|account|member|customer|client|login|uid|profile)[0-9]{1,}")) continue;
+            // Numeric identifiers may also be written with a space or colon (Username: 123456).
+            if (x.identityLabel(candidate.from)) continue;
+            return true;
+        }
+        return false;
+    }
+
     private String best(List<Candidate> cs, List<String> extra) {
         Lists l = lists();
         Words more = null;
@@ -483,6 +506,7 @@ final class Otp {
         String best = "";
         double points = 0;
         for (Candidate c : cs) {
+            if (identityLabel(c.from)) continue;
             double p = c.points + support, near = 0; // near: the nearest word for "code"
             boolean direct = false, touch = false, said = says(c.from);
             for (Noun n : nouns) {
@@ -551,6 +575,16 @@ final class Otp {
         int from = to;
         while (from > 0 && (wordy(low[from - 1]) || (low[from - 1] == '/' || low[from - 1] == '\'' || low[from - 1] == '-') && from > 1 && wordy(low[from - 2]))) from--;
         return new int[]{from, to};
+    }
+
+    /** A number explicitly identified as a username (not a code), even in verification notices. */
+    private boolean identityLabel(int from) {
+        int[] label = back(from);
+        if (label == null) return false;
+        String word = lowText(label[0], label[1]);
+        if (!Set.of("user", "username", "userid", "uid").contains(word)) return false;
+        for (int i = label[1]; i < from; i++) if (low[i] != ' ' && low[i] != ':' && low[i] != '=' && low[i] != '_') return false;
+        return true;
     }
 
     /** Right before it stands "is" or a colon. */

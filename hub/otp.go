@@ -600,6 +600,9 @@ func detectOTP(text string, extra []string) string {
 
 	best, points := "", 0.0
 	for _, c := range cs {
+		if x.identityLabel(c.from) {
+			continue
+		}
 		p := c.points + support
 		// the nearest word for "code"
 		near, direct, touch, said := 0.0, false, false, x.says(c.from)
@@ -705,6 +708,27 @@ func (x *otpText) back(i int) (from, to int) {
 	for from = to; from > 0 && (otpWordy(x.low[from-1]) || (x.low[from-1] == '/' || x.low[from-1] == '\'' || x.low[from-1] == '-') && from > 1 && otpWordy(x.low[from-2])); from-- {
 	}
 	return from, to
+}
+
+// identityLabel: a number explicitly identified as a username, not a verification code.
+func (x *otpText) identityLabel(from int) bool {
+	a, b := x.back(from)
+	if a < 0 {
+		return false
+	}
+	switch string(x.low[a:b]) {
+	case "user", "username", "userid", "uid":
+	default:
+		return false
+	}
+	for i := b; i < from; i++ {
+		switch x.low[i] {
+		case ' ', ':', '=', '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // says: right before it stands "is" or a colon.

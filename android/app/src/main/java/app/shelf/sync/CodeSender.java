@@ -27,27 +27,34 @@ final class CodeSender {
         if (text.isEmpty() || Otp.blocked(text, ClipClient.block(c))) return "";
         List<String> more = new ArrayList<>(ClipClient.keywords(c));
         more.addAll(Codes.words(c, "words"));
-        String sure = hinted(text, hints);
-        return sure.isEmpty() ? Otp.detect(text, more) : sure;
+        // Smart actions can guess incorrectly (for example, by copying a numeric username).
+        // A confident message-body detection must win even if a copy button suggests another value.
+        String detected = Otp.detect(text, more);
+        return detected.isEmpty() ? hinted(text, hints) : detected;
     }
 
     /** "Copy", as apps and Android write it on a button. */
     private static final String[] COPY = {"copy", "copi", "kopi", "نسخ", "انسخ", "копир", "复制", "複製", "コピー", "복사", "salin", "sao chép", "คัดลอก", "αντιγρ", "העתק", "کپی"};
 
-    /** A button that offers to copy a code which is in the message: nobody knows better. */
+    /** A copy action is only a fallback; its entire token must also be a plausible body candidate. */
     static String hinted(String text, List<String> hints) {
+        if (text == null || hints == null) return "";
+        String best = "";
         for (String h : hints) {
+            if (h == null) continue;
             String low = h.toLowerCase(Locale.ROOT);
             boolean copy = false;
             for (String w : COPY) copy = copy || low.contains(w);
             for (String w : h.split("[^\\p{L}\\p{N}-]+")) {
                 String code = w.replace("-", "");
                 if (code.length() < 4 || code.length() > 10 || !code.matches("[A-Za-z0-9]*[0-9][A-Za-z0-9]*") || !copy && !h.trim().equals(w)) continue;
-                if (!copy && !code.matches("[0-9]{4,8}")) continue;
-                if (text.contains(w) || text.replace("-", "").replace(" ", "").contains(code)) return code;
+                if (code.matches("[0-9]+") && code.length() > 8 || !copy && !code.matches("[0-9]{4,8}")) continue;
+                if (!Otp.hintCandidate(text, code)) continue;
+                if (!best.isEmpty() && !best.equals(code)) return ""; // conflicting hints are not evidence
+                best = code;
             }
         }
-        return "";
+        return best;
     }
 
     /** A text message came. */
