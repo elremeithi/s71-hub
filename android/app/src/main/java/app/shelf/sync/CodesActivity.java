@@ -21,15 +21,13 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 
 import rikka.shizuku.Shizuku;
 
 /** One-time codes: what happens with one, a test, the last few, and whose to leave alone. */
 public class CodesActivity extends Activity {
-    private static final int SHIZUKU_REQ = 7104, SMS_REQ = 7105;
+    private static final int SHIZUKU_REQ = 7104, SMS_REQ = 7105, EXPORT_IGNORED = 7106, IMPORT_IGNORED = 7107;
     private static final String SHIZUKU = "moe.shizuku.privileged.api";
     private LinearLayout page;
     private boolean testing, testAfter;
@@ -105,21 +103,11 @@ public class CodesActivity extends Activity {
         title("The last codes");
         recent();
 
-        JSONArray ig = Codes.ignored(this);
-        if (ig.length() > 0) {
-            title("Left alone");
-            for (int i = 0; i < ig.length(); i++) {
-                JSONObject o = ig.optJSONObject(i);
-                if (o == null) continue;
-                int at = i;
-                LinearLayout r = Ui.row(this);
-                r.addView(Ui.text(this, o.optString("sender").isEmpty() ? o.optString("app") + ", everything" : o.optString("sender") + " in " + o.optString("app"), 15, R.color.text, false), Ui.weight(this, 0));
-                Button b = Ui.button(this, "Look again", false);
-                b.setOnClickListener(v -> { Codes.listenAgain(this, at); draw(); });
-                r.addView(b);
-                Ui.add(page, r, 8);
-            }
-        }
+        title("OTP exclusions");
+        Button manage = Ui.button(this, "Ignored OTP sources (" + Codes.ignored(this).length() + ")", false);
+        manage.setOnClickListener(v -> exclusions());
+        Ui.add(page, manage, 8);
+        Ui.add(page, Ui.text(this, "Ignore a sender or domain in a particular app, without blocking other messages or notifications from that app. This only changes OTP sync on this phone.", 13, R.color.dim, false), 6);
 
         title("Your own words");
         Ui.add(page, Ui.text(this, "Only if a code isn't found, or something else is taken for one. One word or phrase on each line.", 13, R.color.dim, false), 4);
@@ -242,8 +230,8 @@ public class CodesActivity extends Activity {
                 c.setOnClickListener(v -> ClipService.setClip(this, code, true));
                 r.addView(c);
             }
-            Button no = Ui.button(this, "Not a code", false);
-            no.setOnClickListener(v -> leaveAlone(pkg, app, from));
+            Button no = Ui.button(this, "Ignore this source", false);
+            no.setOnClickListener(v -> leaveAlone(pkg, app, from, code));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = Ui.dp(this, 8);
             r.addView(no, lp);
@@ -255,15 +243,127 @@ public class CodesActivity extends Activity {
         Ui.add(page, Ui.text(this, "After 15 minutes only a code's last two signs stay here.", 13, R.color.dim, false), 6);
     }
 
-    private void leaveAlone(String pkg, String app, String from) {
-        List<String> names = new ArrayList<>();
-        List<Runnable> does = new ArrayList<>();
-        if (!from.isEmpty()) { names.add("Messages from " + from); does.add(() -> Codes.ignore(this, pkg, app, from)); }
-        names.add(pkg.equals("sms") ? "All text messages" : "Everything from " + app);
-        does.add(() -> Codes.ignore(this, pkg, app, ""));
-        Ui.closable(new AlertDialog.Builder(this).setTitle("Which should RaidPilot leave alone?")
-                .setItems(names.toArray(new String[0]), (d, i) -> { does.get(i).run(); draw(); })
-                .setNegativeButton("Cancel", null).show());
+    private void leaveAlone(String pkg, String app, String from, String code) {
+        String source = CodeSources.identity(from, app);
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("Ignore this source");
+        if (source.isEmpty() || !code.isEmpty() && CodeSources.normalized(from).contains(CodeSources.normalized(code))) {
+            d.setMessage("The notification did not identify a stable sender or domain. No source-specific rule was created. Other notifications from this app remain unaffected.");
+        } else {
+            d.setMessage("Stop copying and syncing OTPs from " + source + " in " + app +
+                    "? Other senders and ordinary app notifications stay unchanged.");
+            d.setPositiveButton("Ignore this source", (dialog, which) -> {
+                if (!Codes.ignoreSource(this, pkg, app, from)) toast("Source exclusion could not be saved.");
+                draw();
+            });
+        }
+        d.setNegativeButton("Cancel", null);
+        d.setNeutralButton("All app OTPs…", (dialog, which) -> new AlertDialog.Builder(this)
+                .setTitle("Ignore every OTP from " + app + "?")
+                .setMessage("This is a broad app-wide OTP exclusion, not just one sender. Ordinary notifications remain unchanged.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Ignore all", (a,b) -> { Codes.ignore(this,pkg,app,""); draw(); }).show());
+        Ui.closable(d.show());
+    }
+
+    private String ruleLabel(JSONObject r) {
+        String pkg = r.optString("pkg"), app = r.optString("app");
+        if (app.isEmpty()) try { app = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString(); }
+        catch (Exception ignored) { app = pkg.equals("sms") ? "Text messages" : pkg; }
+        String sender = r.optString("sender");
+        return sender.isEmpty() ? "All OTPs in " + app : sender + " in " + app +
+                ("domain".equals(r.optString("mode")) ? " (exact domain)" : "");
+    }
+
+    private void exclusions() {
+        JSONArray snapshot = Codes.ignored(this);
+        String[] names = new String[snapshot.length() + 2];
+        for (int i=0; i<snapshot.length(); i++) {
+            JSONObject r = snapshot.optJSONObject(i);
+            names[i] = r == null ? "Unknown rule" : "Unignore: " + ruleLabel(r);
+        }
+        names[snapshot.length()] = "Back up exclusions";
+        names[snapshot.length()+1] = "Restore exclusions";
+        Ui.closable(new AlertDialog.Builder(this).setTitle("Ignored OTP sources")
+                .setItems(names, (d,i) -> {
+                    if (i == snapshot.length()) pickExclusions(true);
+                    else if (i == snapshot.length()+1) pickExclusions(false);
+                    else if (Codes.ignored(this).toString().equals(snapshot.toString())) {
+                        new AlertDialog.Builder(this).setTitle("Receive these OTPs again?")
+                                .setMessage(names[i]).setNegativeButton("Cancel",null)
+                                .setPositiveButton("Unignore",(x,y)->{
+                                    if (Codes.ignored(this).toString().equals(snapshot.toString())) Codes.listenAgain(this,i);
+                                    draw(); exclusions();
+                                }).show();
+                    } else { draw(); exclusions(); }
+                }).setNegativeButton("Close",null).show());
+    }
+
+    private void pickExclusions(boolean save) {
+        // Validate before offering a destination, particularly legacy ambiguous entries.
+        if (save) try { CodeSources.backup(Codes.ignored(this)); }
+        catch (Exception bad) { toast("A legacy rule contains an ambiguous sender. Unignore it and add it again before backing up."); return; }
+        try {
+            Intent i=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(save?"application/json":"*/*")
+                    .putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+            if(save) i.putExtra(Intent.EXTRA_TITLE,"RaidPilot-OTP-exclusions.json");
+            startActivityForResult(i,save?EXPORT_IGNORED:IMPORT_IGNORED);
+        } catch(Exception unavailable) { toast("File picker unavailable."); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request,result,data);
+        if (result != RESULT_OK || data == null || data.getData() == null ||
+                (request != EXPORT_IGNORED && request != IMPORT_IGNORED)) return;
+        Uri uri=data.getData();
+        Ui.IO.execute(()->{
+            try {
+                if(request == EXPORT_IGNORED) {
+                    byte[] bytes=CodeSources.backup(Codes.ignored(this)).toString(2)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    if (bytes.length > CodeSources.MAX_BYTES) throw new java.io.IOException("File too large");
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")) {
+                        if(out==null) throw new java.io.IOException("File unavailable");
+                        out.write(bytes);
+                    }
+                    runOnUiThread(()->toast("Exclusions backed up. No OTP values or message history included."));
+                } else {
+                    java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)) {
+                        if(in==null) throw new java.io.IOException("File unavailable");
+                        byte[] chunk=new byte[8192];
+                        for(int n; (n=in.read(chunk))!=-1;) {
+                            if(bytes.size()+n>CodeSources.MAX_BYTES) throw new java.io.IOException("File too large");
+                            bytes.write(chunk,0,n);
+                        }
+                    }
+                    JSONArray imported=CodeSources.parse(new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
+                    runOnUiThread(()->{ if(!isFinishing()&&!isDestroyed()) confirmRestore(imported); });
+                }
+            } catch(Exception invalid) { runOnUiThread(()->toast("Exclusions file could not be saved or restored. Existing rules were not changed.")); }
+        });
+    }
+
+    private void confirmRestore(JSONArray imported) {
+        int all=0;
+        for(int i=0;i<imported.length();i++) if(imported.optJSONObject(i).optString("sender").isEmpty()) all++;
+        new AlertDialog.Builder(this).setTitle("Restore " + imported.length() + " OTP exclusions?")
+                .setMessage("Includes " + all + " whole-app OTP rules. Merge keeps your existing rules. Replace removes them first. No OTP values or messages are restored.")
+                .setNegativeButton("Cancel",null)
+                .setNeutralButton("Replace…",(d,i)->new AlertDialog.Builder(this)
+                        .setTitle("Replace existing OTP exclusions?")
+                        .setMessage("Only the rules in this file will remain.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Replace",(a,b)->restore(imported,true)).show())
+                .setPositiveButton("Merge",(d,i)->restore(imported,false)).show();
+    }
+
+    private void restore(JSONArray imported,boolean replace) {
+        try { Codes.restoreIgnored(this,imported,replace); toast("OTP exclusions restored."); draw(); }
+        catch(Exception failed) { toast("Could not restore exclusions. Existing rules remain unchanged."); }
+    }
+
+    private void toast(String text) {
+        if(!isDestroyed()) Toast.makeText(this,text,Toast.LENGTH_LONG).show();
     }
 
     // ---------- lines ----------

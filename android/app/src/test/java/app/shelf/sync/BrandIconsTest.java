@@ -72,6 +72,7 @@ public class BrandIconsTest {
         assertTrue(icon instanceof BitmapDrawable);
         assertNull(icon.getColorFilter());
         Release314Test.tap(host,"Menu");
+        Release314Test.tap(host,"Devices & network");
         Drawer drawer=ReflectionHelpers.getField(host,"drawer");
         View name=Release314Test.find(drawer,"Pi-hole");
         assertNotNull(name);

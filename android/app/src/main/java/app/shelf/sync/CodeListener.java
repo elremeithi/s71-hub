@@ -131,7 +131,7 @@ public class CodeListener extends NotificationListenerService {
         long at = m.at > 0 ? m.at : sbn.getNotification().when;
         if (at > 0 && System.currentTimeMillis() - at > 15 * 60_000 && System.currentTimeMillis() - at < 365L * 24 * 3600_000) return; // an old message shown again
         synchronized (seen) { if (seen.put((key + '\n' + code + '\n' + at).hashCode() + ":" + code.length(), true) != null) return; }
-        if (!CodeSender.arrived(this, code, m.text, sbn.getPackageName(), name(sbn.getPackageName()), m.sender)) return;
+        if (!CodeSender.arrived(this, code, m.text, sbn.getPackageName(), name(sbn.getPackageName()), m.sender, m.legacySender)) return;
         if (Codes.read(this)) markRead(sbn.getNotification());
         if (Codes.dismiss(this)) cancel(key);
     }
@@ -180,7 +180,7 @@ public class CodeListener extends NotificationListenerService {
     // ---------- its text ----------
 
     static final class Message {
-        String text = "", sender = "";
+        String text = "", sender = "", legacySender = "";
         long at; // when it was written, 0 if that isn't said
     }
 
@@ -194,6 +194,7 @@ public class CodeListener extends NotificationListenerService {
         StringBuilder b = new StringBuilder();
         CharSequence title = x.getCharSequence(Notification.EXTRA_TITLE);
         m.sender = title == null ? "" : title.toString().trim();
+        m.legacySender = m.sender;
         String newest = null;
         try {
             Parcelable[] all = x.getParcelableArray(Notification.EXTRA_MESSAGES);
@@ -203,6 +204,15 @@ public class CodeListener extends NotificationListenerService {
                 if (t != null && !t.toString().trim().isEmpty()) {
                     newest = t.toString().trim();
                     m.at = last.getLong("time");
+                    // A conversation title may be a group name rather than the actual sender.
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        android.app.Person person = last.getParcelable("sender_person");
+                        if (person != null && person.getName() != null)
+                            m.sender = person.getName().toString().trim();
+                        else if (last.getCharSequence("sender") != null)
+                            m.sender = last.getCharSequence("sender").toString().trim();
+                    }
+
                 }
             }
         } catch (RuntimeException ignored) { } // an app's own idea of a message

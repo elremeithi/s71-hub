@@ -60,6 +60,7 @@ final class LauncherShortcuts {
         add(c,out,phone("do:send","Send clipboard",R.drawable.ic_send));
         add(c,out,phone("do:scan","Scan a paper",R.drawable.ic_scan));
         add(c,out,phone("do:buttons","Button Actions",R.drawable.hub_settings));
+        add(c,out,phone("do:brightness","Smart brightness",R.drawable.ic_brightness));
         add(c,out,phone("do:calculator","Calculator",R.drawable.ic_calculator));
         add(c,out,phone("do:routines","Phone automations",R.drawable.ic_routines));
         add(c,out,phone("do:alarms","Alarms",R.drawable.ic_alarm));
@@ -195,6 +196,7 @@ final class LauncherShortcuts {
     /** Route widget taps, and preserve the existing consent gates for every sensitive action.
      * Rebuild the catalogue at tap time; a disabled, stale or injected key does nothing. */
     static boolean open(Activity a,String key,Runnable finish) {
+        if(RetiredPartScan.key(key)) { RetiredPartScan.tell(a); return false; }
         if(find(a,key)==null) { MenuPins.unavailable(a); return false; }
         if(MenuPins.remote(key)) {
             Intent i=BrowseActivity.at(a,"");

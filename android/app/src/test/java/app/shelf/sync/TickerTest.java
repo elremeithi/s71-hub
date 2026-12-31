@@ -239,6 +239,7 @@ public class TickerTest {
         BrowseActivity a=controller.get();
         Release314Test.tap(a,"Menu");
         Release314Test.tap(a,"Settings");
+        Release314Test.tap(a,"Hub settings");
         assertEquals("#/settings",a.where());
         var root=a.findViewById(android.R.id.content);
         assertNull(Release314Test.find(root,"Enable crypto ticker"));

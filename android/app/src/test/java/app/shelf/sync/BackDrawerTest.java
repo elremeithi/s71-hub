@@ -25,11 +25,12 @@ public class BackDrawerTest {
         return a.dispatchKeyEvent(new KeyEvent(start,start+repeat*600+action,action,KeyEvent.KEYCODE_BACK,repeat,0,1,0,flags));
     }
     void down(){start+=2000; send(0,0,0);}
-    void hold(){down(); assertTrue(send(0,1,KeyEvent.FLAG_LONG_PRESS)); assertTrue(send(0,2,0)); assertTrue(send(1,0,0));}
-    @Test public void onceThenShortBack(){
-        hold(); assertTrue(drawer.isOpen());
-        hold(); assertTrue(drawer.isOpen());
-        down(); send(1,0,0); assertFalse(drawer.isOpen());
+    void hold(){down();send(0,1,KeyEvent.FLAG_LONG_PRESS);send(0,2,0);send(1,0,0);}
+    @Test public void longBackDoesNotOpenDrawerAndShortBackClosesIt(){
+        ButtonActions.prefs(a).edit().putString("back","menu").apply();
+        hold();assertFalse(drawer.isOpen());
+        drawer.open();assertTrue(drawer.isOpen());
+        down();send(1,0,0);assertFalse(drawer.isOpen());
     }
     @Test public void cancelAndBlur(){
         down(); send(1,0,KeyEvent.FLAG_CANCELED); send(0,1,KeyEvent.FLAG_LONG_PRESS);
@@ -38,16 +39,11 @@ public class BackDrawerTest {
         send(0,1,KeyEvent.FLAG_LONG_PRESS); send(1,0,0); assertFalse(drawer.isOpen());
         down(); c.pause().resume(); send(0,1,KeyEvent.FLAG_LONG_PRESS); send(1,0,0); assertFalse(drawer.isOpen());
     }
-    @Test public void holdWithoutRepeatedKeyEvents(){
+    @Test public void holdWithoutRepeatedKeyEventsDoesNotOpenDrawer(){
         down();
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ViewConfiguration.getLongPressTimeout()+20));
-        assertTrue(drawer.isOpen());
-        assertTrue(send(1,0,0));
-        assertTrue(drawer.isOpen());
-        down();send(1,0,0);assertFalse(drawer.isOpen());
-        down();send(1,0,KeyEvent.FLAG_CANCELED);
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ViewConfiguration.getLongPressTimeout()+20));
         assertFalse(drawer.isOpen());
+        send(1,0,0);assertFalse(drawer.isOpen());
     }
     @Test public void textEditor(){
         android.widget.EditText editor=new android.widget.EditText(a);

@@ -7,6 +7,7 @@ import android.os.Bundle;
 public final class ShortcutLaunchActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (RetiredPartScan.intent(this,getIntent())) { RetiredPartScan.tell(this); finish(); return; }
         String key;
         try { key=getIntent().getStringExtra(LauncherShortcuts.EXTRA); }
         catch(RuntimeException malformed) { finish(); return; }

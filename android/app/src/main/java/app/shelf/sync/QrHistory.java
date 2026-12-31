@@ -40,7 +40,7 @@ public final class QrHistory extends Activity {
     // All edits run on the UI thread. Sequence numbers distinguish intentional repeat scans,
     // even in the same millisecond. Base64 preserves XML-incompatible control characters.
     static void record(Context c, String text) {
-        if (!saving(c) || text.isEmpty()) return;
+        if (!saving(c) || text.isEmpty() || RetiredPartScan.payload(c,text)) return;
         SharedPreferences s = store(c);
         long id = s.getLong("last", 0) + 1;
         String data = android.util.Base64.encodeToString(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
@@ -57,6 +57,7 @@ public final class QrHistory extends Activity {
             if (data == null) continue;
             try {
                 String text = new String(android.util.Base64.decode(data, android.util.Base64.NO_WRAP), java.nio.charset.StandardCharsets.UTF_8);
+                if (RetiredPartScan.payload(c,text)) { remove(c,id); continue; } // old private codes never redisplay or recopy
                 out.add(new Entry(id, s.getLong("time" + id, 0), text));
             } catch (IllegalArgumentException ignored) { /* Skip invalid local data without logging it. */ }
         }

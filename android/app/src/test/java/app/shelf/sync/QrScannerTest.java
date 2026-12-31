@@ -63,6 +63,7 @@ public class QrScannerTest {
         home.signedOut = true;
         View root = home.getWindow().getDecorView();
         find(root, "Menu").performClick();
+        Release314Test.tap(home,"Utilities");
         ((View)find(root, "QR Scanner").getParent()).performClick();
         Intent launch = shadowOf(home).getNextStartedActivity();
         assertEquals(new ComponentName(home, QrScanner.class), launch.getComponent());
@@ -72,6 +73,7 @@ public class QrScannerTest {
         assertFalse(ReflectionHelpers.<Boolean>getField(scanner, "scanning"));
         QrScanner.setEnabled(app, false);
         find(root, "Menu").performClick();
+        Release314Test.tap(home,"Utilities");
         assertNull(find(root, "QR Scanner"));
         assertNotNull(find(root, "QR Scanner settings"));
     }
@@ -260,14 +262,11 @@ public class QrScannerTest {
         BarcodeCallback callback=ReflectionHelpers.getField(view,"callback");
         ClipboardManager clips=scanner.getSystemService(ClipboardManager.class);
         clips.setPrimaryClip(ClipData.newPlainText("test","unchanged"));
-        callback.barcodeResult(code(view,PartScan.QR+"v1:01234567:"+java.time.Instant.now().plusSeconds(90)));
+        callback.barcodeResult(code(view,"partscan-pair:v1:00000000:expired"));
         assertEquals("unchanged",clips.getPrimaryClip().getItemAt(0).getText().toString());
         assertTrue(QrHistory.entries(app).isEmpty());
         assertNull(shadowOf(scanner).getNextStartedActivity());
-        assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
-        assertFalse(PartScan.valid("00000000",42,42));
-        assertFalse(PartScan.valid("1234567",99,42));
-        assertFalse(PartScan.valid("00000000",200000,42));
-        assertTrue(PartScan.valid("01234567",99,42));
+        assertNotNull(find(scanner.getWindow().getDecorView(),RetiredPartScan.MESSAGE));
+        assertNull(ShadowAlertDialog.getLatestAlertDialog());
     }
 }

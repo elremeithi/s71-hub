@@ -36,6 +36,7 @@ public class Release314Test {
         Hub.saveAddresses(RuntimeEnvironment.getApplication(),"https://fixture.invalid","");
         BrowseActivity a=Robolectric.buildActivity(BrowseActivity.class).create().start().visible().get();
         tap(a,"Menu");
+        tap(a,"All tools"); // legacy leaf regressions exercise the real searchable catalog
         return a;
     }
     static AlertsActivity alerts(){

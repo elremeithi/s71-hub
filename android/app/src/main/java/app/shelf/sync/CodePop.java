@@ -34,11 +34,15 @@ final class CodePop {
 
     /** Shows it from any thread. notice is the notification that goes away with it, or 0. */
     static void show(Context any, String code, String from, String text, boolean copied, int notice) {
+        show(any,code,from,text,copied,notice,"",null);
+    }
+
+    static void show(Context any, String code, String from, String text, boolean copied, int notice, String source, Runnable ignore) {
         Context c = any.getApplicationContext();
         if (!on(c) || code.isEmpty() || App.inFront()) return;
         Ui.URGENT.execute(() -> {
             if (!ClipWatch.overlayAllowed(c) && !(ClipWatch.shizukuAllowed() && ClipWatch.grantOverlay(c))) return;
-            MAIN.post(() -> { if (!App.inFront()) try { open(c, code, from, text, copied, notice); } catch (RuntimeException e) { Log.w(ClipService.TAG, "code pop-up: " + e); } });
+            MAIN.post(() -> { if (!App.inFront()) try { open(c, code, from, text, copied, notice, source, ignore); } catch (RuntimeException e) { Log.w(ClipService.TAG, "code pop-up: " + e); } });
         });
     }
 
@@ -52,6 +56,10 @@ final class CodePop {
     /** What the pop-up looks like, and does; gone is called when it's to go away. */
     @SuppressLint("ClickableViewAccessibility") // the swipe has a button that does the same
     static View view(Context c, String code, String from, String text, boolean copied, Runnable copy, Runnable gone) {
+        return view(c,code,from,text,copied,copy,gone,"",null);
+    }
+
+    static View view(Context c, String code, String from, String text, boolean copied, Runnable copy, Runnable gone, String source, Runnable ignore) {
         FrameLayout all = new FrameLayout(c);
         all.setBackgroundColor(0x99000000);
         long at = System.currentTimeMillis();
@@ -83,6 +91,15 @@ final class CodePop {
         row.addView(no, Ui.weight(c, 0));
         row.addView(yes, Ui.weight(c, 10));
         card.addView(row, Ui.fill(c, 16));
+        if (ignore != null && !source.isEmpty()) {
+            Button skip=Ui.button(c,"Ignore this source",false);
+            skip.setContentDescription("Ignore future OTPs from "+source+" in this app");
+            skip.setOnClickListener(v->{ ignore.run(); gone.run(); });
+            card.addView(skip, Ui.fill(c,6));
+            TextView detail=Ui.text(c,"Future OTPs only · "+source,13,R.color.dim,false);
+            detail.setGravity(Gravity.CENTER);
+            card.addView(detail,Ui.fill(c,2));
+        }
         int side = Ui.dp(c, 24), most = Ui.dp(c, 400), wide = c.getResources().getDisplayMetrics().widthPixels - 2 * side;
         FrameLayout.LayoutParams mid = new FrameLayout.LayoutParams(Math.min(most, wide), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         all.addView(card, mid);
@@ -103,13 +120,13 @@ final class CodePop {
         return all;
     }
 
-    private static void open(Context app, String code, String from, String text, boolean copied, int notice) {
+    private static void open(Context app, String code, String from, String text, boolean copied, int notice, String source, Runnable ignore) {
         close(); // only the newest
         Context c = new android.view.ContextThemeWrapper(app, R.style.AppTheme);
         View v = view(c, code, from, text, copied, () -> ClipService.setClip(app, code, true), () -> {
             if (notice != 0) app.getSystemService(NotificationManager.class).cancel(notice);
             close();
-        });
+        }, source, ignore);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         p.setTitle("RaidPilot code");

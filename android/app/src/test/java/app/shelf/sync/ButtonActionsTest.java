@@ -12,21 +12,27 @@ import java.util.List;
 public class ButtonActionsTest {
     @Test public void defaultsAndAllowlist(){
         Application c=RuntimeEnvironment.getApplication();
-        assertEquals("menu",ButtonActions.action(c,"back"));
+        assertEquals("default",ButtonActions.action(c,"back"));
         assertEquals("default",ButtonActions.action(c,"home"));
         assertEquals("default",ButtonActions.action(c,"recents"));
-        ButtonActions.set(c,"back","calculator");
-        assertEquals("calculator",ButtonActions.action(c,"back"));
-        ButtonActions.set(c,"back","arbitrary shell");
-        assertEquals("calculator",ButtonActions.action(c,"back"));
+        ButtonActions.set(c,"home","calculator");
+        assertEquals("calculator",ButtonActions.action(c,"home"));
+        ButtonActions.set(c,"home","arbitrary shell");
+        assertEquals("calculator",ButtonActions.action(c,"home"));
     }
     @Test public void legacyShortcutAndGlobalPreferencesAreIgnored(){
         Application c=RuntimeEnvironment.getApplication();
-        ButtonActions.prefs(c).edit().putBoolean("global",true).putString("shortcut","qr").apply();
+        ButtonActions.prefs(c).edit().putBoolean("global",true).putString("shortcut","qr").putString("back","menu").putString("recents","device_settings").putString("home","notifications").apply();
         assertEquals("default",ButtonActions.action(c,"shortcut"));
         ButtonActions.set(c,"shortcut","menu");
         assertEquals("qr",ButtonActions.prefs(c).getString("shortcut",""));
-        assertEquals("default",ButtonActions.action(c,"home"));
+        assertEquals("default",ButtonActions.action(c,"back"));
+        assertEquals("default",ButtonActions.action(c,"recents"));
+        ButtonActions.set(c,"back","qr");
+        ButtonActions.set(c,"recents","calculator");
+        assertEquals("menu",ButtonActions.prefs(c).getString("back",""));
+        assertEquals("device_settings",ButtonActions.prefs(c).getString("recents",""));
+        assertEquals("notifications",ButtonActions.action(c,"home"));
     }
     @Test public void realToolsScreenOpensAndHasManualFallback(){
         Application c=RuntimeEnvironment.getApplication();
@@ -46,19 +52,19 @@ public class ButtonActionsTest {
         assertNull(ButtonActions.shellArgs("cmd statusbar disable"));
         assertNull(ButtonActions.shellArgs("unknown"));
         assertNull(ButtonActions.shellArgs("device_settings"));
-        assertEquals("menu",ButtonActions.action(c,"back"));
+        assertEquals("default",ButtonActions.action(c,"home"));
         for(String action:List.of("notifications","quick_settings","device_settings","apps","battery","phone_recents","phone_home")){
             assertTrue(ButtonActions.known(action));
-            ButtonActions.set(c,"back",action);
-            assertEquals(action,ButtonActions.action(c,"back"));
+            ButtonActions.set(c,"home",action);
+            assertEquals(action,ButtonActions.action(c,"home"));
         }
         assertFalse(ButtonActions.available(c,"notifications")); // no optional access
         assertFalse(ButtonActions.available(c,"quick_settings"));
         assertFalse(ButtonActions.run(c,"notifications")); // safe before permission
         assertFalse(ButtonActions.run(c,"quick_settings"));
         assertTrue(ButtonActions.available(c,"device_settings"));
-        ButtonActions.set(c,"back","cmd statusbar disable");
-        assertEquals("phone_home",ButtonActions.action(c,"back"));
+        ButtonActions.set(c,"home","cmd statusbar disable");
+        assertEquals("phone_home",ButtonActions.action(c,"home"));
     }
 
     @Test public void newActionsAreVisibleInLiveToolsScreenAndChooser(){
@@ -67,7 +73,11 @@ public class ButtonActionsTest {
         assertNotNull(Release314Test.find(root,"Open notifications now"));
         assertNotNull(Release314Test.find(root,"Expand Quick Settings (tiles) now"));
         assertNotNull(Release314Test.find(root,"Device Settings now"));
-        android.view.View hold=Release314Test.find(root,"Hold Back · Open RaidPilot side menu");
+        assertNull(Release314Test.find(root,"Hold Back · Open RaidPilot side menu"));
+        assertNull(Release314Test.find(root,"Hold Recents · System default / no change"));
+        assertNull(Release314Test.find(root,"Back · tap normal / hold custom"));
+        assertNull(Release314Test.find(root,"Recents · tap normal / hold custom"));
+        android.view.View hold=Release314Test.find(root,"Hold Home (assistant & in-app) · System default / no change");
         assertNotNull(hold);
         hold.performClick();
         android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
@@ -76,7 +86,7 @@ public class ButtonActionsTest {
         for(int i=0;i<list.getCount();i++)if("Expand Quick Settings (tiles)".equals(list.getItemAtPosition(i)))where=i;
         assertTrue(where>=0);
         list.performItemClick(null,where,list.getItemIdAtPosition(where));
-        assertEquals("quick_settings",ButtonActions.action(a,"back"));
+        assertEquals("quick_settings",ButtonActions.action(a,"home"));
     }
 
     @Test public void restrictedSettingsHelperOnlyLaunchesNativeOwnerControlledPages(){

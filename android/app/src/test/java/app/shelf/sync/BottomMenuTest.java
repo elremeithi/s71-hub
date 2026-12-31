@@ -155,11 +155,54 @@ public class BottomMenuTest {
         View back=view("bottom-shortcut-"+BottomMenu.BACK);
         assertNotNull(back); assertEquals(0,((ViewGroup)back.getParent()).indexOfChild(back));
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
-        back.performLongClick(); assertTrue(drawer.isOpen());
-        back.performClick(); assertFalse(drawer.isOpen());
+        assertFalse(back.isLongClickable());
+        back.performLongClick();assertFalse(drawer.isOpen()); // Android may display its standard tooltip.
+        drawer.open();back.performClick();assertFalse(drawer.isOpen());
         Release314Test.tap(a,"Menu"); assertTrue(drawer.isOpen());
         LinearLayout list=ReflectionHelpers.getField(drawer,"list");
-        assertNotNull(Release314Test.find(list.getChildAt(list.getChildCount()-2),"Customize bottom menu"));
+        assertNotNull(list.findViewWithTag("drawer-group-SETTINGS"));
+        Release314Test.tap(a,"Settings");
+        assertNotNull(Release314Test.find(list,"Customize bottom menu"));
+    }
+    @Test public void onlyHomeOffersCustomNavigationHold(){
+        BottomMenu.save(a,List.of(BottomMenu.BACK,BottomMenu.HOME,BottomMenu.RECENTS));
+        ButtonActions.prefs(a).edit().putString("back","menu").putString("recents","device_settings").putString("home","device_settings").apply();
+        bar.refresh();
+        View back=view("bottom-shortcut-"+BottomMenu.BACK);
+        View home=view("bottom-shortcut-"+BottomMenu.HOME);
+        View recents=view("bottom-shortcut-"+BottomMenu.RECENTS);
+        assertNotNull(back);assertNotNull(home);assertNotNull(recents);
+        assertFalse(back.isLongClickable());assertFalse(recents.isLongClickable());
+        assertTrue(home.isLongClickable());
+        assertEquals("Recents",recents.getContentDescription());
+        while(shadowOf(a).getNextStartedActivity()!=null){}
+        recents.performLongClick();
+        assertNull(shadowOf(a).getNextStartedActivity());
+        assertEquals("device_settings",ButtonActions.action(a,"home"));
+    }
+    @Test public void secondBottomSearchTapFocusesExistingQuery(){
+        View search=view("bottom-shortcut-#/search");
+        assertNotNull(search);
+        HubWeb hub=((Map<String,HubWeb>)ReflectionHelpers.getField(a,"webs")).get("hub");
+        hub.loaded=true;
+        assertTrue(search.performClick());
+        assertTrue(shadowOf(hub).getLastEvaluatedJavascript().contains("/search"));
+        String query=a.base+"/#/search/water%20bill";
+        hub.loadUrl(query);
+        a.moved(hub,query);
+        bar.refresh();
+        search=view("bottom-shortcut-#/search");
+        assertTrue(search.performClick());
+        assertTrue(shadowOf(hub).getLastEvaluatedJavascript().contains("q.focus()"));
+        assertEquals(query,hub.at());
+        assertEquals("#/search",a.where());
+        android.view.inputmethod.InputMethodManager ime=a.getSystemService(android.view.inputmethod.InputMethodManager.class);
+        shadowOf(hub).getLastEvaluatedJavascriptCallback().onReceiveValue("true");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(shadowOf(ime).isSoftInputVisible());
+        a.moved(hub,a.base+"/login");
+        bar.refresh();
+        assertNull(view("bottom-shortcut-#/search"));
     }
     @Test public void shelfAtTopRemovesDuplicateServerSectionAndKeepsSavedConnection() throws Exception {
         Prefs.Server s = new Prefs.Server();
@@ -168,9 +211,11 @@ public class BottomMenuTest {
         Hub.saveMe(c,me.put("menu",new org.json.JSONArray("[{id:'shelf',name:'Shelf',path:'/app/shelf/'},{id:'office',name:'Office'}]")));
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
         drawer.open();
+        Release314Test.tap(a,"Files & sync");
         assertNotNull(Release314Test.find(drawer,"Shelf"));
         assertNull(Release314Test.find(drawer,"Shelf servers"));
         assertNull(Release314Test.find(drawer,"s71"));
+        a.onBackPressed();
         assertNotNull(Release314Test.find(drawer,"Server")); // unrelated administration stays visible
         assertNotNull(Prefs.server(c,id));
         assertEquals(id,Prefs.current(c).id);
@@ -184,12 +229,14 @@ public class BottomMenuTest {
         Prefs.save(c,s);
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
         drawer.open();
+        Release314Test.tap(a,"Files & sync");
         assertNotNull(Release314Test.find(drawer,"Shelf servers"));
         assertNotNull(Release314Test.find(drawer,"Standalone fixture"));
         drawer.close();
         Hub.saveMe(c,me.put("menu",new org.json.JSONArray("[{id:'shelf',name:'Shelf',path:'/app/shelf/'}]")));
         a.signedOut=true;
         drawer.open();
+        Release314Test.tap(a,"Files & sync");
         assertNotNull(Release314Test.find(drawer,"Shelf servers"));
         assertNotNull(Release314Test.find(drawer,"Standalone fixture"));
     }

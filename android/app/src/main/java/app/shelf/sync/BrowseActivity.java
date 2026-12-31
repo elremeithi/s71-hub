@@ -110,6 +110,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (RetiredPartScan.intent(this,getIntent())) { RetiredPartScan.tell(this); finish(); return; }
         Hub.used(this, null); // Publish local shortcuts even before phone pairing.
         if (ClipClient.signedIn(this) && ClipClient.on(this)) ClipService.sync(this); // clipboard sync, if set up
         List<String> all = Hub.addresses(this);
@@ -138,8 +139,9 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 base = was;
                 first = b.getString("cur", first);
                 stack.addAll(b.getStringArrayList("stack"));
+                stack.removeIf(RetiredPartScan::key);
                 List<String> k = b.getStringArrayList("keys"), u = b.getStringArrayList("urls"), t = b.getStringArrayList("names");
-                for (int i = 0; i < k.size(); i++) kept.put(k.get(i), new String[]{u.get(i), t.get(i)});
+                for (int i = 0; i < k.size(); i++) if(!RetiredPartScan.key(k.get(i)) && !RetiredPartScan.payload(this,u.get(i))) kept.put(k.get(i), new String[]{u.get(i), t.get(i)});
                 windows = b.getInt("windows");
             }
         }
@@ -172,6 +174,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private int menuRequest;
     private boolean handle(Intent i) {
         int request=++menuRequest;
+        if (RetiredPartScan.intent(this,i)) { RetiredPartScan.tell(this); return true; }
         // Data intents cannot select a shortcut, isolated URL or another extra.
         if (i.getData() != null) {
             String target = AppLinkActivity.target(i, base);
@@ -242,6 +245,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     // Resolve only with a complete authenticated menu. Device actions still need a separate tap.
     void openVerifiedMenu(String menu,org.json.JSONObject me) {
+        if (RetiredPartScan.key(menu)) { RetiredPartScan.tell(this); return; }
         if (signedOut || !MenuPins.remote(menu) || me.optJSONArray("menu")==null || me.optJSONArray("apps")==null || me.optString("session").isEmpty()
                 || !Hub.saveMe(this,me) || !MenuPins.allowed(this,menu)) { MenuPins.unavailable(this); return; }
         if (menu.equals("do:wake")) startActivity(new Intent(this,WakeActivity.class).putExtra("confirmWake",true));
@@ -254,6 +258,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        if(root==null) return;
         front = true;
         if (bottomMenu != null) bottomMenu.refresh();
         timeline.refresh();
@@ -268,8 +273,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        if(root==null) return;
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
-        cancelBackHold();
+        drawerSwipe.cancel();
+        searchFocusRequest++;
         timeline.stop();
         front = false;
         if (tv != null) tv.tvs.removeListener(this);
@@ -280,7 +287,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     protected void onStop() {
         menuRequest++;
         super.onStop();
-        if (!signedOut) Widgets.refreshIfOld(this, 1, true); // on the way to the home screen
+        if (root!=null && !signedOut) Widgets.refreshIfOld(this, 1, true); // on the way to the home screen
     }
 
     @Override
@@ -364,7 +371,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 int bottom = Math.max(i.bottom, w.getInsets(WindowInsets.Type.ime()).bottom);
                 if (fullscreen != null) content.setPadding(0, 0, 0, 0); else content.setPadding(i.left, i.top, i.right, bottom);
                 bottomMenu.imeVisible(w.isVisible(WindowInsets.Type.ime()));
-                drawer.insets(i.left, i.top, bottom);
+                drawer.insets(i.left, i.top, i.right, bottom);
                 return WindowInsets.CONSUMED;
             });
         }
@@ -397,14 +404,35 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         return true;
     }
 
+    private int searchFocusRequest;
+    private boolean canFocusSearch(HubWeb w,int request) {
+        return request==searchFocusRequest && !isFinishing() && !signedOut && fullscreen==null
+                && w==webs.get(cur) && w.hub() && w.error.isEmpty() && HubUrl.isPage(base,w.at(),"search");
+    }
     private void focusSearch(HubWeb w) {
-        // A jump back to an existing search doesn't redraw the page. Keep the query and refocus it.
-        w.requestFocus();
+        // A second bottom Search tap reselects the existing page, preserving its query.
+        focusSearch(w,++searchFocusRequest,5);
+    }
+    private void focusSearch(HubWeb w,int request,int attempts) {
+        if(!canFocusSearch(w,request))return;
+        w.setFocusableInTouchMode(true);
+        w.requestFocusFromTouch();
         w.evaluateJavascript("(() => { const q = document.querySelector('.sr-in'); "
-                + "if (!q) return false; q.focus(); q.select(); return true; })()", ok -> {
-            if ("true".equals(ok) && w.isShown() && HubUrl.isPage(base, w.at(), "search"))
-                getSystemService(InputMethodManager.class).showSoftInput(w, 0);
+                + "if (!q) return false; q.focus(); q.select(); return document.activeElement === q; })()", ok -> {
+            if(!canFocusSearch(w,request)||!w.isShown()||!front)return;
+            if("true".equals(ok)){
+                // Give WebView a frame to establish its editable input connection.
+                ui.post(()->showSearchKeyboard(w,request,3));
+            }else if(attempts>1){
+                ui.postDelayed(()->focusSearch(w,request,attempts-1),100);
+            }
         });
+    }
+    private void showSearchKeyboard(HubWeb w,int request,int attempts){
+        if(!canFocusSearch(w,request)||!w.isShown()||!front)return;
+        if(!w.hasFocus())w.requestFocusFromTouch(); // Android validates the actual input connection
+        if(!getSystemService(InputMethodManager.class).showSoftInput(w,InputMethodManager.SHOW_IMPLICIT)&&attempts>1)
+            ui.postDelayed(()->showSearchKeyboard(w,request,attempts-1),100);
     }
 
     @Override
@@ -516,6 +544,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private boolean known(String key) {
+        if (RetiredPartScan.key(key)) return false;
         if (key.startsWith("#/")) return !base.isEmpty() && key.matches(PAGE);
         if (key.startsWith("app:")) return !base.isEmpty() && item(key) != null;
         if (key.startsWith("srv:")) { for (Prefs.Server s : Prefs.servers(this)) if (key.equals("srv:" + s.id)) return true; return false; }
@@ -548,6 +577,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** Goes to a section. Back returns to the one before it when `remember` is set. */
     void open(String key, boolean remember) {
+        if (RetiredPartScan.key(key)) { RetiredPartScan.tell(this); return; }
         String was = where();
         if (remember && !was.isEmpty() && !was.equals(key)) { stack.remove(was); stack.add(was); if (stack.size() > 20) stack.remove(0); }
         stack.remove(key);
@@ -585,6 +615,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** A page of the hub outside its menu, in the hub's own web view. */
     private void hubAt(String url) {
+        if (RetiredPartScan.payload(this,url)) { RetiredPartScan.tell(this); return; }
         String was = where();
         if (!was.isEmpty()) { stack.remove(was); stack.add(was); }
         HubWeb w = webs.get("hub");
@@ -595,6 +626,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private void show(String web) {
+        if(!web.equals(cur))searchFocusRequest++;
         cur = web;
         HubWeb w = webs.get(web);
         update();
@@ -659,17 +691,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     HubWeb newWindow(String under) { return add("win:" + ++windows, under, null); } // shown once its page arrives (moved)
 
-    // Only devices delivering a real Back key stream can distinguish a hold.
-    // Leave gesture/predictive Back callbacks and ordinary short presses alone.
-    private long backDown = -1;
-    private int backDevice;
-    private boolean backConsumed;
-    private final Runnable backHold = this::fireBackHold;
-
     final DrawerSwipe drawerSwipe=new DrawerSwipe(this);
 
     boolean swipeAllowed(HubWeb w) {
-        return canHoldBack() && !drawer.isOpen() && !signedOut && w==webs.get(cur) && w.isShown()
+        return canOpenDrawerGesture() && !drawer.isOpen() && !signedOut && w==webs.get(cur) && w.isShown()
                 && w.hub() && w.loaded && w.error.isEmpty() && base.equals(w.base)
                 && HubUrl.inside(base,w.at()) && "/".equals(HubUrl.path(w.at()));
     }
@@ -678,7 +703,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (swipeAllowed(w)) drawer.open();
     }
 
-    private boolean canHoldBack() {
+    private boolean canOpenDrawerGesture() {
         View focus = getWindow().getDecorView().findFocus();
         // isAcceptingText() can stay true while the WebView has an input connection but
         // the keyboard is closed. Prefer actual keyboard visibility on current Android.
@@ -692,59 +717,15 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 && !keyboard;
     }
 
-    private void cancelBackHold() {
-        drawerSwipe.cancel();
-        ui.removeCallbacks(backHold);
-        if (backDown >= 0) backConsumed = true;
-    }
-
     @Override public void onWindowFocusChanged(boolean focused) {
-        if (!focused) cancelBackHold();
+        if (!focused) drawerSwipe.cancel();
         super.onWindowFocusChanged(focused);
-    }
-
-    private void fireBackHold() {
-        if (backDown < 0 || backConsumed || !canHoldBack()) return;
-        String action=ButtonActions.action(this,"back");
-        if (!ButtonActions.available(this,action)) return;
-        if (action.equals("menu")) { if (!drawer.isOpen()) drawer.open(); backConsumed=true; }
-        else backConsumed=ButtonActions.run(this,action);
-    }
-
-    @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            ui.removeCallbacks(backHold);
-            backConsumed = false;
-            backDown = !e.isCanceled() && e.hasNoModifiers() && canHoldBack() ? e.getDownTime() : -1;
-            backDevice = e.getDeviceId();
-            if (backDown >= 0) ui.postDelayed(backHold, android.view.ViewConfiguration.getLongPressTimeout());
-        } else if (backDown >= 0 && e.getDownTime() == backDown && e.getDeviceId() == backDevice) {
-            if (e.isCanceled()) cancelBackHold();
-            if (e.getAction() == KeyEvent.ACTION_UP) {
-                ui.removeCallbacks(backHold);
-                // Some navigation devices send only DOWN and UP, with no repeats.
-                if (!e.isCanceled() && e.hasNoModifiers() && e.getEventTime() - backDown >= android.view.ViewConfiguration.getLongPressTimeout()) fireBackHold();
-                backDown = -1;
-                if (backConsumed) {
-                    getWindow().getDecorView().getKeyDispatcherState().handleUpEvent(e);
-                    return true;
-                }
-            } else if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                if (!backConsumed && (e.isLongPress() || e.getEventTime() - backDown >= android.view.ViewConfiguration.getLongPressTimeout())) {
-                    ui.removeCallbacks(backHold);
-                    if (e.hasNoModifiers()) fireBackHold();
-                }
-                if (backConsumed) return true;
-            }
-        }
-        return super.dispatchKeyEvent(e);
     }
 
     @Override
     public void onBackPressed() {
         if (fullscreen != null) endFullscreen();
-        else if (drawer != null && drawer.isOpen()) drawer.close();
+        else if (drawer != null && drawer.isOpen()) drawer.back();
         else back();
     }
 
@@ -779,6 +760,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** A link to another part of the hub opens that part's section. True: it's taken care of here. */
     boolean route(HubWeb w, String u) {
+        if (RetiredPartScan.payload(this,u)) { RetiredPartScan.tell(this); return true; }
         if (base.isEmpty() || !w.base.equals(base)) return false; // a Shelf server without a hub
         Map<String, String> apps = new LinkedHashMap<>();
         for (Hub.Item it : Hub.menu(this)) if (!it.path.isEmpty()) apps.put(it.key(), it.path);

@@ -62,7 +62,7 @@ final class BottomMenu extends LinearLayout {
     static List<String> clean(List<String> keys) {
         List<String> out = new ArrayList<>();
         for (String key : keys) {
-            if (key == null || !(MENU.equals(key) || BACK.equals(key) || HOME.equals(key) || RECENTS.equals(key) || key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}")) || contains(out, key)) continue;
+            if (key == null || RetiredPartScan.key(key) || !(MENU.equals(key) || BACK.equals(key) || HOME.equals(key) || RECENTS.equals(key) || key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}")) || contains(out, key)) continue;
             out.add(key);
             if (out.size() == MAX_SHORTCUTS) break;
         }
@@ -159,7 +159,7 @@ final class BottomMenu extends LinearLayout {
         List<Go.Target> visible = new ArrayList<>(), choices = available(a);
         String here = a.where();
         StringBuilder signature = new StringBuilder(here == null ? "" : here);
-        for(String button:List.of("back","home","recents"))signature.append("|").append(ButtonActions.action(a,button));
+        signature.append("|").append(ButtonActions.action(a,"home"));
         for (String key : load(a)) {
             Go.Target t = find(choices, key);
             if (t != null) { visible.add(t); signature.append('|').append(t.key).append('|').append(t.name).append('|').append(t.icon); }
@@ -168,17 +168,19 @@ final class BottomMenu extends LinearLayout {
         rendered = signature.toString();
         destinations.removeAllViews();
         for (Go.Target t : visible) {
-            Button b = button(label(t), MENU.equals(t.key) ? "Open side menu (bottom)" : BACK.equals(t.key) ? "Back (hold for "+ButtonActions.label(ButtonActions.action(a,"back"))+")" : HOME.equals(t.key)||RECENTS.equals(t.key) ? t.name+" (hold for custom action)" : "Bottom shortcut: " + t.name, t.icon, LauncherShortcuts.same(here, t.key));
+            Button b = button(label(t), MENU.equals(t.key) ? "Open side menu (bottom)" : BACK.equals(t.key) || RECENTS.equals(t.key) ? t.name : HOME.equals(t.key) ? t.name+" (hold for custom action)" : "Bottom shortcut: " + t.name, t.icon, LauncherShortcuts.same(here, t.key));
             b.setTag(MENU.equals(t.key) ? "bottom-menu-button" : "bottom-shortcut-" + t.key);
             b.setOnClickListener(v -> {
                 Go.Target latest = find(available(a), t.key);
                 if (latest == null) refresh();
                 else if (MENU.equals(latest.key)) openDrawer.run();
+                else if (Go.SEARCH.key.equals(latest.key)) a.onSearchRequested(); // reselect the existing search to type
                 else if (BACK.equals(latest.key)) a.onBackPressed();
                 else if(HOME.equals(latest.key)||RECENTS.equals(latest.key))ButtonActions.tap(a,latest.key.substring(4));
                 else LauncherShortcuts.open(a, latest.key, () -> {});
             });
-            b.setOnLongClickListener(v -> { if (BACK.equals(t.key)) { String action=ButtonActions.action(a,"back"); if(action.equals("menu"))openDrawer.run(); else if(!ButtonActions.run(a,action))return false; } else if(HOME.equals(t.key)||RECENTS.equals(t.key)){if(!ButtonActions.run(a,ButtonActions.action(a,t.key.substring(4))))return false;} else customize(); return true; });
+            if(HOME.equals(t.key)) b.setOnLongClickListener(v -> ButtonActions.run(a,ButtonActions.action(a,"home")));
+            else if(!BACK.equals(t.key)&&!RECENTS.equals(t.key)) b.setOnLongClickListener(v -> {customize();return true;});
             destinations.addView(b, new LayoutParams(Ui.dp(a, 56), -1, 1));
         }
         hasItems = !visible.isEmpty();
@@ -207,7 +209,7 @@ final class BottomMenu extends LinearLayout {
         }
         private void render() {
             body.removeAllViews();
-            TextView summary = Ui.text(a, "Choose up to five shortcuts, including the first. Tap a name to replace it, or use Up, Down and Remove. The top Menu button and swipe still open the side menu. Back, Home and Recents can be added here, with hold actions set in Tools → Button Actions.", 14, R.color.text, false);
+            TextView summary = Ui.text(a, "Choose up to five shortcuts, including the first. Tap a name to replace it, or use Up, Down and Remove. The top Menu button and swipe still open the side menu. Back, Home and Recents can be added here. Only Home has a custom hold action in Automation → Button Actions.", 14, R.color.text, false);
             body.addView(summary);
             List<Go.Target> choices = available(a);
             for (int i = 0; i < draft.size(); i++) {

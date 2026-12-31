@@ -230,7 +230,7 @@ public class ClipSendActivity extends Activity {
             acts.add(this::toDialDeck);
         }
         if (link() != null) for (Hub.Item it : Hub.menu(this)) if (it.id.equals("browser")) {
-            labels.add("Isolated browser: open the link on the server");
+            labels.add("Sandboxed Browser: open the link on the server");
             acts.add(() -> { // the hub's page shows the link and asks first
                 startActivity(BrowseActivity.at(this, "#/browser").putExtra("isolate", link()));
                 finish();

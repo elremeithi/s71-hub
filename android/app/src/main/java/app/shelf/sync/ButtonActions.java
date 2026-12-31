@@ -20,12 +20,12 @@ final class ButtonActions {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("button-actions-v1",Context.MODE_PRIVATE);}
     static boolean known(String s){for(String a:ACTIONS)if(a.equals(s))return true;return false;}
     static String action(Context c,String button){
-        if(!button.equals("back")&&!button.equals("recents")&&!button.equals("home"))return "default";
-        String a=prefs(c).getString(button,button.equals("back")?"menu":"default");
+        if(!"home".equals(button))return "default";
+        String a=prefs(c).getString("home","default");
         return known(a)?a:"default";
     }
     static void set(Context c,String button,String action){
-        if((button.equals("back")||button.equals("recents")||button.equals("home"))&&known(action))
+        if("home".equals(button)&&known(action))
             prefs(c).edit().putString(button,action).apply();
     }
     static boolean available(Context c,String a){

@@ -127,14 +127,22 @@ final class Hub {
 
     static boolean saveMe(Context c, JSONObject me) {
         try {
-            JSONObject keep = new JSONObject().put("user", me.optString("user")).put("menu", me.optJSONArray("menu"))
+            JSONArray menu = me.optJSONArray("menu"), visible = new JSONArray();
+            for(int i=0; menu!=null && i<menu.length(); i++) {
+                JSONObject item=menu.optJSONObject(i);
+                if(item!=null && !RetiredPartScan.key(item.optString("id")) && !RetiredPartScan.key(item.optString("path"))) visible.put(item);
+            }
+            JSONObject keep = new JSONObject().put("user", me.optString("user")).put("menu", menu==null ? null : visible)
                     .put("menuMode", me.optJSONObject("menuMode"))
                     .put("person",me.optBoolean("person"))
                     .put("clipAllowed",me.optJSONObject("clip")!=null && me.optJSONObject("clip").optBoolean("enabled"))
                     .put("assistant", me.optJSONObject("assistant") != null && me.optJSONObject("assistant").optBoolean("on"));
             JSONObject st = new JSONObject();
             JSONArray apps = me.optJSONArray("apps");
-            for (int i = 0; apps != null && i < apps.length(); i++) st.put(apps.getJSONObject(i).optString("id"), apps.getJSONObject(i).optString("state"));
+            for (int i = 0; apps != null && i < apps.length(); i++) {
+                JSONObject app=apps.getJSONObject(i);
+                if (!RetiredPartScan.key(app.optString("id"))) st.put(app.optString("id"),app.optString("state"));
+            }
             String fresh=keep.put("state",st).toString();
             boolean changed=!fresh.equals(sp(c).getString("me",""));
             sp(c).edit().putString("me",fresh).apply();
@@ -158,6 +166,7 @@ final class Hub {
 
     // Compatibility with an older hub defaults to the owner's existing local choice.
     static boolean capability(Context c,String name) {
+        if (RetiredPartScan.key(name)) return false;
         JSONObject mode=me(c).optJSONObject("menuMode");
         JSONArray hidden=mode==null?null:mode.optJSONArray("hidden");
         for(int i=0;hidden!=null && i<hidden.length();i++)
@@ -175,9 +184,10 @@ final class Hub {
             Item it = new Item();
             it.id = j.optString("id");
             // Older phone menus can include Search as an app. It now has a fixed spot above Dashboard.
-            if (it.id.equals("search")) continue;
-            it.name = j.optString("name").isEmpty() ? it.id : j.optString("name");
+            if (it.id.equals("search") || RetiredPartScan.key(it.id)) continue;
+            it.name = it.id.equals("browser") ? "Sandboxed Browser" : j.optString("name").isEmpty() ? it.id : j.optString("name");
             it.path = j.optString("path");
+            if (RetiredPartScan.key(it.path)) continue;
             if (!it.path.isEmpty() && !it.path.startsWith("/app/")) continue;
             if (st != null) it.state = st.optString(it.id);
             out.add(it);
@@ -197,6 +207,8 @@ final class Hub {
 
     /** Counts an opened app and keeps the four most used as shortcuts (hold the app's icon). */
     static void used(Context c, String key) {
+        RetiredPartScan.disablePins(c);
+        if (RetiredPartScan.key(key)) return;
         List<Item> all = menu(c);
         SharedPreferences sp = sp(c);
         if (key != null) sp.edit().putInt("n:" + key, sp.getInt("n:" + key, 0) + 1).apply();

@@ -149,11 +149,12 @@ final class HubWeb extends WebView {
     int index() { return copyBackForwardList().getCurrentIndex(); }
 
     /** The page the section is on, when it's one that can be opened again. */
-    String at() { return getUrl() == null || getUrl().startsWith("blob:") || !mine(getUrl()) ? "" : getUrl(); }
+    String at() { return getUrl() == null || getUrl().startsWith("blob:") || !mine(getUrl()) || RetiredPartScan.payload(a,getUrl()) ? "" : getUrl(); }
 
     private boolean mine(String u) { return HubUrl.inside(base, u.startsWith("blob:") ? u.substring(5) : u); }
 
     void go(String url) {
+        if (RetiredPartScan.payload(a,url)) { RetiredPartScan.tell(a); return; }
         error = "";
         loaded = false;
         target = url;
@@ -167,6 +168,10 @@ final class HubWeb extends WebView {
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             String u = r.getUrl().toString();
+            if (RetiredPartScan.payload(a,u)) {
+                if (r.isForMainFrame() && r.hasGesture()) RetiredPartScan.tell(a);
+                return true;
+            }
             // A frame inside a page may show another site (the isolated browser, a mail app). It
             // stays in its frame, and can't call on the phone's apps.
             if (!r.isForMainFrame()) return !u.matches("(?i)(https?|about|blob|data):.*");
@@ -206,13 +211,6 @@ final class HubWeb extends WebView {
             }
             if (u.equals("about:blank")) return false;
             if (mine(u)) return !u.startsWith("blob:") && sent(u);
-            if (u.equals("s71hub:partscan-pair") || u.equals("s71hub:partscan-open")) {
-                if (hub() && r.hasGesture() && base.startsWith("https://") && HubUrl.isPage(base,v.getUrl(),"partscan")) {
-                    if (u.endsWith("-open")) PartScan.launch(a,null,0);
-                    else PartScan.request(a,base);
-                }
-                return true;
-            }
             if (u.startsWith("s71hub:review?")) {
                 if (hub() && r.hasGesture() && HubUrl.reviewPage(ClipClient.hub(a), v.getUrl()))
                     a.approveHere(r.getUrl(), false);
@@ -234,12 +232,15 @@ final class HubWeb extends WebView {
         /** The last word, also for forms and redirects, which the method above isn't asked about. */
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            if (RetiredPartScan.payload(a,r.getUrl().toString()))
+                return new WebResourceResponse("text/plain", "utf-8", 410, "Retired integration", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             if (!r.isForMainFrame() || HubUrl.origin(r.getUrl().toString()) == null || mine(r.getUrl().toString())) return null;
             return new WebResourceResponse("text/plain", "utf-8", 403, "Not opened here", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
         }
 
         @Override
         public void onPageStarted(WebView v, String url, Bitmap icon) {
+            if (RetiredPartScan.payload(a,url)) { stopLoading(); RetiredPartScan.tell(a); return; }
             error = "";
             onShelf = shelf != null && HubUrl.inside(shelf, url);
             if (url.equals("about:blank")) return;
@@ -252,6 +253,14 @@ final class HubWeb extends WebView {
 
         @Override
         public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+            if (RetiredPartScan.payload(a,url)) {
+                stopLoading();
+                // Same-document script hash changes may not reach shouldOverrideUrlLoading.
+                // Replace the retired fragment without copying it or persisting it in native state.
+                if (mine(url) && HubUrl.path(url).equals("/")) evaluateJavascript("history.replaceState(null,'','#/partscan-retired')",null);
+                RetiredPartScan.tell(a);
+                return;
+            }
             if (url.equals("about:blank")) { if (closing > 0) a.drop(HubWeb.this); return; }
             if (!error.isEmpty()) return;
             loaded = true;

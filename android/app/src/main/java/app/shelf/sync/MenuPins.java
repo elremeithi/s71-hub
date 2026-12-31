@@ -24,7 +24,7 @@ final class MenuPins {
             case "do:folders" -> "sync";
             case "do:record" -> "timeline";
             case "do:tv" -> "cast";
-            case "do:calculator","do:prayer","do:qibla","do:routines","do:alarms","do:clip","do:settings","do:sms","do:notices","do:codes","do:battery",
+            case "do:brightness","do:calculator","do:prayer","do:qibla","do:routines","do:alarms","do:clip","do:settings","do:sms","do:notices","do:codes","do:battery",
                  "do:awake","do:apps","do:privacy","do:malware","do:widgets" -> key.substring(3);
             case "do:buttons","do:alerts","do:pair","do:unlock","do:trouble","do:connect" -> "";
             default -> null;
@@ -36,6 +36,7 @@ final class MenuPins {
     }
 
     static boolean remote(String key) {
+        if (key == null || RetiredPartScan.key(key)) return false;
         return key.matches("(?:#/|app:)[a-z0-9_-]{1,40}") || key.equals("do:wake") || key.equals("do:scan");
     }
 
@@ -102,6 +103,7 @@ final class MenuPins {
     }
 
     static void openLocal(Context c,String key) {
+        if (RetiredPartScan.key(key)) { RetiredPartScan.tell(c); return; }
         if (!local(c,key)) { unavailable(c); return; }
         switch (key) {
             case "do:connect": c.startActivity(new Intent(c,HubActivity.class)); break;

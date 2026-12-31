@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Explicit opt-in for local adaptive brightness. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-feature android:name="android.hardware.sensor.light" android:required="false" />
     <!-- Only for user-confirmed updates of RaidPilot itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -58,7 +61,6 @@
 
     <!-- Map apps: whether Vela Maps is there, and the name of the one a place is shared from. -->
     <queries>
-        <package android:name="com.s71nas.partscan" />
         <package android:name="app.vela" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="app.organicmaps" />
@@ -316,6 +318,10 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/toast_history" />
         </service>
         <activity android:name=".CodesActivity" android:label="One-time codes" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".SmartBrightnessActivity" android:exported="false" android:label="Smart brightness" android:theme="@style/AppTheme.Shell" />
+        <service android:name=".SmartBrightnessService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled local ambient light brightness control during unlocked screen use" />
+        </service>
         <activity android:name=".CalculatorActivity" android:exported="false" android:label="Calculator" android:theme="@style/AppTheme.Shell" />
         <activity android:name=".ButtonActionsActivity" android:exported="false" android:label="Button Actions" android:parentActivityName=".BrowseActivity"/>
         <!-- Only Android's privileged assistant launcher may invoke this entry point. -->

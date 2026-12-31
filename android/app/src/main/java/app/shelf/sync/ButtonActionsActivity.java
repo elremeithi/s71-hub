@@ -33,10 +33,8 @@ public final class ButtonActionsActivity extends Activity {
     private void draw(){
         LinearLayout p=Ui.page(this);
         heading(p,"Button Actions");
-        note(p,"Choose what a hold does. Normal taps are unchanged. You can assign Home hold through Android’s digital assistant role. Back and Recents holds work on RaidPilot’s own buttons; Shizuku cannot receive the operating system’s reserved navigation-bar hold events.");
+        note(p,"Assign Home hold through Android’s digital assistant role. Normal taps are unchanged. Android reserves Back and Recents holds; Shizuku can send system actions, but cannot replace those hold triggers.");
         choose(p,"home","Hold Home (assistant & in-app)");
-        choose(p,"back","Hold Back");
-        choose(p,"recents","Hold Recents");
         heading(p,"Native Home assistant");
         note(p,HomeActionActivity.selected(this)?"RaidPilot is the selected assistant. The physical Home hold invokes your selected action if Android delivers the assistant gesture.":"Choose RaidPilot as your digital assistant to replace the existing Home-hold assistant. Android asks for your consent; no accessibility service or floating shortcut is used.");
         note(p,"Only the selected local action runs. RaidPilot does not read assist context, screenshots, or voice input. If no custom action is selected, Home hold opens these settings.");
@@ -55,9 +53,7 @@ public final class ButtonActionsActivity extends Activity {
                 else {Intent i=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");if(i!=null)startActivity(i);else Toast.makeText(this,"Start Shizuku first",Toast.LENGTH_SHORT).show();}
             }catch(RuntimeException ex){Toast.makeText(this,"Shizuku unavailable",Toast.LENGTH_SHORT).show();}
         });
-        test(p,"Back","back");
         test(p,"Home","home");
-        test(p,"Recents","recents");
         heading(p,"Try system actions");
         note(p,"The shade and Quick Settings use Shizuku when authorized. Opening them does not change notification contents or toggle any tiles.");
         tryAction(p,"notifications");

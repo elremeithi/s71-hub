@@ -63,6 +63,7 @@ final class Go {
         if (has(menu, "documents")) out.add(new Target("do:scan", "Scan a paper", R.drawable.ic_scan, Kind.PHONE));
         if (has(menu, "homenet")) out.add(new Target("do:wake", "Wake a PC", R.drawable.ic_wake, Kind.PHONE));
         out.add(new Target("do:buttons","Button Actions",R.drawable.hub_settings,Kind.PHONE));
+        if (Hub.capability(c,"phone-brightness")) out.add(new Target("do:brightness", "Smart brightness", R.drawable.ic_brightness, Kind.PHONE));
         if (Hub.capability(c,"phone-calculator")) out.add(new Target("do:calculator", "Calculator", R.drawable.ic_calculator, Kind.PHONE));
         if(Hub.capability(c,"phone-routines")) out.add(new Target("do:routines","Phone automations",R.drawable.ic_routines,Kind.PHONE));
         out.add(new Target("do:alarms", "Alarms", R.drawable.ic_alarm, Kind.PHONE));
@@ -115,6 +116,7 @@ final class Go {
 
     /** Opens it. Used by DoActivity, the invisible screen behind the widgets and the phone's own shortcuts. */
     static void run(Context c, String key) {
+        if (RetiredPartScan.key(key)) { RetiredPartScan.tell(c); return; }
         Intent i;
         switch (key) {
             case "do:send": i = new Intent(c, ClipClient.signedIn(c) ? ClipSendActivity.class : ClipActivity.class); break;
@@ -122,6 +124,7 @@ final class Go {
             case "do:scan": i = BrowseActivity.at(c, "#/documents/scan"); break;
             case "do:wake": i = new Intent(c, WakeActivity.class); break;
             case "do:buttons": i=new Intent(c,ButtonActionsActivity.class);break;
+            case "do:brightness": if (!Hub.capability(c,"phone-brightness")) return; i = new Intent(c, SmartBrightnessActivity.class); break;
             case "do:calculator": if (!Hub.capability(c,"phone-calculator")) return; i = new Intent(c, CalculatorActivity.class); break;
             case "do:routines": if(!Hub.capability(c,"phone-routines"))return; i=new Intent(c,PhoneRoutinesActivity.class); break;
             case "do:alarms": i = new Intent(c, AlarmsActivity.class); break;

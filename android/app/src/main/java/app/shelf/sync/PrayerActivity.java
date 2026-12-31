@@ -23,7 +23,9 @@ public final class PrayerActivity extends Activity implements SensorEventListene
     static final String QIBLA="showQibla";
     static final int GPS_PERMISSION=71301, NOTIFY_PERMISSION=71302, AUDIO=71303, CSV=71304;
     PrayerPrefs p;
-    boolean qibla;
+    boolean qibla,hijri;
+    int hijriMonth=-1;
+    SharedPreferences.OnSharedPreferenceChangeListener hijriUpdates;
     LocalDate date;
     LinearLayout body;
     TextView next,heading,gpsText;
@@ -39,13 +41,14 @@ public final class PrayerActivity extends Activity implements SensorEventListene
     final Runnable tick=new Runnable(){public void run(){updateNext();handler.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);p=new PrayerPrefs(this);qibla=saved==null?getIntent().getBooleanExtra(QIBLA,false):saved.getBoolean(QIBLA);
-        date=LocalDate.now(p.zone());setTitle("Prayer & Qibla");
+        date=LocalDate.now(p.zone());hijri=saved!=null&&saved.getBoolean("hijri");hijriMonth=saved==null?-1:saved.getInt("hijriMonth",-1);setTitle("Prayer & Qibla");
+        hijriUpdates=(prefs,key)->{if(hijri&&!isDestroyed()&&("checked".equals(key)||"failed".equals(key)))draw();};
         PrayerAlerts.channels(this);sensors=getSystemService(SensorManager.class);rotation=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         draw();
     }
-    @Override public void onSaveInstanceState(Bundle b){b.putBoolean(QIBLA,qibla);super.onSaveInstanceState(b);}
-    @Override public void onResume(){super.onResume();PrayerAlerts.refresh(this);listen();handler.removeCallbacks(tick);handler.post(tick);}
-    @Override public void onPause(){handler.removeCallbacks(tick);stopGps();if(sensors!=null)sensors.unregisterListener(this);super.onPause();}
+    @Override public void onSaveInstanceState(Bundle b){b.putBoolean(QIBLA,qibla);b.putBoolean("hijri",hijri);b.putInt("hijriMonth",hijriMonth);super.onSaveInstanceState(b);}
+    @Override public void onResume(){super.onResume();HijriCalendar.prefs(this).registerOnSharedPreferenceChangeListener(hijriUpdates);PrayerAlerts.refresh(this);listen();handler.removeCallbacks(tick);handler.post(tick);}
+    @Override public void onPause(){HijriCalendar.prefs(this).unregisterOnSharedPreferenceChangeListener(hijriUpdates);handler.removeCallbacks(tick);stopGps();if(sensors!=null)sensors.unregisterListener(this);super.onPause();}
     @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);super.onDestroy();}
     private TextView label(LinearLayout l,String text,int size,boolean bold){TextView t=Ui.text(this,text,size,bold?R.color.text:R.color.dim,bold);Ui.add(l,t,8);return t;}
     private Button button(LinearLayout l,String s,Runnable run,boolean primary){Button b=Ui.button(this,s,primary);Ui.add(l,b,8);b.setOnClickListener(v->run.run());return b;}
@@ -64,9 +67,12 @@ public final class PrayerActivity extends Activity implements SensorEventListene
         if(sensors!=null)sensors.unregisterListener(this);
         body=Ui.page(this);next=null;heading=null;compass=null;
         LinearLayout tabs=Ui.row(this);
-        Button prayer=Ui.button(this,"Prayer times",!qibla),direction=Ui.button(this,"Qibla",qibla);
-        tabs.addView(prayer,Ui.weight(this,0));tabs.addView(direction,Ui.weight(this,8));Ui.add(body,tabs,4);
-        prayer.setOnClickListener(v->{qibla=false;draw();});direction.setOnClickListener(v->{qibla=true;draw();});
+        Button prayer=Ui.button(this,"Prayer times",!qibla&&!hijri),direction=Ui.button(this,"Qibla",qibla&&!hijri),calendar=Ui.button(this,"Hijri Calendar",hijri);
+        for(Button b:new Button[]{prayer,direction,calendar}){b.setPadding(Ui.dp(this,3),0,Ui.dp(this,3),0);b.setTextSize(13);}
+        tabs.addView(prayer,Ui.weight(this,0));tabs.addView(direction,Ui.weight(this,6));tabs.addView(calendar,Ui.weight(this,6));Ui.add(body,tabs,4);
+        prayer.setOnClickListener(v->{hijri=false;qibla=false;draw();});direction.setOnClickListener(v->{hijri=false;qibla=true;draw();});
+        calendar.setOnClickListener(v->{stopGps();hijri=true;qibla=false;hijriMonth=-1;draw();});
+        if(hijri){drawHijri();return;}
         label(body,p.name(),20,true);
         if(p.located())label(body,String.format(Locale.ROOT,"%.5f°, %.5f°  ·  %s",p.lat(),p.lon(),p.zone()),13,false);
         LinearLayout selection=Ui.row(this);
@@ -77,6 +83,72 @@ public final class PrayerActivity extends Activity implements SensorEventListene
         label(body,"Offline · No tracking · Location stays on this device.",12,false);
         if(qibla)drawQibla();else drawPrayer();
         listen();
+    }
+    private void drawHijri(){
+        label(body,"UAE Hijri calendar",22,true);
+        label(body,"UAE Council for Fatwa & Awqaf · Asia/Dubai",13,false);
+        label(body,"Civil dates are shown. Religious observance begins at the previous sunset. Projected dates may move after moon sighting.",13,false);
+        SharedPreferences prefs=HijriCalendar.prefs(this);
+        try{
+            HijriCalendar data=HijriCalendar.load(this);
+            LocalDate today=LocalDate.now(HijriCalendar.UAE);
+            DateTimeFormatter fmt=DateTimeFormatter.ofPattern("EEE, d MMM yyyy",Locale.ENGLISH);
+            int current=data.index(today);
+            if(current>=0){HijriCalendar.Month m=data.months.get(current);label(body,"Today · "+(today.toEpochDay()-m.start.toEpochDay()+1)+" "+m.title(),19,true);label(body,m.status()+" · "+fmt.format(today),13,false);}
+            else label(body,"Today's month is outside the available calendar. Refresh to obtain a new dataset.",14,true);
+            String date=data.made.atZone(HijriCalendar.UAE).format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm",Locale.ENGLISH));
+            label(body,"Dataset published: "+date+" UAE time"+(Duration.between(data.made,Instant.now()).toDays()>2?" · cached / may be stale":""),13,false);
+            if(prefs.getBoolean("failed",false))label(body,"Last refresh unavailable. Keeping the previous validated dates.",13,true);
+            if(hijriMonth<0||hijriMonth>=data.months.size()-1)hijriMonth=current>=0?current:0;
+            HijriCalendar.Month month=data.months.get(hijriMonth);
+            LinearLayout r=Ui.row(this);
+            Button prev=Ui.button(this,"‹",false),nextMonth=Ui.button(this,"›",false);
+            prev.setEnabled(hijriMonth>0);nextMonth.setEnabled(hijriMonth<data.months.size()-2);
+            prev.setContentDescription("Previous Hijri month");nextMonth.setContentDescription("Next Hijri month");
+            r.addView(prev,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48)));
+            TextView title=Ui.text(this,month.title(),17,R.color.text,true);title.setGravity(Gravity.CENTER);r.addView(title,Ui.weight(this,6));
+            r.addView(nextMonth,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48)));Ui.add(body,r,10);
+            prev.setOnClickListener(v->{hijriMonth--;draw();});nextMonth.setOnClickListener(v->{hijriMonth++;draw();});
+            label(body,fmt.format(month.start)+" – "+fmt.format(month.start.plusDays(month.length-1))+" · "+month.status(),13,false);
+            if(month.url!=null)button(body,"View source: "+month.source+" ↗",()->source(month.url),false);
+            LinearLayout weekdays=Ui.row(this);
+            for(String weekday:new String[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}){TextView cell=Ui.text(this,weekday,11,R.color.dim,true);cell.setGravity(Gravity.CENTER);weekdays.addView(cell,Ui.weight(this,1));}
+            Ui.add(body,weekdays,4);
+            int offset=month.start.getDayOfWeek().getValue()-1;
+            for(int row=0;row<(offset+month.length+6)/7;row++){
+                LinearLayout line=Ui.row(this);
+                for(int col=0;col<7;col++){
+                    int hd=row*7+col-offset+1;
+                    TextView cell;
+                    if(hd<1||hd>month.length)cell=Ui.text(this,"",13,R.color.dim,false);
+                    else{LocalDate gd=month.start.plusDays(hd-1);boolean isToday=gd.equals(today);cell=Ui.text(this,hd+"\n"+gd.getDayOfMonth()+"/"+gd.getMonthValue(),12,isToday?R.color.ink:R.color.text,true);
+                        cell.setContentDescription(hd+" "+month.title()+", "+fmt.format(gd));cell.setBackground(Ui.rounded(this,isToday?R.color.accent:R.color.panel,R.color.line,5));}
+                    cell.setGravity(Gravity.CENTER);cell.setMinHeight(Ui.dp(this,45));line.addView(cell,Ui.weight(this,1));
+                }Ui.add(body,line,2);
+            }
+            label(body,"Upcoming Islamic occasions",19,true);
+            boolean empty=true;
+            for(HijriCalendar.Event e:data.events()){
+                long days=e.date().toEpochDay()-today.toEpochDay();if(days<0||days>380)continue;empty=false;
+                label(body,e.name+" · "+(days==0?"Today":days+" days"),17,true);
+                label(body,fmt.format(e.date())+" · "+e.day+" "+e.month.title()+"\n"+e.month.status(),13,false);
+                if(e.month.url!=null)button(body,"Announcement / source ↗",()->source(e.month.url),false);
+            }
+            if(empty)label(body,"No future occasions in this dataset. Refresh for more dates.",13,false);
+        }catch(Exception unavailable){label(body,"No validated UAE calendar available. Try an online refresh.",15,true);}
+        label(body,"Moon-sighting updates",19,true);
+        CheckBox automatic=new CheckBox(this);automatic.setText("Automatically check UAE calendar updates");automatic.setChecked(prefs.getBoolean("automatic",false));Ui.add(body,automatic,4);
+        automatic.setOnCheckedChangeListener((v,value)->{
+            if(!value){HijriRefresh.toggle(this,false);return;}
+            new AlertDialog.Builder(this).setTitle("Enable calendar checks?").setMessage("Downloads only the public RaidPilot calendar from GitHub. No prayer location, accounts or device data are sent. The app checks daily, more often around possible new months (evening to noon); Android and feed publication can delay updates.")
+                .setNegativeButton("Cancel",(d,w)->{automatic.setChecked(false);}).setOnCancelListener(d->automatic.setChecked(false)).setPositiveButton("Enable",(d,w)->{HijriRefresh.toggle(this,true);HijriRefresh.manual(this);}).show();
+        });
+        button(body,"Check for updates now",()->new AlertDialog.Builder(this).setTitle("Download public calendar?").setMessage("One-time HTTPS request to RaidPilot's public holiday release. No location is transmitted.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Check",(d,w)->{HijriRefresh.manual(this);Toast.makeText(this,"Calendar check queued",Toast.LENGTH_SHORT).show();}).show(),true);
+        label(body,"Calendar publication presently runs hourly in Gulf evenings and every three hours otherwise. Local automatic checks are best effort; only attributed official dates are confirmed.",13,false);
+        button(body,"UAE Council for Fatwa ↗",()->source("https://fatwauae.gov.ae/en/missions"),false);
+        button(body,"WAM · Emirates News Agency ↗",()->source("https://www.wam.ae/en/list/latest-news"),false);
+        button(body,"Awqaf ↗",()->source(HijriCalendar.AUTHORITY_URL),false);
     }
     private void cityDialog(){
         LinearLayout l=Ui.column(this);l.setPadding(Ui.dp(this,16),0,Ui.dp(this,16),0);

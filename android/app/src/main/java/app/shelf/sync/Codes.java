@@ -75,26 +75,48 @@ final class Codes {
     }
 
     static boolean isIgnored(JSONArray list, String pkg, String sender) {
+        return isIgnored(list,pkg,sender,"");
+    }
+
+    static boolean isIgnored(JSONArray list, String pkg, String sender, String legacySender) {
         for (int i = 0; i < list.length(); i++) {
             JSONObject o = list.optJSONObject(i);
-            if (o == null || !o.optString("pkg").equals(pkg)) continue;
-            String s = o.optString("sender");
-            if (s.isEmpty() || !sender.isEmpty() && s.equalsIgnoreCase(sender)) return true;
+            if (o != null && (CodeSources.matches(o, pkg, sender) ||
+                    o.optString("mode").isEmpty() && !legacySender.isEmpty() && CodeSources.matches(o,pkg,legacySender))) return true;
         }
         return false;
     }
 
-    static void ignore(Context c, String pkg, String app, String sender) {
+    static synchronized boolean ignoreSource(Context c, String pkg, String app, String sender) {
+        try {
+            JSONObject r = CodeSources.lookupRule(pkg, app, sender);
+            if (r == null) return false;
+            JSONArray a = ignored(c);
+            if (isIgnored(a, pkg, sender)) return true;
+            if (a.length() >= CodeSources.MAX_RULES) return false;
+            a.put(r);
+            return sp(c).edit().putString("ignored", a.toString()).commit();
+        } catch (Exception bad) { return false; }
+    }
+
+    static synchronized void ignore(Context c, String pkg, String app, String sender) {
         JSONArray a = ignored(c);
         if (isIgnored(a, pkg, sender)) return;
         try { a.put(new JSONObject().put("pkg", pkg).put("app", app).put("sender", sender)); } catch (Exception ignored) { }
-        sp(c).edit().putString("ignored", a.toString()).apply();
+        if (a.length() <= CodeSources.MAX_RULES) sp(c).edit().putString("ignored", a.toString()).commit();
     }
 
-    static void listenAgain(Context c, int i) {
+    static synchronized void listenAgain(Context c, int i) {
         JSONArray a = ignored(c);
         a.remove(i);
-        sp(c).edit().putString("ignored", a.toString()).apply();
+        sp(c).edit().putString("ignored", a.toString()).commit();
+    }
+
+    static synchronized void restoreIgnored(Context c, JSONArray imported, boolean replace) throws org.json.JSONException {
+        JSONArray valid=CodeSources.parse(CodeSources.backup(imported).toString());
+        JSONArray finalRules=replace ? valid : CodeSources.merged(ignored(c), valid);
+        if (!sp(c).edit().putString("ignored", finalRules.toString()).commit())
+            throw new org.json.JSONException("Could not save exclusions");
     }
 
     // ---------- the last ones ----------
@@ -128,13 +150,20 @@ final class Codes {
 
     /** Puts it on the clipboard, and says so the way that was chosen. */
     static void here(Context app, String code, String pkg, String name, String sender) {
-        remember(app, code, pkg, name, sender);
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
+                if (isIgnored(ignored(app),pkg,sender)) return;
+                remember(app, code, pkg, name, sender);
                 ClipService.setClip(app, code, true);
                 if (say(app)) Toast.makeText(app, "Code " + ClipService.spaced(code) + " copied", Toast.LENGTH_SHORT).show();
                 if (show(app)) notifyCode(app, code, name, sender);
-                CodePop.show(app, code, sender.isEmpty() ? name : sender, "", true, show(app) ? ID_CODE : 0);
+                String source = CodeSources.identity(sender, name);
+                if (!code.isEmpty() && CodeSources.normalized(sender).contains(CodeSources.normalized(code))) source="";
+                final String identified=source;
+                CodePop.show(app, code, sender.isEmpty() ? name : sender, "", true, show(app) ? ID_CODE : 0, identified,
+                        identified.isEmpty() ? null : () -> Toast.makeText(app,
+                            ignoreSource(app,pkg,name,sender) ? "Future OTPs from this source ignored" : "Exclusion could not be saved",
+                            Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
                 Log.w(ClipService.TAG, "copying a code: " + e);
             }

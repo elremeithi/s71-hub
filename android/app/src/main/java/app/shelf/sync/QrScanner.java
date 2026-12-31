@@ -199,7 +199,7 @@ public final class QrScanner extends Activity {
     }
 
     static boolean openLink(Activity a, String text) {
-        if (!web(text)) return false;
+        if (RetiredPartScan.payload(a,text) || !web(text)) return false;
         try {
             a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(text).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE));
             return true;
@@ -211,6 +211,7 @@ public final class QrScanner extends Activity {
     static final String LOCAL_CLIP = "app.shelf.sync.QR_LOCAL";
 
     static boolean copy(Context c, String text) {
+        if (RetiredPartScan.payload(c,text)) return false;
         ClipData clip = ClipData.newPlainText("QR Scanner", text);
         android.os.PersistableBundle extras = new android.os.PersistableBundle();
         extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
@@ -227,9 +228,8 @@ public final class QrScanner extends Activity {
         if (!scanning || !resumed || !focused || isFinishing() || !enabled(this)) return;
         if (text == null || text.isEmpty()) { done("Empty QR code."); return; }
         stop();
-        if (text.startsWith(PartScan.QR)) {
-            done("Private PartScan code. No history or clipboard copy.");
-            PartScan.scan(this, text);
+        if (RetiredPartScan.payload(this,text)) {
+            done(RetiredPartScan.MESSAGE);
             return;
         }
         QrHistory.record(this, text);

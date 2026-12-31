@@ -59,8 +59,12 @@ final class CodeSender {
 
     /** Copies the code and sends it on; false when its sender is one to leave alone. */
     static boolean arrived(Context c, String code, String text, String pkg, String name, String sender) {
+        return arrived(c,code,text,pkg,name,sender,"");
+    }
+
+    static boolean arrived(Context c, String code, String text, String pkg, String name, String sender, String legacySender) {
         Context app = c.getApplicationContext();
-        if (Codes.isIgnored(Codes.ignored(app), pkg, sender)) return false;
+        if (Codes.isIgnored(Codes.ignored(app), pkg, sender, legacySender)) return false;
         synchronized (CodeSender.class) {
             // The same code again: the SMS and its notification, or an updated notification.
             if (code.equals(lastCode) && System.currentTimeMillis() - lastAt < 120_000) return true;
@@ -73,6 +77,8 @@ final class CodeSender {
             for (long wait : RETRY_MS) {
                 try {
                     if (wait > 0) Thread.sleep(wait);
+                    // An exclusion added after an interrupted send must stop retries too.
+                    if (Codes.isIgnored(Codes.ignored(app), pkg, sender, legacySender)) return;
                     ClipClient.of(app).sendCode(text, code);
                     return;
                 } catch (ClipClient.SignedOut e) {

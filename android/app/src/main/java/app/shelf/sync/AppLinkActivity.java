@@ -16,6 +16,7 @@ public final class AppLinkActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Intent source = getIntent();
+        if (RetiredPartScan.intent(this,source)) { RetiredPartScan.tell(this); finish(); return; }
         if (destination(source) != null) {
             // Rebuild the intent. No incoming extras, flags, URI grants or ClipData.
             startActivity(new Intent(this, BrowseActivity.class)

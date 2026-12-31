@@ -15,6 +15,7 @@ public class DoActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (RetiredPartScan.intent(this,getIntent())) { RetiredPartScan.tell(this); finish(); return; }
         String go = getIntent().getStringExtra("go");
         String menu=getIntent().getStringExtra(MenuPins.EXTRA);
         if (menu!=null) MenuPins.openLocal(this,menu);
