@@ -867,10 +867,12 @@ VIEWS.activity = {
     const busy = rows.filter((r) => r.level !== 'bad');
     const disks = activityDisks(S.data.activity);
     const h = S.data.activity.hub;
+    const unknown = !S.data.activity.api && !h?.available;
+    const idle = disks ? 'Disk activity detected; operation not identified.' : unknown ? 'Activity data is unavailable.' : 'No rebuild, parity check, mover or big transfer detected.';
     const note = HUB() && h && !h.available ? `<div class="act-note">${esc(h.reason || '')} <a href="#" data-act="nav" data-to="more/servers"></a></div>`
       : HUB() && h && h.available && !h.fullIO ? '<div class="act-note">Some programs could not be measured. Add <code>--cap-add=SYS_PTRACE</code> to Extra Parameters in the container settings to see every transfer and which computer it comes from.</div>' : '';
     el.innerHTML = `${warn.map(actRow).join('')}
-      <div class="list">${busy.length ? busy.map(actRow).join('') : `<div class="item act-idle"><div class="ico" style="color:var(--ok)">${sv(I.check, 20)}</div><div class="grow"><div class="title">Quiet</div><div class="muted small">No parity check, mover or big transfer running right now.</div></div></div>`}</div>
+      <div class="list">${busy.length ? busy.map(actRow).join('') : `<div class="item act-idle"><div class="ico" style="color:var(${disks || unknown ? '--info' : '--ok'})">${sv(disks || unknown ? I.disk : I.check, 20)}</div><div class="grow"><div class="title">${disks ? 'Disks active' : unknown ? 'Status unavailable' : 'Quiet'}</div><div class="muted small">${idle}</div></div></div>`}</div>
       ${disks}${h?.transfers || h?.transfer ? '<div class="act-note"><a href="#" data-act="transfers">Large file transfers</a></div>' : ''}${note}`;
   },
 };
@@ -915,7 +917,30 @@ async function copyActivity({ summary }) {
 function activityRows({ api, hub }) {
   const out = [];
   const p = api?.parity;
-  if (p && (p.running || p.paused)) {
+  const operation = api?.arrayOperation;
+  if (operation) {
+    const diskNames = (operation.disks || []).filter(x => /^disk[1-9]\d{0,2}$/.test(x)).map(x => 'Disk ' + x.slice(4));
+    const names = diskNames.join(', ');
+    const title = ({
+      rebuild: names ? `Rebuilding ${names}` : 'Data rebuild',
+      'rebuild-sync': names ? `Rebuilding ${names} and parity` : 'Data rebuild and parity sync',
+      'parity-sync': 'Parity sync',
+      reconstruct: 'Array reconstruction',
+      'parity-check': 'Parity check' + (operation.correcting ? ' (correcting)' : ''),
+      clear: 'Clearing disk',
+      'array-operation': 'Array operation',
+    })[operation.kind] || 'Array operation';
+    // A measured write on the identified replacement disk is a useful live
+    // speed fallback until two driver position snapshots are available.
+    const byDevice = new Map((api?.disks || []).filter(d => operation.disks?.includes(d.name)).map(d => [String(d.device || '').replace(/^\/dev\//, ''), d.name]));
+    const measured = (hub?.available ? hub.disks || [] : []).filter(d => byDevice.has(d.dev)).map(d => d.write).filter(n => Number.isFinite(n) && n > 0);
+    const speed = !operation.paused ? (operation.speed > 0 ? operation.speed : measured.length ? Math.min(...measured) : null) : null;
+    const progress = Number.isFinite(operation.progress) && operation.progress >= 0 && operation.progress <= 100 ? operation.progress : null;
+    const detail = [progress != null ? (operation.estimated ? '≈' : '') + progress.toFixed(1) + '% done' : '', speed > 0 ? rate(speed) : '',
+      !operation.paused && operation.eta > 0 ? dur(operation.eta) + ' remaining (estimated)' : '',
+      operation.paused ? 'Paused' : 'In progress'].filter(Boolean).join(' · ');
+    out.push({ icon: AI.parity, level: 'warn', title: operation.paused ? title + ' (paused)' : title, sub: detail, detail, pct: progress });
+  } else if (p && (p.running || p.paused)) {
     out.push({ icon: AI.parity, level: 'warn', title: p.paused ? 'Parity check paused' : (p.correcting ? 'Parity check running (correcting)' : 'Parity check running'),
       sub: `${p.progress ?? 0}% done${p.speed ? ' · ' + p.speed : ''}${p.errors ? ` · ${p.errors} errors` : ''}`, pct: p.progress,
       detail: [Number.isFinite(p.progress) && p.progress + '% done', /^\d+(?:\.\d+)?\s*[KMGT]?B\/s$/i.test(p.speed) && p.speed,
@@ -955,7 +980,7 @@ function activityRows({ api, hub }) {
     out.push({ icon: I.docker, level: '', title: `Container: ${name}`, label: activityLabel('Container', name), detail: activitySub(x), sub: activitySub(x, containerDoing(x, name, c?.image)) });
   }
   for (const x of g('vm')) out.push({ icon: I.vm, level: '', title: `VM: ${x.ref || 'virtual machine'}`, label: activityLabel('VM', x.ref), sub: activitySub(x) });
-  for (const x of g('array')) if (!p?.running && x.read + x.write > 5 * MB) out.push({ icon: I.disk, level: '', title: 'Array busy', sub: `Unraid's array driver: ${activitySub(x)}` });
+  for (const x of g('array')) if (!operation && !p?.running && x.read + x.write > 5 * MB) out.push({ icon: I.disk, level: '', title: 'Array busy', sub: `Unraid's array driver: ${activitySub(x)}` });
   const other = groups.filter((x) => ['other', 'kernel'].includes(x.kind) && (x.read + x.write >= 2 * MB || x.cpu >= 10));
   for (const x of other.slice(0, 3)) out.push({ icon: AI.cog, level: '', title: `Other: ${x.kind === 'kernel' ? 'Unraid system' : x.name}`, label: x.kind === 'kernel' ? 'Other: Unraid system' : activityLabel('Other', x.name), sub: activitySub(x) + (Number.isInteger(x.count) && x.count > 1 ? ` · ${x.count} processes` : '') });
   // Without the hub's view, say what the network shows.

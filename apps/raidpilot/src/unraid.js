@@ -32,9 +32,19 @@ const OPS = {
     }
     metrics { cpu { percentTotal } memory { used total percentTotal } network { name rxSec txSec } }
   }
-  fragment IO on ArrayDisk { name device numReads numWrites isSpinning }`,
+  fragment IO on ArrayDisk { name device numReads numWrites isSpinning size }`,
   // Separate, so an older Unraid API without these fields does not break the query above.
   ActivityVars: `query ActivityVars { vars { shareMoverActive mdResyncAction fsProgress } }`,
+  // Keep the live driver counters independent of older APIs' optional activity vars.
+  ActivitySync: `query ActivitySync {
+    vars {
+      mdResync
+      mdResyncPos
+      mdResyncSize
+      mdResyncAction
+      mdResyncCorr
+    }
+  }`,
   Counts: `query Counts { docker { containers { id names state isUpdateAvailable } } }`,
   VmCounts: `query VmCounts { vms { domains { id state } } }`,
   NotifyCounts: `query NotifyCounts { notifications { overview { unread { info warning alert total } } } }`,

@@ -90,7 +90,7 @@ const handlers = {
   ArrayDetail: () => ({ array: { state: arrayState, capacity: { kilobytes: { total: String(46 * TB), used: String(25.95 * TB), free: String(20.05 * TB) }, disks: { total: '4', used: '4', free: '24' } }, parityCheckStatus: paritySnapshot(), ...arrayDisks } }),
   Activity: () => {
     const t = (Date.now() - mockStart) / 1000, busy = parity.running && !parity.paused;
-    const io = (d, r, w) => ({ name: d.name, device: d.device, isSpinning: true, numReads: String(Math.floor(t * (busy ? 1400 : r))), numWrites: String(Math.floor(t * w)) });
+    const io = (d, r, w) => ({ name: d.name, device: d.device, size: d.size, isSpinning: true, numReads: String(Math.floor(t * (busy ? 1400 : r))), numWrites: String(Math.floor(t * w)) });
     return {
       array: {
         parityCheckStatus: paritySnapshot(),
@@ -101,7 +101,10 @@ const handlers = {
       metrics: handlers.Metrics().metrics,
     };
   },
-  ActivityVars: () => ({ vars: { shareMoverActive: false, mdResyncAction: parity.running ? 'check P' : 'check P', fsProgress: '' } }),
+  ActivityVars: () => ({ vars: { shareMoverActive: false, mdResyncAction: 'check P', fsProgress: '' } }),
+  ActivitySync: () => ({ vars: { mdResync: parity.running && !parity.paused ? 1 : 0,
+    mdResyncPos: parity.running || parity.paused ? String(Math.round((paritySnapshot().progress || 0) * 180000000)) : '0',
+    mdResyncSize: 18000000000, mdResyncAction: 'check P', mdResyncCorr: parity.correcting ? '1' : '0' } }),
   Counts: () => ({ docker: { containers: containers.map(({ id, names, state, isUpdateAvailable }) => ({ id, names, state, isUpdateAvailable })) } }),
   VmCounts: () => ({ vms: { domains: vms.map(({ id, state }) => ({ id, state })) } }),
   NotifyCounts: () => ({ notifications: { overview: { unread: counts(notifications) } } }),

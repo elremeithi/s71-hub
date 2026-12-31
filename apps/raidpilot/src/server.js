@@ -7,6 +7,7 @@ const { UnraidClient, endpoint } = require('./unraid');
 const { MockClient } = require('./mock');
 const { Live, stream, TOPICS } = require('./live');
 const { ownId, isOwn, ownLast } = require('./own');
+const { arrayOperation } = require('./array-operation');
 
 const PORT = Number(process.env.PORT || 8484);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -324,7 +325,7 @@ route('GET', '/api/s/:sid/overview', async (req, res, p, b, url) => {
 // view comes from RaidPilot (it reads the process table of the server it runs on).
 const diskPrev = new Map(); // sid -> { at, disks: { name: [reads, writes] } }
 route('GET', '/api/s/:sid/activity', async (req, res, p) => {
-  const [a, v] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true })]);
+  const [a, v, sync] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true }), gql(p.sid, 'ActivitySync', {}, { partial: true })]);
   if (a.status === 'rejected') throw a.reason;
   const arr = a.value.array || {}, now = Date.now();
   const prev = diskPrev.get(p.sid), cur = {};
@@ -335,10 +336,13 @@ route('GET', '/api/s/:sid/activity', async (req, res, p) => {
     const ok = was && secs > 0 && r >= was[0] && w >= was[1];
     return { name: d.name, device: d.device, spinning: d.isSpinning, readOps: ok ? (r - was[0]) / secs : null, writeOps: ok ? (w - was[1]) / secs : null };
   });
-  diskPrev.set(p.sid, { at: now, disks: cur });
   const vars = v.status === 'fulfilled' ? v.value.vars || {} : {};
+  const driver = sync.status === 'fulfilled' ? sync.value.vars || {} : {};
+  const operation = arrayOperation({ ...vars, ...driver }, arr.parityCheckStatus, prev?.operation, now, [...(arr.disks || []), ...(arr.parities || [])]);
+  diskPrev.set(p.sid, { at: now, disks: cur, operation: operation?.sample });
   return {
     parity: arr.parityCheckStatus || null,
+    arrayOperation: operation?.view || null,
     mover: vars.shareMoverActive ?? null,
     resync: vars.mdResyncAction || null,
     progress: vars.fsProgress || null,
