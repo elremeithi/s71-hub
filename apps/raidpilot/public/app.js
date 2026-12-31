@@ -416,12 +416,31 @@ function cpuCard(m) {
     <div class="bar ${lvl(cpu)}"><i style="width:${cpu || 0}%"></i></div>
     <div class="cores">${(m?.cpu?.cpus || []).map((c) => `<i title="${pct(c.percentTotal)}"><b style="height:${c.percentTotal}%"></b></i>`).join('')}</div>`;
 }
+// Linux's available memory includes reclaimable cache. Unraid's raw "used"
+// may count that cache while percentTotal does not. Derive all three values
+// from a single snapshot, preferring total - available.
+function memoryUsage(x) {
+  const numeric = v => v != null && typeof v !== 'boolean' && String(v).trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+  const total = numeric(x?.total), reportedAvailable = numeric(x?.available);
+  const reportedPercent = numeric(x?.percentTotal);
+  if (!(total > 0)) return { total: null, used: null, available: null, percent: null, estimated: false };
+  if (reportedAvailable != null && reportedAvailable <= total) {
+    const used = total - reportedAvailable;
+    return { total, used, available: reportedAvailable, percent: used * 100 / total, estimated: false };
+  }
+  if (reportedPercent != null && reportedPercent <= 100) {
+    const used = total * reportedPercent / 100;
+    return { total, used, available: total - used, percent: reportedPercent, estimated: true };
+  }
+  return { total, used: null, available: null, percent: null, estimated: false };
+}
 function memCard(m) {
-  const x = m?.memory;
-  return `<h3>Memory <span>${pct(x?.percentTotal)}</span></h3>
-    <div class="bar ${lvl(x?.percentTotal)}"><i style="width:${x?.percentTotal || 0}%"></i></div>
-    <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${mem(x?.used)} of ${mem(x?.total)}</dd><dt>Available</dt><dd>${mem(x?.available)}</dd>
-    ${Number(x?.swapTotal) ? `<dt>Swap</dt><dd>${mem(x.swapUsed)} / ${mem(x.swapTotal)}</dd>` : ''}</dl>`;
+  const x = m?.memory, usage = memoryUsage(x);
+  const display = n => n == null ? '–' : (usage.estimated ? '≈' : '') + mem(n);
+  return `<h3>Memory <span>${usage.percent == null ? '–' : pct(usage.percent)}</span></h3>
+    <div class="bar ${lvl(usage.percent)}"><i style="width:${usage.percent ?? 0}%"></i></div>
+    <dl class="kv" style="margin-top:10px"><dt>Used</dt><dd>${display(usage.used)} of ${usage.total == null ? '–' : mem(usage.total)}</dd><dt>Available</dt><dd>${display(usage.available)}</dd>
+    ${Number(x?.swapTotal) ? `<dt>Swap</dt><dd>${x.swapUsed == null ? '–' : mem(x.swapUsed)} / ${mem(x.swapTotal)}</dd>` : ''}</dl>`;
 }
 const netsOf = (m) => (m?.network || []).filter((n) => n.operstate !== 'down' && !/^(lo|veth|docker|virbr|vnet|shim)/.test(n.name)).slice(0, 2);
 const netTile = (n) => `<div class="muted small">${esc(n.name)}</div><div style="font-weight:650;margin-top:4px">↓ ${rate(n.rxSec)}</div><div style="font-weight:650">↑ ${rate(n.txSec)}</div>`;
