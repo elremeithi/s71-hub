@@ -201,20 +201,41 @@ function readBody(req) {
   });
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+// Content-addressed script/style paths prevent old WebView or edge-cache assets
+// from surviving a container update. Never cache the entry HTML or mutable aliases.
+const staticNames = ['app.js', 'arraypilot.js', 'style.css'];
+const staticVersions = Object.fromEntries(staticNames.map(n => {
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC, n))).digest('hex').slice(0, 16);
+  return [n, n.replace(/(\.[^.]+)$/, '.' + digest + '$1')];
+}));
+const staticAliases = Object.fromEntries(Object.entries(staticVersions).map(([a,b]) => [b,a]));
+function readyHTML(data) {
+  let html = data.toString('utf8');
+  for (const [name, version] of Object.entries(staticVersions)) html = html.replaceAll('"' + name + '"', '"' + version + '"');
+  return html;
+}
 function serveStatic(req, res, pathname) {
-  const file = path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
-  if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\//,'');
+  const hashed = Object.hasOwn(staticAliases, relative);
+  const file = path.resolve(PUBLIC, hashed ? staticAliases[relative] : relative);
+  if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, { error: 'Forbidden' });
+  const sec = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+  const html = (data) => {
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', ...sec }); res.end(readyHTML(data));
+  };
   fs.readFile(file, (err, data) => {
-    const sec = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
     if (err) {
-      return fs.readFile(path.join(PUBLIC, 'index.html'), (e2, d2) => { if (e2) return send(res, 404, { error: 'Not found' }); res.writeHead(200, { 'Content-Type': MIME['.html'], ...sec }); res.end(d2); });
+      if (/\.(js|css)$/i.test(relative)) return send(res, 404, { error: 'Not found' });
+      return fs.readFile(path.join(PUBLIC, 'index.html'), (e2, d2) => { if (e2) return send(res, 404, { error: 'Not found' }); html(d2); });
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...sec });
+    if (path.extname(file) === '.html') return html(data);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+      'Cache-Control': hashed ? 'private, max-age=31536000, immutable' : 'no-store', ...sec });
     res.end(data);
   });
 }
 // What the page may know of a server: never a key, nor a piece of one. fixed: both keys come from the container settings.
-const publicServer = (s) => ({ id: s.id, name: s.name, url: s.url, demo: s.url === 'demo', hasKey: !!s.apiKey, hasActionKey: !!withKeys(s).actionKey, fixed: !!withKeys(s).actionKey && !s.actionKey });
+const publicServer = (s) => ({ id: s.id, name: s.name, url: s.url, demo: s.url === 'demo', local: isEnvServer(s), hasKey: !!s.apiKey, hasActionKey: !!withKeys(s).actionKey, fixed: !!withKeys(s).actionKey && !s.actionKey });
 // A saved key only goes to the address it was given for: another one needs it typed again.
 function sameAddress(s, url) {
   if (url && url !== s.url && (s.url === 'demo' || endpoint({ url }) !== endpoint(s))) throw httpErr(400, 'The address is different, so enter the API key again');
@@ -325,7 +346,7 @@ route('GET', '/api/s/:sid/overview', async (req, res, p, b, url) => {
 // view comes from RaidPilot (it reads the process table of the server it runs on).
 const diskPrev = new Map(); // sid -> { at, disks: { name: [reads, writes] } }
 route('GET', '/api/s/:sid/activity', async (req, res, p) => {
-  const [a, v, sync] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true }), gql(p.sid, 'ActivitySync', {}, { partial: true })]);
+  const [a, v, sync] = await Promise.allSettled([gql(p.sid, 'Activity', {}, { partial: true }), gql(p.sid, 'ActivityVars', {}, { partial: true, timeout: 4000 }), gql(p.sid, 'ActivitySync', {}, { partial: true, timeout: 4000 })]);
   if (a.status === 'rejected') throw a.reason;
   const arr = a.value.array || {}, now = Date.now();
   const prev = diskPrev.get(p.sid), cur = {};
@@ -334,7 +355,7 @@ route('GET', '/api/s/:sid/activity', async (req, res, p) => {
     cur[d.name] = [r, w];
     const was = prev?.disks[d.name], secs = prev ? (now - prev.at) / 1000 : 0;
     const ok = was && secs > 0 && r >= was[0] && w >= was[1];
-    return { name: d.name, device: d.device, spinning: d.isSpinning, readOps: ok ? (r - was[0]) / secs : null, writeOps: ok ? (w - was[1]) / secs : null };
+    return { name: d.name, device: d.device, status: d.status, spinning: d.isSpinning, readOps: ok ? (r - was[0]) / secs : null, writeOps: ok ? (w - was[1]) / secs : null };
   });
   const vars = v.status === 'fulfilled' ? v.value.vars || {} : {};
   const driver = sync.status === 'fulfilled' ? sync.value.vars || {} : {};

@@ -73,3 +73,46 @@ test('actual web dashboard activity renderer prioritizes rebuild, not Quiet or d
   assert.equal(result[0].title,'Rebuilding Disk 12');
   assert.match(result[0].sub,/1\.3% done.*49\.5 MB\/s.*In progress/);
 });
+
+test('host-native data rebuild wins for the local server even when API reports idle', () => {
+  const js = fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+  const fragment = js.slice(js.indexOf('function activityRows('), js.indexOf('// transferText is'));
+  const native= read(raw).view;
+  const result=vm.runInNewContext(fragment+';activityRows({api:{parity:{running:false},disks:[]},hub:{available:true,arrayDriverKnown:true,arrayOperation:native,groups:[],disks:[]}})',{
+    native,AI:{parity:'parity'},I:{},S:{data:{},sid:'one',servers:[{id:'one',local:true}]},MB:1e6,rate:n=>String(n),dur:n=>String(n)
+  });
+  assert.equal(result[0].title,'Rebuilding Disk 12');
+});
+
+test('local array must never masquerade as remote array', () => {
+  const js = fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+  const fragment = js.slice(js.indexOf('function activityRows('), js.indexOf('// transferText is'));
+  const native= read(raw).view;
+  const result=vm.runInNewContext(fragment+';activityRows({api:{parity:{running:false}},hub:{available:true,arrayDriverKnown:true,arrayOperation:native,groups:[],disks:[]}})',{
+    native,AI:{parity:'parity'},I:{},S:{data:{},sid:'remote',servers:[{id:'remote',local:false}]},MB:1e6,rate:n=>String(n),dur:n=>String(n)
+  });
+  assert.equal(result[0].title,'Local host: Rebuilding Disk 12');
+});
+
+test('stale API operation loses to verified idle local driver', () => {
+  const js = fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+  const fragment = js.slice(js.indexOf('function activityRows('), js.indexOf('// transferText is'));
+  const native=read(raw).view;
+  const result=vm.runInNewContext(fragment+';activityRows({api:{parity:{running:true},arrayOperation:native},hub:{available:true,arrayDriverKnown:true,groups:[],disks:[]}})',{
+    native,AI:{parity:'parity'},I:{},S:{data:{},sid:'one',servers:[{id:'one',local:true}]},MB:1e6,rate:n=>String(n),dur:n=>String(n)
+  });
+  assert.equal(result.length,0);
+});
+
+test('only a matching invalid target and read/write pattern earns a clearly inferred rebuild', () => {
+  const js = fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+  const fragment = js.slice(js.indexOf('function activityRows('), js.indexOf('// transferText is'));
+  const disks=[{name:'disk12',device:'sdb',status:'INVALID'},{name:'disk1',device:'sdc',status:'OK'},{name:'disk2',device:'sdd',status:'OK'},{name:'disk3',device:'sde',status:'OK'},{name:'parity',device:'sdf',status:'OK'},{name:'parity2',device:'sdg',status:'OK'}];
+  const rates=disks.map(d=>({dev:d.device,write:d.name==='disk12'?93e6:0,read:d.name==='disk12'?0:93e6}));
+  const ctx={AI:{parity:'parity'},I:{},S:{data:{},sid:'one',servers:[{id:'one',local:true}]},MB:1e6,rate:n=>(n/1e6)+' MB/s',dur:n=>String(n),disks,rates};
+  const result=vm.runInNewContext(fragment+';activityRows({api:{disks,parity:{running:false}},hub:{available:true,groups:[],disks:rates}})',ctx);
+  assert.equal(result[0].title,'Likely rebuilding Disk 12');
+  assert.match(result[0].sub,/Inferred.*Native progress unavailable/);
+  const absent=vm.runInNewContext(fragment+';activityRows({api:{disks,parity:{running:false}},hub:{available:true,groups:[],disks:rates.map(d=>({...d,write:0}))}})',ctx);
+  assert.equal(absent.length,0);
+});

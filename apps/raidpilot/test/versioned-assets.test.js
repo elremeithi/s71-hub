@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const {startRaidPilot}=require('./helper');
+test('entry HTML revalidates and serves hashed current dashboard assets', async t=>{
+ const s=await startRaidPilot();
+ t.after(()=>s.stop());
+ const html=await fetch(s.base+'/');
+ assert.equal(html.status,200);
+ assert.equal(html.headers.get('cache-control'),'no-store');
+ const body=await html.text();
+ const path=/src="(app\.[a-f0-9]{16}\.js)"/.exec(body)?.[1];
+ assert.ok(path);
+ const asset=await fetch(s.base+'/'+path);
+ assert.equal(asset.status,200);
+ const bytes=Buffer.from(await asset.arrayBuffer());
+ assert.equal(crypto.createHash('sha256').update(bytes).digest('hex').slice(0,16),path.split('.')[1]);
+ assert.match(bytes.toString(),/function memoryUsage/);
+ assert.match(await (await fetch(s.base+'/app.js')).headers.get('cache-control'),/no-store/);
+ assert.equal((await fetch(s.base+'/app.deadbeefdeadbeef.js')).status,404);
+});

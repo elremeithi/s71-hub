@@ -72,17 +72,19 @@ type shareConn struct {
 }
 
 type Activity struct {
-	Available bool            `json:"available"`
-	Reason    string          `json:"reason,omitempty"`
-	FullIO    bool            `json:"fullIO"` // every program's I/O was readable
-	At        int64           `json:"at"`
-	Seconds   float64         `json:"seconds"` // sampling window
-	Groups    []ActivityGroup `json:"groups"`
-	Disks     []ActivityDisk  `json:"disks"`
-	Net       *ActivityNet    `json:"net,omitempty"`
-	Alert     *GuardAlert     `json:"alert,omitempty"`    // ransomware-like activity, from the background guard
-	Transfer  *Transfer       `json:"transfer,omitempty"` // a large file transfer that's going on (transfers.go)
-	Earlier   int             `json:"transfers"`          // how many there have been
+	Available        bool                `json:"available"`
+	Reason           string              `json:"reason,omitempty"`
+	FullIO           bool                `json:"fullIO"` // every program's I/O was readable
+	At               int64               `json:"at"`
+	Seconds          float64             `json:"seconds"` // sampling window
+	Groups           []ActivityGroup     `json:"groups"`
+	Disks            []ActivityDisk      `json:"disks"`
+	Net              *ActivityNet        `json:"net,omitempty"`
+	ArrayDriverKnown bool                `json:"arrayDriverKnown"`
+	ArrayOperation   *HostArrayOperation `json:"arrayOperation,omitempty"`
+	Alert            *GuardAlert         `json:"alert,omitempty"`    // ransomware-like activity, from the background guard
+	Transfer         *Transfer           `json:"transfer,omitempty"` // a large file transfer that's going on (transfers.go)
+	Earlier          int                 `json:"transfers"`          // how many there have been
 
 	conns   []shareConn // computers connected to the shares
 	sharing float64     // processor time the file sharing took, in percent of one core
@@ -157,6 +159,11 @@ func (s *Sampler) Sample() (*Activity, error) {
 	secs := s.at.Sub(prevAt).Seconds()
 	cpuTotal := float64(s.cpu - prevCPU)
 	a := &Activity{Available: true, At: s.at.UnixMilli(), Seconds: secs, FullIO: fullIO, tot: s.tot, conns: s.shareConns()}
+	var priorArray *HostArrayOperation
+	if s.last != nil {
+		priorArray = s.last.ArrayOperation
+	}
+	a.ArrayOperation, a.ArrayDriverKnown = readHostArray(s.root, priorArray, s.at)
 
 	groups := map[string]*ActivityGroup{}
 	best := map[string]float64{}

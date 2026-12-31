@@ -935,9 +935,13 @@ async function copyActivity({ summary }) {
 
 function activityRows({ api, hub }) {
   const out = [];
-  const p = api?.parity;
-  const operation = api?.arrayOperation;
-  if (operation) {
+  const local = S.servers?.find(s => s.id === S.sid)?.local === true;
+  const driverKnown = local && hub?.arrayDriverKnown === true;
+  const p = driverKnown ? null : api?.parity;
+  // Known host status takes precedence for the local server. For a different
+  // server, the host's own operation must remain explicitly labelled local.
+  const operation = driverKnown ? hub.arrayOperation : api?.arrayOperation;
+  const operationRow = (operation, localHost = false) => {
     const diskNames = (operation.disks || []).filter(x => /^disk[1-9]\d{0,2}$/.test(x)).map(x => 'Disk ' + x.slice(4));
     const names = diskNames.join(', ');
     const title = ({
@@ -958,12 +962,35 @@ function activityRows({ api, hub }) {
     const detail = [progress != null ? (operation.estimated ? '≈' : '') + progress.toFixed(1) + '% done' : '', speed > 0 ? rate(speed) : '',
       !operation.paused && operation.eta > 0 ? dur(operation.eta) + ' remaining (estimated)' : '',
       operation.paused ? 'Paused' : 'In progress'].filter(Boolean).join(' · ');
-    out.push({ icon: AI.parity, level: 'warn', title: operation.paused ? title + ' (paused)' : title, sub: detail, detail, pct: progress });
-  } else if (p && (p.running || p.paused)) {
+    return { icon: AI.parity, level: 'warn', title: (localHost ? 'Local host: ' : '') + (operation.paused ? title + ' (paused)' : title), sub: detail, detail, pct: progress };
+  };
+  if (operation) out.push(operationRow(operation));
+  else if (p && (p.running || p.paused)) {
     out.push({ icon: AI.parity, level: 'warn', title: p.paused ? 'Parity check paused' : (p.correcting ? 'Parity check running (correcting)' : 'Parity check running'),
       sub: `${p.progress ?? 0}% done${p.speed ? ' · ' + p.speed : ''}${p.errors ? ` · ${p.errors} errors` : ''}`, pct: p.progress,
       detail: [Number.isFinite(p.progress) && p.progress + '% done', /^\d+(?:\.\d+)?\s*[KMGT]?B\/s$/i.test(p.speed) && p.speed,
         Number.isInteger(p.errors) && p.errors > 0 && p.errors + ' errors'].filter(Boolean).join(' · ') });
+  }
+  if (!local && hub?.arrayOperation) out.push(operationRow(hub.arrayOperation, true));
+  // Only use I/O-pattern inference when the selected host is known to be
+  // local AND the native driver state is unavailable. An invalid disk alone
+  // never means it is rebuilding; all parity disks and most surviving data
+  // disks must be reading steadily while only the invalid disk is writing.
+  if (local && !driverKnown && !operation && !(p?.running || p?.paused) && hub?.available) {
+    const disks = api?.disks || [];
+    const byDev = new Map((hub.disks || []).map(d => [d.dev,d]));
+    const targets = disks.filter(d => /^disk[1-9]\d{0,2}$/.test(d.name) && /^(?:DISK_)?INVALID$/i.test(String(d.status)));
+    const data = disks.filter(d => /^disk[1-9]\d{0,2}$/.test(d.name));
+    const parity = disks.filter(d => /^parity(?:2)?$/i.test(d.name));
+    const io = d => byDev.get(String(d.device || '').replace(/^\/dev\//,''));
+    if (targets.length===1 && data.length>=3 && parity.length && io(targets[0])) {
+      const target=targets[0], write=Number(io(target).write);
+      const similar = d => { const q=io(d); return q && Number(q.read)>=write*0.7 && Number(q.read)<=write*1.4 && Number(q.write)<write*0.15; };
+      const survivors=data.filter(d=>d!==target);
+      if (write>5*MB && Number(io(target).read)<write*0.25 && parity.every(similar) && survivors.filter(similar).length>=Math.ceil(survivors.length*0.7)) {
+        out.push({icon:AI.parity,level:'warn',title:'Likely rebuilding Disk '+target.name.slice(4),sub:'Inferred from array I/O · '+rate(write)+' · Native progress unavailable'});
+      }
+    }
   }
   const groups = hub?.available ? hub.groups || [] : [];
   const g = (k) => groups.filter((x) => x.kind === k);

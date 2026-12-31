@@ -233,7 +233,7 @@ function showFrame(id, src) {
     const f = document.createElement('iframe');
     f.className = 'frame';
     f.title = id;
-    f.src = src || (id === 'raidpilot' ? '/app/raidpilot/' : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/'));
+    f.src = src || (id === 'raidpilot' ? '/app/raidpilot/?v=' + encodeURIComponent(S.me?.version || '') : (S.me.menu.find((m) => m.id === id)?.path || '/app/' + id + '/'));
     f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen; camera; autoplay');
     Search.watch(f);
     main.appendChild(f);
