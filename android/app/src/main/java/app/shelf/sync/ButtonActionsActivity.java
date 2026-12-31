@@ -1,6 +1,8 @@
 package app.shelf.sync;
 
 import android.app.*;
+import android.app.role.RoleManager;
+import android.os.Build;
 import android.content.*;
 import android.os.Bundle;
 import android.net.Uri;
@@ -11,7 +13,6 @@ import android.widget.*;
  * explicit, allowlisted navigation command while the phone is unlocked. */
 public final class ButtonActionsActivity extends Activity {
     private static final int REQUEST=8171;
-    private TextView diagnostic;
     private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener permissionResult=(request,result)->{
         if(request==REQUEST)runOnUiThread(()->{if(!isFinishing())draw();});
     };
@@ -32,34 +33,20 @@ public final class ButtonActionsActivity extends Activity {
     private void draw(){
         LinearLayout p=Ui.page(this);
         heading(p,"Button Actions");
-        note(p,"Choose what a hold does. Normal taps are unchanged. Android may reserve its software Back and Recents buttons; Shizuku cannot make SystemUI deliver missing hold events. The built-in Home assistant setting is kept intact.");
+        note(p,"Choose what a hold does. Normal taps are unchanged. You can assign Home hold through Android’s digital assistant role. Back and Recents holds work on RaidPilot’s own buttons; Shizuku cannot receive the operating system’s reserved navigation-bar hold events.");
+        choose(p,"home","Hold Home (assistant & in-app)");
         choose(p,"back","Hold Back");
         choose(p,"recents","Hold Recents");
-        choose(p,"home","Hold in-app Home button");
-        choose(p,"shortcut","Accessibility shortcut");
-        button(p,"System Home assistant settings",()->{
-            try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception ex){startActivity(new Intent(Settings.ACTION_SETTINGS));}
-        });
-        heading(p,"System button support (optional)");
-        note(p,"Android accessibility access is optional. This service requests no screen content, does not record typing or send anything, and only handles Back/Recents key events if you enable the switch. Android owns Home and gesture navigation.");
-        button(p,ButtonActionService.connected()?"Accessibility settings · connected":"Enable accessibility shortcut in Android settings",()->openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        heading(p,"Native Home assistant");
+        note(p,HomeActionActivity.selected(this)?"RaidPilot is the selected assistant. The physical Home hold invokes your selected action if Android delivers the assistant gesture.":"Choose RaidPilot as your digital assistant to replace the existing Home-hold assistant. Android asks for your consent; no accessibility service or floating shortcut is used.");
+        note(p,"Only the selected local action runs. RaidPilot does not read assist context, screenshots, or voice input. If no custom action is selected, Home hold opens these settings.");
+        button(p,"Choose RaidPilot as digital assistant",this::chooseAssistant);
+        button(p,"Android digital assistant settings",()->openSettings(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)));
         heading(p,"Restricted settings help");
         note(p,"Android may restrict sensitive permissions for sideloaded apps. Attempt the intended permission in Android settings first, then open that app's App info. If Android offers Allow restricted settings in its three-dot menu, approve only for an app you trust. We open the system screen; we never change this protection or grant permissions for you.");
         button(p,"Open RaidPilot app info",()->openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package",getPackageName(),null))));
         button(p,"Open all apps in Android Settings",()->openSettings(new Intent(Settings.ACTION_APPLICATION_SETTINGS)));
         button(p,"Open notification access settings",()->openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        Switch sw=new Switch(this);sw.setText("Try global Back / Recents hold recognition");sw.setChecked(ButtonActions.global(this));Ui.add(p,sw,8);
-        sw.setOnCheckedChangeListener((v,on)->{
-            if(!on){ButtonActions.global(this,false);draw();return;}
-            new AlertDialog.Builder(this).setTitle("Try global navigation keys?")
-              .setMessage("Only if Android delivers actual Back or Recents key events. Short presses are replayed as the normal navigation action; gestures, Home and other keys are untouched. If navigation feels different, disable this here or in Android Accessibility settings. No screen or keyboard data is stored.")
-              .setPositiveButton("Enable",(d,w)->{ButtonActions.global(this,true);draw();})
-              .setNegativeButton("Cancel",(d,w)->draw()).setOnCancelListener(d->draw()).show();
-        });
-        diagnostic=Ui.text(this,"Last navigation diagnostic: "+ButtonActionService.status(),14,R.color.dim,false);
-        Ui.add(p,diagnostic,8);
-        button(p,"Refresh diagnostic",()->draw());
-        note(p,"If holding a system button sends no event, use the accessibility shortcut (assigned in Android settings), or the in-app Back/Home/Recents shortcuts below.");
         heading(p,"Shizuku & button test");
         note(p,ClipWatch.shizukuAllowed()?"Shizuku allowed. It can open notifications, Quick Settings or Recents on demand, not listen to SystemUI holds.":ClipWatch.shizukuRunning()?"Shizuku running; permission not granted.":"Shizuku is not running. Open Shizuku if you want optional system button actions.");
         if(!ClipWatch.shizukuAllowed())button(p,"Connect Shizuku",()->{
@@ -72,12 +59,21 @@ public final class ButtonActionsActivity extends Activity {
         test(p,"Home","home");
         test(p,"Recents","recents");
         heading(p,"Try system actions");
-        note(p,"The shade and Quick Settings use accessibility first, then Shizuku when authorized. Opening them does not change notification contents or toggle any tiles.");
+        note(p,"The shade and Quick Settings use Shizuku when authorized. Opening them does not change notification contents or toggle any tiles.");
         tryAction(p,"notifications");
         tryAction(p,"quick_settings");
         tryAction(p,"device_settings");
         button(p,"Open side menu now",()->BrowseActivity.showDrawer(this));
-        button(p,"Disable global remapping",()->{ButtonActions.global(this,false);draw();});
+    }
+    private void chooseAssistant(){
+        if(Build.VERSION.SDK_INT>=29){
+            RoleManager role=getSystemService(RoleManager.class);
+            if(role!=null&&role.isRoleAvailable(RoleManager.ROLE_ASSISTANT)&&!role.isRoleHeld(RoleManager.ROLE_ASSISTANT)){
+                try{startActivityForResult(role.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT),8172);return;}
+                catch(RuntimeException ignored){}
+            }
+        }
+        openSettings(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
     }
     private void openSettings(Intent intent){
         try{startActivity(intent);}
@@ -86,7 +82,7 @@ public final class ButtonActionsActivity extends Activity {
     private void tryAction(LinearLayout p,String action){
         button(p,ButtonActions.label(action)+" now",()->{
             if(!ButtonActions.run(this,action))
-                Toast.makeText(this,"Unlock the phone and enable accessibility or Shizuku for system actions.",Toast.LENGTH_LONG).show();
+                Toast.makeText(this,"Unlock the phone and connect Shizuku for system actions.",Toast.LENGTH_LONG).show();
         });
     }
     private void test(LinearLayout p,String title,String key){

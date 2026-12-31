@@ -1,6 +1,5 @@
 package app.shelf.sync;
 import android.app.Application;
-import android.view.KeyEvent;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -13,7 +12,6 @@ import java.util.List;
 public class ButtonActionsTest {
     @Test public void defaultsAndAllowlist(){
         Application c=RuntimeEnvironment.getApplication();
-        assertFalse(ButtonActions.global(c));
         assertEquals("menu",ButtonActions.action(c,"back"));
         assertEquals("default",ButtonActions.action(c,"home"));
         assertEquals("default",ButtonActions.action(c,"recents"));
@@ -21,29 +19,14 @@ public class ButtonActionsTest {
         assertEquals("calculator",ButtonActions.action(c,"back"));
         ButtonActions.set(c,"back","arbitrary shell");
         assertEquals("calculator",ButtonActions.action(c,"back"));
-        ButtonActions.global(c,true);assertTrue(ButtonActions.global(c));
-        ButtonActions.global(c,false);assertFalse(ButtonActions.global(c));
     }
-    @Test public void onlyBackRecentsAreEligible() {
-        assertNull(ButtonActions.rawButton(KeyEvent.KEYCODE_HOME));
-        assertNull(ButtonActions.rawButton(KeyEvent.KEYCODE_A));
-        assertNull(ButtonActions.rawButton(KeyEvent.KEYCODE_VOLUME_UP));
-        assertEquals("back",ButtonActions.rawButton(KeyEvent.KEYCODE_BACK));
-        assertEquals("recents",ButtonActions.rawButton(KeyEvent.KEYCODE_APP_SWITCH));
-    }
-    @Test public void holdPairsByDeviceAndTime() {
-        ButtonActions.Hold h=new ButtonActions.Hold();
-        assertFalse(h.start(KeyEvent.KEYCODE_HOME,1,100,"menu"));
-        assertFalse(h.start(KeyEvent.KEYCODE_BACK,1,100,"default"));
-        assertTrue(h.start(KeyEvent.KEYCODE_BACK,1,100,"menu"));
-        assertFalse(h.matches(KeyEvent.KEYCODE_BACK,2,100));
-        assertFalse(h.matches(KeyEvent.KEYCODE_BACK,1,101));
-        assertTrue(h.matches(KeyEvent.KEYCODE_BACK,1,100));
-        assertFalse(h.longEnough(599,500));
-        assertTrue(h.longEnough(600,500));
-        assertFalse(h.start(KeyEvent.KEYCODE_APP_SWITCH,1,120,"qr"));
-        h.clear();assertFalse(h.matches(KeyEvent.KEYCODE_BACK,1,100));
-        assertTrue(h.start(KeyEvent.KEYCODE_APP_SWITCH,1,120,"qr"));
+    @Test public void legacyShortcutAndGlobalPreferencesAreIgnored(){
+        Application c=RuntimeEnvironment.getApplication();
+        ButtonActions.prefs(c).edit().putBoolean("global",true).putString("shortcut","qr").apply();
+        assertEquals("default",ButtonActions.action(c,"shortcut"));
+        ButtonActions.set(c,"shortcut","menu");
+        assertEquals("qr",ButtonActions.prefs(c).getString("shortcut",""));
+        assertEquals("default",ButtonActions.action(c,"home"));
     }
     @Test public void realToolsScreenOpensAndHasManualFallback(){
         Application c=RuntimeEnvironment.getApplication();
@@ -52,18 +35,16 @@ public class ButtonActionsTest {
         ButtonActionsActivity a=Robolectric.buildActivity(ButtonActionsActivity.class).setup().get();
         android.view.View root=a.findViewById(android.R.id.content);
         assertNotNull(Release314Test.find(root,"Open side menu now"));
-        assertNotNull(Release314Test.find(root,"Disable global remapping"));
-        assertFalse(ButtonActions.global(a));
+        assertNotNull(Release314Test.find(root,"Choose RaidPilot as digital assistant"));
+        assertNull(Release314Test.find(root,"Accessibility shortcut"));
     }
     @Test public void newActionsPersistAndUseFixedSystemCommandArguments(){
         Application c=RuntimeEnvironment.getApplication();
-        assertEquals(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS,ButtonActions.systemAction("notifications"));
-        assertEquals(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS,ButtonActions.systemAction("quick_settings"));
         assertArrayEquals(new String[]{"cmd","statusbar","expand-notifications"},ButtonActions.shellArgs("notifications"));
         assertArrayEquals(new String[]{"cmd","statusbar","expand-settings"},ButtonActions.shellArgs("quick_settings"));
         assertArrayEquals(new String[]{"input","keyevent","187"},ButtonActions.shellArgs("phone_recents"));
         assertNull(ButtonActions.shellArgs("cmd statusbar disable"));
-        assertEquals(0,ButtonActions.systemAction("unknown"));
+        assertNull(ButtonActions.shellArgs("unknown"));
         assertNull(ButtonActions.shellArgs("device_settings"));
         assertEquals("menu",ButtonActions.action(c,"back"));
         for(String action:List.of("notifications","quick_settings","device_settings","apps","battery","phone_recents","phone_home")){
@@ -113,9 +94,48 @@ public class ButtonActionsTest {
         assertEquals(android.provider.Settings.ACTION_APPLICATION_SETTINGS,org.robolectric.Shadows.shadowOf(a).getNextStartedActivity().getAction());
         assertTrue(notices.performClick());
         assertEquals(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,org.robolectric.Shadows.shadowOf(a).getNextStartedActivity().getAction());
-        assertFalse(ButtonActions.global(a)); // viewing settings never enables a service
     }
 
+    @Test public void assistantEntryIsSystemProtectedAndOldServiceIsRemoved() throws Exception{
+        Application c=RuntimeEnvironment.getApplication();
+        android.content.pm.ActivityInfo info=c.getPackageManager().getActivityInfo(
+            new android.content.ComponentName(c,HomeActionActivity.class),0);
+        assertTrue(info.exported);
+        assertEquals("android.permission.BIND_VOICE_INTERACTION",info.permission);
+        assertFalse(HomeActionActivity.allowed(c,new android.content.Intent(android.content.Intent.ACTION_VIEW)));
+        assertFalse(HomeActionActivity.allowed(c,new android.content.Intent(android.content.Intent.ACTION_ASSIST)));
+        try {
+            c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,"app.shelf.sync.ButtonActionService"),0);
+            fail("Retired Button Actions service still registered");
+        } catch(android.content.pm.PackageManager.NameNotFoundException expected){}
+        assertNotNull(c.getPackageManager().getServiceInfo(new android.content.ComponentName(c,ToastHistory.class),0));
+    }
+    @Test @Config(sdk=35) public void selectedAssistantDispatchesOnlySavedActionWhileUnlocked(){
+        Application c=RuntimeEnvironment.getApplication();
+        android.app.role.RoleManager role=c.getSystemService(android.app.role.RoleManager.class);
+        org.robolectric.shadows.ShadowRoleManager shadow=org.robolectric.Shadows.shadowOf(role);
+        shadow.addAvailableRole(android.app.role.RoleManager.ROLE_ASSISTANT);
+        shadow.addHeldRole(android.app.role.RoleManager.ROLE_ASSISTANT);
+        android.app.KeyguardManager k=c.getSystemService(android.app.KeyguardManager.class);
+        android.os.PowerManager p=c.getSystemService(android.os.PowerManager.class);
+        org.robolectric.Shadows.shadowOf(k).setKeyguardLocked(false);
+        org.robolectric.Shadows.shadowOf(p).setIsInteractive(true);
+        ButtonActions.set(c,"home","device_settings");
+        android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_ASSIST)
+            .putExtra("action","qr");
+        assertTrue(HomeActionActivity.allowed(c,i));
+        HomeActionActivity a=Robolectric.buildActivity(HomeActionActivity.class,i).create().get();
+        assertEquals(android.provider.Settings.ACTION_SETTINGS,org.robolectric.Shadows.shadowOf(a).getNextStartedActivity().getAction());
+        assertTrue(a.isFinishing());
+        org.robolectric.Shadows.shadowOf(k).setKeyguardLocked(true);
+        assertFalse(HomeActionActivity.allowed(c,i));
+        org.robolectric.Shadows.shadowOf(k).setKeyguardLocked(false);
+        org.robolectric.Shadows.shadowOf(p).setIsInteractive(false);
+        assertFalse(HomeActionActivity.allowed(c,i));
+        org.robolectric.Shadows.shadowOf(p).setIsInteractive(true);
+        shadow.removeHeldRole(android.app.role.RoleManager.ROLE_ASSISTANT);
+        assertFalse(HomeActionActivity.allowed(c,i));
+    }
     @Test public void toolsReachableAndNativeShortcutsValid(){
         Application c=RuntimeEnvironment.getApplication();
         assertTrue(MenuPins.local(c,"do:buttons"));
