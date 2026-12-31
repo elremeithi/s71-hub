@@ -317,6 +317,12 @@
         </service>
         <activity android:name=".CodesActivity" android:label="One-time codes" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CalculatorActivity" android:exported="false" android:label="Calculator" android:theme="@style/AppTheme.Shell" />
+        <activity android:name=".ButtonActionsActivity" android:exported="false" android:label="Button Actions" android:parentActivityName=".BrowseActivity"/>
+        <service android:name=".ButtonActionService" android:label="RaidPilot Button Actions"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/button_actions_accessibility"/>
+        </service>
         <activity android:name=".PhoneRoutinesActivity" android:exported="false" android:label="Phone automations" android:parentActivityName=".BrowseActivity"/>
         <receiver android:name=".PhoneRoutineBoot" android:exported="false">
             <intent-filter>

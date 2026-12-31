@@ -62,6 +62,7 @@ final class Go {
         out.add(new Target("do:send", "Send clipboard", R.drawable.ic_send, Kind.PHONE));
         if (has(menu, "documents")) out.add(new Target("do:scan", "Scan a paper", R.drawable.ic_scan, Kind.PHONE));
         if (has(menu, "homenet")) out.add(new Target("do:wake", "Wake a PC", R.drawable.ic_wake, Kind.PHONE));
+        out.add(new Target("do:buttons","Button Actions",R.drawable.hub_settings,Kind.PHONE));
         if (Hub.capability(c,"phone-calculator")) out.add(new Target("do:calculator", "Calculator", R.drawable.ic_calculator, Kind.PHONE));
         if(Hub.capability(c,"phone-routines")) out.add(new Target("do:routines","Phone automations",R.drawable.ic_routines,Kind.PHONE));
         out.add(new Target("do:alarms", "Alarms", R.drawable.ic_alarm, Kind.PHONE));
@@ -120,6 +121,7 @@ final class Go {
             case "do:qr": i = new Intent(c, QrScanner.class); break;
             case "do:scan": i = BrowseActivity.at(c, "#/documents/scan"); break;
             case "do:wake": i = new Intent(c, WakeActivity.class); break;
+            case "do:buttons": i=new Intent(c,ButtonActionsActivity.class);break;
             case "do:calculator": if (!Hub.capability(c,"phone-calculator")) return; i = new Intent(c, CalculatorActivity.class); break;
             case "do:routines": if(!Hub.capability(c,"phone-routines"))return; i=new Intent(c,PhoneRoutinesActivity.class); break;
             case "do:alarms": i = new Intent(c, AlarmsActivity.class); break;

@@ -705,8 +705,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     private void fireBackHold() {
         if (backDown < 0 || backConsumed || !canHoldBack()) return;
-        backConsumed = true;
-        if (!drawer.isOpen()) drawer.open();
+        String action=ButtonActions.action(this,"back");
+        if (!ButtonActions.available(this,action)) return;
+        if (action.equals("menu")) { if (!drawer.isOpen()) drawer.open(); backConsumed=true; }
+        else backConsumed=ButtonActions.run(this,action);
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {

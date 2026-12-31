@@ -10,4 +10,5 @@
     <string name="widget_pihole">How much Pi-hole blocked in the last 24 hours, and a button to pause it.</string>
     <string name="widget_clip">What you copied on your other devices: tap to copy it here. Send sends this phone\'s clipboard.</string>
     <string name="widget_sync">Your sync folders and when they last synced, with Sync now.</string>
+    <string name="button_actions_accessibility_description">Optional RaidPilot shortcut and navigation button hold recognition. No screen content, typing history or network transfer.</string>
 </resources>

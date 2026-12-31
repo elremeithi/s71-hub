@@ -59,6 +59,7 @@ final class LauncherShortcuts {
         add(c,out,phone("do:qr-settings","QR Scanner settings",R.drawable.hub_settings));
         add(c,out,phone("do:send","Send clipboard",R.drawable.ic_send));
         add(c,out,phone("do:scan","Scan a paper",R.drawable.ic_scan));
+        add(c,out,phone("do:buttons","Button Actions",R.drawable.hub_settings));
         add(c,out,phone("do:calculator","Calculator",R.drawable.ic_calculator));
         add(c,out,phone("do:routines","Phone automations",R.drawable.ic_routines));
         add(c,out,phone("do:alarms","Alarms",R.drawable.ic_alarm));

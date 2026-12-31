@@ -182,6 +182,8 @@ final class Drawer extends FrameLayout {
         }
         if (!hidden.contains("phone-qr") && QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, "do:qr", () -> a.startActivity(new Intent(a, QrScanner.class)));
         if (!hidden.contains("phone-qr")) row(R.drawable.hub_settings, "QR Scanner settings", "do:qr-settings", () -> QrScanner.settings(a));
+        title("Tools");
+        row(R.drawable.hub_settings, "Button Actions", "do:buttons", () -> Go.run(a, "do:buttons"));
         if (!hidden.contains("phone-calculator")) row(R.drawable.ic_calculator, "Calculator", "do:calculator", () -> Go.run(a, "do:calculator"));
         if (!hidden.contains("phone-routines")) row(R.drawable.ic_routines, "Phone automations", "do:routines", () -> Go.run(a, "do:routines"));
         if (!hidden.contains("phone-alarms")) row(R.drawable.ic_alarm, "Alarms", "do:alarms", () -> Go.run(a, "do:alarms"));
