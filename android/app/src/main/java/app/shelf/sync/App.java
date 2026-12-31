@@ -17,6 +17,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
         super.onCreate();
         registerActivityLifecycleCallbacks(this);
         power.start(this);
+        if(getSystemService(android.os.UserManager.class).isUserUnlocked()&&PhoneRoutines.enabled(this)){PhoneRoutines.install(this);PhoneRoutines.schedule(this,false);}
         if (getSystemService(android.os.UserManager.class).isUserUnlocked()) batteryWatch.update(this);
     }
 

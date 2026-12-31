@@ -35,11 +35,11 @@ public class BottomMenuTest {
         bar.refresh();
     }
     private View view(String tag) { return bar.findViewWithTag(tag); }
-    @Test public void actualBrowseRootHasFixedDrawerAndFourShortcuts() {
+    @Test public void actualBrowseRootHasDefaultMenuAndFourShortcuts() {
         assertNotNull(bar.getParent());
         assertNotNull(view("bottom-menu-button"));
-        assertEquals(List.of("#/home","#/search","do:alerts","do:qr"),BottomMenu.load(a));
-        for(String k:BottomMenu.load(a)) assertNotNull(view("bottom-shortcut-"+k));
+        assertEquals(List.of(BottomMenu.MENU,"#/home","#/search","do:alerts","do:qr"),BottomMenu.load(a));
+        for(String k:BottomMenu.load(a)) assertNotNull(view(BottomMenu.MENU.equals(k)?"bottom-menu-button":"bottom-shortcut-"+k));
         view("bottom-menu-button").performClick();
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
         assertTrue(drawer.isOpen());
@@ -47,7 +47,7 @@ public class BottomMenuTest {
         assertFalse(drawer.isOpen());
     }
     @Test public void persistenceOrderEmptyAndValidation() {
-        assertEquals(List.of("do:places","do:qr","do:battery","#/home"),
+        assertEquals(List.of("do:places","do:qr","do:battery","#/home","#/search"),
                 BottomMenu.clean(List.of("do:places","#/places","https://fixture.invalid","do:qr","do:qr","do:battery","#/home","#/search")));
         BottomMenu.save(a,List.of("do:battery","do:qr"));
         bar.refresh();
@@ -57,25 +57,27 @@ public class BottomMenuTest {
         BottomMenu.save(a,List.of());
         bar.refresh();
         assertTrue(BottomMenu.load(a).isEmpty());
-        assertNotNull(view("bottom-menu-button"));
+        assertNull(view("bottom-menu-button"));
+        assertEquals(View.GONE,bar.getVisibility());
+        assertNotNull(Release314Test.find(a.findViewById(android.R.id.content),"Menu"));
         assertNull(view("bottom-shortcut-do:qr"));
     }
     @Test public void editorCancelAndSaveAndReset() {
         BottomMenu.save(a,List.of("do:battery","do:qr"));
         bar.refresh();
-        view("bottom-menu-button").performLongClick();
+        view("bottom-shortcut-do:battery").performLongClick();
         AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
         d.getWindow().getDecorView().findViewWithTag("bottom-up-do:qr").performClick();
         d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
         shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals(List.of("do:battery","do:qr"),BottomMenu.load(a));
-        view("bottom-menu-button").performLongClick();
+        view("bottom-shortcut-do:battery").performLongClick();
         d=ShadowAlertDialog.getLatestAlertDialog();
         d.getWindow().getDecorView().findViewWithTag("bottom-up-do:qr").performClick();
         d.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals(List.of("do:qr","do:battery"),BottomMenu.load(a));
-        view("bottom-menu-button").performLongClick();
+        view("bottom-shortcut-do:battery").performLongClick();
         d=ShadowAlertDialog.getLatestAlertDialog();
         d.getWindow().getDecorView().findViewWithTag("bottom-edit-reset").performClick();
         d.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
@@ -112,7 +114,7 @@ public class BottomMenuTest {
         assertTrue(menu.getMeasuredHeight()>=Ui.dp(a,48));
         assertEquals(0,menu.getLeft());
         for(String k:BottomMenu.load(a)) {
-            View v=view("bottom-shortcut-"+k);
+            View v=view(BottomMenu.MENU.equals(k)?"bottom-menu-button":"bottom-shortcut-"+k);
             assertTrue(k,v.getMeasuredWidth()>=Ui.dp(a,48));
             assertTrue(k,v.getMeasuredHeight()>=Ui.dp(a,48));
         }
@@ -129,6 +131,35 @@ public class BottomMenuTest {
             assertEquals(180,content.getPaddingBottom());
             assertEquals(View.GONE,bar.getVisibility());
         }
+    }
+    @Test public void upgradeKeepsOldChoicesAndLeftSlotCanBeReplaced() {
+        SharedPreferences p=c.getSharedPreferences("bottom-menu-v1",Context.MODE_PRIVATE);
+        p.edit().remove("destinations-v2").putString("destinations","[\"do:battery\",\"do:qr\"]").apply();
+        assertEquals(List.of(BottomMenu.MENU,"do:battery","do:qr"),BottomMenu.load(a));
+        assertTrue(p.contains("destinations-v2"));
+        bar.refresh();
+        view("bottom-menu-button").performLongClick();
+        AlertDialog editor=ShadowAlertDialog.getLatestAlertDialog();
+        editor.getWindow().getDecorView().findViewWithTag("bottom-replace-"+BottomMenu.MENU).performClick();
+        AlertDialog choices=ShadowAlertDialog.getLatestAlertDialog();
+        ListView options=choices.getListView();
+        int position=-1;
+        for(int i=0;i<options.getCount();i++) if("Back".equals(options.getItemAtPosition(i))) position=i;
+        assertTrue(position>=0);
+        options.performItemClick(null,position,options.getItemIdAtPosition(position));
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(List.of(BottomMenu.BACK,"do:battery","do:qr"),BottomMenu.load(a));
+        assertNull(view("bottom-menu-button"));
+        View back=view("bottom-shortcut-"+BottomMenu.BACK);
+        assertNotNull(back); assertEquals(0,((ViewGroup)back.getParent()).indexOfChild(back));
+        Drawer drawer=ReflectionHelpers.getField(a,"drawer");
+        back.performLongClick(); assertTrue(drawer.isOpen());
+        back.performClick(); assertFalse(drawer.isOpen());
+        Release314Test.tap(a,"Menu"); assertTrue(drawer.isOpen());
+        LinearLayout list=ReflectionHelpers.getField(drawer,"list");
+        assertNotNull(Release314Test.find(list.getChildAt(list.getChildCount()-2),"Customize bottom menu"));
     }
     @Test public void launchesViaCheckedDispatcher() {
         BottomMenu.save(a,List.of("#/office","do:battery"));

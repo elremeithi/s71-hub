@@ -337,6 +337,38 @@ public class AlarmsActivity extends Activity {
         @JavascriptInterface public void sample(int tone,int volume){ui.post(()->previewTone(tone,volume));}
         @JavascriptInterface public void theme(String mode){ui.post(()->applyTheme(mode));}
         @JavascriptInterface public String read(){return AlarmClock.read(AlarmsActivity.this);}
+        @JavascriptInterface public String worldClockSearch(String query){
+            try{return WorldClock.search(query).toString();}catch(Exception e){return "[]";}
+        }
+        // This optional integration reuses the prayer tool's single licensed GeoNames catalog.
+        private final java.util.concurrent.atomic.AtomicInteger worldCityGeneration=new java.util.concurrent.atomic.AtomicInteger();
+        @JavascriptInterface public void worldClockCitySearch(String query,int generation){
+            worldCityGeneration.set(generation);
+            if(query==null||query.trim().length()<2||query.length()>100)return;
+            Ui.IO.execute(()->{
+                if(worldCityGeneration.get()!=generation)return;
+                JSONArray matches=new JSONArray();
+                try{
+                    for(OfflineCities.City c:OfflineCities.search(AlarmsActivity.this,query,60)){
+                        if(!WorldClock.validZone(c.zone)||c.name.length()>100)continue;
+                        matches.put(new JSONObject().put("zone",c.zone).put("name",c.name)
+                            .put("detail",c.country+(c.region.isEmpty()?"":" / "+c.region)));
+                    }
+                }catch(Exception ignored){}
+                String response=JSONObject.quote(matches.toString());
+                ui.post(()->{
+                    if(!isDestroyed()&&web!=null&&worldCityGeneration.get()==generation)
+                        web.evaluateJavascript("window.wcCatalogResults&&wcCatalogResults("+generation+","+response+")",null);
+                });
+            });
+        }
+        @JavascriptInterface public String worldClockRead(){return WorldClock.read(AlarmsActivity.this).toString();}
+        @JavascriptInterface public boolean worldClockWrite(String clocks){return WorldClock.store(AlarmsActivity.this,clocks);}
+        @JavascriptInterface public String worldClockNow(boolean military){
+            try{return WorldClock.snapshot(AlarmsActivity.this,military,java.time.Instant.now(),
+                    java.time.ZoneId.systemDefault()).toString();}
+            catch(Exception e){return "{}";}
+        }
         @JavascriptInterface public String access(){
             NotificationManager nm=getSystemService(NotificationManager.class);
             return "["+AlarmClock.exact(AlarmsActivity.this)+","+nm.areNotificationsEnabled()+","+

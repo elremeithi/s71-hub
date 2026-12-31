@@ -66,7 +66,7 @@ public final class TimelineBoundary extends BroadcastReceiver {
         if (blocked(c,System.currentTimeMillis())!=null) return;
         TimelineService.channel(c);
         Notification n=new Notification.Builder(c,TimelineService.CH)
-            .setSmallIcon(R.drawable.ic_place).setContentTitle("Timeline is waiting")
+            .setSmallIcon(R.drawable.hub_timeline).setContentTitle("Timeline is waiting")
             .setContentText("Tap to resume recording while your recording hours are active")
             .setContentIntent(PendingIntent.getActivity(c,0,new Intent(c,TimelineActivity.class),PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true).build();

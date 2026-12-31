@@ -9,7 +9,7 @@ import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={26,34})
+@Config(sdk={26,34,35})
 public class BackDrawerTest {
     BrowseActivity a;
     Drawer drawer;
@@ -37,6 +37,17 @@ public class BackDrawerTest {
         down(); c.windowFocusChanged(false).windowFocusChanged(true);
         send(0,1,KeyEvent.FLAG_LONG_PRESS); send(1,0,0); assertFalse(drawer.isOpen());
         down(); c.pause().resume(); send(0,1,KeyEvent.FLAG_LONG_PRESS); send(1,0,0); assertFalse(drawer.isOpen());
+    }
+    @Test public void holdWithoutRepeatedKeyEvents(){
+        down();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ViewConfiguration.getLongPressTimeout()+20));
+        assertTrue(drawer.isOpen());
+        assertTrue(send(1,0,0));
+        assertTrue(drawer.isOpen());
+        down();send(1,0,0);assertFalse(drawer.isOpen());
+        down();send(1,0,KeyEvent.FLAG_CANCELED);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ViewConfiguration.getLongPressTimeout()+20));
+        assertFalse(drawer.isOpen());
     }
     @Test public void textEditor(){
         android.widget.EditText editor=new android.widget.EditText(a);

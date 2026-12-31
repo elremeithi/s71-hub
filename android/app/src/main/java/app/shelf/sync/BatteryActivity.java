@@ -71,11 +71,48 @@ public final class BatteryActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         s=prefs(this);selected=device(this);
+        // The platform action bar overlapped this un-inset scroll view on edge-to-edge
+        // Android. Own the header and the page in one vertical, inset-aware layout.
+        LinearLayout frame=Ui.column(this);
+        frame.setTag("battery-frame");
+        frame.setBackgroundColor(getColor(R.color.bg));
+        LinearLayout header=Ui.row(this);
+        header.setTag("battery-header");
+        header.setBackgroundColor(getColor(R.color.pane));
+        ImageButton back=new ImageButton(this);
+        back.setTag("battery-back");
+        back.setImageResource(R.drawable.hub_back);
+        back.setColorFilter(getColor(R.color.text));
+        back.setContentDescription("Go back (hold for side menu)");
+        back.setTooltipText("Go back · hold for side menu");
+        back.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF),null,null));
+        back.setOnClickListener(v->onBackPressed());
+        back.setOnLongClickListener(v->{BrowseActivity.showDrawer(this);finish();return true;});
+        header.addView(back,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48)));
+        TextView title=Ui.text(this,"Battery monitor",18,R.color.text,true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        frame.addView(header,new LinearLayout.LayoutParams(-1,Ui.dp(this,48)));
         ScrollView scroll=new ScrollView(this);
-        page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
+        scroll.setTag("battery-scroll");
+        scroll.setFillViewport(true);
+        page=Ui.column(this);
         int pad=Ui.dp(this,18);page.setPadding(pad,pad,pad,pad);
-        scroll.addView(page);setContentView(scroll);
-        text("Battery monitor",24);live=text("Reading Android battery data…",20);
+        scroll.addView(page);
+        frame.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(Build.VERSION.SDK_INT>=30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            frame.setOnApplyWindowInsetsListener((v,w)->{
+                android.graphics.Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                int bottom=Math.max(i.bottom,w.getInsets(WindowInsets.Type.ime()).bottom);
+                frame.setPadding(i.left,i.top,i.right,bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(frame);
+        frame.requestApplyInsets();
+        live=text("Reading Android battery data…",20);
         text("BatteryManager · positive current enters the battery. Sampling and alerts run only while RaidPilot is alive. No cloud history.",14);
         toggle("record","Record locally and enable selected alerts");
         status=text("",14);

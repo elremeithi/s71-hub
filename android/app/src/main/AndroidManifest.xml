@@ -316,6 +316,16 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/toast_history" />
         </service>
         <activity android:name=".CodesActivity" android:label="One-time codes" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CalculatorActivity" android:exported="false" android:label="Calculator" android:theme="@style/AppTheme.Shell" />
+        <activity android:name=".PhoneRoutinesActivity" android:exported="false" android:label="Phone automations" android:parentActivityName=".BrowseActivity"/>
+        <receiver android:name=".PhoneRoutineBoot" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <activity android:name=".AppsActivity" android:label="Phone apps" android:parentActivityName=".BrowseActivity" />
         <!-- Alarms ring before the phone's first unlock too, so these three start without it. A window of its own:
              over the lock screen, and as a small picture, it takes nothing else of RaidPilot along. -->
@@ -331,6 +341,17 @@
             android:theme="@style/AppTheme.Shell"
             android:windowSoftInputMode="adjustResize" />
         <service android:name=".AlarmSound" android:directBootAware="true" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <activity android:name=".PrayerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <service android:name=".PrayerAudio" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".PrayerAlerts" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".AlarmClock" android:directBootAware="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -354,7 +375,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".TroubleActivity" android:label="Troubleshooter" android:parentActivityName=".BrowseActivity" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".BatteryActivity" android:label="Battery monitor" android:exported="false" android:parentActivityName=".BrowseActivity" />
+        <activity android:name=".BatteryActivity" android:label="Battery monitor" android:exported="false" android:theme="@style/AppTheme.Shell" android:parentActivityName=".BrowseActivity" />
         <receiver android:name=".BatteryWidget" android:label="RaidPilot Battery" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_battery" />

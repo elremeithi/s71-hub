@@ -1,0 +1,41 @@
+RaidPilot service identifiers — artwork provenance and licenses
+
+Third-party marks identify the respective integrated products only. RaidPilot is not
+made, endorsed or sponsored by Pi-hole, Immich, or Vaultwarden. Marks remain
+the property of their respective owners. The original artwork is not recolored;
+the displayed PNGs are raster renderings centered in transparent square canvases.
+
+Pi-hole®: official Pi-hole documentation logo, CC BY-SA 4.0 (license in
+pihole-license.txt; original pihole.svg is included). Source:
+https://github.com/pi-hole/docs/blob/master/docs/images/logo.svg
+Git blob a0db7e4edd968c60a6c7e0e682fa5c6422083954.
+Trademark policy: https://pi-hole.net/trademark-rules-and-brand-guidelines/
+The raster adaptation is distributed under CC BY-SA 4.0.
+
+Immich: official design folder logo, AGPL-3.0 (agpl-license.txt; original
+immich.svg is included). Source:
+https://github.com/immich-app/immich/blob/main/design/immich-logo.svg
+Git blob 376fa6f3e837e907acafe8a5ae85a1beb7bcfac7.
+Official release announcement explicitly points to the design assets:
+https://github.com/immich-app/immich/discussions/8102
+Raster artwork is separately provided under the same license.
+
+Vaultwarden: official white icon for dark background, AGPL-3.0
+(agpl-license.txt; original vaultwarden.svg is included). Source:
+https://github.com/dani-garcia/vaultwarden/blob/main/resources/vaultwarden-icon-white.svg
+Git blob bb241d516206c45bfaffe5f023caaeb7d6dcc2a4.
+Raster artwork is separately provided under the same license.
+
+First-party service artwork: extracted from this repository's released source,
+commit fe558b2b4de71f22b4b79d6ea46a11cab644b0fc:
+apps/fastdav/unraid/icon.png
+apps/flowchat/public/icon.svg
+apps/raidpilot/public/icon.svg
+apps/shelf/unraid/icon.png
+apps/syncking/internal/api/ui/icon.svg
+
+Dialdeck (first-party): https://github.com/elremeithi/Dialdeck/blob/main/android/res/mipmap-xxxhdpi/ic_launcher.png
+Git blob c5700423583ba48d715fbce4c1c79d9e323f6c5f, 192px, used unchanged.
+
+NGINX and unverified third-party/other project marks retain their existing
+generic functional icon until a suitable authorized asset is established.

@@ -149,7 +149,6 @@ final class Drawer extends FrameLayout {
         drawn = state();
         list.removeAllViews();
         head();
-        row(R.drawable.hub_settings, "Customize bottom menu", null, a::customizeBottomMenu);
         List<Hub.Item> menu = Hub.menu(a);
         java.util.Set<String> hidden = new java.util.HashSet<>();
         org.json.JSONObject mode = Hub.me(a).optJSONObject("menuMode");
@@ -183,7 +182,11 @@ final class Drawer extends FrameLayout {
         }
         if (!hidden.contains("phone-qr") && QrScanner.enabled(a)) row(Go.QR.icon, Go.QR.name, "do:qr", () -> a.startActivity(new Intent(a, QrScanner.class)));
         if (!hidden.contains("phone-qr")) row(R.drawable.hub_settings, "QR Scanner settings", "do:qr-settings", () -> QrScanner.settings(a));
+        if (!hidden.contains("phone-calculator")) row(R.drawable.ic_calculator, "Calculator", "do:calculator", () -> Go.run(a, "do:calculator"));
+        if (!hidden.contains("phone-routines")) row(R.drawable.ic_routines, "Phone automations", "do:routines", () -> Go.run(a, "do:routines"));
         if (!hidden.contains("phone-alarms")) row(R.drawable.ic_alarm, "Alarms", "do:alarms", () -> Go.run(a, "do:alarms"));
+        if (!hidden.contains("phone-prayer")) row(R.drawable.ic_prayer, "Prayer times & Athan", "do:prayer", () -> Go.run(a, "do:prayer"));
+        if (!hidden.contains("phone-qibla")) row(R.drawable.ic_qibla, "Qibla finder", "do:qibla", () -> Go.run(a, "do:qibla"));
         row(R.drawable.ic_bell, "Alerts", "do:alerts", () -> a.startActivity(new Intent(a, AlertsActivity.class)));
         for (Hub.Item it : menu) if (in && it.id.equals("homenet")) row(R.drawable.ic_wake, "Wake a PC", "do:wake", () -> a.startActivity(new Intent(a, WakeActivity.class)));
         if (!hidden.contains("phone-sync")) row(R.drawable.ic_sync, "Sync folders", "do:folders", () -> a.startActivity(new Intent(a, Prefs.configured(a) ? MainActivity.class : LoginActivity.class)));
@@ -196,7 +199,7 @@ final class Drawer extends FrameLayout {
         if (!hidden.contains("phone-battery")) row(R.drawable.ic_battery, "Battery monitor", "do:battery", () -> a.startActivity(new Intent(a, BatteryActivity.class)));
         if (!hidden.contains("phone-awake")) row(R.drawable.ic_awake, "Keep apps awake", "do:awake", () -> a.startActivity(new Intent(a, AwakeActivity.class)));
         if (!hidden.contains("phone-apps")) row(R.drawable.ic_apps, "Phone apps", "do:apps", () -> a.startActivity(new Intent(a, AppsActivity.class)));
-        if (!hidden.contains("phone-timeline")) row(R.drawable.ic_place, "Timeline recording", "do:record", () -> a.startActivity(new Intent(a, TimelineActivity.class)));
+        if (!hidden.contains("phone-timeline")) row(R.drawable.hub_timeline, "Timeline recording", "do:record", () -> a.startActivity(new Intent(a, TimelineActivity.class)));
         if (!hidden.contains("phone-cast")) row(R.drawable.ic_cast, "Play on a TV", "do:tv", () -> a.tv.pick());
         row(R.drawable.ic_key, "Unlock the server", "do:unlock", () -> a.startActivity(new Intent(a, UnlockActivity.class)));
         if (!hidden.contains("phone-privacy")) row(R.drawable.ic_eye, "Privacy check", "do:privacy", () -> a.startActivity(new Intent(a, PrivacyActivity.class)));
@@ -231,6 +234,7 @@ final class Drawer extends FrameLayout {
             row(R.drawable.hub_out, "Sign out", null, a::confirmSignOut);
         }
         row(R.drawable.ic_sync, "Check for updates", null, a.appUpdate::check);
+        row(R.drawable.hub_settings, "Customize bottom menu", null, a::customizeBottomMenu);
         TextView v = Ui.text(a, "RaidPilot app " + a.version(), 12, R.color.dim, false);
         v.setPadding(Ui.dp(a, 12), Ui.dp(a, 14), 0, 0);
         list.addView(v);
@@ -314,7 +318,7 @@ final class Drawer extends FrameLayout {
         ImageView ic = new ImageView(a);
         ic.setImageResource(icon);
         boolean here = key != null && key.equals(a.where());
-        ic.setColorFilter(a.getColor(here ? R.color.accent : R.color.text));
+        if (!BrandIcons.isLogo(icon)) ic.setColorFilter(a.getColor(here ? R.color.accent : R.color.text));
         r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(a, 21), Ui.dp(a, 21)));
         TextView t = one(Ui.text(a, name, 15, R.color.text, here));
         t.setPadding(Ui.dp(a, 14), 0, Ui.dp(a, 8), 0);

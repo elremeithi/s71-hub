@@ -103,6 +103,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }
 
+    static void showDrawer(Context c) {
+        c.startActivity(at(c, "").setAction("app.shelf.sync.SHOW_DRAWER"));
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -179,6 +183,11 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
             // The hub checks its own session, then resumes this validated relative
             // destination through its normal login. Never accept an inbound next.
             hubAt(base + AppLinkActivity.signInPath(base) + "?next=" + Uri.encode(target));
+            return true;
+        }
+        if ("app.shelf.sync.SHOW_DRAWER".equals(i.getAction())) {
+            if (cur.isEmpty()) open(home(),false);
+            drawer.open();
             return true;
         }
         String menu;
@@ -354,7 +363,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 int bottom = Math.max(i.bottom, w.getInsets(WindowInsets.Type.ime()).bottom);
                 if (fullscreen != null) content.setPadding(0, 0, 0, 0); else content.setPadding(i.left, i.top, i.right, bottom);
-                bottomMenu.setVisibility(w.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
+                bottomMenu.imeVisible(w.isVisible(WindowInsets.Type.ime()));
                 drawer.insets(i.left, i.top, bottom);
                 return WindowInsets.CONSUMED;
             });
@@ -655,6 +664,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private long backDown = -1;
     private int backDevice;
     private boolean backConsumed;
+    private final Runnable backHold = this::fireBackHold;
 
     final DrawerSwipe drawerSwipe=new DrawerSwipe(this);
 
@@ -670,14 +680,21 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     private boolean canHoldBack() {
         View focus = getWindow().getDecorView().findFocus();
+        // isAcceptingText() can stay true while the WebView has an input connection but
+        // the keyboard is closed. Prefer actual keyboard visibility on current Android.
+        boolean keyboard;
+        WindowInsets insets = root == null ? null : root.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30 && insets != null) keyboard = insets.isVisible(WindowInsets.Type.ime());
+        else keyboard = getSystemService(InputMethodManager.class).isAcceptingText();
         return front && hasWindowFocus() && fullscreen == null && drawer != null
-                && (focus == null || !focus.onCheckIsTextEditor())
+                && (focus == null || focus instanceof WebView || !focus.onCheckIsTextEditor())
                 && !getSystemService(android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled()
-                && !getSystemService(android.view.inputmethod.InputMethodManager.class).isAcceptingText();
+                && !keyboard;
     }
 
     private void cancelBackHold() {
         drawerSwipe.cancel();
+        ui.removeCallbacks(backHold);
         if (backDown >= 0) backConsumed = true;
     }
 
@@ -686,15 +703,26 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         super.onWindowFocusChanged(focused);
     }
 
+    private void fireBackHold() {
+        if (backDown < 0 || backConsumed || !canHoldBack()) return;
+        backConsumed = true;
+        if (!drawer.isOpen()) drawer.open();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            ui.removeCallbacks(backHold);
             backConsumed = false;
             backDown = !e.isCanceled() && e.hasNoModifiers() && canHoldBack() ? e.getDownTime() : -1;
             backDevice = e.getDeviceId();
+            if (backDown >= 0) ui.postDelayed(backHold, android.view.ViewConfiguration.getLongPressTimeout());
         } else if (backDown >= 0 && e.getDownTime() == backDown && e.getDeviceId() == backDevice) {
             if (e.isCanceled()) cancelBackHold();
             if (e.getAction() == KeyEvent.ACTION_UP) {
+                ui.removeCallbacks(backHold);
+                // Some navigation devices send only DOWN and UP, with no repeats.
+                if (!e.isCanceled() && e.hasNoModifiers() && e.getEventTime() - backDown >= android.view.ViewConfiguration.getLongPressTimeout()) fireBackHold();
                 backDown = -1;
                 if (backConsumed) {
                     getWindow().getDecorView().getKeyDispatcherState().handleUpEvent(e);
@@ -702,8 +730,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
                 }
             } else if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 if (!backConsumed && (e.isLongPress() || e.getEventTime() - backDown >= android.view.ViewConfiguration.getLongPressTimeout())) {
-                    backConsumed = true;
-                    if (canHoldBack() && e.hasNoModifiers() && !drawer.isOpen()) drawer.open();
+                    ui.removeCallbacks(backHold);
+                    if (e.hasNoModifiers()) fireBackHold();
                 }
                 if (backConsumed) return true;
             }

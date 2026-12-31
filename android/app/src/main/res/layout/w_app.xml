@@ -14,8 +14,7 @@
         android:layout_height="46dp"
         android:background="@drawable/w_icon"
         android:importantForAccessibility="no"
-        android:padding="12dp"
-        android:tint="@color/gold" />
+        android:padding="12dp" />
 
     <TextView
         android:id="@+id/name"

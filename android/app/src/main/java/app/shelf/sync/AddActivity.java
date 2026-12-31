@@ -85,7 +85,7 @@ public class AddActivity extends Activity {
         LinearLayout r = Ui.row(this);
         ImageView i = new ImageView(this);
         i.setImageResource(icon);
-        i.setColorFilter(getColor(Go.ink(kind)));
+        if (!BrandIcons.isLogo(icon)) i.setColorFilter(getColor(Go.ink(kind)));
         i.setBackgroundResource(Go.tile(kind));
         int q = Ui.dp(this, 11), s = Ui.dp(this, 44);
         i.setPadding(q, q, q, q);

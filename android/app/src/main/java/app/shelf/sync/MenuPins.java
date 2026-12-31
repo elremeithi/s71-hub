@@ -24,7 +24,7 @@ final class MenuPins {
             case "do:folders" -> "sync";
             case "do:record" -> "timeline";
             case "do:tv" -> "cast";
-            case "do:alarms","do:clip","do:settings","do:sms","do:notices","do:codes","do:battery",
+            case "do:calculator","do:prayer","do:qibla","do:routines","do:alarms","do:clip","do:settings","do:sms","do:notices","do:codes","do:battery",
                  "do:awake","do:apps","do:privacy","do:malware","do:widgets" -> key.substring(3);
             case "do:alerts","do:pair","do:unlock","do:trouble","do:connect" -> "";
             default -> null;

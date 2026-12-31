@@ -45,7 +45,7 @@ final class Widgets {
     private static final long OLD = 45 * 60_000L;
 
     static int icon(Class<?> k) {
-        return (k == Apps.class || k == AllShortcutsWidget.class) ? R.drawable.ic_widgets : k == Server.class ? R.drawable.hub_power : k == Pihole.class ? R.drawable.hub_pihole
+        return (k == Apps.class || k == AllShortcutsWidget.class) ? R.drawable.ic_widgets : k == Server.class ? R.drawable.hub_power : k == Pihole.class ? R.drawable.brand_pihole
                 : k == Clip.class ? R.drawable.ic_clip : R.drawable.ic_sync;
     }
 
@@ -225,7 +225,8 @@ final class Widgets {
         v.setOnClickPendingIntent(android.R.id.background, open(c, Go.find(c, "#/pihole") != null ? "#/pihole" : "#/home"));
         v.setTextViewText(R.id.act, busy ? "…" : no != null ? "Try again" : on(g, p) ? "Pause 5 min" : "Turn on");
         v.setOnClickPendingIntent(R.id.act, send(c, Pihole.class, no != null ? REFRESH : on(g, p) ? PAUSE : RESUME));
-        v.setInt(R.id.icon, "setColorFilter", c.getColor(no != null ? R.color.dim : on(g, p) ? R.color.gold : R.color.danger));
+        v.setInt(R.id.icon, "setColorFilter", android.graphics.Color.TRANSPARENT);
+        v.setTextColor(R.id.title, c.getColor(no != null ? R.color.dim : on(g, p) ? R.color.gold : R.color.danger));
         if (no != null) {
             v.setTextViewText(R.id.title, "Pi-hole");
             v.setTextViewText(R.id.foot, no);

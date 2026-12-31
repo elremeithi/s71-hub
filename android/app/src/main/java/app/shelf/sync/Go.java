@@ -62,7 +62,11 @@ final class Go {
         out.add(new Target("do:send", "Send clipboard", R.drawable.ic_send, Kind.PHONE));
         if (has(menu, "documents")) out.add(new Target("do:scan", "Scan a paper", R.drawable.ic_scan, Kind.PHONE));
         if (has(menu, "homenet")) out.add(new Target("do:wake", "Wake a PC", R.drawable.ic_wake, Kind.PHONE));
+        if (Hub.capability(c,"phone-calculator")) out.add(new Target("do:calculator", "Calculator", R.drawable.ic_calculator, Kind.PHONE));
+        if(Hub.capability(c,"phone-routines")) out.add(new Target("do:routines","Phone automations",R.drawable.ic_routines,Kind.PHONE));
         out.add(new Target("do:alarms", "Alarms", R.drawable.ic_alarm, Kind.PHONE));
+        if (Hub.capability(c,"phone-prayer")) out.add(new Target("do:prayer", "Prayer times & Athan", R.drawable.ic_prayer, Kind.PHONE));
+        if (Hub.capability(c,"phone-qibla")) out.add(new Target("do:qibla", "Qibla finder", R.drawable.ic_qibla, Kind.PHONE));
         out.add(new Target("do:alerts", "Alerts", R.drawable.ic_bell, Kind.PHONE));
         out.add(new Target("do:sync", "Sync now", R.drawable.ic_sync, Kind.PHONE));
         out.add(new Target("do:folders", "Sync folders", R.drawable.hub_shelf, Kind.PHONE));
@@ -70,7 +74,7 @@ final class Go {
         out.add(new Target("do:tv", "Play on a TV", R.drawable.ic_cast, Kind.PHONE));
         out.add(new Target("do:unlock", "Unlock the server", R.drawable.ic_key, Kind.PHONE));
         if (!places) out.add(new Target("do:places", "Places", R.drawable.hub_places, Kind.PHONE)); // else it's among the apps
-        out.add(new Target("do:record", "Timeline recording", R.drawable.ic_place, Kind.PHONE));
+        out.add(new Target("do:record", "Timeline recording", R.drawable.hub_timeline, Kind.PHONE));
         out.add(new Target("do:notices", "Notifications & toasts", R.drawable.ic_bell, Kind.PHONE));
         out.add(new Target("do:codes", "One-time codes", R.drawable.ic_code, Kind.PHONE));
         out.add(new Target("do:awake", "Keep apps awake", R.drawable.ic_awake, Kind.PHONE));
@@ -116,7 +120,11 @@ final class Go {
             case "do:qr": i = new Intent(c, QrScanner.class); break;
             case "do:scan": i = BrowseActivity.at(c, "#/documents/scan"); break;
             case "do:wake": i = new Intent(c, WakeActivity.class); break;
+            case "do:calculator": if (!Hub.capability(c,"phone-calculator")) return; i = new Intent(c, CalculatorActivity.class); break;
+            case "do:routines": if(!Hub.capability(c,"phone-routines"))return; i=new Intent(c,PhoneRoutinesActivity.class); break;
             case "do:alarms": i = new Intent(c, AlarmsActivity.class); break;
+            case "do:prayer": if (!Hub.capability(c,"phone-prayer")) return; i = new Intent(c, PrayerActivity.class); break;
+            case "do:qibla": if (!Hub.capability(c,"phone-qibla")) return; i = new Intent(c, PrayerActivity.class).putExtra(PrayerActivity.QIBLA,true); break;
             case "do:alerts": i = new Intent(c, AlertsActivity.class); break;
             case "do:sync": i = null; syncNow(c); break;
             case "do:folders": i = new Intent(c, Prefs.configured(c) ? MainActivity.class : LoginActivity.class); break;
@@ -184,7 +192,7 @@ final class Go {
         else p.setShader(new LinearGradient(0, m, 0, s - m, c.getColor(R.color.coal_light), c.getColor(R.color.coal), Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, s, s, p);
         Drawable d = c.getDrawable(t.icon).mutate();
-        d.setTint(c.getColor(ink(t.kind)));
+        if (!BrandIcons.isLogo(t.icon)) d.setTint(c.getColor(ink(t.kind)));
         d.setBounds(in, in, s - in, s - in);
         d.draw(cv);
         return b;

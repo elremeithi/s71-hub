@@ -59,7 +59,11 @@ final class LauncherShortcuts {
         add(c,out,phone("do:qr-settings","QR Scanner settings",R.drawable.hub_settings));
         add(c,out,phone("do:send","Send clipboard",R.drawable.ic_send));
         add(c,out,phone("do:scan","Scan a paper",R.drawable.ic_scan));
+        add(c,out,phone("do:calculator","Calculator",R.drawable.ic_calculator));
+        add(c,out,phone("do:routines","Phone automations",R.drawable.ic_routines));
         add(c,out,phone("do:alarms","Alarms",R.drawable.ic_alarm));
+        add(c,out,phone("do:prayer","Prayer times & Athan",R.drawable.ic_prayer));
+        add(c,out,phone("do:qibla","Qibla finder",R.drawable.ic_qibla));
         add(c,out,phone("do:alerts","Alerts",R.drawable.ic_bell));
         add(c,out,phone("do:wake","Wake a PC",R.drawable.ic_wake));
         add(c,out,phone("do:sync","Sync now",R.drawable.ic_sync));
@@ -73,7 +77,7 @@ final class LauncherShortcuts {
         add(c,out,phone("do:battery","Battery monitor",R.drawable.ic_battery));
         add(c,out,phone("do:awake","Keep apps awake",R.drawable.ic_awake));
         add(c,out,phone("do:apps","Phone apps",R.drawable.ic_apps));
-        add(c,out,phone("do:record","Timeline recording",R.drawable.ic_place));
+        add(c,out,phone("do:record","Timeline recording",R.drawable.hub_timeline));
         add(c,out,phone("do:tv","Play on a TV",R.drawable.ic_cast));
         add(c,out,phone("do:unlock","Unlock the server",R.drawable.ic_key));
         add(c,out,phone("do:privacy","Privacy check",R.drawable.ic_eye));

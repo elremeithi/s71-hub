@@ -237,3 +237,24 @@ strong{gap:4px}
 :root[data-theme=dark] :is(header,nav,.settingsTitle){background:#1c1c1c}
 :root:not([data-theme=light]) :is(.primary,.primary:hover){color:#1f1205}
 :root:not([data-theme=light]) :is(.primary:hover,[role=switch][aria-checked=true]:hover){background:#ffa04f!important}
+
+/* Fifth bottom tab and offline world-clock page. */
+nav button{min-width:0;min-height:48px;white-space:nowrap}
+@media(max-width:900px){
+ nav{gap:0;position:fixed;bottom:0;left:0;width:100%;background:var(--surface,#fff);z-index:3;justify-content:space-around;border-top:1px solid var(--line);padding:7px 0 max(7px,env(safe-area-inset-bottom))}
+ main{margin-bottom:80px}
+ nav button{flex:1 1 0;min-width:0;min-height:48px;padding:5px 2px;font-size:clamp(9px,2.8vw,11px);white-space:normal;line-height:1.12;text-align:center}
+}
+.worldHeading{margin-bottom:5px}
+.worldHelp{font-size:13px;margin-top:0}
+.worldRow{padding:18px;border:1px solid var(--line);background:var(--surface,#fff);border-radius:18px;margin:12px 0}
+.worldNow{border-color:var(--accent)}
+.worldCity{font-size:18px;font-weight:800;overflow-wrap:anywhere}
+.worldTime{font-size:clamp(27px,7vw,46px);font-variant-numeric:tabular-nums;font-weight:800;margin:5px 0;letter-spacing:-.04em}
+.worldWhen,.worldZone{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.worldActions{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}
+.worldAction{border:1px solid var(--line);min-height:48px;min-width:48px;font-size:13px;padding:7px 9px}
+.worldAction:disabled{opacity:.3;cursor:default}
+.worldChoice{justify-content:start;align-items:start;flex-direction:column;text-align:left;width:100%;min-height:52px;gap:3px;padding:8px;border-bottom:1px solid var(--line)}
+.worldResults{max-height:48dvh;overflow:auto}
+@media(min-width:740px){.worldRows{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.worldRows .worldRow{margin:0}}

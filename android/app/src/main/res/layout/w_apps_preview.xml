@@ -99,8 +99,7 @@
             android:background="@drawable/w_icon"
             android:importantForAccessibility="no"
             android:padding="12dp"
-            android:src="@drawable/hub_pihole"
-            android:tint="@color/gold" />
+            android:src="@drawable/brand_pihole" />
 
         <TextView
             android:layout_width="wrap_content"

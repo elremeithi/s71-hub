@@ -149,7 +149,7 @@ public class TimelineService extends Service implements LocationListener {
         String blocked=TimelineBoundary.blocked(this,System.currentTimeMillis());
         if (blocked!=null) {state=blocked; stopSelf(); return START_NOT_STICKY;}
         Notification n = new BackgroundNotice(this, CH)
-                .setSmallIcon(R.drawable.ic_place)
+                .setSmallIcon(R.drawable.hub_timeline)
                 .setContentTitle("Timeline recording")
                 .addAction(new Notification.Action.Builder(null,"Pause",TimelineBoundary.action(this,TimelineBoundary.PAUSE)).build())
                 .addAction(new Notification.Action.Builder(null,"Stop",TimelineBoundary.action(this,TimelineBoundary.STOP)).build())

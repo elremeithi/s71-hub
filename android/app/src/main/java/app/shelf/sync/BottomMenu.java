@@ -19,16 +19,21 @@ import java.util.List;
 
 /** Device-local navigation preferences. All launches use the existing checked shortcut dispatcher. */
 final class BottomMenu extends LinearLayout {
-    static final int MAX_SHORTCUTS = 4;
-    private static final String PREF = "bottom-menu-v1", KEY = "destinations";
-    private static final List<String> DEFAULTS = List.of("#/home", "#/search", "do:alerts", "do:qr", "do:folders", "do:battery", "do:connect");
+    static final int MAX_SHORTCUTS = 5;
+    static final String MENU = "nav:menu", BACK = "nav:back";
+    private static final String PREF = "bottom-menu-v1", KEY = "destinations-v2", OLD_KEY = "destinations";
+    private static final List<String> DEFAULTS = List.of(MENU, "#/home", "#/search", "do:alerts", "do:qr", "do:folders", "do:battery", "do:connect");
     private final BrowseActivity a;
+    private final Runnable openDrawer;
     private final LinearLayout destinations;
     private String rendered;
+    private boolean hasItems, imeVisible;
+    void imeVisible(boolean visible) { imeVisible = visible; setVisibility(visible || !hasItems ? View.GONE : View.VISIBLE); }
 
     BottomMenu(BrowseActivity a, Runnable openDrawer) {
         super(a);
         this.a = a;
+        this.openDrawer = openDrawer;
         setOrientation(VERTICAL);
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         setBackgroundColor(a.getColor(R.color.pane));
@@ -38,11 +43,6 @@ final class BottomMenu extends LinearLayout {
         LinearLayout row = Ui.row(a);
         row.setLayoutDirection(LAYOUT_DIRECTION_LTR);
         addView(row, new LayoutParams(-1, -2));
-        Button menu = button("Menu", "Open side menu (bottom)", R.drawable.hub_menu, false);
-        menu.setTag("bottom-menu-button");
-        menu.setOnClickListener(v -> openDrawer.run());
-        menu.setOnLongClickListener(v -> { customize(); return true; });
-        row.addView(menu, new LayoutParams(Ui.dp(a, 64), -1));
         HorizontalScrollView scroll = new HorizontalScrollView(a);
         scroll.setFillViewport(true);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -62,7 +62,7 @@ final class BottomMenu extends LinearLayout {
     static List<String> clean(List<String> keys) {
         List<String> out = new ArrayList<>();
         for (String key : keys) {
-            if (key == null || !key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}") || contains(out, key)) continue;
+            if (key == null || !(MENU.equals(key) || BACK.equals(key) || key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}")) || contains(out, key)) continue;
             out.add(key);
             if (out.size() == MAX_SHORTCUTS) break;
         }
@@ -71,6 +71,9 @@ final class BottomMenu extends LinearLayout {
     static List<Go.Target> available(BrowseActivity a) {
         List<Go.Target> out = new ArrayList<>();
         List<String> keys = new ArrayList<>();
+        out.add(new Go.Target(MENU, "Menu", R.drawable.hub_menu, Go.Kind.PHONE));
+        out.add(new Go.Target(BACK, "Back", R.drawable.hub_back, Go.Kind.PHONE));
+        keys.add(MENU); keys.add(BACK);
         for (Go.Target t : LauncherShortcuts.all(a)) {
             if ((a.signedOut || a.base.isEmpty()) && MenuPins.remote(t.key)) continue;
             // Do not expose command-like entry points in this navigation bar.
@@ -98,11 +101,16 @@ final class BottomMenu extends LinearLayout {
     static List<String> load(BrowseActivity a) {
         try {
             String stored = prefs(a).getString(KEY, null);
+            boolean migrate = stored == null;
+            if (migrate) stored = prefs(a).getString(OLD_KEY, null);
             if (stored == null) return defaults(a);
             JSONArray json = new JSONArray(stored);
             List<String> list = new ArrayList<>();
+            if (migrate) list.add(MENU); // the old fixed first item was not persisted
             for (int i = 0; i < Math.min(json.length(), 128); i++) list.add(json.optString(i, ""));
-            return clean(list);
+            List<String> result = clean(list);
+            if (migrate) save(a, result);
+            return result;
         } catch (Exception bad) { return defaults(a); }
     }
     static void save(Context c, List<String> keys) {
@@ -137,7 +145,7 @@ final class BottomMenu extends LinearLayout {
         Drawable d = a.getDrawable(icon);
         if (d != null) {
             d = d.mutate();
-            d.setTint(color);
+            if (!BrandIcons.isLogo(icon)) d.setTint(color);
             d.setBounds(0, 0, Ui.dp(a, 22), Ui.dp(a, 22));
             b.setCompoundDrawables(null, d, null, null);
             b.setCompoundDrawablePadding(Ui.dp(a, 2));
@@ -156,16 +164,20 @@ final class BottomMenu extends LinearLayout {
         rendered = signature.toString();
         destinations.removeAllViews();
         for (Go.Target t : visible) {
-            Button b = button(label(t), "Bottom shortcut: " + t.name, t.icon, LauncherShortcuts.same(here, t.key));
-            b.setTag("bottom-shortcut-" + t.key);
+            Button b = button(label(t), MENU.equals(t.key) ? "Open side menu (bottom)" : BACK.equals(t.key) ? "Back (hold for side menu)" : "Bottom shortcut: " + t.name, t.icon, LauncherShortcuts.same(here, t.key));
+            b.setTag(MENU.equals(t.key) ? "bottom-menu-button" : "bottom-shortcut-" + t.key);
             b.setOnClickListener(v -> {
                 Go.Target latest = find(available(a), t.key);
-                if (latest != null) LauncherShortcuts.open(a, latest.key, () -> {});
-                else refresh();
+                if (latest == null) refresh();
+                else if (MENU.equals(latest.key)) openDrawer.run();
+                else if (BACK.equals(latest.key)) a.onBackPressed();
+                else LauncherShortcuts.open(a, latest.key, () -> {});
             });
-            b.setOnLongClickListener(v -> { customize(); return true; });
+            b.setOnLongClickListener(v -> { if (BACK.equals(t.key)) openDrawer.run(); else customize(); return true; });
             destinations.addView(b, new LayoutParams(Ui.dp(a, 56), -1, 1));
         }
+        hasItems = !visible.isEmpty();
+        imeVisible(imeVisible);
         if (visible.size() < MAX_SHORTCUTS) {
             View spacer = new View(a);
             destinations.addView(spacer, new LayoutParams(0, Ui.dp(a, 56), MAX_SHORTCUTS - visible.size()));
@@ -190,11 +202,8 @@ final class BottomMenu extends LinearLayout {
         }
         private void render() {
             body.removeAllViews();
-            TextView summary = Ui.text(a, "Menu is always first. Choose up to four shortcuts saved on this device.", 14, R.color.text, false);
+            TextView summary = Ui.text(a, "Choose up to five shortcuts, including the first. Tap a name to replace it, or use Up, Down and Remove. The top Menu button and swipe still open the side menu. Hold a bottom Back button to open it too.", 14, R.color.text, false);
             body.addView(summary);
-            TextView fixed = Ui.text(a, "1. Menu (fixed)", 16, R.color.text, true);
-            fixed.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 8));
-            body.addView(fixed);
             List<Go.Target> choices = available(a);
             for (int i = 0; i < draft.size(); i++) {
                 final int at = i;
@@ -202,7 +211,12 @@ final class BottomMenu extends LinearLayout {
                 Go.Target t = find(choices, key);
                 String name = t == null ? "Unavailable: " + key : t.name;
                 LinearLayout row = Ui.row(a);
-                TextView title = Ui.text(a, (i + 2) + ". " + name, 14, R.color.text, false);
+                TextView title = Ui.text(a, (i + 1) + ". " + name, 14, R.color.text, false);
+                title.setMinHeight(Ui.dp(a, 48));
+                title.setGravity(Gravity.CENTER_VERTICAL);
+                title.setContentDescription("Replace " + name);
+                title.setTag("bottom-replace-" + key);
+                title.setOnClickListener(v -> pick(at));
                 row.addView(title, new LayoutParams(0, -2, 1));
                 editButton(row, "Up", "Move " + name + " up", i > 0, () -> { java.util.Collections.swap(draft, at, at - 1); render(); }, "bottom-up-" + key);
                 editButton(row, "Down", "Move " + name + " down", i + 1 < draft.size(), () -> { java.util.Collections.swap(draft, at, at + 1); render(); }, "bottom-down-" + key);
@@ -212,7 +226,7 @@ final class BottomMenu extends LinearLayout {
             Button add = Ui.button(a, "Add shortcut", false);
             add.setTag("bottom-edit-add");
             add.setEnabled(draft.size() < MAX_SHORTCUTS && choices.stream().anyMatch(t -> !contains(draft, t.key)));
-            add.setOnClickListener(v -> pick());
+            add.setOnClickListener(v -> pick(-1));
             body.addView(add);
             Button reset = Ui.button(a, "Reset to defaults", false);
             reset.setTag("bottom-edit-reset");
@@ -231,14 +245,17 @@ final class BottomMenu extends LinearLayout {
             b.setOnClickListener(v -> act.run());
             row.addView(b, new LayoutParams(-2, -2));
         }
-        private void pick() {
+        private void pick(int replace) {
             List<Go.Target> choices = new ArrayList<>();
             for (Go.Target t : available(a)) if (!contains(draft, t.key)) choices.add(t);
-            if (draft.size() >= MAX_SHORTCUTS || choices.isEmpty()) return;
+            if ((replace < 0 && draft.size() >= MAX_SHORTCUTS) || choices.isEmpty()) return;
             CharSequence[] labels = choices.stream().map(t -> t.name).toArray(CharSequence[]::new);
-            new AlertDialog.Builder(a).setTitle("Add a bottom shortcut").setItems(labels, (d, i) -> {
+            new AlertDialog.Builder(a).setTitle(replace < 0 ? "Add a bottom shortcut" : "Replace bottom shortcut").setItems(labels, (d, i) -> {
                 Go.Target t = find(available(a), choices.get(i).key);
-                if (t != null && draft.size() < MAX_SHORTCUTS && !contains(draft, t.key)) draft.add(t.key);
+                if (t != null && !contains(draft, t.key)) {
+                    if (replace >= 0 && replace < draft.size()) draft.set(replace, t.key);
+                    else if (replace < 0 && draft.size() < MAX_SHORTCUTS) draft.add(t.key);
+                }
                 render();
             }).setNegativeButton("Cancel", null).show();
         }

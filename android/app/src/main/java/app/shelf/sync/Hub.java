@@ -187,6 +187,8 @@ final class Hub {
 
     /** The hub's icon for a menu entry; an app newer than this one gets the plain square. */
     static int icon(Context c, String id) {
+        int brand = BrandIcons.forService(id);
+        if (brand != 0) return brand;
         int r = c.getResources().getIdentifier("hub_" + id.replace('-', '_'), "drawable", c.getPackageName());
         return r == 0 ? R.drawable.hub_app : r;
     }
@@ -200,7 +202,7 @@ final class Hub {
         if (key != null) sp.edit().putInt("n:" + key, sp.getInt("n:" + key, 0) + 1).apply();
         all.sort((x, y) -> sp.getInt("n:" + y.key(), 0) - sp.getInt("n:" + x.key(), 0)); // ties keep the menu's order
         List<ShortcutInfo> list = new ArrayList<>();
-        StringBuilder sig = new StringBuilder("gold\n"); // another word here draws every icon again
+        StringBuilder sig = new StringBuilder("brand-icons-v1\n"); // another word here draws every icon again
         int limit = 4;
         try {
             limit = c.getSystemService(ShortcutManager.class).getMaxShortcutCountPerActivity();

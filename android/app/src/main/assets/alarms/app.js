@@ -2,7 +2,8 @@ const $=s=>document.querySelector(s), main=$('main'), dlg=$('dialog'), pad=n=>St
 const icon=(name,size=20)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`
 const btn=(action,name,label,cls='')=>`<button class="${cls}" onclick="${action}" aria-label="${label}" title="${label}">${icon(name)}</button>`
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-const pages=['Alarms','Timer','Stopwatch','Challenges'], symbols=['AlarmClock','Hourglass','Timer','Puzzle']
+const pages=['Alarms','Timer','Stopwatch','Challenges','Settings','World Clock'], symbols=['AlarmClock','Hourglass','Timer','Puzzle','Settings','WorldClock']
+const clockTabs=[0,1,2,3,5]
 const games=[
  ['Math','Calculator','Solve a mental arithmetic problem.'],
  ['Memory','Brain','Repeat a flashing pattern.'],
@@ -76,9 +77,10 @@ function draw(p=page){
  if(viewMode==='mini')requestAnimationFrame(positionTimer)
  document.body.classList.toggle('preferences',p===4)
  if(p===4)return settingsPage()
- $('nav').innerHTML=pages.map((x,i)=>`<button class="${i===page?'active':''}" onclick="draw(${i})">${icon(symbols[i])}${x}</button>`).join('')
+ $('nav').innerHTML=clockTabs.map(i=>`<button class="${i===page?'active':''}" aria-current="${i===page?'page':'false'}" onclick="draw(${i})">${icon(symbols[i])}${pages[i]}</button>`).join('')
  $('#tools').innerHTML=btn('play(data.newTone);toast(tones[data.newTone])','Volume2','Test sound')+btn('settings()','Settings','Settings')
  if(p===3){main.innerHTML=`<h2>Challenges</h2><p>Practice a challenge or combine several when you edit an alarm.</p><div class="cards">${games.map(([n,s,d],i)=>`<button onclick="testGame(${i})"><i class="c${i%4}">${icon(s,25)}</i><strong>${n}</strong>${d}</button>`).join('')}</div>`;return}
+ if(p===5){drawWorldClock();return}
  if(p){showClock();return}
  main.innerHTML=`<section><div>${icon('BellRing',18)} Next alarm</div><article>${hero()}</article></section>
  <div class="heading"><h2>My alarms</h2><button class="primary" onclick="edit(-1)">${icon('Plus')} Add alarm</button></div>
@@ -521,6 +523,7 @@ function setup(){
  '</div><p>Check your Android alarm volume and Do Not Disturb settings. Try a one-minute alarm with your screen locked.</p><button class="primary wide" onclick="dlg.close()">Done</button>')
 }
 function tick(){
+ if(page===5)tickWorldClock()
  if(viewMode!=='normal'&&(!data.timer||data.queue.length))timerMode('normal')
  if(!ring&&data.queue.length){Native.display(true);start(data.queue[0],false,true)}
  if($('article'))$('article').innerHTML=hero()

@@ -32,7 +32,7 @@ public class WidgetList extends RemoteViewsService {
             for (Go.Target t : shortcuts ? AllShortcutsWidget.items(c,id) : Widgets.apps(c, id)) {
                 RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_app);
                 v.setImageViewResource(R.id.icon, t.icon);
-                v.setInt(R.id.icon, "setColorFilter", c.getColor(Go.ink(t.kind)));
+                v.setInt(R.id.icon, "setColorFilter", BrandIcons.tint(t.icon, c.getColor(Go.ink(t.kind))));
                 v.setInt(R.id.icon, "setBackgroundResource", Go.tile(t.kind));
                 v.setTextViewText(R.id.name, t.name);
                 v.setOnClickFillInIntent(R.id.item, new Intent().putExtra(shortcuts ? LauncherShortcuts.EXTRA : "go", t.key));
