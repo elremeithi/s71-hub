@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ShortcutManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -21,6 +22,12 @@ import java.util.Locale;
 
 /** A local, explicit scan. Never routes results to the phone pairing flow. */
 public final class QrScanner extends Activity {
+    // Retain only in process across rotation. Never put a QR payload in saved state.
+    private String currentResult;
+    @Override public Object onRetainNonConfigurationInstance() { return currentResult; }
+
+    private LinearLayout resultActions;
+    private Button openButton, copyButton;
     private static final int CAMERA = 42;
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("qr_scanner", MODE_PRIVATE);
@@ -100,6 +107,14 @@ public final class QrScanner extends Activity {
         status.setPadding(p,p,p,p);
         status.setGravity(Gravity.CENTER);
         Ui.add(root, status, 0);
+        resultActions = Ui.row(this);
+        resultActions.setPadding(p,0,p,p);
+        openButton = Ui.button(this, "Open link", true);
+        copyButton = Ui.button(this, "Copy", false);
+        resultActions.addView(openButton, Ui.weight(this, 0));
+        resultActions.addView(copyButton, Ui.weight(this, 8));
+        resultActions.setVisibility(View.GONE);
+        Ui.add(root, resultActions, 0);
         action = Ui.button(this, "Scan again", true);
         action.setVisibility(View.GONE);
         LinearLayout controls = Ui.row(this);
@@ -117,7 +132,11 @@ public final class QrScanner extends Activity {
         configureCamera();
         if (saved != null) {
             asked = saved.getBoolean("asked");
-            if (saved.getBoolean("done")) done(saved.getString("status"));
+            if (saved.getBoolean("done")) {
+                done(saved.getString("status"));
+                Object prior = getLastNonConfigurationInstance();
+                if (prior instanceof String) showResult((String) prior);
+            }
         }
         if (!finishedScan && !asked && !allowed()) ask();
     }
@@ -186,12 +205,19 @@ public final class QrScanner extends Activity {
         status.setText(message);
         action.setText("Scan again");
         action.setVisibility(View.VISIBLE);
-        action.setOnClickListener(v -> { finishedScan = false; update(); });
+        action.setOnClickListener(v -> {
+            currentResult = null;
+            resultActions.setVisibility(View.GONE);
+            openButton.setOnClickListener(null);
+            copyButton.setOnClickListener(null);
+            finishedScan = false; update();
+        });
     }
 
     static boolean web(String text) {
         try {
-            URI u = new URI(text).parseServerAuthority();
+            if (text == null || text.indexOf(0) >= 0) return false;
+            URI u = new URI(text.trim()).parseServerAuthority();
             return ("https".equalsIgnoreCase(u.getScheme()) || "http".equalsIgnoreCase(u.getScheme()))
                 && u.getHost() != null && u.getRawUserInfo() == null && !u.getRawAuthority().contains("@") && !u.getRawAuthority().endsWith(":")
                 && u.getPort() != 0 && u.getPort() <= 65535;
@@ -201,7 +227,28 @@ public final class QrScanner extends Activity {
     static boolean openLink(Activity a, String text) {
         if (RetiredPartScan.payload(a,text) || !web(text)) return false;
         try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(text).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE));
+            Uri uri = Uri.parse(text.trim()).normalizeScheme();
+            // Resolve a hostless probe so verified app links cannot take over a QR scan.
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse(uri.getScheme() + "://"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE);
+            PackageManager pm = a.getPackageManager();
+            ResolveInfo preferred = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            java.util.ArrayList<Intent> choices = new java.util.ArrayList<>();
+            for (ResolveInfo match : pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)) {
+                android.content.pm.ActivityInfo info = match.activityInfo;
+                if (info == null || !info.exported || a.getPackageName().equals(info.packageName)) continue;
+                Intent target = new Intent(probe).setData(uri).setClassName(info.packageName, info.name);
+                if (preferred != null && preferred.activityInfo != null &&
+                        info.packageName.equals(preferred.activityInfo.packageName)) {
+                    a.startActivity(target);
+                    return true;
+                }
+                choices.add(target);
+            }
+            if (choices.isEmpty()) return false;
+            Intent first = choices.remove(0);
+            a.startActivity(choices.isEmpty() ? first : Intent.createChooser(first, "Open link")
+                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, choices.toArray(new Intent[0])));
             return true;
         } catch (ActivityNotFoundException | SecurityException e) {
             return false;
@@ -233,11 +280,30 @@ public final class QrScanner extends Activity {
             return;
         }
         QrHistory.record(this, text);
-        if (!copy(this, text)) { done("Could not copy this code. Try again."); return; }
-        if (!web(text)) { done("QR text copied."); return; }
-        if (!auto(this)) { done("Web link copied."); return; }
-        done("Link copied and sent to your browser.");
-        if (!openLink(this, text)) status.setText("Link copied. No browser could open it.");
+        boolean copied = copy(this, text);
+        boolean link = web(text);
+        String message = copied ? (link ? "Web link copied." : "QR text copied.") : "Could not copy. Tap Copy to retry.";
+        done(message);
+        showResult(text);
+        if (link && auto(this)) launch(text, message + " ");
+    }
+
+    private void showResult(String text) {
+        currentResult = text;
+        boolean link = web(text);
+        resultActions.setVisibility(View.VISIBLE);
+        copyButton.setOnClickListener(v -> {
+            if (enabled(this)) status.setText(copy(this, text) ? "Copied." : "Could not copy. Try again.");
+        });
+        openButton.setVisibility(link ? View.VISIBLE : View.GONE);
+        if (!link) return;
+        openButton.setOnClickListener(v -> launch(text, ""));
+
+    }
+
+    private void launch(String text, String prefix) {
+        if (!enabled(this) || !resumed || !focused || isFinishing()) return;
+        status.setText(prefix + (openLink(this, text) ? "Opening browser." : "No browser available. Check your default browser or tap Copy."));
     }
 
     static int zoomIndex(int start, float distance, int height, int max) {

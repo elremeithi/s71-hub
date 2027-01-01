@@ -121,7 +121,80 @@ public class QrScannerTest {
         return new BarcodeResult(r, null);
     }
 
+    @Implements(ClipboardManager.class)
+    public static class Denied extends org.robolectric.shadows.ShadowClipboardManager {
+        @Implementation public void setPrimaryClip(ClipData data) { throw new SecurityException(); }
+    }
+
+    @Test @Config(shadows={Camera.class,Denied.class})
+    public void dashboardQrStillOpensWhenCopyDenied() throws Exception {
+        browser("http");
+        Hub.saveAddresses(app, "https://hub.example.invalid", "");
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS);
+        BrowseActivity home = Robolectric.buildActivity(BrowseActivity.class).create().get();
+        home.signedOut = true;
+        home.getWindow().getDecorView().findViewWithTag("bottom-shortcut-do:qr").performClick();
+        Intent launch = shadowOf(home).getNextStartedActivity();
+        assertEquals(new ComponentName(home, QrScanner.class),launch.getComponent());
+        QrScanner scanner = Robolectric.buildActivity(QrScanner.class,launch).create().start().resume().get();
+        scanner.onWindowFocusChanged(true);
+        BarcodeView view = ReflectionHelpers.getField(scanner, "preview");
+        String link = "http://example.invalid:8080/test";
+        ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(code(view,link));
+        assertEquals(link,shadowOf(scanner).getNextStartedActivity().getDataString());
+        assertTrue(ReflectionHelpers.<TextView>getField(scanner, "status").getText().toString().contains("Could not copy"));
+    }
+
+    @Test public void rotationKeepsButtonsWithoutRepeatingScan() throws Exception {
+        browser("https");
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        org.robolectric.android.controller.ActivityController<QrScanner> c = Robolectric.buildActivity(QrScanner.class).setup().windowFocusChanged(true);
+        BarcodeView view = ReflectionHelpers.getField(c.get(),"preview");
+        String link = "https://example.invalid/rotate";
+        ReflectionHelpers.<BarcodeCallback>getField(view,"callback").barcodeResult(code(view,link));
+        assertNotNull(shadowOf(c.get()).getNextStartedActivity());
+        c.recreate().windowFocusChanged(true);
+        assertNull(shadowOf(c.get()).getNextStartedActivity());
+        View button=find(c.get().getWindow().getDecorView(),"Open link");
+        assertTrue(button.isShown());
+        button.performClick();
+        assertEquals(link,shadowOf(c.get()).getNextStartedActivity().getDataString());
+        assertEquals(1,QrHistory.entries(app).size());
+    }
+
+    private void browser(String scheme) {
+        android.content.pm.ResolveInfo match = new android.content.pm.ResolveInfo();
+        match.activityInfo = new android.content.pm.ActivityInfo();
+        match.activityInfo.packageName = "fixture.browser";
+        match.activityInfo.name = "fixture.browser.Main";
+        match.activityInfo.exported = true;
+        match.isDefault = true;
+        shadowOf(app.getPackageManager()).addResolveInfoForIntent(
+            new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(scheme + "://")).addCategory(Intent.CATEGORY_BROWSABLE), match);
+    }
+
+    @Test public void missingBrowserThenRetry() throws Exception {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        QrScanner scanner = Robolectric.buildActivity(QrScanner.class).create().start().resume().get();
+        scanner.onWindowFocusChanged(true);
+        BarcodeView view = ReflectionHelpers.getField(scanner, "preview");
+        String raw = " HTTPS://hub.s71nas.com/test?q=1#fragment ";
+        ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(code(view, raw));
+        assertNull(shadowOf(scanner).getNextStartedActivity());
+        View root = scanner.getWindow().getDecorView();
+        assertTrue(ReflectionHelpers.<TextView>getField(scanner, "status").getText().toString().contains("No browser"));
+        browser("https");
+        find(root,"Open link").performClick();
+        Intent i = shadowOf(scanner).getNextStartedActivity();
+        assertEquals("fixture.browser", i.getComponent().getPackageName());
+        assertEquals("https://hub.s71nas.com/test?q=1#fragment", i.getDataString());
+        find(root,"Copy").performClick();
+        assertEquals(raw,scanner.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString());
+        assertEquals(1,QrHistory.entries(app).size());
+    }
+
     @Test public void oneScanCopiesAndOpensOnceThenExplicitRescanAndCopyOnly() throws Exception {
+        browser("https");
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
         QrScanner scanner = Robolectric.buildActivity(QrScanner.class).create().start().resume().get();
         scanner.onWindowFocusChanged(true);
@@ -159,6 +232,8 @@ public class QrScannerTest {
         ReflectionHelpers.<BarcodeCallback>getField(view, "callback").barcodeResult(result);
         assertEquals(link, clips.getPrimaryClip().getItemAt(0).getText().toString());
         assertNull(shadowOf(scanner).getNextStartedActivity());
+        find(scanner.getWindow().getDecorView(), "Open link").performClick();
+        assertEquals(link,shadowOf(scanner).getNextStartedActivity().getDataString());
     }
 
     @Test public void historyStopsCaptureUntilExplicitRescan() throws Exception {
@@ -187,6 +262,7 @@ public class QrScannerTest {
     }
 
     @Test public void privateHistoryNavigationWithoutCameraAndSafeActions() {
+        browser("https");
         shadowOf(app).denyPermissions(Manifest.permission.CAMERA);
         String link = "https://example.org/a?x=1&y=2#anchor";
         String unsafe = "javascript:alert(1)\n  " + new String(new char[140]).replace((char)0, 'x') + "  ";
