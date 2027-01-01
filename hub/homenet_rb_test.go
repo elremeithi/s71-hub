@@ -10,6 +10,8 @@ func TestUPSReplaceFlag(t *testing.T) {
 	_, n, said, _ := hnEnv(t)
 	n.st.Settings.UPS = "fixture.invalid:3493"
 	n.st.Settings.UPSName = "ups"
+	// The replacement advisory is now opt-in.
+	n.st.Settings.UPSReplaceNotice = true
 	at := time.Date(2026, 12, 26, 14, 0, 0, 0, time.UTC)
 	step := func(u *upsNow) {
 		at = at.Add(10 * time.Second)
