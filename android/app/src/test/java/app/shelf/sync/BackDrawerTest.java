@@ -1,7 +1,7 @@
 package app.shelf.sync;
 import android.view.*;
 import android.app.AlertDialog;
-import android.content.DialogInterface;
+import org.robolectric.shadows.ShadowToast;
 import org.robolectric.shadows.ShadowAlertDialog;
 import static org.robolectric.Shadows.shadowOf;
 import org.junit.*;
@@ -34,8 +34,8 @@ public class BackDrawerTest {
     @Test public void heldBackOnlyActsOnceOnRelease(){
         ButtonActions.prefs(a).edit().putString("back","menu").apply();
         hold();assertTrue(drawer.isOpen());
-        assertNull(ReflectionHelpers.getField(a,"exitDialog"));
-        down();send(1,0,0);assertFalse(drawer.isOpen());
+        assertNull(ReflectionHelpers.getField(a,"exitToast"));
+        down();send(1,0,0);assertTrue(drawer.isOpen());
         cancelExit(a);
     }
     @Test public void cancelAndBlur(){
@@ -51,42 +51,50 @@ public class BackDrawerTest {
         assertFalse(drawer.isOpen());
         send(1,0,0);assertTrue(drawer.isOpen());
     }
-    static AlertDialog prompt(BrowseActivity a){
-        AlertDialog d=ReflectionHelpers.getField(a,"exitDialog");
-        assertNotNull(d);assertTrue(d.isShowing());
-        assertSame(d,ShadowAlertDialog.getLatestAlertDialog());
-        assertEquals("Exit",d.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
-        assertEquals("Cancel",d.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
-        return d;
+    static android.widget.Toast hint(BrowseActivity a){
+        android.widget.Toast toast=ReflectionHelpers.getField(a,"exitToast");
+        assertNotNull(toast);
+        assertEquals("Press Back again to exit",ShadowToast.getTextOfLatestToast());
+        assertEquals(android.widget.Toast.LENGTH_SHORT,toast.getDuration());
+        assertFalse(a.isFinishing());
+        return toast;
     }
     static void cancelExit(BrowseActivity a){
-        AlertDialog d=prompt(a);
-        d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
-        shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertFalse(a.isFinishing());assertFalse(d.isShowing());
+        hint(a);a.closeDrawer();assertNull(ReflectionHelpers.getField(a,"exitToast"));
     }
-    @Test public void rootBackCancelAndExit(){
-        String page=a.where();
-        down();send(1,0,0);assertTrue(drawer.isOpen());
-        down();send(1,0,0);
-        AlertDialog d=prompt(a);
-        a.onBackPressed();a.onBackPressed();
-        assertSame(d,prompt(a));assertFalse(drawer.isOpen());
-        cancelExit(a);assertEquals(page,a.where());
-        a.onBackPressed();assertTrue(drawer.isOpen());a.onBackPressed();
-        prompt(a).getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertTrue(a.isFinishing());
+    void press(){down();send(1,0,0);}
+    @Test public void rootToastThenExit(){
+        int count=ShadowToast.shownToastCount();
+        press();assertTrue(drawer.isOpen());
+        press();hint(a);assertTrue(drawer.isOpen());
+        assertNull(ShadowAlertDialog.getLatestAlertDialog());
+        press();press();assertTrue(a.isFinishing());
+        assertEquals(count+1,ShadowToast.shownToastCount());
     }
-    @Test public void fullscreenAndDialogConsumeBack(){
+    @Test public void timeoutRearmsWithoutStacking(){
+        press();press();
+        android.widget.Toast first=hint(a);
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2100));
+        press();assertNotSame(first,hint(a));assertTrue(shadowOf(first).isCancelled());
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1800));
+        press();assertTrue(a.isFinishing());
+    }
+    @Test public void resetAfterClosePauseAndNavigation(){
+        press();press();cancelExit(a);
+        press();press();hint(a);
+        c.pause().resume();press();hint(a);
+        Release314Test.tap(a,"Maps");press();assertNull(ReflectionHelpers.getField(a,"exitToast"));
+        press();hint(a);
+    }
+    @Test public void fullscreenAndModalReset(){
         boolean[] hidden={false};
         a.fullscreen(new View(a),()->hidden[0]=true);
         a.onBackPressed();assertTrue(hidden[0]);assertFalse(drawer.isOpen());
-        a.onBackPressed();a.onBackPressed();
-        prompt(a).onBackPressed();
-        shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertFalse(a.isFinishing());assertFalse(drawer.isOpen());
-        a.onBackPressed();assertTrue(drawer.isOpen());
+        press();press();hint(a);
+        AlertDialog d=new AlertDialog.Builder(a).setTitle("Fixture").show();
+        c.windowFocusChanged(false);
+        d.onBackPressed();c.windowFocusChanged(true);
+        assertFalse(d.isShowing());press();hint(a);
     }
     @Test @Config(sdk={34,35}) public void systemCallback(){
         android.window.OnBackInvokedCallback back=ReflectionHelpers.callInstanceMethod(

@@ -170,6 +170,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onNewIntent(Intent i) {
+        resetExit();
         super.onNewIntent(i);
         if (root != null) handle(i);
     }
@@ -276,6 +277,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onPause() {
+        resetExit();
         super.onPause();
         if(root==null) return;
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
@@ -299,7 +301,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onDestroy() {
-        if (exitDialog != null) exitDialog.dismiss();
+        resetExit();
         appUpdate.close();
         ui.removeCallbacksAndMessages(null);
         for (HubWeb w : webs.values()) w.destroy();
@@ -585,6 +587,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** Goes to a section. Back returns to the one before it when `remember` is set. */
     void open(String key, boolean remember) {
+        resetExit();
         if (RetiredPartScan.key(key)) { RetiredPartScan.tell(this); return; }
         String was = where();
         if (remember && !was.isEmpty() && !was.equals(key)) { stack.remove(was); stack.add(was); if (stack.size() > 20) stack.remove(0); }
@@ -726,28 +729,42 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
-        if (!focused) drawerSwipe.cancel();
+        if (!focused) { resetExit(); drawerSwipe.cancel(); }
         super.onWindowFocusChanged(focused);
     }
 
-    private AlertDialog exitDialog;
+    private Toast exitToast;
+    private long exitUntil;
+
+    void resetExit() {
+        exitUntil = 0;
+        if (exitToast != null) exitToast.cancel();
+        exitToast = null;
+    }
 
     @Override
     public void onBackPressed() {
-        if (drawer == null || isFinishing() || isDestroyed() || exitDialog != null) return;
+        if (drawer == null || isFinishing() || isDestroyed()) return;
         if (fullscreen != null) endFullscreen();
         else if (!drawer.isOpen()) back();
         else if (!drawer.backToRoot()) {
-            drawer.close();
-            AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle("Exit RaidPilot?")
-                    .setMessage("Background services will keep running.")
-                    .setPositiveButton("Exit", (d, which) -> finish())
-                    .setNegativeButton("Cancel", null)
-                    .create();
-            exitDialog = dialog;
-            dialog.setOnDismissListener(d -> exitDialog = null);
-            dialog.show();
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean confirmed = now < exitUntil;
+            resetExit();
+            if (confirmed) {
+                finish();
+                return;
+            }
+            int timeout = 2000;
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.view.accessibility.AccessibilityManager manager =
+                        getSystemService(android.view.accessibility.AccessibilityManager.class);
+                if (manager != null) timeout = manager.getRecommendedTimeoutMillis(timeout,
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
+            }
+            exitUntil = now + timeout;
+            exitToast = Toast.makeText(this, "Press Back again to exit", Toast.LENGTH_SHORT);
+            exitToast.show();
         }
     }
 
@@ -770,6 +787,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** A link to another part of the hub opens that part's section. True: it's taken care of here. */
     boolean route(HubWeb w, String u) {
+        resetExit();
         if (RetiredPartScan.payload(this,u)) { RetiredPartScan.tell(this); return true; }
         if (base.isEmpty() || !w.base.equals(base)) return false; // a Shelf server without a hub
         Map<String, String> apps = new LinkedHashMap<>();
@@ -965,6 +983,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     void closeDrawer() { drawer.close(); }
 
     void menuShown(boolean on) {
+        resetExit();
         // Keep a configured Back shortcut accessible while shielding the page behind the drawer.
         for (int i=0; i<content.getChildCount(); i++) {
             View child = content.getChildAt(i);
@@ -1140,6 +1159,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     public void onRequestPermissionsResult(int req, String[] p, int[] r) { if (req == WebAsks.REQ) asks.result(); else if (req == WebPick.REQ) pick.allowed(); }
 
     void fullscreen(View v, WebChromeClient.CustomViewCallback cb) {
+        resetExit();
         if (fullscreen != null) { cb.onCustomViewHidden(); return; }
         fullscreen = v;
         fullscreenDone = cb;

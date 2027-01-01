@@ -206,6 +206,7 @@ final class Drawer extends FrameLayout {
     }
 
     private void fill() {
+        if (group != null || catalog || editing) a.resetExit();
         drawn = state();
         list.removeAllViews();
         leaves.clear();
