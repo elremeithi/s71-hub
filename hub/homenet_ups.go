@@ -131,7 +131,7 @@ func upsAsk(ctx context.Context, at, name string) (*upsNow, error) {
 			if f[0] == "END" {
 				return out, nil
 			}
-			if f[0] == kind && len(f) > len(about)+1 {
+			if f[0] == kind && len(f) > len(about)+1 && slices.Equal(f[1:1+len(about)], about) {
 				out = append(out, f[len(about)+1:])
 			}
 		}
@@ -249,7 +249,7 @@ type hnUPS struct {
 	must    int
 	shutAt  time.Time
 	shutErr string
-	old     time.Time // when it was said that the battery is old
+	old     time.Time // last NUT replace-battery notification
 	day     []upsPart
 }
 
@@ -306,7 +306,7 @@ func (n *HomeNet) upsStep(now time.Time, set hnSettings, got *upsNow, err error)
 	}
 	if got.has("RB") && now.Sub(u.old) > 7*24*time.Hour {
 		u.old = now
-		n.say("WARNING", "The UPS asks for a new battery", "It says that its battery is worn out, so it may not last through the next power cut.")
+		n.say("WARNING", "UPS reported a replace-battery flag", "NUT reported Replace battery (RB). Check the UPS display and manufacturer guidance. This flag alone does not confirm battery wear.")
 	}
 	if got.has("FSD") {
 		if u.must++; u.must >= 2 {

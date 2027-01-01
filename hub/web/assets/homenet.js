@@ -278,17 +278,18 @@ async function pageHomeNet(el, pg, sub) {
       $('#hnUps', box).onkeydown = (e) => { if (e.key === 'Enter') go(); };
       return;
     }
-    const st = (u.status || '').split(' '), bat = u.battery || st.includes('OB') && !st.includes('CAL'), host = s.ups.replace(/:3493$/, '');
+    const st = (u.status || '').split(/\s+/), replace = !u.err && st.includes('RB'), bat = u.battery || st.includes('OB') && !st.includes('CAL') && !st.includes('OL'), host = s.ups.replace(/:3493$/, '');
     const statusKnown = !u.err && st.some((flag) => ['OL', 'OB', 'CAL', 'BYPASS'].includes(flag)) && !st.includes('OFF');
-    const words = u.err ? ['Can\u2019t be seen', 'bad'] : !statusKnown ? ['Status unavailable', ''] : bat ? [st.includes('LB') ? 'Battery nearly empty' : 'On battery', 'bad'] : st.includes('CAL') ? ['Testing its battery', 'warn'] : st.includes('BYPASS') ? ['Passing the power through', 'warn'] : st.includes('OL') && !st.includes('OFF') && !st.includes('LB') ? ['Fine, on mains', 'ok'] : ['Status unavailable', ''];
+    const words = u.err ? ['Can\u2019t be seen', 'bad'] : !statusKnown ? ['Status unavailable', ''] : bat ? [st.includes('LB') ? 'Battery nearly empty' : 'On battery', 'bad'] : st.includes('CAL') ? ['Testing its battery', 'warn'] : st.includes('BYPASS') ? ['Passing the power through', 'warn'] : st.includes('OL') && !st.includes('OFF') && !st.includes('LB') ? (replace ? ['On mains', 'warn'] : ['Fine, on mains', 'ok']) : ['Status unavailable', ''];
     const signed = statusKnown && u.clientsKnown && home && u.clients.includes(home), others = u.clients.filter((c) => !['127.0.0.1', '::1', 'localhost', host].includes(c));
     box.innerHTML = `
       <div class="hn-tiles">
         ${hnTile('UPS', words[0], esc(u.model || s.upsName || host) + (bat && u.since ? ', since ' + hnTime(u.since) : ''), words[1])}
-        ${Number.isFinite(u.charge) ? hnTile('Battery', Math.round(u.charge) + ' %', st.includes('CHRG') ? 'charging' : st.includes('RB') ? 'worn out: replace it' : bat ? 'in use' : statusKnown ? 'full or resting' : 'State unknown', st.includes('RB') ? 'warn' : '') : ''}
+        ${Number.isFinite(u.charge) ? hnTile('Battery', Math.round(u.charge) + ' %', u.err ? 'Last reading' : st.includes('CHRG') ? 'charging' : bat ? 'in use' : statusKnown ? 'charge level' : 'State unknown', replace ? 'warn' : '') : ''}
         ${u.left ? hnTile('Lasts', hnLong(u.left), 'without mains, at this load') : ''}
         ${Number.isFinite(u.load) ? hnTile('Load', Math.round(u.load) + ' %', u.watts ? `about ${Math.round(u.watts)} W` : u.volts ? `${Math.round(u.volts)} V from the wall` : '') : ''}
       </div>
+      ${replace ? '<div class="card"><b class="warn">Replace battery (RB)</b><p>The UPS reported this flag through NUT. Check the unit and manufacturer guidance. Charge and runtime do not measure battery wear.</p></div>' : ''}
       ${u.err ? `<div class="err">${esc(u.err.charAt(0).toUpperCase() + u.err.slice(1))}.</div>` : ''}${u.shutErr ? `<div class="err">Unraid should have shut down, but ${esc(u.shutErr)}.</div>` : ''}
       <div class="card"><h3 style="margin-top:0">Does Unraid shut down in time? ${!statusKnown || u.shutErr ? '<span class="pill warn">unverified</span>' : s.shut ? (d.helper ? '<span class="pill ok">yes, by RaidPilot</span>' : '<span class="pill bad">no: the helper isn\u2019t running</span>') : signed ? '<span class="pill ok">yes, by its own plugin</span>' : u.clientsKnown ? '<span class="pill warn">not yet</span>' : '<span class="pill">Client list unavailable</span>'}</h3>
         ${signed ? `<p class="muted" style="margin-bottom:0">Unraid (<code>${esc(home)}</code>) is signed in at the UPS server, so it hears of a power cut and shuts itself down as you set it in Settings → NUT Settings.</p>`
