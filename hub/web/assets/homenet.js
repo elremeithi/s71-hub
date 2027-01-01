@@ -278,7 +278,7 @@ async function pageHomeNet(el, pg, sub) {
       $('#hnUps', box).onkeydown = (e) => { if (e.key === 'Enter') go(); };
       return;
     }
-    const st = (u.status || '').split(/\s+/), replace = !u.err && st.includes('RB'), bat = u.battery || st.includes('OB') && !st.includes('CAL') && !st.includes('OL'), host = s.ups.replace(/:3493$/, '');
+    const st = (u.status || '').split(/\s+/), replace = !!s.upsReplaceNotice && !u.err && st.includes('RB'), bat = u.battery || st.includes('OB') && !st.includes('CAL') && !st.includes('OL'), host = s.ups.replace(/:3493$/, '');
     const statusKnown = !u.err && st.some((flag) => ['OL', 'OB', 'CAL', 'BYPASS'].includes(flag)) && !st.includes('OFF');
     const words = u.err ? ['Can\u2019t be seen', 'bad'] : !statusKnown ? ['Status unavailable', ''] : bat ? [st.includes('LB') ? 'Battery nearly empty' : 'On battery', 'bad'] : st.includes('CAL') ? ['Testing its battery', 'warn'] : st.includes('BYPASS') ? ['Passing the power through', 'warn'] : st.includes('OL') && !st.includes('OFF') && !st.includes('LB') ? (replace ? ['On mains', 'warn'] : ['Fine, on mains', 'ok']) : ['Status unavailable', ''];
     const signed = statusKnown && u.clientsKnown && home && u.clients.includes(home), others = u.clients.filter((c) => !['127.0.0.1', '::1', 'localhost', host].includes(c));
@@ -309,7 +309,7 @@ async function pageHomeNet(el, pg, sub) {
           <li>On the Synology, in the same place, choose <b>Until low battery</b>, so that it goes last. Leave “Shut down UPS when the system enters safe mode” off, or the power is gone for everyone.</li>
           <li>In Unraid\u2019s BIOS, let it <b>switch itself on</b> when the power is back (“Restore on AC power loss”).</li>
           <li>Try it: pull the UPS\u2019s plug out of the wall for a minute. Within 15 seconds a notice should arrive and this page say “On battery”.</li></ol></details></div>
-      <h2>Settings</h2><div class="cards">${setting('Where the UPS is', `<code>${esc(s.ups)}</code>, called <code>${esc(s.upsName)}</code>. RaidPilot asks it every 10 seconds, and every 5 while the power is away.${d.notices ? '' : ' Notices need an Unraid API key: Dashboard, Settings.'}`, '<button class="btn" id="hnUpsOff">Change</button>')}</div>`;
+      <h2>Settings</h2><div class="cards">${setting('Where the UPS is', `<code>${esc(s.ups)}</code>, called <code>${esc(s.upsName)}</code>. RaidPilot asks it every 10 seconds, and every 5 while the power is away.${d.notices ? '' : ' Notices need an Unraid API key: Dashboard, Settings.'}`, '<button class="btn" id="hnUpsOff">Change</button>')}${setting('Battery replacement notice', 'Optional NUT replacement-battery advisory. Power cuts, low battery, lost connection and shutdown alerts remain on.', sw('hnUpsReplaceNotice', s.upsReplaceNotice, 'Battery replacement notice'))}</div>`;
     const day = (u.day || []).map((p) => [p.t, p.c]), now = Date.now() / 1000;
     if (day.length > 1) hnChart($('#hnBat', box), { h: 150, max: 100, label: 'Battery charge in percent', series: [{ name: 'Battery', color: HN_DOWN, pts: day }], from: day[0][0], to: Math.max(now, day[0][0] + 600), gap: 300, fmt: (v) => Math.round(v) + ' %', more: (t) => { const p = u.day.find((x) => x.t === t); return ` · load ${p.l} %${p.v ? ` · ${p.v} V` : ''}`; } });
     else $('#hnBat', box).innerHTML = '<p class="muted small" style="margin:0">It fills by the minute, for as long as RaidPilot runs.</p>';
@@ -317,6 +317,7 @@ async function pageHomeNet(el, pg, sub) {
       if (e.target.checked && !await confirmBox('Let RaidPilot shut Unraid down?', `When the power has been away for ${s.shutMinutes || 3} minutes, or the battery runs low, RaidPilot asks Unraid to shut down: containers and virtual machines stop first, then the array. It doesn\u2019t switch itself on again unless its BIOS is set that way.`, 'Yes, shut it down')) { e.target.checked = false; return; }
       save({ shut: e.target.checked });
     };
+    if ($('#hnUpsReplaceNotice', box)) $('#hnUpsReplaceNotice', box).onchange = (e) => save({ upsReplaceNotice: e.target.checked });
     if ($('#hnMin', box)) $('#hnMin', box).onchange = (e) => save({ shutMinutes: +e.target.value || 0 });
     if ($('#hnPct', box)) $('#hnPct', box).onchange = (e) => save({ shutCharge: +e.target.value || 0 });
     $('#hnUpsOff', box).onclick = async () => { if (await confirmBox('Use another UPS server?', 'RaidPilot stops watching this one until you have given the new address.', 'Change')) save({ ups: '', shut: false }, ''); };

@@ -304,7 +304,7 @@ func (n *HomeNet) upsStep(now time.Time, set hnSettings, got *upsNow, err error)
 		volts, _ := got.num("input.voltage")
 		u.day = lastOf(append(u.day, upsPart{T: t, Charge: int(charge), Load: int(load), Volts: int(volts)}), upsDayParts)
 	}
-	if got.has("RB") && now.Sub(u.old) > 7*24*time.Hour {
+	if n.st.Settings.UPSReplaceNotice && got.has("RB") && now.Sub(u.old) > 7*24*time.Hour {
 		u.old = now
 		n.say("WARNING", "UPS reported a replace-battery flag", "NUT reported Replace battery (RB). Check the UPS display and manufacturer guidance. This flag alone does not confirm battery wear.")
 	}

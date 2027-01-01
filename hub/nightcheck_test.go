@@ -180,6 +180,26 @@ func TestNightCheckOfAHealthyHub(t *testing.T) {
 	}
 }
 
+func TestNightCheckUPSReplacementNoticePreference(t *testing.T) {
+	e := newCheckEnv(t)
+	e.say["upsDevices"] = `{"upsDevices":[{"status":"REPLACEBATT","battery":{"chargeLevel":100}}]}`
+	got := e.round()
+	if strings.Contains(strings.ToLower(got["ups"].Text), "replac") || got["ups"].State == "bad" {
+		t.Fatalf("disabled advisory: %+v", got["ups"])
+	}
+	e.h.homenet.mu.Lock()
+	e.h.homenet.st.Settings.UPSReplaceNotice = true
+	e.h.homenet.mu.Unlock()
+	got = e.round()
+	e.want(got, "ups", "warn", "replace-battery flag")
+	e.h.homenet.mu.Lock()
+	e.h.homenet.st.Settings.UPSReplaceNotice = false
+	e.h.homenet.mu.Unlock()
+	e.say["upsDevices"] = `{"upsDevices":[{"status":"ONBATT REPLACEBATT","battery":{"chargeLevel":20}}]}`
+	got = e.round()
+	e.want(got, "ups", "bad", "runs on the UPS's battery")
+}
+
 func TestNightCheckFindsWhatsBroken(t *testing.T) {
 	e := newCheckEnv(t)
 	arr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

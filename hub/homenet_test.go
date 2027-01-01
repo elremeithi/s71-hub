@@ -242,6 +242,43 @@ func TestUPSPowerCut(t *testing.T) {
 	}
 }
 
+func TestUPSReplacementNoticeOffPreservesCriticalAlerts(t *testing.T) {
+	_, n, said, call := hnEnv(t)
+	if n.st.Settings.UPSReplaceNotice {
+		t.Fatal("replacement advisory should default off")
+	}
+	n.st.Settings.UPS, n.st.Settings.UPSName = "192.0.2.20:3493", "ups"
+	at := time.Date(2026, 12, 26, 14, 0, 0, 0, time.Local)
+	step := func(status string, charge int) {
+		at = at.Add(5 * time.Second)
+		n.upsStep(at, n.st.Settings, upsLike(status, charge), nil)
+	}
+	step("OL RB", 100)
+	if len(*said) != 0 {
+		t.Fatalf("muted replace advisory: %v", *said)
+	}
+	// Exercise the real config API without changing the UPS host, avoiding a real lookup.
+	call("PUT", "/api/homenet/settings", map[string]any{"upsReplaceNotice": true}, 200)
+	if !n.settings().UPSReplaceNotice {
+		t.Fatal("preference not saved")
+	}
+	step("OL RB", 100)
+	step("OL RB", 100)
+	if len(*said) != 1 || (*said)[0].subject != "UPS reported a replace-battery flag" {
+		t.Fatalf("opt-in advisory: %v", *said)
+	}
+	call("PUT", "/api/homenet/settings", map[string]any{"upsReplaceNotice": false}, 200)
+	at = at.Add(8 * 24 * time.Hour)
+	step("OB RB LB", 8)
+	step("OB RB LB", 7)
+	if len(*said) != 3 || (*said)[1].subject != "The power is away" || (*said)[2].subject != "The UPS's battery is nearly empty" {
+		t.Fatalf("critical notices changed: %v", *said)
+	}
+	if (*said)[1].level != "ALERT" || (*said)[2].level != "ALERT" {
+		t.Fatal("critical severity changed")
+	}
+}
+
 func TestHomeNetLine(t *testing.T) {
 	_, n, said, _ := hnEnv(t)
 	at := time.Date(2026, 12, 26, 9, 0, 0, 0, time.Local)

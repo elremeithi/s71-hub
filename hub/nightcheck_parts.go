@@ -481,17 +481,18 @@ func (n *NightCheck) ups(ctx context.Context, s *checkSheet) {
 		s.skip("No UPS is connected to Unraid.")
 		return
 	}
+	replaceNotice := n.h.homenet != nil && n.h.homenet.settings().UPSReplaceNotice
 	for _, u := range res.UpsDevices {
 		st, left := strings.ToUpper(u.Status), num(u.Battery.ChargeLevel)
 		switch {
-		case strings.Contains(st, "REPLACE"):
-			s.bad("The UPS says its battery needs replacing.", u.Status)
 		case strings.Contains(st, "ONBATT") || strings.Contains(st, "ON BATTERY"):
 			s.bad("The server runs on the UPS's battery.", u.Status)
 		case strings.Contains(st, "COMMLOST"):
 			s.warn("Unraid has lost the connection to the UPS.", u.Status)
 		case left > 0 && left < 50:
 			s.warn(fmt.Sprintf("The UPS's battery is at %.0f%%.", left), u.Status)
+		case replaceNotice && (strings.Contains(st, "REPLACE") || slices.Contains(strings.Fields(st), "RB")):
+			s.warn("The UPS reported a replace-battery flag; this alone does not confirm wear.", u.Status)
 		}
 	}
 	s.fine("The UPS is online.")

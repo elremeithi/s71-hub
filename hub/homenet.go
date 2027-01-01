@@ -49,8 +49,9 @@ type hnSettings struct {
 	PlanUp     int  `json:"planUp"`
 	NewSay     bool `json:"newSay"` // a notice when a new device turns up
 
-	UPS     string `json:"ups"`     // where its server is, as host:port; empty: none
-	UPSName string `json:"upsName"` // what it's called there
+	UPS              string `json:"ups"`              // where its server is, as host:port; empty: none
+	UPSName          string `json:"upsName"`          // what it's called there
+	UPSReplaceNotice bool   `json:"upsReplaceNotice"` // optional battery replacement advisory, off by default
 	// RaidPilot can shut Unraid down itself, for those who don't use Unraid's NUT plugin.
 	Shut        bool `json:"shut"`
 	ShutMinutes int  `json:"shutMinutes"` // after so long on battery; 0: only when it runs low
