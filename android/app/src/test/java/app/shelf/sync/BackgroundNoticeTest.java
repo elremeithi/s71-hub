@@ -25,7 +25,7 @@ public class BackgroundNoticeTest {
             assertTrue((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
             assertTrue((n.flags & Notification.FLAG_NO_CLEAR) != 0);
             assertTrue((n.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
-            assertEquals("Dismiss", n.actions[0].title);
+            assertEquals(ServiceNoticeSettings.known(n.getChannelId()) ? "Notification settings" : "Dismiss", n.actions[0].title);
             Intent settings = shadowOf(n.actions[0].actionIntent).getSavedIntent();
             assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, settings.getAction());
             assertEquals(c.getPackageName(), settings.getStringExtra(Settings.EXTRA_APP_PACKAGE));

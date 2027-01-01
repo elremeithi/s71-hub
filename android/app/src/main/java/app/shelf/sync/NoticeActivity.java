@@ -91,6 +91,7 @@ public final class NoticeActivity extends Activity {
         note("Matching alerts are dismissed after posting. They may still sound or flash. Ongoing alerts are snoozed for 15 minutes each time Android allows it. Protected alerts and ongoing trip tracking may stay visible.");
         if (!CodeListener.connected()) button("Open notification access", () ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        serviceNotices();
         note("RaidPilot itself can hide only ordinary local routine and vacation notices. Critical alerts, power, security, disk failures, codes, approvals, other channels and ongoing notifications remain visible.");
         button("Choose a user or system app", this::pick);
         JSONArray rules = NoticeFilter.read(this, "rules");
@@ -114,6 +115,26 @@ public final class NoticeActivity extends Activity {
             String channel = s.getNotification().getChannelId();
             button(name(pkg) + "\n" + text.substring(0, Math.min(text.length(), 120)), () -> rule(pkg, channel, text));
         }
+    }
+
+    private void serviceNotices() {
+        title("RaidPilot background service notifications");
+        note("Android controls these persistent notices separately from Hide rules. Choose a service below, then make its notification quiet or turn off that specific channel if Android permits. Do not turn off all RaidPilot notifications. System privacy and VPN indicators are unaffected.");
+        for (int i = 0; i < ServiceNoticeSettings.CHANNELS.length; i++) {
+            String id = ServiceNoticeSettings.CHANNELS[i];
+            String name = ServiceNoticeSettings.NAMES[i];
+            if (TimelineService.CH.equals(id))
+                note("Timeline: keep this channel enabled. Turning it off pauses Timeline recording; choose Silent or Minimize instead if available.");
+            button(name + " · " + ServiceNoticeSettings.status(this, id), () -> {
+                if (ServiceNoticeSettings.channel(this, id) == null) {
+                    message("Start this feature once to create its notification channel.");
+                    return;
+                }
+                try { startActivity(ServiceNoticeSettings.intent(this, id)); }
+                catch (RuntimeException e) { message("Android did not make this channel's settings available."); }
+            });
+        }
+        note("WireGuard and clipboard background work can continue with their status channels off if Android permits. Clipboard codes, sign-out and lock alerts use other channels and are not changed here.");
     }
 
     private void save(JSONArray rules) {

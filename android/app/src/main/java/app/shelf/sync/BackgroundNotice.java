@@ -17,7 +17,7 @@ final class BackgroundNotice extends Notification.Builder {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         setOngoing(true);
         setOnlyAlertOnce(true);
-        addAction(new Notification.Action.Builder(null, "Dismiss", open).build());
+        addAction(new Notification.Action.Builder(null, ServiceNoticeSettings.known(channel) ? "Notification settings" : "Dismiss", open).build());
     }
 
     @Override public Notification build() {
