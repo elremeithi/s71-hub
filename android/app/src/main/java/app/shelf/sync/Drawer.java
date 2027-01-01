@@ -78,7 +78,17 @@ final class Drawer extends FrameLayout {
         leftInset=l;topInset=t;rightInset=r;bottomInset=b;
         applyInsets();
     }
-    private void applyInsets(){pane.setPadding(leftInset,topInset,catalog||group!=null?rightInset:0,bottomInset);}
+    private int footer;
+    private void applyInsets(){pane.setPadding(leftInset,topInset,catalog||group!=null?rightInset:0,footer>0?0:bottomInset);}
+
+    // Content is measured first. Leave the existing bottom bar reachable for a second Back tap.
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        footer = a.drawerFooter();
+        applyInsets();
+        if (footer > 0) heightSpec = MeasureSpec.makeMeasureSpec(
+                Math.max(0, MeasureSpec.getSize(heightSpec) - footer), MeasureSpec.EXACTLY);
+        super.onMeasure(widthSpec, heightSpec);
+    }
 
     boolean isOpen() { return open; }
 
@@ -101,9 +111,10 @@ final class Drawer extends FrameLayout {
         a.menuShown(true);
     }
 
-    /** Android Back in a hub returns to the root menu; Back again closes it. */
-    void back() {
-        if (group != null || catalog || editing) root(); else close();
+    boolean backToRoot() {
+        if (group == null && !catalog && !editing) return false;
+        root();
+        return true;
     }
 
     private int width(boolean full){

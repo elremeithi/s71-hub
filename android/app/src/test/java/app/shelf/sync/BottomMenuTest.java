@@ -46,6 +46,30 @@ public class BottomMenuTest {
         a.onBackPressed();
         assertFalse(drawer.isOpen());
     }
+    @Test @Config(qualifiers="w320dp-h640dp") public void customBackCanBeTappedTwiceThroughRoot(){
+        BottomMenu.save(a,List.of(BottomMenu.BACK,"do:battery"));
+        bar.refresh();
+        Drawer drawer=ReflectionHelpers.getField(a,"drawer");
+        ViewGroup root=ReflectionHelpers.getField(a,"root");
+        for(int i=0;i<2;i++){
+            root.measure(View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1280,View.MeasureSpec.EXACTLY));
+            root.layout(0,0,640,1280);
+            View target=view("bottom-shortcut-"+BottomMenu.BACK);
+            android.graphics.Rect rect=new android.graphics.Rect();
+            target.getDrawingRect(rect);root.offsetDescendantRectToMyCoords(target,rect);
+            assertTrue(rect.width()>0 && rect.height()>0);
+            if(i==1) assertTrue(drawer.getBottom()<=rect.top);
+            long now=android.os.SystemClock.uptimeMillis();
+            for(int action:new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}){
+                MotionEvent e=MotionEvent.obtain(now,now+action,action,rect.centerX(),rect.centerY(),0);
+                try {assertTrue(root.dispatchTouchEvent(e));} finally {e.recycle();}
+            }
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250));
+            assertEquals(i==0,drawer.isOpen());
+        }
+        BackDrawerTest.cancelExit(a);
+    }
     @Test public void persistenceOrderEmptyAndValidation() {
         assertEquals(List.of("do:places","do:qr","do:battery","#/home","#/search"),
                 BottomMenu.clean(List.of("do:places","#/places","https://fixture.invalid","do:qr","do:qr","do:battery","#/home","#/search")));
@@ -157,7 +181,9 @@ public class BottomMenuTest {
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
         assertFalse(back.isLongClickable());
         back.performLongClick();assertFalse(drawer.isOpen()); // Android may display its standard tooltip.
-        drawer.open();back.performClick();assertFalse(drawer.isOpen());
+        back.performClick();assertTrue(drawer.isOpen());
+        back.performClick();assertFalse(drawer.isOpen());
+        BackDrawerTest.cancelExit(a);
         Release314Test.tap(a,"Menu"); assertTrue(drawer.isOpen());
         LinearLayout list=ReflectionHelpers.getField(drawer,"list");
         assertNotNull(list.findViewWithTag("drawer-group-SETTINGS"));

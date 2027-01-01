@@ -115,6 +115,7 @@
         <!-- The hub: its menu, pages and apps. Kept under this name, which home-screen icons point at. -->
         <activity
             android:name=".BrowseActivity"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:theme="@style/AppTheme.Shell"
             android:windowSoftInputMode="adjustResize"

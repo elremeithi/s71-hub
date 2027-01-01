@@ -130,6 +130,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         asks = new WebAsks(this);
         tv = new TvPanel(this, this::castChanged);
         build();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        }
 
         base = all.isEmpty() ? "" : all.get(0);
         String first = home();
@@ -276,6 +280,9 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if(root==null) return;
         Power.sp(this).unregisterOnSharedPreferenceChangeListener(powerChanged);
         drawerSwipe.cancel();
+        // A Back release after resuming must not complete a pre-pause key press.
+        android.view.KeyEvent.DispatcherState keys = getWindow().getDecorView().getKeyDispatcherState();
+        if (keys != null) keys.reset(this);
         searchFocusRequest++;
         timeline.stop();
         front = false;
@@ -292,6 +299,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     @Override
     protected void onDestroy() {
+        if (exitDialog != null) exitDialog.dismiss();
         appUpdate.close();
         ui.removeCallbacksAndMessages(null);
         for (HubWeb w : webs.values()) w.destroy();
@@ -722,18 +730,28 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         super.onWindowFocusChanged(focused);
     }
 
+    private AlertDialog exitDialog;
+
     @Override
     public void onBackPressed() {
+        if (drawer == null || isFinishing() || isDestroyed() || exitDialog != null) return;
         if (fullscreen != null) endFullscreen();
-        else if (drawer != null && drawer.isOpen()) drawer.back();
-        else back();
+        else if (!drawer.isOpen()) back();
+        else if (!drawer.backToRoot()) {
+            drawer.close();
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Exit RaidPilot?")
+                    .setMessage("Background services will keep running.")
+                    .setPositiveButton("Exit", (d, which) -> finish())
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            exitDialog = dialog;
+            dialog.setOnDismissListener(d -> exitDialog = null);
+            dialog.show();
+        }
     }
 
-    /** When back was pressed last on the first screen, and what it said. */
-    private long backAt;
-    private Toast leaving;
-
-    /** Back inside the page first, then to the section before, then Dashboard; there, twice leaves the app. */
+    /** Page history and prior sections take precedence over opening the side menu. */
     private void back() {
         HubWeb w = webs.get(cur);
         if (w != null && w.error.isEmpty() && w.canGoBack() && w.index() > Math.max(0, w.entry)) { w.goBack(); return; }
@@ -743,15 +761,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
             if (known(k)) { open(k, false); return; }
         }
         if (!where().equals(home()) && known(home())) open(home(), false);
-        else if (android.os.SystemClock.elapsedRealtime() - backAt < 2500 && backAt > 0) {
-            backAt = 0;
-            if (leaving != null) leaving.cancel();
-            moveTaskToBack(true); // stays as it is for next time
-        } else {
-            backAt = android.os.SystemClock.elapsedRealtime();
-            leaving = Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT);
-            leaving.show();
-        }
+        else drawer.open();
     }
 
     // ---------- what the web views report ----------
@@ -947,8 +957,22 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     // ---------- the hub's menu, and signing out ----------
 
+    int drawerFooter() {
+        if (bottomMenu.getVisibility() != View.VISIBLE || !bottomMenu.hasBack()) return 0;
+        return bottomMenu.getMeasuredHeight() + content.getPaddingBottom();
+    }
+
+    void closeDrawer() { drawer.close(); }
+
     void menuShown(boolean on) {
-        content.setImportantForAccessibility(on ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO); // the page is behind the menu
+        // Keep a configured Back shortcut accessible while shielding the page behind the drawer.
+        for (int i=0; i<content.getChildCount(); i++) {
+            View child = content.getChildAt(i);
+            if (child != bottomMenu) child.setImportantForAccessibility(on
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        }
+        bottomMenu.setImportantForAccessibility(on && !bottomMenu.hasBack()
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         if (on && !signedOut) loadMenu(true);
     }
 

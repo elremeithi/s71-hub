@@ -155,6 +155,8 @@ final class BottomMenu extends LinearLayout {
         }
         return b;
     }
+    boolean hasBack() { return destinations.findViewWithTag("bottom-shortcut-" + BACK) != null; }
+
     void refresh() {
         List<Go.Target> visible = new ArrayList<>(), choices = available(a);
         String here = a.where();
@@ -171,6 +173,7 @@ final class BottomMenu extends LinearLayout {
             Button b = button(label(t), MENU.equals(t.key) ? "Open side menu (bottom)" : BACK.equals(t.key) || RECENTS.equals(t.key) ? t.name : HOME.equals(t.key) ? t.name+" (hold for custom action)" : "Bottom shortcut: " + t.name, t.icon, LauncherShortcuts.same(here, t.key));
             b.setTag(MENU.equals(t.key) ? "bottom-menu-button" : "bottom-shortcut-" + t.key);
             b.setOnClickListener(v -> {
+                if (!BACK.equals(t.key) && !MENU.equals(t.key)) a.closeDrawer();
                 Go.Target latest = find(available(a), t.key);
                 if (latest == null) refresh();
                 else if (MENU.equals(latest.key)) openDrawer.run();

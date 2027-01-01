@@ -57,7 +57,7 @@ public class DrawerSwipeTest {
     void finish(){event(2,48,106,70); event(1,96,108,150);}
     @Test public void narrowPhone(){
         begin();finish();assertTrue(drawer.isOpen());
-        a.onBackPressed();assertFalse(drawer.isOpen());
+        a.onBackPressed();BackDrawerTest.cancelExit(a);assertFalse(drawer.isOpen());
         Release314Test.tap(a,"Menu");assertTrue(drawer.isOpen());
     }
     @Test @Config(qualifiers="w900dp-h1200dp") public void tablet(){

@@ -42,7 +42,7 @@ public class GroupedDrawerTest {
         assertEquals(TimelineActivity.class.getName(),i.getComponent().getClassName());
         assertEquals(recorded,TimelineService.on(a));
         tap(a,"Menu");tap(a,"Maps");a.onBackPressed();
-        assertTrue(d.isOpen());assertNull(find(d,"Timeline"));a.onBackPressed();assertFalse(d.isOpen());
+        assertTrue(d.isOpen());assertNull(find(d,"Timeline"));a.onBackPressed();BackDrawerTest.cancelExit(a);assertFalse(d.isOpen());
     }
     @Test public void pairedPlacesHasNativeOfflineEntryAndKeepsOldPin()throws Exception{
         BrowseActivity a=fixture();Drawer d=drawer(a);
@@ -68,7 +68,7 @@ public class GroupedDrawerTest {
         View star=d.findViewWithTag("favorite-#/timeline");assertNotNull(star);star.performClick();
         assertEquals(java.util.List.of("#/timeline"),DrawerGroups.favorites(a));
         a.onBackPressed();assertNotNull(find(d,"Timeline"));
-        a.onBackPressed();tap(a,"Menu");assertNotNull(find(d,"Timeline"));
+        a.onBackPressed();BackDrawerTest.cancelExit(a);tap(a,"Menu");assertNotNull(find(d,"Timeline"));
         JSONObject me=Hub.me(a);me.put("menuMode",new JSONObject("{hidden:['timeline']}"));Hub.saveMe(a,me);
         d.refresh();assertNull(find(d,"Timeline"));assertEquals(java.util.List.of("#/timeline"),DrawerGroups.favorites(a));
         tap(a,"Maps");assertNull(find(d,"Timeline"));assertNotNull(find(d,"Places"));
