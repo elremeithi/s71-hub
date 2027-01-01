@@ -44,6 +44,37 @@ public class GroupedDrawerTest {
         tap(a,"Menu");tap(a,"Maps");a.onBackPressed();
         assertTrue(d.isOpen());assertNull(find(d,"Timeline"));a.onBackPressed();BackDrawerTest.cancelExit(a);assertFalse(d.isOpen());
     }
+    @Test public void mapsCardsMeasureVisibleTitlesAndCompactRows()throws Exception{
+        BrowseActivity a=fixture();Drawer d=drawer(a);
+        tap(a,"Maps");
+        android.widget.ScrollView pane=ReflectionHelpers.getField(d,"pane");
+        int w=Ui.dp(a,360), h=Ui.dp(a,800);
+        pane.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+        pane.layout(0,0,w,h);
+        String[] keys={"#/timeline","#/places","do:record"};
+        String[] titles={"Timeline","Places","Timeline recording"};
+        for(int i=0;i<keys.length;i++){
+            android.widget.LinearLayout card=d.findViewWithTag("drawer-leaf-"+keys[i]);
+            assertNotNull(keys[i],card);
+            android.widget.LinearLayout labels=(android.widget.LinearLayout)card.getChildAt(1);
+            android.widget.TextView title=(android.widget.TextView)labels.getChildAt(0);
+            android.widget.TextView description=(android.widget.TextView)labels.getChildAt(1);
+            android.widget.LinearLayout.LayoutParams lp=(android.widget.LinearLayout.LayoutParams)title.getLayoutParams();
+            assertEquals(titles[i],title.getText().toString());
+            assertEquals("A horizontal weighted item's zero width must not survive reparenting into a vertical label",
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,lp.width);
+            assertEquals(0f,lp.weight,0f);
+            assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,lp.height);
+            assertTrue("Rendered title must have a visible width",title.getWidth()>Ui.dp(a,120));
+            assertTrue(title.getHeight()>0);
+            assertTrue(description.getWidth()>0);
+            assertEquals(a.getColor(R.color.text),title.getCurrentTextColor());
+            assertEquals(a.getColor(R.color.dim),description.getCurrentTextColor());
+            assertTrue("Card should fit within a compact row",card.getHeight()<=Ui.dp(a,112));
+            assertNotNull(card.findViewWithTag("favorite-"+keys[i]));
+        }
+    }
     @Test public void pairedPlacesHasNativeOfflineEntryAndKeepsOldPin()throws Exception{
         BrowseActivity a=fixture();Drawer d=drawer(a);
         ClipClient.sp(c).edit().putString("hub","https://fixture.invalid").putString("token","fixture").putBoolean("on",false).apply();

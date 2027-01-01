@@ -536,7 +536,10 @@ final class Drawer extends FrameLayout {
      * checked WebView leaf; selecting the hub itself never starts a service. */
     private void attachCard(Leaf leaf, DrawerGroups.Group g){
         LinearLayout row=leaf.row;
-        if(row.getChildCount()>=2 && row.getChildAt(1) instanceof TextView labelText) labelText.setSingleLine(false);
+        if(row.getChildCount()>=2 && row.getChildAt(1) instanceof TextView labelText){
+            labelText.setSingleLine(false);
+            labelText.setEllipsize(null);
+        }
         distinguish(leaf);
         if(g==DrawerGroups.Group.MAPS && row.getChildCount()>=2 && row.getChildAt(1) instanceof TextView name){
             row.removeView(name);
@@ -544,13 +547,21 @@ final class Drawer extends FrameLayout {
             LinearLayout label=Ui.column(a);
             label.setPadding(Ui.dp(a,14),Ui.dp(a,12),Ui.dp(a,8),Ui.dp(a,12));
             name.setPadding(0,0,0,0);
-            label.addView(name);
+            // The title originally occupies a weighted (zero-width) slot in a horizontal row.
+            // In the vertical column that same weight applies to height instead, leaving
+            // the title invisible and expanding the card. Give both labels their own
+            // non-weighted, wrapping parameters with the full available text width.
+            label.addView(name,new LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
             String help="do:record".equals(leaf.key) ? "Change recording mode, schedule and frequency on this phone" :
                     "#/timeline".equals(leaf.key) ? "Review location history and earlier trips" :
                     "Browse and navigate to saved places";
             TextView description=Ui.text(a,help,13,R.color.dim,false);
             description.setPadding(0,Ui.dp(a,4),0,0);
-            label.addView(description);
+            label.addView(description,new LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
             row.addView(label,1,new LinearLayout.LayoutParams(0,-2,1));
         }
         row.setMinimumHeight(Ui.dp(a,64));
