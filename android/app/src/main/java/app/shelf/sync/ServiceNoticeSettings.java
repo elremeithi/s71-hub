@@ -1,6 +1,9 @@
 package app.shelf.sync;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
+import android.os.Process;
+import android.service.notification.StatusBarNotification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -15,6 +18,17 @@ final class ServiceNoticeSettings {
     static boolean known(String channel) {
         for (String id : CHANNELS) if (id.equals(channel)) return true;
         return false;
+    }
+
+    static int serviceIndex(Context c, StatusBarNotification s) {
+        if (s == null || !c.getPackageName().equals(s.getPackageName()) || !Process.myUserHandle().equals(s.getUser())
+                || s.getTag() != null || s.getNotification() == null) return -1;
+        Notification n = s.getNotification();
+        if ((n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) == 0) return -1;
+        int[] ids = {TimelineService.ID, WireguardService.ID, ClipService.ID_SERVICE};
+        for (int i = 0; i < CHANNELS.length; i++)
+            if (ids[i] == s.getId() && CHANNELS[i].equals(n.getChannelId())) return i;
+        return -1;
     }
 
     static Intent intent(Context c, String channel) {

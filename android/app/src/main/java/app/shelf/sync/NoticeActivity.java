@@ -2,6 +2,7 @@ package app.shelf.sync;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -23,6 +24,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.TreeMap;
 
 import rikka.shizuku.Shizuku;
@@ -108,13 +110,51 @@ public final class NoticeActivity extends Activity {
         }
         title("Current notifications");
         button("Refresh", this::draw);
-        for (StatusBarNotification s : CodeListener.currentNotices()) {
+        for (StatusBarNotification s : currentNotices()) {
+            int service = ServiceNoticeSettings.serviceIndex(this, s);
+            if (service >= 0) {
+                addCurrentService(service);
+                continue;
+            }
             if (!NoticeFilter.eligible(this, s)) continue;
             String pkg = s.getPackageName();
             String text = NoticeFilter.text(s.getNotification());
             String channel = s.getNotification().getChannelId();
             button(name(pkg) + "\n" + text.substring(0, Math.min(text.length(), 120)), () -> rule(pkg, channel, text));
         }
+    }
+
+    // Own app notifications are available directly, without granting access to other apps.
+    // Deduplicate the same posted status if notification access is also enabled.
+    private StatusBarNotification[] currentNotices() {
+        LinkedHashMap<String,StatusBarNotification> all = new LinkedHashMap<>();
+        for (StatusBarNotification s : CodeListener.currentNotices()) if (s != null) all.put(s.getKey(), s);
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) for (StatusBarNotification s : nm.getActiveNotifications())
+                if (s != null && getPackageName().equals(s.getPackageName())) all.put(s.getKey(), s);
+        } catch (RuntimeException ignored) { /* Android may refuse access. */ }
+        return all.values().toArray(new StatusBarNotification[0]);
+    }
+
+    private void addCurrentService(int index) {
+        String id = ServiceNoticeSettings.CHANNELS[index];
+        note(ServiceNoticeSettings.NAMES[index] + "\n" + getPackageName() + " · " + id
+                + "\n" + ServiceNoticeSettings.status(this, id));
+        boolean timeline = TimelineService.CH.equals(id);
+        note(timeline ? "Keep visible to record. Turning this channel off pauses Timeline recording. Choose Silent or Minimize if Android offers it."
+                : "Managed by Android. A normal Hide rule cannot dismiss this foreground service notification.");
+        button((timeline ? "Keep visible to record · " : "Use Android category settings · ")
+                + ServiceNoticeSettings.NAMES[index], () -> openServiceSettings(id));
+    }
+
+    private void openServiceSettings(String id) {
+        if (ServiceNoticeSettings.channel(this, id) == null) {
+            message("Start this feature once to create its notification channel.");
+            return;
+        }
+        try { startActivity(ServiceNoticeSettings.intent(this, id)); }
+        catch (RuntimeException e) { message("Android did not make this channel's settings available."); }
     }
 
     private void serviceNotices() {
@@ -125,14 +165,7 @@ public final class NoticeActivity extends Activity {
             String name = ServiceNoticeSettings.NAMES[i];
             if (TimelineService.CH.equals(id))
                 note("Timeline: keep this channel enabled. Turning it off pauses Timeline recording; choose Silent or Minimize instead if available.");
-            button(name + " · " + ServiceNoticeSettings.status(this, id), () -> {
-                if (ServiceNoticeSettings.channel(this, id) == null) {
-                    message("Start this feature once to create its notification channel.");
-                    return;
-                }
-                try { startActivity(ServiceNoticeSettings.intent(this, id)); }
-                catch (RuntimeException e) { message("Android did not make this channel's settings available."); }
-            });
+            button(name + " · " + ServiceNoticeSettings.status(this, id), () -> openServiceSettings(id));
         }
         note("WireGuard and clipboard background work can continue with their status channels off if Android permits. Clipboard codes, sign-out and lock alerts use other channels and are not changed here.");
     }
@@ -145,7 +178,7 @@ public final class NoticeActivity extends Activity {
     private void rule(String pkg, String channel, String text) {
         LinearLayout box = Ui.card(this);
         boolean self = getPackageName().equals(pkg);
-        if (self) Ui.add(box, Ui.text(this, "Only ordinary local routine and vacation notices qualify. All other RaidPilot alerts stay protected.", 14, R.color.dim, false), 4);
+        if (self) Ui.add(box, Ui.text(this, "Only ordinary local routine and vacation notices qualify. Foreground service notices are managed by Android category settings in Current notifications; Timeline must stay visible to record. Critical alerts and all other RaidPilot notices stay protected.", 14, R.color.dim, false), 4);
         Ui.add(box, Ui.text(this, pkg + "\nLeave the phrase empty to hide every matching alert. Dismissed alerts cannot be restored.", 14, R.color.dim, false), 4);
         CheckBox only = new CheckBox(this);
         if (channel != null && !channel.isEmpty()) {
@@ -159,7 +192,7 @@ public final class NoticeActivity extends Activity {
         input.setText(text);
         Ui.add(box, input, 8);
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Hide alerts from " + name(pkg)).setView(box);
-        dialog.setNeutralButton("Android settings", (d, w) -> {
+        if (!self || channel != null && !channel.isEmpty()) dialog.setNeutralButton("Android settings", (d, w) -> {
             boolean specific = channel != null && !channel.isEmpty();
             Intent intent = new Intent(specific ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                     : Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
@@ -168,7 +201,7 @@ public final class NoticeActivity extends Activity {
             catch (RuntimeException e) { message("Android did not make these settings available"); }
         });
         dialog
-                .setNegativeButton("Cancel", null).setPositiveButton("Hide now and later", (d, w) -> {
+                .setNegativeButton("Cancel", null).setPositiveButton(self && !CodeListener.connected() ? "Save rule" : "Hide now and later", (d, w) -> {
                     try {
                         JSONObject r = new JSONObject().put("pkg", pkg).put("channel", only.isChecked() ? channel : "")
                                 .put("phrase", input.getText().toString().trim());
@@ -178,6 +211,7 @@ public final class NoticeActivity extends Activity {
                             if (r.toString().equals(rules.getString(i))) { message("Rule already exists"); return; }
                         save(rules.put(r));
                         CodeListener.applyRules();
+                        if (self && !CodeListener.connected()) message("Rule saved. Enable notification access to dismiss matching alerts.");
                     } catch (JSONException e) { message("Could not save rule"); }
                 }).show();
     }
