@@ -261,6 +261,7 @@ func (h *Hub) routes() http.Handler {
 	h.office.routes(mux)
 	h.pdfcraft.routes(mux)
 	h.arrayPilotRoutes(mux, nil)
+	h.migrationRoutes(mux, migrationWorker)
 	h.serviceRoutes(mux)
 	h.guideRoutes(mux)
 	h.pihole.routes(mux)

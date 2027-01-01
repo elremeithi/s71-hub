@@ -106,6 +106,9 @@ COPY apps/flowchat/server.js apps/flowchat/notefiles.js apps/flowchat/notemore.j
 COPY apps/flowchat/public /opt/s71/apps/flowchat/public
 COPY --from=notes /out /opt/s71/apps/flowchat/public/notes/vendor
 COPY apps/dialdeck /opt/s71/apps/dialdeck
+# Private fixture-only Nextcloud import worker, bundled in this image with stdlib Python.
+COPY migration-helper/migration.py migration-helper/review_migration.py migration-helper/lab_fixture.py migration-helper/docker_worker.py /opt/s71/migration/
+RUN python3 -I -B -c "import sys; sys.path.insert(0, '/opt/s71/migration'); import migration, review_migration, lab_fixture, docker_worker"
 ENV HUB_LISTEN=:8080 HUB_CONFIG_DIR=/config HUB_BACKUP_DIR=/backups HUB_APPS_DIR=/opt/s71/apps PUID=99 PGID=100 UMASK=000
 EXPOSE 8080 8443 38400 38401 8180 8181 8182 8183 8184 8185 8186 853 51820/udp
 VOLUME ["/config", "/backups"]

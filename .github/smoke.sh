@@ -14,6 +14,26 @@ echo "healthz ok after ${i}s"
 
 curl -fs -c jar -H 'X-S71: 1' -H 'Content-Type: application/json' -d "{\"user\":\"admin\",\"password\":\"$PASS\"}" $B/api/login >/dev/null
 echo "sign-in ok"
+
+# Migration: exercise the embedded worker through the actual image's owner HTTPS
+# proxy boundary. Every byte stays in generated loopback fixtures and private
+# tmpfs, without passing live URLs or credentials. Fail before moving latest.
+migration_api() {
+  curl --max-time 40 -fs -b jar -H 'X-S71: 1' -H 'Content-Type: application/json' \
+    -H 'X-Forwarded-Proto: https' -H 'Origin: https://127.0.0.1:8080' \
+    -X "$1" "$B/api/migration/$2" ${3:+-d "$3"}
+}
+migration_api GET status | jq -e '.embedded and (.live == false) and .mode == "synthetic-only"' >/dev/null
+migration_preview=$(migration_api POST preview '{}')
+echo "$migration_preview" | jq -e '.ok and .view.files == 3 and .view.identical == 1 and (.view.excluded_roots["nonlocal-mount"] == 2) and (.view.conflicts | length == 1)' >/dev/null
+migration_token=$(echo "$migration_preview" | jq -r '.view.preview_token')
+migration_review=$(echo "$migration_preview" | jq -c '{confirm:.view.preview_token,id:.view.conflicts[0].id,decision:"keep-both",suffix:.view.conflicts[0].suggested_suffix}')
+migration_api POST review "$migration_review" | jq -e '.ok and .view.conflicts[0].decision == "keep-both"' >/dev/null
+migration_verify=$(jq -nc --arg token "$migration_token" '{confirm:$token}')
+migration_api POST verify "$migration_verify" | jq -e '.verified and .copied == 2 and .identical == 1' >/dev/null
+migration_api POST verify "$migration_verify" | jq -e '.verified and (.copied // 0) == 0' >/dev/null
+migration_api POST reset '{}' | jq -e '.ok' >/dev/null
+echo "Embedded Nextcloud migration fixture ok; production transfer disabled"
 api() { curl -fs -b jar -H 'X-S71: 1' -H 'Content-Type: application/json' -X "$1" "$B$2" ${3:+-d "$3"}; }
 api PUT /api/services/calendars '{"on":true}' >/dev/null   # off until switched on
 sleep 20   # let every app start (and crash, if one would)

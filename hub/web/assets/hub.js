@@ -207,6 +207,7 @@ function route() {
   if (kind === 'settings' && id === 'signin-apps') return showPage('settings', pageSignInApps); // signin_apps.js
   if (kind === 'settings' && id === 'syncserver') return showPage('settings', pageSyncServer); // syncserver.js
   if (kind === 'settings' && id === 'calendars') return showPage('settings', pageCalendars); // calendars.js
+  if (kind === 'settings' && id === 'migration') return showPage('settings', pageMigration); // migration.js
   if (kind === 'settings' && id === 'people') return showPage('settings', pagePeople); // people.js
   if (kind === 'settings') return showPage('settings', pageSettings);
   if (kind === 'import') return showPage('import', (el, pg) => pageImport(el, pg));
@@ -1111,6 +1112,7 @@ async function pageSettings(el, pg) {
     el.innerHTML = `
       <h1>Settings</h1><p class="sub">Signed in as <b>${esc(me.user)}</b> · RaidPilot ${esc(me.version)}. Usernames, passwords and ports are set in the Unraid container settings (Docker tab → Edit).</p>
       <section data-modes></section>
+      <h2>Admin</h2><div class="card"><div class="setting"><div class="txt"><b>Migration</b><span>Nextcloud → RaidPilot, private synthetic preview and conflict review. Live migration is disabled.</span></div><a class="btn sm" href="#/settings/migration">Open Migration</a></div></div>
       <h2>Services</h2><p class="sub">Preset-managed switches are marked. Other services require individual changes. Switch off what you don't use, to save memory and CPU. It stops at once and leaves the menu; its data stays and is still backed up. New to one of them? The <a href="#/guides">setup guides</a> go through each one step by step.</p>
       <div class="cards svc-grid">${(me.services || []).map((v) => `
         <div class="setting"><span style="color:var(--muted)">${icon(MAIL_APPS.includes(v.id) ? 'mail' : v.id === 'assistant' ? 'ai' : v.id, 22)}</span><div class="txt"><b>${esc(v.name)}</b>${me.menuMode?.managed?.includes(v.id) ? '<span class="pill">Preset</span>' : ''}${v.locked ? `<span>Off in the container settings (${esc(v.env || 'ENABLE_' + v.id.toUpperCase())}=false)</span>` : v.note ? `<span>${esc(v.note)}</span>` : ''}</div>${['syncserver', 'calendars'].includes(v.id) && !v.locked ? `<a class="btn sm" href="#/settings/${v.id}">Set up</a>`  + (v.id === 'calendars' && v.on ? ' <a class="btn sm" href="#/calendars">Open</a>' : '') : v.id === 'vaultwarden' && v.on ? '<a class="btn sm" href="#/vaultwarden/settings">Set up</a>' : v.id === 'offsite' && v.on ? '<a class="btn sm" href="#/backup">Open</a>' : v.id === 'drop' && v.on ? '<a class="btn sm" href="#/drop">Open</a>' : v.id === 'apkclean' && v.on ? '<a class="btn sm" href="#/apkclean">Open</a>' : ''}
