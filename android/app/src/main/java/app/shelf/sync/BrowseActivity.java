@@ -140,10 +140,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         base = all.isEmpty() ? "" : all.get(0);
         // Only a normal launcher start changes the root. Explicit destinations win.
         Intent start=getIntent();
-        favoritesRoot=b!=null ? b.getBoolean("favoritesRoot") :
-                Intent.ACTION_MAIN.equals(start.getAction()) && start.hasCategory(Intent.CATEGORY_LAUNCHER)
-                && start.getData()==null && !start.hasExtra("go") && !start.hasExtra(MenuPins.EXTRA)
-                && !start.hasExtra("isolate") && DrawerGroups.favoritesFirst(this);
+        favoritesRoot=b!=null ? b.getBoolean("favoritesRoot") : ordinaryLauncher(start) && DrawerGroups.favoritesFirst(this);
         String first = home();
         if (b != null && b.containsKey("keys")) {
             String was = b.getString("base", "");
@@ -177,11 +174,27 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         b.putBoolean("favoritesRoot",favoritesRoot);
     }
 
+    // A launcher icon start is different from a deep link, a pinned tool or a resume from Recents.
+    private static boolean ordinaryLauncher(Intent i) {
+        return i!=null && Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_LAUNCHER)
+            && i.getData()==null && !i.hasExtra("go") && !i.hasExtra(MenuPins.EXTRA)
+            && !i.hasExtra(LauncherShortcuts.EXTRA) && !i.hasExtra("isolate") && !i.hasExtra("tv");
+    }
+
     @Override
     protected void onNewIntent(Intent i) {
         resetExit();
         super.onNewIntent(i);
-        if (root != null) handle(i);
+        setIntent(i);
+        if (root == null) return;
+        if (ordinaryLauncher(i)) {
+            ++menuRequest; // cancel a pending verified-menu request from a different launch
+            wanted=later=null;
+            favoritesRoot=DrawerGroups.favoritesFirst(this);
+            stack.clear();
+            drawer.close();
+            open(home(),false);
+        } else handle(i);
     }
 
     /** What the app was opened for: a shortcut's section, or a link for the isolated browser. */
@@ -515,6 +528,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** The title, the buttons and the page or the problem, for the section that's showing. */
     void customizeBottomMenu() { bottomMenu.customize(); }
+    void addFavoritesBottomShortcut(){bottomMenu.addFavorites(favorites::refresh);}
 
     void tickerChanged() {
         favorites.refresh();

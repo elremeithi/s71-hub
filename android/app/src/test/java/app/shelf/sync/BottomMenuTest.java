@@ -38,13 +38,37 @@ public class BottomMenuTest {
     @Test public void actualBrowseRootHasDefaultMenuAndFourShortcuts() {
         assertNotNull(bar.getParent());
         assertNotNull(view("bottom-menu-button"));
-        assertEquals(List.of(BottomMenu.MENU,"#/home","#/search","do:alerts","do:qr"),BottomMenu.load(a));
+        assertEquals(List.of(BottomMenu.MENU,FavoritesPage.KEY,"#/home","#/search","do:alerts"),BottomMenu.load(a));
         for(String k:BottomMenu.load(a)) assertNotNull(view(BottomMenu.MENU.equals(k)?"bottom-menu-button":"bottom-shortcut-"+k));
         view("bottom-menu-button").performClick();
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
         assertTrue(drawer.isOpen());
         a.onBackPressed();
         assertTrue(drawer.isOpen());BackDrawerTest.cancelExit(a);
+    }
+    @Test public void favoritesBottomOpensSameGridAndCustomMigration(){
+        assertTrue(BottomMenu.available(a).stream().anyMatch(x->FavoritesPage.KEY.equals(x.key)));
+        assertNotNull(view("bottom-shortcut-"+FavoritesPage.KEY));
+        view("bottom-shortcut-"+FavoritesPage.KEY).performClick();
+        assertEquals(FavoritesPage.KEY,a.where());
+        assertNotNull(a.findViewById(android.R.id.content).findViewWithTag(FavoritesPage.KEY));
+        SharedPreferences p=c.getSharedPreferences("bottom-menu-v1",Context.MODE_PRIVATE);
+        p.edit().remove("favorites-defaults-v3").putString("destinations-v2","[\"nav:menu\",\"#/home\",\"#/search\",\"do:alerts\",\"do:qr\"]").apply();
+        assertEquals(BottomMenu.defaults(a),BottomMenu.load(a)); // untouched older default
+        BottomMenu.save(a,List.of(BottomMenu.MENU,"#/home","#/search","do:alerts","do:qr"));
+        assertFalse(BottomMenu.contains(BottomMenu.load(a),FavoritesPage.KEY)); // explicit saved preferences stay
+        p.edit().remove("favorites-defaults-v3").putString("destinations-v2","[\"do:qr\",\"#/home\",\"do:alerts\",\"#/search\",\"nav:menu\"]").apply();
+        List<String> custom=List.of("do:qr","#/home","do:alerts","#/search",BottomMenu.MENU);
+        assertEquals(custom,BottomMenu.load(a));
+        bar.addFavorites(()->{});
+        AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+        confirm.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        assertEquals(custom,BottomMenu.load(a));
+        bar.addFavorites(()->{});
+        confirm=ShadowAlertDialog.getLatestAlertDialog();
+        confirm.getListView().performItemClick(null,0,0);
+        assertEquals(List.of(FavoritesPage.KEY,"#/home","do:alerts","#/search",BottomMenu.MENU),BottomMenu.load(a));
+        assertNotNull(view("bottom-shortcut-"+FavoritesPage.KEY));
     }
     @Test @Config(qualifiers="w320dp-h640dp") public void customBackCanBeTappedThreeTimesThroughRoot(){
         BottomMenu.save(a,List.of(BottomMenu.BACK,"do:battery"));

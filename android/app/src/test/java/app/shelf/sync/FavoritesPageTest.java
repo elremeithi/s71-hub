@@ -79,6 +79,31 @@ public class FavoritesPageTest {
         assertEquals("#/home",ctl.get().where());
         ctl.get().onBackPressed();assertEquals(FavoritesPage.KEY,ctl.get().where());
     }
+    @Test public void warmOrdinaryLauncherAndExplicitPinDoNotBreakResume(){
+        var ctl=Robolectric.buildActivity(BrowseActivity.class,main()).setup();
+        BrowseActivity a=ctl.get();
+        assertEquals(FavoritesPage.KEY,a.where());
+        tap(a,"Open Dashboard");assertEquals("#/home",a.where());
+        ctl.pause().resume();assertEquals("#/home",a.where()); // unrelated resume is not a launcher action
+        ctl.newIntent(main());assertEquals(FavoritesPage.KEY,a.where());
+        ctl.newIntent(BrowseActivity.at(c,"#/timeline"));assertEquals("#/timeline",a.where());
+        ctl.newIntent(BrowseActivity.at(c,FavoritesPage.KEY));assertEquals(FavoritesPage.KEY,a.where());
+        ctl.newIntent(BrowseActivity.at(c,"#/home"));assertEquals("#/home",a.where());
+        ctl.newIntent(main().putExtra("go","#/timeline"));assertEquals("#/timeline",a.where()); // explicit extra wins
+        ctl.newIntent(main());assertEquals(FavoritesPage.KEY,a.where());
+    }
+    @Test public void pinnedFavoritesColdAndWarmUseSameGrid(){
+        Go.Target target=LauncherShortcuts.find(c,FavoritesPage.KEY);assertNotNull(target);
+        Intent pin=LauncherShortcuts.info(c,target).getIntent();
+        assertEquals(FavoritesPage.KEY,pin.getStringExtra(MenuPins.EXTRA));
+        DoActivity router=Robolectric.buildActivity(DoActivity.class,pin).create().get();
+        Intent dest=shadowOf(router).getNextStartedActivity();
+        assertEquals(BrowseActivity.class.getName(),dest.getComponent().getClassName());
+        assertEquals(FavoritesPage.KEY,dest.getStringExtra("go"));
+        assertEquals(FavoritesPage.KEY,launch(dest).where());
+        var ctl=Robolectric.buildActivity(BrowseActivity.class,BrowseActivity.at(c,"#/timeline")).setup();
+        ctl.newIntent(dest);assertEquals(FavoritesPage.KEY,ctl.get().where());
+    }
     @Test public void stalePermissionsAndCommands()throws Exception{
         DrawerGroups.save(c,List.of("do:calculator","#/server","do:send","do:sync","do:wake","do:unlock","win:1","https://example.invalid"));
         BrowseActivity a=launch(main());

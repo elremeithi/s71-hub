@@ -44,7 +44,8 @@ public class CodeListener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn, RankingMap ranks) {
-        if (sbn == null || getPackageName().equals(sbn.getPackageName())) return;
+        if (sbn == null) return;
+        if (getPackageName().equals(sbn.getPackageName())) { NoticeFilter.apply(this, sbn); return; }
         Notification n = sbn.getNotification();
         if (n == null) return;
         if (lasting(n)) MapApps.notified(sbn.getPackageName(), true);
@@ -54,7 +55,7 @@ public class CodeListener extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
-        if (sbn == null || sbn.getNotification() == null || !lasting(sbn.getNotification())) return;
+        if (sbn == null || getPackageName().equals(sbn.getPackageName()) || sbn.getNotification() == null || !lasting(sbn.getNotification())) return;
         MapApps.notified(sbn.getPackageName(), false);
         if (VelaTrips.VELA.equals(sbn.getPackageName())) VelaTrips.ended(this);
     }
@@ -69,7 +70,8 @@ public class CodeListener extends NotificationListenerService {
         try {
             RankingMap ranks = getCurrentRanking();
             for (StatusBarNotification s : getActiveNotifications()) {
-                if (s.getNotification() == null || getPackageName().equals(s.getPackageName())) continue;
+                if (s.getNotification() == null) continue;
+                if (getPackageName().equals(s.getPackageName())) { NoticeFilter.apply(this, s); continue; }
                 if (lasting(s.getNotification())) MapApps.notified(s.getPackageName(), true);
                 // one that came while it wasn't connected
                 if (System.currentTimeMillis() - s.getPostTime() < 3 * 60_000) look(s, ranks);

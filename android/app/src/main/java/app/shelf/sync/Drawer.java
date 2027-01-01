@@ -407,6 +407,7 @@ final class Drawer extends FrameLayout {
     // ---------- presentation ----------
 
     private boolean current(String key,String name) {
+        if(FavoritesPage.KEY.equals(key))return true;
         if(key.equals("#/home") && name.equals("Sign in")) return a.signedOut && !a.base.isEmpty();
         if(key.equals("do:connect"))return a.base.isEmpty();
         // Preserve the old drawer's semantics for stopped apps (their status/page may still open).
@@ -450,10 +451,10 @@ final class Drawer extends FrameLayout {
 
     private void showRoot() {
         for(Leaf leaf:leaves)if(DrawerGroups.direct(leaf.key,leaf.name))attach(list,leaf,false);
-        LinearLayout favPage=row(R.drawable.ic_apps, "Favorites", null, () -> a.open(FavoritesPage.KEY,true));
+        LinearLayout favPage=row(R.drawable.ic_apps, "Favorites", FavoritesPage.KEY, () -> a.open(FavoritesPage.KEY,true));
         favPage.setTag("drawer-favorites-page");
         favPage.setMinimumHeight(Ui.dp(a,48));
-        title("Pinned shortcuts");
+        title("RaidPilot favorites");
         boolean any=false;
         int preview=0;
         for(String k:DrawerGroups.favorites(a)){

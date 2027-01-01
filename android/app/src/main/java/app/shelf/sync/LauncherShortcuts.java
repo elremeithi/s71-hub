@@ -38,6 +38,7 @@ final class LauncherShortcuts {
             add(c,out,t);
             if (item.id.equals("places")) places = true;
         }
+        add(c,out,phone(FavoritesPage.KEY,"Favorites",R.drawable.ic_apps));
         add(c,out,Go.SEARCH);
         add(c,out,page("#/home","Dashboard",R.drawable.hub_home));
         add(c,out,page("#/clipboard","Clipboard",R.drawable.hub_clip));

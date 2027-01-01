@@ -41,7 +41,7 @@ public class LauncherShortcutTest {
 
     @Test public void catalogueMatchesDrawerAndLegacyStableDestinations() {
         List<String> keys=keys(LauncherShortcuts.all(c));
-        for(String k:List.of("#/home","#/search","#/clipboard","#/assistant","#/office","#/homenet","app:example","#/documents",
+        for(String k:List.of(FavoritesPage.KEY,"#/home","#/search","#/clipboard","#/assistant","#/office","#/homenet","app:example","#/documents",
             "do:send","do:scan","do:alarms","do:alerts","do:sync","do:folders","do:clip","do:tv","do:unlock","do:places",
             "do:record","do:notices","do:codes","do:awake","do:apps","do:privacy","do:malware","do:trouble","do:qr",
             "do:wake","do:ticker-settings","do:qr-settings","do:pair","do:settings","do:sms","do:battery","do:widgets",

@@ -16,7 +16,9 @@ final class MenuPins {
     static final String UNAVAILABLE="Shortcut unavailable. Check sign-in, connection and menu settings.";
 
     static boolean local(Context c,String key) {
+        if(key==null || RetiredPartScan.key(key))return false;
         String flag=switch (key) {
+            case FavoritesPage.KEY -> "";
             case "do:ticker" -> CryptoTicker.enabled(c) ? "ticker" : null;
             case "do:ticker-settings" -> "ticker";
             case "do:qr" -> QrScanner.enabled(c) ? "qr" : null;
@@ -71,25 +73,45 @@ final class MenuPins {
         return local(a,key) || !a.signedOut && !a.base.isEmpty() && allowed(a,key);
     }
 
+    private static final java.util.WeakHashMap<BrowseActivity,java.lang.ref.WeakReference<AlertDialog>> openDialogs=new java.util.WeakHashMap<>();
+    private static boolean alreadyPinned(Context c,Go.Target target) {
+        ShortcutManager sm=c.getSystemService(ShortcutManager.class);
+        return sm!=null && LauncherShortcuts.pinned(sm.getPinnedShortcuts(),target);
+    }
     static boolean ask(BrowseActivity a,String key,String name,int icon) {
         if (!ready(a,key)) { unavailable(a); return true; }
         // Server labels may be hostnames or user-entered URLs. Keep only a local numeric reference.
         String label=key.startsWith("srv:") ? "Server "+key.substring(4) : name;
-        Go.Kind kind=key.startsWith("do:") ? Go.Kind.PHONE : key.startsWith("#/") ? Go.Kind.PAGE : Go.Kind.APP;
+        Go.Kind kind=FavoritesPage.KEY.equals(key)||key.startsWith("do:") ? Go.Kind.PHONE : key.startsWith("#/") ? Go.Kind.PAGE : Go.Kind.APP;
         Go.Target target=new Go.Target(key,label,icon,kind);
-        new AlertDialog.Builder(a).setTitle("Add to home screen?")
-            .setMessage("Create a shortcut for "+label+"?")
+        try {
+            if(alreadyPinned(a,target)){
+                Toast.makeText(a,"Already pinned on a launcher",Toast.LENGTH_SHORT).show();return true;
+            }
+        } catch(RuntimeException ignored) { }
+        java.lang.ref.WeakReference<AlertDialog> held=openDialogs.get(a);
+        AlertDialog existing=held==null?null:held.get();
+        if(existing!=null&&existing.isShowing())return true;
+        AlertDialog prompt=new AlertDialog.Builder(a).setTitle("Add to home screen?")
+            .setMessage("Create a launcher shortcut for "+label+"? This is separate from your RaidPilot favorites.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Add",(dialog,item)->{
                 if (!ready(a,key)) { unavailable(a); return; }
-                if (key.equals(Go.QR.key)) { Go.pin(a,Go.QR); return; }
                 boolean ok=false;
                 try {
                     ShortcutManager sm=a.getSystemService(ShortcutManager.class);
-                    ok=sm!=null && sm.isRequestPinShortcutSupported() && sm.requestPinShortcut(info(a,target),null);
+                    if(alreadyPinned(a,target)){
+                        Toast.makeText(a,"Already pinned on a launcher",Toast.LENGTH_SHORT).show();return;
+                    }
+                    if(sm!=null&&sm.isRequestPinShortcutSupported())
+                        ok=sm.requestPinShortcut(key.equals(Go.QR.key)?Go.info(a,Go.QR,0):info(a,target),null);
                 } catch (RuntimeException unsupported) { /* Unsupported or restricted launcher. */ }
+                // True means the launcher accepted the request, not that the user approved it.
                 if (!ok) Toast.makeText(a,"This launcher can't add shortcuts. Try the RaidPilot widget.",Toast.LENGTH_LONG).show();
-            }).show();
+            }).create();
+        openDialogs.put(a,new java.lang.ref.WeakReference<>(prompt));
+        prompt.setOnDismissListener(d->{java.lang.ref.WeakReference<AlertDialog> current=openDialogs.get(a);if(current!=null&&current.get()==prompt)openDialogs.remove(a);});
+        prompt.show();
         return true;
     }
 
@@ -106,6 +128,10 @@ final class MenuPins {
         if (RetiredPartScan.key(key)) { RetiredPartScan.tell(c); return; }
         if (!local(c,key)) { unavailable(c); return; }
         switch (key) {
+            case FavoritesPage.KEY:
+                if(c instanceof BrowseActivity a)a.open(FavoritesPage.KEY,true);
+                else c.startActivity(BrowseActivity.at(c,FavoritesPage.KEY));
+                break;
             case "do:connect": c.startActivity(new Intent(c,HubActivity.class)); break;
             case "do:battery": c.startActivity(new Intent(c,BatteryActivity.class)); break;
             case "do:ticker": case "do:ticker-settings": c.startActivity(new Intent(c,TickerActivity.class)); break;

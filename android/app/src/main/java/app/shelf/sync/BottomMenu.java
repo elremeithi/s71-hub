@@ -22,7 +22,9 @@ final class BottomMenu extends LinearLayout {
     static final int MAX_SHORTCUTS = 5;
     static final String MENU = "nav:menu", BACK = "nav:back", HOME="nav:home", RECENTS="nav:recents";
     private static final String PREF = "bottom-menu-v1", KEY = "destinations-v2", OLD_KEY = "destinations";
-    private static final List<String> DEFAULTS = List.of(MENU, "#/home", "#/search", "do:alerts", "do:qr", "do:folders", "do:battery", "do:connect");
+    private static final String FAVORITES_DEFAULTS = "favorites-defaults-v3";
+    private static final List<String> OLD_DEFAULTS = List.of(MENU, "#/home", "#/search", "do:alerts", "do:qr", "do:folders", "do:battery", "do:connect");
+    private static final List<String> DEFAULTS = List.of(MENU, FavoritesPage.KEY, "#/home", "#/search", "do:alerts", "do:qr", "do:folders", "do:battery", "do:connect");
     private final BrowseActivity a;
     private final Runnable openDrawer;
     private final LinearLayout destinations;
@@ -62,7 +64,7 @@ final class BottomMenu extends LinearLayout {
     static List<String> clean(List<String> keys) {
         List<String> out = new ArrayList<>();
         for (String key : keys) {
-            if (key == null || RetiredPartScan.key(key) || !(MENU.equals(key) || BACK.equals(key) || HOME.equals(key) || RECENTS.equals(key) || key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}")) || contains(out, key)) continue;
+            if (key == null || RetiredPartScan.key(key) || !(MENU.equals(key) || BACK.equals(key) || HOME.equals(key) || RECENTS.equals(key) || FavoritesPage.KEY.equals(key) || key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}|srv:[1-9][0-9]{0,18}")) || contains(out, key)) continue;
             out.add(key);
             if (out.size() == MAX_SHORTCUTS) break;
         }
@@ -90,10 +92,11 @@ final class BottomMenu extends LinearLayout {
         for (Go.Target t : choices) if (LauncherShortcuts.same(t.key, key)) return t;
         return null;
     }
-    static List<String> defaults(BrowseActivity a) {
+    static List<String> defaults(BrowseActivity a) { return defaults(a, DEFAULTS); }
+    private static List<String> defaults(BrowseActivity a,List<String> defaultKeys) {
         List<String> out = new ArrayList<>();
         List<Go.Target> choices = available(a);
-        for (String key : DEFAULTS) {
+        for (String key : defaultKeys) {
             Go.Target t = find(choices, key);
             if (t != null) out.add(t.key);
             if (out.size() == MAX_SHORTCUTS) break;
@@ -111,12 +114,17 @@ final class BottomMenu extends LinearLayout {
             if (migrate) list.add(MENU); // the old fixed first item was not persisted
             for (int i = 0; i < Math.min(json.length(), 128); i++) list.add(json.optString(i, ""));
             List<String> result = clean(list);
-            if (migrate) save(a, result);
+            // Only upgrade an untouched prior default once. Preserve all explicit arrangements.
+            if (!prefs(a).getBoolean(FAVORITES_DEFAULTS,false)) {
+                if (result.equals(OLD_DEFAULTS.subList(0,MAX_SHORTCUTS)) || result.equals(defaults(a,OLD_DEFAULTS)))
+                    result=defaults(a);
+                save(a,result);
+            } else if (migrate) save(a,result);
             return result;
         } catch (Exception bad) { return defaults(a); }
     }
     static void save(Context c, List<String> keys) {
-        prefs(c).edit().putString(KEY, new JSONArray(clean(keys)).toString()).apply();
+        prefs(c).edit().putString(KEY, new JSONArray(clean(keys)).toString()).putBoolean(FAVORITES_DEFAULTS,true).apply();
     }
     private static String label(Go.Target t) {
         switch (t.key) {
@@ -177,6 +185,7 @@ final class BottomMenu extends LinearLayout {
                 Go.Target latest = find(available(a), t.key);
                 if (latest == null) refresh();
                 else if (MENU.equals(latest.key)) openDrawer.run();
+                else if (FavoritesPage.KEY.equals(latest.key)) a.open(FavoritesPage.KEY,true);
                 else if (Go.SEARCH.key.equals(latest.key)) a.onSearchRequested(); // reselect the existing search to type
                 else if (BACK.equals(latest.key)) a.onBackPressed();
                 else if(HOME.equals(latest.key)||RECENTS.equals(latest.key))ButtonActions.tap(a,latest.key.substring(4));
@@ -195,6 +204,23 @@ final class BottomMenu extends LinearLayout {
     }
 
     void customize() { new Editor().show(); }
+
+    /** Existing custom arrangements are not silently changed. Full bars require an explicit replacement. */
+    void addFavorites(Runnable changed) {
+        List<String> before=load(a);
+        if(contains(before,FavoritesPage.KEY))return;
+        if(before.size()<MAX_SHORTCUTS){
+            List<String> next=new ArrayList<>(before);next.add(FavoritesPage.KEY);save(a,next);refresh();changed.run();return;
+        }
+        List<Go.Target> choices=available(a);
+        CharSequence[] labels=before.stream().map(k->{Go.Target t=find(choices,k);return t==null?"Unavailable: "+k:t.name;}).toArray(CharSequence[]::new);
+        new AlertDialog.Builder(a).setTitle("Show Favorites in bottom menu")
+            .setItems(labels,(d,i)->{
+                if(!before.equals(load(a)))return;
+                List<String> next=new ArrayList<>(before);next.set(i,FavoritesPage.KEY);
+                save(a,next);refresh();changed.run();
+            }).setNegativeButton("Cancel",null).show();
+    }
 
     private final class Editor {
         private final List<String> draft = new ArrayList<>(load(a));

@@ -90,6 +90,27 @@ public class MenuPinsTest {
             "#/office".equals(s.getIntent().getStringExtra(MenuPins.EXTRA))));
     }
 
+    @Test public void favoritesDrawerHoldPinsOnceAndDoesNotStarFavorites(){
+        BrowseActivity a=Robolectric.buildActivity(BrowseActivity.class).setup().get();
+        Release314Test.tap(a,"Menu");
+        Drawer drawer=org.robolectric.util.ReflectionHelpers.getField(a,"drawer");
+        View favorites=drawer.findViewWithTag("drawer-favorites-page");assertNotNull(favorites);
+        assertTrue(favorites.performLongClick());
+        AlertDialog prompt=ShadowAlertDialog.getLatestAlertDialog();assertTrue(prompt.isShowing());
+        assertTrue(favorites.performLongClick());
+        assertSame(prompt,ShadowAlertDialog.getLatestAlertDialog()); // do not open another prompt
+        prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        shadowOf(android.os.Looper.getMainLooper()).idle();assertTrue(manager.getPinnedShortcuts().isEmpty());
+        assertTrue(favorites.performLongClick());
+        prompt=ShadowAlertDialog.getLatestAlertDialog();prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1,manager.getPinnedShortcuts().size());
+        assertEquals("menu-v1-"+FavoritesPage.KEY,manager.getPinnedShortcuts().get(0).getId());
+        assertTrue(DrawerGroups.favorites(a).isEmpty());
+        favorites.performLongClick();shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(prompt.isShowing());assertEquals(1,manager.getPinnedShortcuts().size());
+        assertEquals("Already pinned on a launcher",ShadowToast.getTextOfLatestToast());
+    }
     @Test public void verifyAtOpenEvenIfPinWasApprovedEarlier() throws Exception {
         BrowseActivity a=Release314Test.menu();
         a.openVerifiedMenu("#/logs",fixture.put("session","synthetic").put("person",true));

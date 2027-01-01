@@ -249,6 +249,11 @@ final class FavoritesPage extends ScrollView {
             add.setOnClickListener(v->choose());
             Ui.add(list,add,16);
         }
+        if(!BottomMenu.contains(BottomMenu.load(a),KEY)){
+            Button bottom=Ui.button(a,"Show Favorites in bottom menu",false);
+            bottom.setOnClickListener(v->a.addFavoritesBottomShortcut());
+            Ui.add(list,bottom,10);
+        }
         Button dashboard=Ui.button(a,a.base.isEmpty()?"Connect to RaidPilot":a.signedOut?"Sign in":"Open Dashboard",false);
         dashboard.setOnClickListener(v->{
             if(a.base.isEmpty())MenuPins.openLocal(a,"do:connect");

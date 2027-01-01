@@ -91,6 +91,7 @@ public final class NoticeActivity extends Activity {
         note("Matching alerts are dismissed after posting. They may still sound or flash. Ongoing alerts are snoozed for 15 minutes each time Android allows it. Protected alerts and ongoing trip tracking may stay visible.");
         if (!CodeListener.connected()) button("Open notification access", () ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        note("RaidPilot itself can hide only ordinary local routine and vacation notices. Critical alerts, power, security, disk failures, codes, approvals, other channels and ongoing notifications remain visible.");
         button("Choose a user or system app", this::pick);
         JSONArray rules = NoticeFilter.read(this, "rules");
         title("Hide rules · " + rules.length());
@@ -122,6 +123,8 @@ public final class NoticeActivity extends Activity {
 
     private void rule(String pkg, String channel, String text) {
         LinearLayout box = Ui.card(this);
+        boolean self = getPackageName().equals(pkg);
+        if (self) Ui.add(box, Ui.text(this, "Only ordinary local routine and vacation notices qualify. All other RaidPilot alerts stay protected.", 14, R.color.dim, false), 4);
         Ui.add(box, Ui.text(this, pkg + "\nLeave the phrase empty to hide every matching alert. Dismissed alerts cannot be restored.", 14, R.color.dim, false), 4);
         CheckBox only = new CheckBox(this);
         if (channel != null && !channel.isEmpty()) {
@@ -148,6 +151,7 @@ public final class NoticeActivity extends Activity {
                     try {
                         JSONObject r = new JSONObject().put("pkg", pkg).put("channel", only.isChecked() ? channel : "")
                                 .put("phrase", input.getText().toString().trim());
+                        if (self) r.put("ownSafeOptIn", true);
                         JSONArray rules = NoticeFilter.read(this, "rules");
                         for (int i = 0; i < rules.length(); i++)
                             if (r.toString().equals(rules.getString(i))) { message("Rule already exists"); return; }
@@ -207,6 +211,7 @@ public final class NoticeActivity extends Activity {
         Ui.IO.execute(() -> {
             PackageManager pm = getPackageManager();
             TreeMap<String,String> apps = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            if (!forToasts) apps.put("RaidPilot (safe local notifications only)", getPackageName());
             for (ApplicationInfo a : pm.getInstalledApplications(0)) {
                 if (a.packageName.equals(getPackageName())) continue;
                 String type = (a.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "System" : "User";

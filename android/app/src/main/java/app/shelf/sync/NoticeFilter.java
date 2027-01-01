@@ -22,8 +22,32 @@ final class NoticeFilter {
     }
 
     static boolean eligible(Context c, StatusBarNotification s) {
-        return s != null && s.getNotification() != null && !c.getPackageName().equals(s.getPackageName())
-                && Process.myUserHandle().equals(s.getUser());
+        return s != null && s.getNotification() != null && Process.myUserHandle().equals(s.getUser())
+                && (!c.getPackageName().equals(s.getPackageName()) || ownSafe(s));
+    }
+
+    // Positive allowlist: these are local, noncritical UI notices. Mixed server alerts and all
+    // other channels remain protected, even when the user selects all channels.
+    static boolean ownSafe(StatusBarNotification s) {
+        Notification n = s.getNotification();
+        if (n == null || !s.isClearable() || (n.flags & (Notification.FLAG_ONGOING_EVENT |
+                Notification.FLAG_FOREGROUND_SERVICE | Notification.FLAG_NO_CLEAR | Notification.FLAG_GROUP_SUMMARY)) != 0
+                || (n.flags & Notification.FLAG_AUTO_CANCEL) == 0 || n.fullScreenIntent != null
+                || n.category != null || n.extras == null) return false;
+        String title = String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE));
+        return (PhoneRoutines.CHANNEL.equals(n.getChannelId()) && "Phone routine".equals(title)
+                    && (n.actions == null || n.actions.length == 0))
+                || (Away.CH.equals(n.getChannelId()) && Away.TAG.equals(s.getTag()) && s.getId() == 1
+                    && "Welcome back".equals(title));
+    }
+
+    static boolean matchesRule(Context c, StatusBarNotification s, JSONObject r) throws JSONException {
+        if (!eligible(c, s)) return false;
+        if (c.getPackageName().equals(s.getPackageName()) && !r.optBoolean("ownSafeOptIn", false)) return false;
+        Notification n = s.getNotification();
+        String phrase = r.getString("phrase");
+        return NoticeRules.matches(r.getString("pkg"), r.getString("channel"), phrase,
+                s.getPackageName(), n.getChannelId(), phrase.isEmpty() ? "" : text(n));
     }
 
     static String text(Notification n) {
@@ -46,13 +70,10 @@ final class NoticeFilter {
             Notification n = s.getNotification();
             for (int i = 0; i < rules.length(); i++) {
                 JSONObject r = rules.getJSONObject(i);
-                if (!s.getPackageName().equals(r.getString("pkg"))) continue;
-                String phrase = r.getString("phrase");
-                if (!NoticeRules.matches(r.getString("pkg"), r.getString("channel"), phrase,
-                        s.getPackageName(), n.getChannelId(), phrase.isEmpty() ? "" : text(n))) continue;
+                if (!matchesRule(listener, s, r)) continue;
                 if (s.isClearable()) listener.cancelNotification(s.getKey());
                 // Navigation disappearance is also the end-of-trip signal.
-                else if (!MapApps.known(s.getPackageName()) && !VelaTrips.VELA.equals(s.getPackageName()))
+                else if (!listener.getPackageName().equals(s.getPackageName()) && !MapApps.known(s.getPackageName()) && !VelaTrips.VELA.equals(s.getPackageName()))
                     listener.snoozeNotification(s.getKey(), 15 * 60_000L);
                 return;
             }
