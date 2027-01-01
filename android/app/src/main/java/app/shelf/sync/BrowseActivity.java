@@ -86,6 +86,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     private LinearLayout content;
     private ScrollView trouble; // says why a page didn't open, and what to do
     private Drawer drawer;
+    private FavoritesPage favorites;
+    private boolean favoritesRoot;
     private BottomMenu bottomMenu;
     private TextView title;
     private ImageView searchBtn, castBtn, powerBtn, panicBtn, puller;
@@ -136,6 +138,12 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         }
 
         base = all.isEmpty() ? "" : all.get(0);
+        // Only a normal launcher start changes the root. Explicit destinations win.
+        Intent start=getIntent();
+        favoritesRoot=b!=null ? b.getBoolean("favoritesRoot") :
+                Intent.ACTION_MAIN.equals(start.getAction()) && start.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && start.getData()==null && !start.hasExtra("go") && !start.hasExtra(MenuPins.EXTRA)
+                && !start.hasExtra("isolate") && DrawerGroups.favoritesFirst(this);
         String first = home();
         if (b != null && b.containsKey("keys")) {
             String was = b.getString("base", "");
@@ -166,6 +174,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         b.putString("base", base);
         b.putString("cur", where());
         b.putInt("windows", windows);
+        b.putBoolean("favoritesRoot",favoritesRoot);
     }
 
     @Override
@@ -265,6 +274,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         super.onResume();
         if(root==null) return;
         front = true;
+        favorites.refresh();
         if (bottomMenu != null) bottomMenu.refresh();
         timeline.refresh();
         HubWeb settings = webs.get("hub");
@@ -347,6 +357,8 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
         pages = new FrameLayout(this);
         pages.setBackgroundColor(getColor(R.color.bg));
+        favorites=new FavoritesPage(this);
+        pages.addView(favorites,new FrameLayout.LayoutParams(-1,-1));
         trouble = new ScrollView(this);
         trouble.setFillViewport(true);
         trouble.setVisibility(View.GONE);
@@ -454,6 +466,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private void more(View at) {
+        if(FavoritesPage.KEY.equals(cur)){DrawerGroups.chooseDefault(this);return;}
         HubWeb w = webs.get(cur);
         if (w == null) return;
         PopupMenu m = new PopupMenu(this, at);
@@ -501,6 +514,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     void customizeBottomMenu() { bottomMenu.customize(); }
 
     void tickerChanged() {
+        favorites.refresh();
         bottomMenu.refresh();
         drawer.refresh();
     }
@@ -514,6 +528,9 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         HubWeb w = webs.get(cur);
         for (HubWeb x : webs.values()) x.setVisibility(x == w && x.error.isEmpty() ? View.VISIBLE : View.GONE);
         timeline.refresh();
+        favorites.setVisibility(FavoritesPage.KEY.equals(cur)?View.VISIBLE:View.GONE);
+        if(FavoritesPage.KEY.equals(cur))trouble.setVisibility(View.GONE);
+        favorites.refresh();
         title.setText(name(where()));
         boolean shelf = where().equals("app:shelf") || where().startsWith("srv:"), casting = tv.tvs.active();
         castBtn.setVisibility(shelf || casting ? View.VISIBLE : View.GONE);
@@ -530,7 +547,18 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     // ---------- sections ----------
 
+    boolean openFavoriteDrawer(){
+        if(!FavoritesPage.KEY.equals(cur)||drawer.isOpen()||!canOpenDrawerGesture())return false;
+        drawer.open();
+        return true;
+    }
+    void openFavoriteRemote(String key){
+        // Reuse the shortcut's authenticated menu check only when a tile is tapped.
+        handle(new Intent().putExtra(MenuPins.EXTRA,key));
+    }
+
     private String home() {
+        if(favoritesRoot)return FavoritesPage.KEY;
         if (!base.isEmpty()) return "#/home";
         Prefs.Server s = Prefs.current(this);
         return s == null ? "#/home" : "srv:" + s.id;
@@ -554,6 +582,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private boolean known(String key) {
+        if(FavoritesPage.KEY.equals(key))return true;
         if (RetiredPartScan.key(key)) return false;
         if (key.startsWith("#/")) return !base.isEmpty() && key.matches(PAGE);
         if (key.startsWith("app:")) return !base.isEmpty() && item(key) != null;
@@ -562,6 +591,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     String name(String key) {
+        if(FavoritesPage.KEY.equals(key))return "Favorites";
         if (key.isEmpty()) return "RaidPilot";
         HubWeb w = webs.get(key.startsWith("#/") ? "hub" : key);
         if (key.startsWith("srv:")) for (Prefs.Server s : Prefs.servers(this)) if (key.equals("srv:" + s.id)) return s.label();
@@ -592,6 +622,11 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         String was = where();
         if (remember && !was.isEmpty() && !was.equals(key)) { stack.remove(was); stack.add(was); if (stack.size() > 20) stack.remove(0); }
         stack.remove(key);
+        if(FavoritesPage.KEY.equals(key)){
+            if(favoritesRoot)stack.clear();
+            show(key);
+            return;
+        }
         if (item(key) != null && !was.equals(key)) Hub.used(this, key);
         if (key.startsWith("#/")) {
             HubWeb w = webs.get("hub");
@@ -770,6 +805,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
 
     /** Page history and prior sections take precedence over opening the side menu. */
     private void back() {
+        if(FavoritesPage.KEY.equals(cur)&&favorites.endEdit())return;
         HubWeb w = webs.get(cur);
         if (w != null && w.error.isEmpty() && w.canGoBack() && w.index() > Math.max(0, w.entry)) { w.goBack(); return; }
         if (w != null && w.window()) { close(w); return; }
@@ -819,7 +855,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         if (webs.get(cur)==w) drawerSwipe.cancel();
         if (w.hub()) {
             boolean in = isSignIn(url);
-            if (in) signedOut = true;
+            if (in) { signedOut = true; favorites.refresh(); }
             else if (signedOut) {
                 signedOut = false;
                 w.entry = -1; // Back doesn't return to the sign-in page
@@ -992,6 +1028,7 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
         }
         bottomMenu.setImportantForAccessibility(on && !bottomMenu.hasBack()
                 ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(!on)favorites.refresh();
         if (on && !signedOut) loadMenu(true);
     }
 

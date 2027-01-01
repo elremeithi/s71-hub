@@ -112,7 +112,7 @@ public class CalculatorActivity extends Activity {
             case "×":return "Multiply";
             case "÷":return "Divide";
             case "=":return "Equals";
-            case "AC":return "Clear";
+            case "AC":return "Clear all";
             case "⌫":return "Delete last character";
             case "%":return "Percent (divide by 100)";
             case "(":return "Open parenthesis";
@@ -251,13 +251,13 @@ public class CalculatorActivity extends Activity {
         if(wide){
             root.addView(keypad,new LinearLayout.LayoutParams(0,-1,3));
             // Four rows keep keys at least 48dp on ordinary landscape phones.
-            keyRow(keypad,"7","8","9","AC","(",")");
-            keyRow(keypad,"4","5","6","±","%","⌫");
+            keyRow(keypad,"7","8","9","%","(",")");
+            keyRow(keypad,"4","5","6","±","AC","⌫");
             keyRow(keypad,"1","2","3","÷","×","−");
             keyRow(keypad,"0","00","000",".","+","=");
         }else{
             root.addView(keypad,new LinearLayout.LayoutParams(-1,-2));
-            keyRow(keypad,"AC","(",")","⌫");
+            keyRow(keypad,"(",")","AC","⌫");
             keyRow(keypad,"7","8","9","÷");
             keyRow(keypad,"4","5","6","×");
             keyRow(keypad,"1","2","3","−");

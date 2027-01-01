@@ -132,6 +132,28 @@ public class CalculatorActivityTest {
         sv.offsetDescendantRectToMyCoords(v,r);
         return r;
     }
+    private void checkClearPair(CalculatorActivity a,ScrollView sv){
+        View ac=sv.findViewWithTag("calculator-key-AC");
+        View back=sv.findViewWithTag("calculator-key-⌫");
+        assertSame(ac.getParent(),back.getParent());
+        ViewGroup row=(ViewGroup)ac.getParent();
+        assertEquals(row.indexOfChild(ac)+1,row.indexOfChild(back));
+        assertEquals("Clear all",ac.getContentDescription());
+        assertEquals("Delete last character",back.getContentDescription());
+        assertTrue(bounds(sv,back).left-bounds(sv,ac).right>=Ui.dp(a,3));
+        for(View v:new View[]{ac,back}){
+            assertTrue(v.getWidth()>=Ui.dp(a,48));
+            assertTrue(v.getHeight()>=Ui.dp(a,48));
+        }
+    }
+    @Test public void adjacentKeysDeleteOneOrClearAll(){
+        CalculatorActivity a=Robolectric.buildActivity(CalculatorActivity.class).setup().get();
+        key(a,"1");key(a,"2");key(a,"3");key(a,"⌫");
+        assertEquals("12",expression(a));
+        key(a,"AC");assertEquals("0",expression(a));
+        key(a,"(");key(a,"5");key(a,"+");key(a,"5");key(a,")");key(a,"%");key(a,"=");
+        assertEquals("0.1",result(a));
+    }
     @Test @Config(qualifiers="w360dp-h800dp-port")
     public void tallPhoneKeypadIsLargeAndBottomAlignedEvenWithFullHistory(){
         org.json.JSONArray rows=new org.json.JSONArray();
@@ -141,6 +163,7 @@ public class CalculatorActivityTest {
             .putString("history",rows.toString()).commit();
         CalculatorActivity a=Robolectric.buildActivity(CalculatorActivity.class).setup().get();
         ScrollView sv=layout(a,360,800);
+        checkClearPair(a,sv);
         View eq=sv.findViewWithTag("calculator-key-=");
         View history=sv.findViewWithTag("calculator-history-scroll");
         View keypad=sv.findViewWithTag("calculator-keypad");
@@ -156,6 +179,7 @@ public class CalculatorActivityTest {
     public void landscapeKeepsLargeKeysBottomAndHistoryAtSide(){
         CalculatorActivity a=Robolectric.buildActivity(CalculatorActivity.class).setup().get();
         ScrollView sv=layout(a,800,360);
+        checkClearPair(a,sv);
         View eq=sv.findViewWithTag("calculator-key-=");
         View history=sv.findViewWithTag("calculator-history-scroll");
         View keypad=sv.findViewWithTag("calculator-keypad");
@@ -169,6 +193,7 @@ public class CalculatorActivityTest {
     public void shortPhoneCanScrollToEveryKeyWithoutShrinkingTouchTargets(){
         CalculatorActivity a=Robolectric.buildActivity(CalculatorActivity.class).setup().get();
         ScrollView sv=layout(a,320,480);
+        checkClearPair(a,sv);
         View eq=sv.findViewWithTag("calculator-key-=");
         assertTrue(eq.getHeight()>=Ui.dp(a,48));
         assertTrue(eq.getWidth()>=Ui.dp(a,48));

@@ -106,7 +106,21 @@ final class DrawerGroups {
             if(all.size()>=MAX_FAVORITES || !MenuPins.ready(a,key))return false;
             all.add(key);
         }
-        a.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putString(KEY,new JSONArray(clean(all)).toString()).apply();
+        save(a,all);
         return true;
+    }
+    static void save(Context c,List<String> keys){
+        c.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putString(KEY,new JSONArray(clean(keys)).toString()).apply();
+    }
+    static boolean favoritesFirst(Context c){
+        return c.getSharedPreferences(PREF,Context.MODE_PRIVATE).getBoolean("favoritesFirst",true);
+    }
+    static void chooseDefault(BrowseActivity a){
+        new android.app.AlertDialog.Builder(a).setTitle("Default page on launch")
+            .setSingleChoiceItems(new String[]{"Favorites","Dashboard"},favoritesFirst(a)?0:1,(d,i)->{
+                a.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putBoolean("favoritesFirst",i==0).apply();
+                d.dismiss();
+                android.widget.Toast.makeText(a,"Saved for next launch",android.widget.Toast.LENGTH_SHORT).show();
+            }).setNegativeButton("Cancel",null).show();
     }
 }

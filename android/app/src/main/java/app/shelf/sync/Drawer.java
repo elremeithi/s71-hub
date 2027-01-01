@@ -332,6 +332,7 @@ final class Drawer extends FrameLayout {
             row(R.drawable.hub_out, "Sign out", null, a::confirmSignOut);
         }
         row(R.drawable.ic_sync, "Check for updates", null, a.appUpdate::check);
+        row(R.drawable.hub_home, "Default page", null, () -> DrawerGroups.chooseDefault(a));
         row(R.drawable.hub_settings, "Customize bottom menu", null, a::customizeBottomMenu);
         version();
     }
@@ -449,6 +450,8 @@ final class Drawer extends FrameLayout {
 
     private void showRoot() {
         for(Leaf leaf:leaves)if(DrawerGroups.direct(leaf.key,leaf.name))attach(list,leaf,false);
+        row(R.drawable.ic_apps, "Favorites home", null, () -> a.open(FavoritesPage.KEY,true))
+            .setMinimumHeight(Ui.dp(a,48));
         title("Favorites");
         boolean any=false;
         for(String k:DrawerGroups.favorites(a)){
