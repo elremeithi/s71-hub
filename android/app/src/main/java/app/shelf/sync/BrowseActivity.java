@@ -466,7 +466,10 @@ public class BrowseActivity extends Activity implements TvManager.Listener {
     }
 
     private void more(View at) {
-        if(FavoritesPage.KEY.equals(cur)){DrawerGroups.chooseDefault(this);return;}
+        if(FavoritesPage.KEY.equals(cur)){
+            PopupMenu m=new PopupMenu(this,at);m.getMenu().add("Grid layout");m.getMenu().add("Default page on launch");
+            m.setOnMenuItemClickListener(item->{if("Grid layout".contentEquals(item.getTitle()))favorites.chooseGrid();else DrawerGroups.chooseDefault(this);return true;});m.show();return;
+        }
         HubWeb w = webs.get(cur);
         if (w == null) return;
         PopupMenu m = new PopupMenu(this, at);

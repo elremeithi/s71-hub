@@ -35,9 +35,11 @@ public class FavoritesPageTest {
         assertTrue(((java.util.Map<?,?>)ReflectionHelpers.getField(a,"webs")).isEmpty());
         tap(a,"Add a favorite");
         AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
-        android.widget.ListView items=d.getListView();
+        android.widget.ListView items=d.getWindow().getDecorView().findViewWithTag("favorites-picker-list");
+        android.widget.EditText filter=d.getWindow().getDecorView().findViewWithTag("favorites-picker-search");
+        filter.setText("calculator");
         int index=0;
-        while(index<items.getCount()&&!items.getItemAtPosition(index).toString().startsWith("Calculator ·"))index++;
+        while(index<items.getCount()&&!items.getItemAtPosition(index).toString().startsWith("Calculator"))index++;
         assertTrue(index<items.getCount());
         items.performItemClick(null,index,index);
         assertTrue(DrawerGroups.favorite(a,"do:calculator"));
@@ -59,7 +61,7 @@ public class FavoritesPageTest {
         assertFalse(DrawerGroups.favoritesFirst(c));
         BrowseActivity b=launch(main());
         assertEquals("#/home",b.where());
-        tap(b,"Menu");tap(b,"Favorites home");assertEquals(FavoritesPage.KEY,b.where());
+        tap(b,"Menu");tap(b,"Favorites");assertEquals(FavoritesPage.KEY,b.where());
         b.onBackPressed();assertEquals("#/home",b.where());
         a.onBackPressed();
         Drawer drawer=ReflectionHelpers.getField(a,"drawer");
@@ -92,12 +94,34 @@ public class FavoritesPageTest {
         tap(a,"Edit");tap(a,"Remove Unavailable slot 1");
         assertEquals(List.of("#/server"),DrawerGroups.favorites(a));
     }
+    @Test public void gridOptionsKeepOrderAndPaginate(){
+        BrowseActivity a=launch(main());
+        List<String> keys=BottomMenu.available(a).stream().map(t->t.key).filter(DrawerGroups::stable).filter(k->MenuPins.ready(a,k)).distinct().limit(17).toList();
+        assertTrue("fixture needs more than one 3x3 page",keys.size()>9);
+        DrawerGroups.save(a,keys);page(a).refresh();
+        assertEquals(3,DrawerGroups.gridColumns(c));assertEquals(3,DrawerGroups.gridRows(c));
+        assertNotNull(page(a).findViewWithTag("favorite-open-"+keys.get(0)));
+        assertNull(page(a).findViewWithTag("favorite-open-"+keys.get(9)));
+        tap(a,"Next favorites page");assertNotNull(page(a).findViewWithTag("favorite-open-"+keys.get(9)));
+        tap(a,"Change favorites grid");AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
+        android.widget.NumberPicker columns=d.getWindow().getDecorView().findViewWithTag("favorite-grid-columns");
+        android.widget.NumberPicker rows=d.getWindow().getDecorView().findViewWithTag("favorite-grid-rows");
+        columns.setValue(4);rows.setValue(4);assertEquals(4,columns.getValue());assertEquals(4,rows.getValue());d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(4,DrawerGroups.gridColumns(c));assertEquals(4,DrawerGroups.gridRows(c));
+        assertEquals(keys,DrawerGroups.favorites(c));
+        BrowseActivity b=launch(main());assertEquals(4,DrawerGroups.gridColumns(b));assertEquals(keys,DrawerGroups.favorites(b));
+        assertNotNull(page(b).findViewWithTag("favorite-open-"+keys.get(9)));
+        DrawerGroups.saveGrid(c,2,5);page(b).refresh();assertEquals(2,DrawerGroups.gridColumns(c));assertEquals(5,DrawerGroups.gridRows(c));
+        DrawerGroups.saveGrid(c,-9,99);assertEquals(1,DrawerGroups.gridColumns(c));assertEquals(8,DrawerGroups.gridRows(c));
+    }
     @Test @Config(qualifiers="w320dp-h480dp-port") public void compactAndFullList(){
         DrawerGroups.save(c,List.of("do:calculator","do:battery","do:alarms","do:prayer","do:buttons","do:brightness"));
         BrowseActivity a=launch(main());
         FavoritesPage page=page(a);
-        assertNull(find(page,"Add a favorite"));
-        assertFalse(DrawerGroups.toggle(a,"do:pair"));
+        assertNotNull(find(page,"Add a favorite"));
+        assertTrue(DrawerGroups.toggle(a,"do:pair"));
+        assertEquals(7,DrawerGroups.favorites(a).size());
+        page.refresh();
         tap(a,"Edit");
         int width=Ui.dp(a,320),height=Ui.dp(a,360);
         page.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));

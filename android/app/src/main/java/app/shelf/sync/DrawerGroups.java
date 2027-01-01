@@ -73,7 +73,8 @@ final class DrawerGroups {
         return true;
     }
     private static final String PREF="drawer-presentation-v1", KEY="favorites";
-    static final int MAX_FAVORITES=6;
+    static final int MAX_FAVORITES=96;
+    static final int DRAWER_PREVIEW=6;
     static boolean stable(String key){
         return key!=null && !RetiredPartScan.key(key) && key.matches("(?:#/|app:|do:)[a-z0-9_-]{1,40}") &&
                 !List.of("do:connect","do:signin","do:send","do:sync","do:wake","do:unlock","#/home","#/search","do:alerts").contains(key);
@@ -111,6 +112,22 @@ final class DrawerGroups {
     }
     static void save(Context c,List<String> keys){
         c.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit().putString(KEY,new JSONArray(clean(keys)).toString()).apply();
+    }
+    static final int DEFAULT_COLUMNS=3, DEFAULT_ROWS=3;
+    static int gridColumns(Context c){
+        return boundGrid(c,"favoriteGridColumns",DEFAULT_COLUMNS,6);
+    }
+    static int gridRows(Context c){
+        return boundGrid(c,"favoriteGridRows",DEFAULT_ROWS,8);
+    }
+    private static int boundGrid(Context c,String key,int fallback,int max){
+        try{return Math.max(1,Math.min(max,c.getSharedPreferences(PREF,Context.MODE_PRIVATE).getInt(key,fallback)));}
+        catch(ClassCastException malformed){return fallback;}
+    }
+    static void saveGrid(Context c,int columns,int rows){
+        c.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit()
+            .putInt("favoriteGridColumns",Math.max(1,Math.min(6,columns)))
+            .putInt("favoriteGridRows",Math.max(1,Math.min(8,rows))).apply();
     }
     static boolean favoritesFirst(Context c){
         return c.getSharedPreferences(PREF,Context.MODE_PRIVATE).getBoolean("favoritesFirst",true);

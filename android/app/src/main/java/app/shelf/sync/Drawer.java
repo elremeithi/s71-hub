@@ -437,7 +437,7 @@ final class Drawer extends FrameLayout {
             icon.setContentDescription((fav?"Remove from favorites: ":"Add to favorites: ")+leaf.name);
             icon.setOnClickListener(v->{
                 if(!DrawerGroups.toggle(a,leaf.key)){
-                    Toast.makeText(a,"Choose up to six available favorites.",Toast.LENGTH_SHORT).show();return;
+                    Toast.makeText(a,"Choose up to "+DrawerGroups.MAX_FAVORITES+" available favorites.",Toast.LENGTH_SHORT).show();return;
                 }
                 // Stay on the same category and keep its scroll offset.
                 int at=pane.getScrollY();
@@ -450,18 +450,23 @@ final class Drawer extends FrameLayout {
 
     private void showRoot() {
         for(Leaf leaf:leaves)if(DrawerGroups.direct(leaf.key,leaf.name))attach(list,leaf,false);
-        row(R.drawable.ic_apps, "Favorites home", null, () -> a.open(FavoritesPage.KEY,true))
-            .setMinimumHeight(Ui.dp(a,48));
-        title("Favorites");
+        LinearLayout favPage=row(R.drawable.ic_apps, "Favorites", null, () -> a.open(FavoritesPage.KEY,true));
+        favPage.setTag("drawer-favorites-page");
+        favPage.setMinimumHeight(Ui.dp(a,48));
+        title("Pinned shortcuts");
         boolean any=false;
+        int preview=0;
         for(String k:DrawerGroups.favorites(a)){
             for(Leaf leaf:leaves){
                 if(LauncherShortcuts.same(k,leaf.key) && MenuPins.ready(a,leaf.key)){
                     distinguish(leaf);
-                    attach(list,leaf,true);any=true;break;
+                    attach(list,leaf,true);any=true;preview++;break;
                 }
             }
+            if(preview>=DrawerGroups.DRAWER_PREVIEW)break;
         }
+        if(DrawerGroups.favorites(a).size()>preview && preview==DrawerGroups.DRAWER_PREVIEW)
+            note("Open Favorites to see the full grid.");
         if(!any)note("Tap a star inside a hub to add a favorite.");
         title("Hubs");
         for(DrawerGroups.Group g:DrawerGroups.Group.values()) {
